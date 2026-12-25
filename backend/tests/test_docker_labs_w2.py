@@ -516,11 +516,11 @@ class DockerLabW2Tests(SimpleTestCase):
             blob = " ".join(h["content"] for h in d["hints"])
             self.assertTrue(any(tok in blob for tok in d["solution"]["summary"].replace(";", " ").split() if len(tok) > 6), slug)
 
-    def test_the_two_weak_service_down_labs_are_retired_with_a_reason(self):
+    def test_the_two_weak_service_down_labs_were_rebuilt_on_state(self):
         for slug in ("docker-daemon-down", "docker-containerd-down"):
             d = yaml.safe_load((SCEN / slug / "scenario.yaml").read_text())
-            self.assertIs(d.get("is_active"), False)
-            self.assertTrue(d.get("retired_reason"))
+            self.assertEqual(d.get("graded_family"), "docker-practice")
+            self.assertIn(slug, dl.LABS.labs)
 
     def test_outbound_state_hides_internals(self):
         sid = self.start("dock-private-registry-pull-denied")

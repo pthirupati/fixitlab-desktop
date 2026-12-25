@@ -1,105 +1,170 @@
-title: Gpu Scheduling — Backup Lab (set 6)
-slug: academy-gpu-059-backup-scheduling-6
-technology: gpu
-category: Fix
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on GPU & NVIDIA Gpu Scheduling: which processes hold which GPU. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on which processes
-  hold which GPU.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which processes hold which GPU
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at which processes hold which GPU.
-hints:
-- order: 1
-  cost: 0
-  content: 'Look first and change nothing. This lab is about Gpu Scheduling: which processes hold which
-    GPU.'
-- order: 2
-  cost: 10
-  content: 'Step 1: In the terminal, run `nvidia-smi pmon -c 1`. Read everything it shows.'
-- order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`.
-    Compare it with what the first step showed.'
-- order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `nvidia-smi topo -m`. Put the three results together.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi pmon -c 1`
-
-    2. In the terminal, run `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
-
-    3. In the terminal, run `nvidia-smi topo -m`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Gpu Scheduling (not scored): look at which processes hold which GPU.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic gpu literacy
-tags:
-- do
+max_score: 100
+consoles:
 - gpu
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: Data loader pinned to hyper-thread siblings / Scheduler allocates GPUs it cannot isolate
+summary: '2 tickets at once: A: Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead of physical
+  cores 0-3. B: Jobs see each other''s GPUs: Slurm cgroup device constraint is off.'
+initial_state: 'A: Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead of physical cores
+  0-3. B: Jobs see each other''s GPUs: Slurm cgroup device constraint is off.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (Data loader pinned to hyper-thread siblings): Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead of physical cores 0-3.
+
+  TICKET B (Scheduler allocates GPUs it cannot isolate): Jobs see each other's GPUs: Slurm cgroup device constraint is off.
+
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
+
+  OBJECTIVE: A: Resolved on the running system: Data loader pinned to hyper-thread siblings; Survives a restart: Data loader pinned to hyper-thread siblings; Confirmed with `scontrol show config`: Data loader pinned to hyper-thread siblings. B: Resolved on the running system: Scheduler allocates GPUs it cannot isolate; Survives a restart: Scheduler allocates GPUs it cannot isolate; Confirmed with `scontrol reconfigure`: Scheduler allocates GPUs it cannot isolate.
+
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: Data loader pinned to hyper-thread siblings'
+- 'Survives a restart: Data loader pinned to hyper-thread siblings'
+- 'Confirmed with `scontrol show config`: Data loader pinned to hyper-thread siblings'
+- 'Resolved on the running system: Scheduler allocates GPUs it cannot isolate'
+- 'Survives a restart: Scheduler allocates GPUs it cannot isolate'
+- 'Confirmed with `scontrol reconfigure`: Scheduler allocates GPUs it cannot isolate'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `scontrol show config; cat /etc/slurm/loader.env` and check it against the symptom: Loader throughput is
+    half: its CPU list pairs siblings (0,64,1,65) instead of physical cores 0-3. Ticket B: Start with `scontrol
+    reconfigure; cat /etc/slurm/cgroup.conf` and check it against the symptom: Jobs see each other''s GPUs: Slurm
+    cgroup device constraint is off.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: Loader throughput is half: its CPU list pairs siblings
+    (0,64,1,65) instead of physical cores 0-3. (Resolved on the running system: Data loader pinned to hyper-thread
+    siblings; Survives a restart: Data loader pinned to hyper-thread siblings; Confirmed with `scontrol show config`:
+    Data loader pinned to hyper-thread siblings). Ticket B: Jobs see each other''s GPUs: Slurm cgroup device constraint
+    is off. (Resolved on the running system: Scheduler allocates GPUs it cannot isolate; Survives a restart: Scheduler
+    allocates GPUs it cannot isolate; Confirmed with `scontrol reconfigure`: Scheduler allocates GPUs it cannot
+    isolate).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: For ''Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead
+    of physical cores 0-3'': work on the `CPU_BIND` entry in /etc/slurm/loader.env. Confirm with `scontrol show
+    config`. Ticket B: Start with `scontrol reconfigure; cat /etc/slurm/cgroup.conf` and check it against the symptom:
+    Jobs see each other''s GPUs: Slurm cgroup device constraint is off.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: For ''Jobs see each other''s GPUs: Slurm cgroup device constraint
+    is off'': work on the `ConstrainDevices` entry in /etc/slurm/cgroup.conf. Confirm with `scontrol reconfigure`.
+    Ticket A: For ''Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead of physical cores
+    0-3'': work on the `CPU_BIND` entry in /etc/slurm/loader.env. Confirm with `scontrol show config`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^CPU_BIND=0,64,1,65$|CPU_BIND=0,1,2,3|'' /etc/slurm/loader.env
+    ; scontrol show config Ticket B: Commands: sed -i ''s|^ConstrainDevices=no$|ConstrainDevices=yes|'' /etc/slurm/cgroup.conf
+    ; scontrol reconfigure'
+what_you_will_learn:
+- Data loader pinned to hyper-thread siblings
+- Scheduler allocates GPUs it cannot isolate
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Gpu Scheduling (not scored): look at which processes hold which GPU.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^CPU_BIND=0,64,1,65$|CPU_BIND=0,1,2,3|'' /etc/slurm/loader.env ; scontrol show config
+    B: sed -i ''s|^ConstrainDevices=no$|ConstrainDevices=yes|'' /etc/slurm/cgroup.conf ; scontrol reconfigure'
+  files_changed:
+  - /etc/slurm/loader.env
+  - /etc/slurm/cgroup.conf
   commands_run:
-  - nvidia-smi pmon -c 1
-  - nvidia-smi --query-compute-apps=pid,used_memory --format=csv
-  - nvidia-smi topo -m
-  reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at which processes hold which GPU:
+  - sed -i 's|^CPU_BIND=0,64,1,65$|CPU_BIND=0,1,2,3|' /etc/slurm/loader.env
+  - scontrol show config
+  - sed -i 's|^ConstrainDevices=no$|ConstrainDevices=yes|' /etc/slurm/cgroup.conf
+  - scontrol reconfigure
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Data loader pinned to hyper-thread siblings): For 'Loader throughput is half: its CPU list pairs siblings (0,64,1,65) instead of physical cores 0-3': work on the `CPU_BIND` entry in /etc/slurm/loader.env. Confirm with `scontrol show config`. Commands, in order: sed -i 's|^CPU_BIND=0,64,1,65$|CPU_BIND=0,1,2,3|' /etc/slurm/loader.env ; scontrol show config
 
-  1. In the terminal, run `nvidia-smi pmon -c 1`
-
-  2. In the terminal, run `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`
-
-  3. In the terminal, run `nvidia-smi topo -m`
-
-  Write down what you would save and how you would restore it.'
+  Ticket B (Scheduler allocates GPUs it cannot isolate): For 'Jobs see each other's GPUs: Slurm cgroup device constraint is off': work on the `ConstrainDevices` entry in /etc/slurm/cgroup.conf. Confirm with `scontrol reconfigure`. Commands, in order: sed -i 's|^ConstrainDevices=no$|ConstrainDevices=yes|' /etc/slurm/cgroup.conf ; scontrol reconfigure
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: Data loader pinned to hyper-thread siblings'
+  description: 'Start with: scontrol show config; cat /etc/slurm/loader.env'
+  background: Data loader pinned to hyper-thread siblings
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: scontrol show config; cat /etc/slurm/loader.env'
+- id: task_2
+  title: 'Survives a restart: Data loader pinned to hyper-thread siblings'
+  description: Put the correct value in the configuration file.
+  background: Data loader pinned to hyper-thread siblings
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `scontrol show config`: Data loader pinned to hyper-thread siblings'
+  description: Run scontrol show config after the change.
+  background: Data loader pinned to hyper-thread siblings
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run scontrol show config after the change.
+- id: task_4
+  title: 'Resolved on the running system: Scheduler allocates GPUs it cannot isolate'
+  description: 'Start with: scontrol reconfigure; cat /etc/slurm/cgroup.conf'
+  background: Scheduler allocates GPUs it cannot isolate
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: scontrol reconfigure; cat /etc/slurm/cgroup.conf'
+- id: task_5
+  title: 'Survives a restart: Scheduler allocates GPUs it cannot isolate'
+  description: Put the correct value in the configuration file.
+  background: Scheduler allocates GPUs it cannot isolate
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_6
+  title: 'Confirmed with `scontrol reconfigure`: Scheduler allocates GPUs it cannot isolate'
+  description: Run scontrol reconfigure after the change.
+  background: Scheduler allocates GPUs it cannot isolate
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run scontrol reconfigure after the change.
+slug: academy-gpu-059-backup-scheduling-6
+technology: gpu
+category: Fix
+scenario_type: fix
+is_free: false
+xp_reward: 100
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- gpu
+- scheduling
+jira_priority: Medium
+graded_family: practice_composite

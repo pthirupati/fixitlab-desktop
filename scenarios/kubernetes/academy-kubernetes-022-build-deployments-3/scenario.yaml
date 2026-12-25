@@ -1,9 +1,9 @@
-title: Deployments — Build Lab (set 3)
+title: 'Kubernetes: products cannot pull its image, relay is restarted by its liveness probe and edge has no autoscaler'
 slug: academy-kubernetes-022-build-deployments-3
 technology: kubernetes
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,53 +11,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Deployments: desired against ready replicas and rollout
-  history. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on desired against ready
-  replicas and rollout history.
+  SYMPTOM:
+
+  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify desired against ready replicas and rollout history
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at desired against ready replicas and rollout
-  history.
+  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+  an image tag that exists; relay runs 2 ready replicas and keeps a liveness probe; A HorizontalPodAutoscaler scales
+  deployment edge between 2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Diagnose an image pull failure
+- Repair a liveness probe
+- Add horizontal autoscaling
+initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+  is 1.1.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Deployments: desired against ready replicas
-    and rollout history.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
+    (Events section) (2) kubectl describe pod -n stream (3) kubectl get hpa -n front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get deployments -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The liveness
+    probe checks port 9999, where nothing listens. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl rollout history deployment`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (2) The application listens on 8080: point the liveness probe there. (3) kubectl autoscale deployment
+    edge -n front --min=2 --max=6 --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A -o wide`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
+    from an image tag that exists. (2) relay runs 2 ready replicas and keeps a liveness probe. (3) A HorizontalPodAutoscaler
+    scales deployment edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get deployments -A`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    2. In the terminal, run `kubectl rollout history deployment`
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
 
-    3. In the terminal, run `kubectl get pods -A -o wide`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas and
-  rollout history.'
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
+  image tag that exists; relay runs 2 ready replicas and keeps a liveness probe; A HorizontalPodAutoscaler scales
+  deployment edge between 2 and 6 replicas at 70% CPU.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +91,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ImagePullBackOff and set image
+- Liveness failures restart containers
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -85,24 +112,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas
-    and rollout history.'
+  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at desired against ready replicas and rollout history:
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
+  exists. Cause: The Deployment names tag 1.9, which was never pushed.
 
-  1. In the terminal, run `kubectl get deployments -A`
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-  2. In the terminal, run `kubectl rollout history deployment`
 
-  3. In the terminal, run `kubectl get pods -A -o wide`
+  2. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
+  listens.
 
-  Write down the pieces you would add.'
+  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+  "value": 8080}]''
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: products cannot pull its image, relay is restarted by its liveness probe and edge has no autoscaler'
+  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+    an image tag that exists; relay runs 2 ready replicas and keeps a liveness probe; A HorizontalPodAutoscaler
+    scales deployment edge between 2 and 6 replicas at 70% CPU.'
+  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+    is 1.1.
+
+    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

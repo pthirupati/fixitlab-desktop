@@ -1,4 +1,4 @@
-#!/bin/bash
-mount | grep ' /data ' | grep -q rw && test -w /data/file.txt && echo PASS && exit 0
-echo FAIL: remount /data read-write: mount -o remount,rw /data
-exit 1
+#!/usr/bin/env bash
+# fs-readonly-remount: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

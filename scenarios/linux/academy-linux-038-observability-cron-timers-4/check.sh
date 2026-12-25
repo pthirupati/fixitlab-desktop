@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-systemctl is-active crond
+# academy-linux-038-observability-cron-timers-4: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

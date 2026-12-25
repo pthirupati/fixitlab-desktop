@@ -1,102 +1,174 @@
-title: Sssd Identity — Observability Lab (set 5)
+title: 'Identity (sssd): sssd file permissions, name resolution order and idle SSH sessions'
 slug: academy-rhel-linux-048-observability-sssd-5
 technology: rhel-linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Sssd Identity: identity service and its configuration. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-92 was handed over with open items: (1) sssd ignores the snippet /etc/sssd/conf.d/10-ember.conf
+  because of its permissions. (2) Logins and lookups are slow: hosts are looked up in a dead LDAP server before
+  files and DNS. (3) Abandoned SSH sessions stay open for days.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-92). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on identity service and its configuration.
+  SYMPTOM: sssd ignores the snippet /etc/sssd/conf.d/10-ember.conf because of its permissions. Logins and lookups
+  are slow: hosts are looked up in a dead LDAP server before files and DNS. Abandoned SSH sessions stay open for
+  days.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify identity service and its configuration
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at identity service and its configuration.
+  OBJECTIVE: Protect the sssd snippet. Correct the hosts lookup order. Set ClientAliveInterval to 300 and apply
+  it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Protect the sssd snippet
+- Correct the hosts lookup order
+- Set ClientAliveInterval to 300 and apply it
+initial_state: 'sssd ignores the snippet /etc/sssd/conf.d/10-ember.conf because of its permissions. Logins and lookups
+  are slow: hosts are looked up in a dead LDAP server before files and DNS. Abandoned SSH sessions stay open for
+  days.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sssd Identity: identity service and its configuration.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ls -l /etc/sssd/conf.d/10-ember.conf`.
+    (2) `grep hosts /etc/nsswitch.conf`. (3) `grep -i ClientAliveInterval /etc/ssh/sshd_config`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status sssd`. Read everything it shows.'
+  content: (1) SSSD requires root-owned 0600 configuration. (2) Each unreachable source adds a timeout before the
+    next one is tried. (3) ClientAliveInterval makes sshd probe and drop dead clients.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u sssd -n 20`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) chmod 600 FILE (2) edit the hosts: line (3) edit the directive; sshd -t;
+    systemctl restart sshd'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent passwd`. Put the three results together.'
+  content: 'Exact commands for the first part: chmod 600 /etc/sssd/conf.d/10-ember.conf; sed -i ''s/^hosts:.*/hosts:      files
+    dns myhostname/'' /etc/nsswitch.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status sssd`
-
-    2. In the terminal, run `journalctl -u sssd -n 20`
-
-    3. In the terminal, run `getent passwd`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: chmod 600 /etc/sssd/conf.d/10-ember.conf; sed -i ''s/^hosts:.*/hosts:      files dns
+    myhostname/'' /etc/nsswitch.conf; sed -i ''s/^ClientAliveInterval .*/ClientAliveInterval 300/'' /etc/ssh/sshd_config;
+    systemctl restart sshd'
+summary: Protect the sssd snippet. Correct the hosts lookup order. Set ClientAliveInterval to 300 and apply it.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- nsswitch
+- ssh
+- sssd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Protect the sssd snippet
+- Correct the hosts lookup order
+- Set ClientAliveInterval to 300 and apply it
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-92
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Identity (sssd): sssd file permissions, name resolution order and idle SSH sessions'
+  description: Protect the sssd snippet. Correct the hosts lookup order. Set ClientAliveInterval to 300 and apply
+    it.
+  background: 'sssd ignores the snippet /etc/sssd/conf.d/10-ember.conf because of its permissions. Logins and lookups
+    are slow: hosts are looked up in a dead LDAP server before files and DNS. Abandoned SSH sessions stay open for
+    days.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
+  summary: '(1) SSSD requires root-owned 0600 configuration. (2) Each unreachable source adds a timeout before the
+    next one is tried. (3) ClientAliveInterval makes sshd probe and drop dead clients. Commands: chmod 600 /etc/sssd/conf.d/10-ember.conf;
+    sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; sed -i ''s/^ClientAliveInterval
+    .*/ClientAliveInterval 300/'' /etc/ssh/sshd_config; systemctl restart sshd'
   files_changed: []
   commands_run:
-  - systemctl status sssd
-  - journalctl -u sssd -n 20
-  - getent passwd
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:firewalld but the lab is about user; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at identity service and its configuration:
-
-  1. In the terminal, run `systemctl status sssd`
-
-  2. In the terminal, run `journalctl -u sssd -n 20`
-
-  3. In the terminal, run `getent passwd`
-
-  Write down the signal and threshold you would use.'
+  - '(1) SSSD requires root-owned 0600 configuration. (2) Each unreachable source adds a timeout before the next
+    one is tried. (3) ClientAliveInterval makes sshd probe and drop dead clients. Commands: chmod 600 /etc/sssd/conf.d/10-ember.conf;
+    sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; sed -i ''s/^ClientAliveInterval
+    .*/ClientAliveInterval 300/'' /etc/ssh/sshd_config; systemctl restart sshd'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/sssd/conf.d/10-ember.conf is mode 600 and owned by root
+    instruction: /etc/sssd/conf.d/10-ember.conf is mode 600 and owned by root. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /etc/sssd/conf.d/10-ember.conf is mode 600 and owned by root
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Host lookups try /etc/hosts first, then DNS
+    instruction: Host lookups try /etc/hosts first, then DNS. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Host lookups try /etc/hosts first, then DNS
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The dead ldap source is no longer consulted for hosts
+    instruction: The dead ldap source is no longer consulted for hosts. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The dead ldap source is no longer consulted for hosts
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: sshd_config sets ClientAliveInterval 300
+    instruction: sshd_config sets ClientAliveInterval 300. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: sshd_config sets ClientAliveInterval 300
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: The running sshd uses ClientAliveInterval 300
+    instruction: The running sshd uses ClientAliveInterval 300. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The running sshd uses ClientAliveInterval 300
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) SSSD requires root-owned 0600 configuration. (2) Each unreachable source adds a timeout
+  before the next one is tried. (3) ClientAliveInterval makes sshd probe and drop dead clients. Commands: chmod
+  600 /etc/sssd/conf.d/10-ember.conf; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf;
+  sed -i ''s/^ClientAliveInterval .*/ClientAliveInterval 300/'' /etc/ssh/sshd_config; systemctl restart sshd'

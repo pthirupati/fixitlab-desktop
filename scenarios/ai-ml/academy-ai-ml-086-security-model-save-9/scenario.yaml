@@ -1,106 +1,565 @@
-title: Model Persistence — Security Lab (set 9)
+title: 'Model versions: sticky canary routing, an automatic decision and rollback / The ticket service loaded a
+  half-written, older model version'
 slug: academy-ai-ml-086-security-model-save-9
 technology: ai-ml
 category: Harden
-difficulty: medium
-scenario_type: fix
+difficulty: hard
+scenario_type: build
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
+coding_mode: true
+time_limit: 3600
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Model Persistence: saved model files, their size
-  and permissions. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Model versions: sticky canary routing, an automatic decision and rollback): Model versions: sticky canary routing, an automatic decision and rollback. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Model v7 was switched to 100% on a Friday; its error rate tripled and there was no safe way back except a redeploy.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket service loaded a half-written, older model version): tickets_choose() picks the largest version string: 'v1.9.0' beats 'v1.10.0', and an upload that never finished can win.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on saved model files,
-  their size and permissions.
+  OBJECTIVE: A: Implement ModelRouter in solution.py (the docstring lists exact rules): sticky blake2b-bucket routing, per-version statistics reset on start_canary, nearest-rank p95, decide() with hold/rollback/promote, promote(), rollback() and rollback_to_previous(). Invalid operations raise ValueError.
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: tickets_choose must return the numerically highest version among artifacts with complete=True, or None when there is none. AUC does not matter here.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify saved model files, their size and permissions
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at saved model files, their size and permissions.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: An in-memory router; real rollouts also use shadow traffic and statistical tests rather than fixed deltas. Latencies and error counts are fed by the grader, no real model is served. Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+- Serve the highest complete version, compared numerically
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Model v7 was switched to 100% on a Friday; its error rate tripled and there was no safe way back
+  except a redeploy. solution.py is runnable; the tests fail until you fix it. B: tickets_choose() picks the largest
+  version string: ''v1.9.0'' beats ''v1.10.0'', and an upload that never finished can win.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Model Persistence: saved model files, their
-    size and permissions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. route() ignores the percentage, decide() always says promote and the statistics are never compared.
+    Start with routing: it must be deterministic per request id. Ticket B: Compare ''v1.9.0'' with ''v1.10.0'' as
+    strings.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /opt`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build a router with deterministic hash-bucket canary
+    traffic, a promote/rollback/hold gate on error-rate and latency, and a one-step rollback to the previous version.
+    (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of solution.py
+    above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have
+    not seen). Ticket B: Serve the highest complete version, compared numerically (Serve the highest complete version,
+    compared numerically; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `find / -name "*.pkl"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — route: bucket = int.from_bytes(hashlib.blake2b(request_id.encode(),
+    digest_size=4).digest(), ''big'') % 100; return self.canary when a canary exists and bucket < self.canary_pct,
+    else self.stable. start_canary validates 0 <= pct <= 100 and resets self.stats[version]. Ticket B: Compare ''v1.9.0''
+    with ''v1.10.0'' as strings.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Turn the version into a tuple of integers for max(), after filtering
+    on complete. Ticket A: WHICH TOOL — route: bucket = int.from_bytes(hashlib.blake2b(request_id.encode(), digest_size=4).digest(),
+    ''big'') % 100; return self.canary when a canary exists and bucket < self.canary_pct, else self.stable. start_canary
+    validates 0 <= pct <= 100 and resets self.stats[version].'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — promote: self.previous, self.stable = self.stable, self.canary, then clear canary and canary_pct. rollback drops only the canary; rollback_to_previous swaps stable back to self.previous and clears it. Each raises ValueError when there is nothing to act on. Ticket B: max(ok, key=lambda a: tuple(map(int, a['version'].lstrip('v').split('.'))))['version']
 
-    1. In the terminal, run `ls -l /opt`
+    Reference solution (solution.py):
+    # ===== Ticket A: Model versions: sticky canary routing, an automatic decision and rollback =====
+    """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+    automatic rollback decision instead.
 
-    2. In the terminal, run `find / -name "*.pkl"`
+    Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+    """
+    import hashlib
+    import math
 
-    3. In the terminal, run `df -h`
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Model Persistence (not scored): look at saved model files, their size
-  and permissions.'
-estimated_minutes: 20
+    class ModelRouter:
+        def __init__(self, stable):
+            self.stable = stable
+            self.canary = None
+            self.canary_pct = 0
+            self.previous = None
+            self.stats = {}
+
+        def start_canary(self, version, pct):
+            if not 0 <= pct <= 100:
+                raise ValueError("pct must be between 0 and 100")
+            self.canary, self.canary_pct = version, pct
+            self.stats[version] = []
+
+        def route(self, request_id):
+            bucket = int.from_bytes(hashlib.blake2b(request_id.encode(), digest_size=4).digest(), "big") % 100
+            if self.canary is not None and bucket < self.canary_pct:
+                return self.canary
+            return self.stable
+
+        def record(self, version, ok, latency_ms):
+            self.stats.setdefault(version, []).append((ok, latency_ms))
+
+        def p95(self, version):
+            lat = sorted(l for _, l in self.stats.get(version, []))
+            return lat[math.ceil(0.95 * len(lat)) - 1] if lat else 0
+
+        def _error_rate(self, version):
+            rows = self.stats.get(version, [])
+            return sum(1 for ok, _ in rows if not ok) / len(rows) if rows else 0.0
+
+        def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+            if self.canary is None:
+                raise ValueError("no canary running")
+            if len(self.stats.get(self.canary, [])) < min_requests or len(self.stats.get(self.stable, [])) < min_requests:
+                return "hold"
+            if self._error_rate(self.canary) > self._error_rate(self.stable) + max_error_delta:
+                return "rollback"
+            if self.p95(self.canary) > max_latency_ratio * self.p95(self.stable):
+                return "rollback"
+            return "promote"
+
+        def promote(self):
+            if self.canary is None:
+                raise ValueError("no canary to promote")
+            self.previous, self.stable = self.stable, self.canary
+            self.canary, self.canary_pct = None, 0
+
+        def rollback(self):
+            if self.canary is None:
+                raise ValueError("no canary to roll back")
+            self.canary, self.canary_pct = None, 0
+
+        def rollback_to_previous(self):
+            if self.previous is None:
+                raise ValueError("no previous version")
+            self.stable, self.previous = self.previous, None
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    def request_ids(n=10000):
+        return ["req-%05d" % i for i in range(n)]
+
+
+    def feed(router, version, n, errors, latency_ms):
+        """Record n outcomes for `version`: the first `errors` of them fail."""
+        for i in range(n):
+            router.record(version, i >= errors, latency_ms + (i % 5))
+
+
+    if __name__ == "__main__":
+        r = ModelRouter("v6")
+        r.start_canary("v7", 10)
+        ids = ["req-%05d" % i for i in range(2000)]
+        share = sum(1 for i in ids if r.route(i) == "v7") / len(ids)
+        print("canary share of 2000 requests: %.3f (asked for 0.10)" % share)
+        print("sticky:", all(r.route(i) == r.route(i) for i in ids[:50]))
+        for i in range(60):
+            r.record("v6", i >= 1, 40 + i % 5)
+            r.record("v7", i >= 9, 45 + i % 5)
+        print("decide ->", r.decide())
+
+
+    # ===== Ticket B: The ticket service loaded a half-written, older model version =====
+    def tickets_choose(artifacts):
+        ok = [a for a in artifacts if a.get("complete")]
+        if not ok:
+            return None
+        return max(ok, key=lambda a: tuple(int(x) for x in a["version"].lstrip("v").split(".")))["version"]
+summary: '2 tickets at once: A: Build a router with deterministic hash-bucket canary traffic, a promote/rollback/hold
+  gate on error-rate and latency, and a one-step rollback to the previous version. B: Serve the highest complete
+  version, compared numerically'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
+- model-save
+- graded-by-execution
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Hash-bucket canary routing that is sticky and monotonic
+- A promote / rollback / hold gate on errors and tail latency
+- Why the gate needs a minimum sample on both arms
+- Keeping the previous version for one-step rollback
+- pick model artifacts by semantic version and completeness
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Model versions: sticky canary routing, an automatic decision and rollback'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: The ticket service loaded a half-written, older model version
+  description: Serve the highest complete version, compared numerically
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Serve the highest complete version, compared numerically
+solution_explanation: |-
+  Ticket A (Model versions: sticky canary routing, an automatic decision and rollback): Safe model rollout means exposing a small, stable slice of traffic to the new version, comparing it with the incumbent on the metrics users feel (errors, tail latency) and acting automatically on the comparison. Determinism matters: a hash bucket keeps a user on one version and makes widening the canary monotonic. The gate must wait for enough data on BOTH versions and must always have a one-step way back.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+  automatic rollback decision instead.
+
+  Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+  """
+  import hashlib
+  import math
+
+
+  class ModelRouter:
+      def __init__(self, stable):
+          self.stable = stable
+          self.canary = None
+          self.canary_pct = 0
+          self.previous = None
+          self.stats = {}
+
+      def start_canary(self, version, pct):
+          if not 0 <= pct <= 100:
+              raise ValueError("pct must be between 0 and 100")
+          self.canary, self.canary_pct = version, pct
+          self.stats[version] = []
+
+      def route(self, request_id):
+          bucket = int.from_bytes(hashlib.blake2b(request_id.encode(), digest_size=4).digest(), "big") % 100
+          if self.canary is not None and bucket < self.canary_pct:
+              return self.canary
+          return self.stable
+
+      def record(self, version, ok, latency_ms):
+          self.stats.setdefault(version, []).append((ok, latency_ms))
+
+      def p95(self, version):
+          lat = sorted(l for _, l in self.stats.get(version, []))
+          return lat[math.ceil(0.95 * len(lat)) - 1] if lat else 0
+
+      def _error_rate(self, version):
+          rows = self.stats.get(version, [])
+          return sum(1 for ok, _ in rows if not ok) / len(rows) if rows else 0.0
+
+      def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+          if self.canary is None:
+              raise ValueError("no canary running")
+          if len(self.stats.get(self.canary, [])) < min_requests or len(self.stats.get(self.stable, [])) < min_requests:
+              return "hold"
+          if self._error_rate(self.canary) > self._error_rate(self.stable) + max_error_delta:
+              return "rollback"
+          if self.p95(self.canary) > max_latency_ratio * self.p95(self.stable):
+              return "rollback"
+          return "promote"
+
+      def promote(self):
+          if self.canary is None:
+              raise ValueError("no canary to promote")
+          self.previous, self.stable = self.stable, self.canary
+          self.canary, self.canary_pct = None, 0
+
+      def rollback(self):
+          if self.canary is None:
+              raise ValueError("no canary to roll back")
+          self.canary, self.canary_pct = None, 0
+
+      def rollback_to_previous(self):
+          if self.previous is None:
+              raise ValueError("no previous version")
+          self.stable, self.previous = self.previous, None
+
+  Ticket B (The ticket service loaded a half-written, older model version): Strings sort character by character, and a partial upload is not a model.
 solution:
-  summary: 'Practice walkthrough for Model Persistence (not scored): look at saved model files, their
-    size and permissions.'
-  files_changed: []
-  commands_run:
-  - ls -l /opt
-  - find / -name "*.pkl"
-  - df -h
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at saved model files, their size and permissions:
+  summary: 'A: Safe model rollout means exposing a small, stable slice of traffic to the new version, comparing
+    it with the incumbent on the metrics users feel (errors, tail latency) and acting automatically on the comparison.
+    Determinism matters: a hash bucket keeps a user on one version and makes widening the canary monotonic. The
+    gate must wait for enough data on BOTH versions and must always have a one-step way back. Fix is in: start_canary,
+    route, record, p95, _error_rate, decide, promote, rollback, rollback_to_previous. B: Serve the highest complete
+    version, compared numerically'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Model versions: sticky canary routing, an automatic decision and rollback =====
+      """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+      automatic rollback decision instead.
 
-  1. In the terminal, run `ls -l /opt`
+      Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+      """
+      import hashlib
+      import math
 
-  2. In the terminal, run `find / -name "*.pkl"`
 
-  3. In the terminal, run `df -h`
+      class ModelRouter:
+          """Routes requests between a stable model version and an optional canary.
 
-  Write down anything you would tighten.'
+          route(request_id): the same id always goes to the same version. bucket = int.from_bytes(blake2b(id.encode(), digest_size=4).digest(), "big") % 100;
+              canary when bucket < canary_pct, else stable.
+          start_canary(version, pct): set the canary and clear its statistics (0 <= pct <= 100, else ValueError).
+          record(version, ok, latency_ms): remember one outcome for that version.
+          p95(version): nearest-rank 95th percentile latency (sorted[ceil(0.95 * n) - 1]).
+          decide(min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5): "hold" until the canary has min_requests outcomes;
+              "rollback" if canary_error_rate > stable_error_rate + max_error_delta OR canary p95 > max_latency_ratio * stable p95;
+              otherwise "promote". The stable version needs min_requests outcomes too, else "hold".
+          promote(): the canary becomes stable (old stable kept as `previous`), canary cleared, pct 0. ValueError without a canary.
+          rollback(): drop the canary and send all traffic to stable. ValueError without a canary.
+          rollback_to_previous(): after a promotion, make `previous` stable again (ValueError when there is none).
+          """
+
+          def __init__(self, stable):
+              self.stable = stable
+              self.canary = None
+              self.canary_pct = 0
+              self.previous = None
+              self.stats = {}
+
+          def start_canary(self, version, pct):
+              self.canary, self.canary_pct = version, pct
+
+          def route(self, request_id):
+              return self.canary if self.canary else self.stable
+
+          def record(self, version, ok, latency_ms):
+              self.stats.setdefault(version, []).append((ok, latency_ms))
+
+          def p95(self, version):
+              return 0
+
+          def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+              return "promote"
+
+          def promote(self):
+              self.stable = self.canary
+
+          def rollback(self):
+              self.canary_pct = 0
+
+          def rollback_to_previous(self):
+              self.stable = self.previous
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      def request_ids(n=10000):
+          return ["req-%05d" % i for i in range(n)]
+
+
+      def feed(router, version, n, errors, latency_ms):
+          """Record n outcomes for `version`: the first `errors` of them fail."""
+          for i in range(n):
+              router.record(version, i >= errors, latency_ms + (i % 5))
+
+
+      if __name__ == "__main__":
+          r = ModelRouter("v6")
+          r.start_canary("v7", 10)
+          ids = ["req-%05d" % i for i in range(2000)]
+          share = sum(1 for i in ids if r.route(i) == "v7") / len(ids)
+          print("canary share of 2000 requests: %.3f (asked for 0.10)" % share)
+          print("sticky:", all(r.route(i) == r.route(i) for i in ids[:50]))
+          for i in range(60):
+              r.record("v6", i >= 1, 40 + i % 5)
+              r.record("v7", i >= 9, 45 + i % 5)
+          print("decide ->", r.decide())
+
+
+      # ===== Ticket B: The ticket service loaded a half-written, older model version =====
+      def tickets_choose(artifacts):
+          """artifacts: list of dicts {'version': 'v1.10.0', 'auc': 0.81, 'complete': True} from the ticket registry.
+          Return the version to serve."""
+          return max(a["version"] for a in artifacts)
+    readonly: false
+  visible_tests:
+  - name: 'A: routing is sticky and follows the requested percentage'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n', W.__dict__)
+      r = ModelRouter("v6")
+      r.start_canary("v7", 10)
+      ids = W.request_ids(5000)
+      first = [r.route(i) for i in ids]
+      assert first == [r.route(i) for i in ids]
+      share = first.count("v7") / len(ids)
+      assert 0.08 < share < 0.12, share
+  - name: 'A: an unhealthy canary is rolled back, a healthy one promoted'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 1, 40); W.feed(r, "v7", 100, 20, 40)
+      assert r.decide() == "rollback"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 1, 40); W.feed(r2, "v7", 100, 2, 41)
+      assert r2.decide() == "promote"
+  - name: 'B: ten is newer than nine'
+    code: |
+      assert tickets_choose([{'version': 'v1.9.0', 'auc': 0.8, 'complete': True}, {'version': 'v1.10.0', 'auc': 0.79, 'complete': True}]) == 'v1.10.0'
+  hidden_tests:
+  - name: 'A: 0% sends everything to stable and 100% everything to the canary'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 0)
+      assert {r.route(i) for i in W.request_ids(500)} == {"v6"}
+      r.start_canary("v7", 100)
+      assert {r.route(i) for i in W.request_ids(500)} == {"v7"}
+  - name: 'A: the bucket is the documented blake2b digest, so routing is the same in every process'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      import hashlib
+      r = ModelRouter("a"); r.start_canary("b", 30)
+      for i in W.request_ids(300):
+          bucket = int.from_bytes(hashlib.blake2b(i.encode(), digest_size=4).digest(), "big") % 100
+          assert r.route(i) == ("b" if bucket < 30 else "a"), i
+  - name: 'A: widening the canary only ADDS requests to it (nobody flips back to stable)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("a"); r.start_canary("b", 10)
+      small = {i for i in W.request_ids(2000) if r.route(i) == "b"}
+      r.start_canary("b", 40)
+      big = {i for i in W.request_ids(2000) if r.route(i) == "b"}
+      assert small < big
+  - name: 'A: decide holds until both versions have enough traffic'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 0, 40); W.feed(r, "v7", 49, 0, 40)
+      assert r.decide() == "hold"
+      W.feed(r, "v7", 1, 0, 40)
+      assert r.decide() == "promote"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v7", 100, 0, 40); W.feed(r2, "v6", 10, 0, 40)
+      assert r2.decide() == "hold"
+  - name: 'A: a latency regression alone triggers rollback, with the 1.5x ratio exact'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 0, 100); W.feed(r, "v7", 100, 0, 148)
+      assert r.p95("v6") == 104 and r.p95("v7") == 152
+      assert r.decide() == "promote"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 0, 100); W.feed(r2, "v7", 100, 0, 160)
+      assert r2.decide() == "rollback"
+  - name: 'A: the error-rate gate is relative to stable and exactly max_error_delta wide'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 10, 40); W.feed(r, "v7", 100, 12, 40)
+      assert r.decide() == "promote"
+      W.feed(r, "v7", 0, 0, 40)
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 10, 40); W.feed(r2, "v7", 100, 13, 40)
+      assert r2.decide() == "rollback"
+      assert r2.decide(max_error_delta=0.05) == "promote"
+  - name: 'A: p95 is the nearest-rank value'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("a")
+      for ms in range(1, 11):
+          r.record("a", True, ms)
+      assert r.p95("a") == 10
+      for ms in range(11, 21):
+          r.record("a", True, ms)
+      assert r.p95("a") == 19 and r.p95("never-seen") == 0
+  - name: 'A: rollback() returns all traffic to stable; promote() makes the canary stable and keeps the old one'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 50)
+      r.rollback()
+      assert r.canary is None and r.canary_pct == 0 and {r.route(i) for i in W.request_ids(200)} == {"v6"}
+      r.start_canary("v7", 50)
+      r.promote()
+      assert (r.stable, r.previous, r.canary, r.canary_pct) == ("v7", "v6", None, 0)
+      assert {r.route(i) for i in W.request_ids(200)} == {"v7"}
+      r.rollback_to_previous()
+      assert r.stable == "v6" and r.previous is None
+  - name: 'A: start_canary resets that version''s statistics and operations without a canary raise ValueError'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6")
+      for op in (r.promote, r.rollback, r.rollback_to_previous, r.decide):
+          try:
+              op()
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError from %s" % op.__name__)
+      r.start_canary("v7", 5)
+      W.feed(r, "v7", 100, 90, 40)
+      r.start_canary("v7", 5)
+      assert r.stats["v7"] == []
+      try:
+          r.start_canary("v8", 101)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("pct 101 must raise ValueError")
+  - name: 'B: incomplete uploads are ignored'
+    code: |
+      assert tickets_choose([{'version': 'v1.9.0', 'auc': 0.8, 'complete': True}, {'version': 'v1.10.0', 'auc': 0.79, 'complete': True}, {'version': 'v1.11.0', 'auc': 0.99, 'complete': False}]) == 'v1.10.0'
+  - name: 'B: major versions dominate'
+    code: |
+      assert tickets_choose([{'version': 'v10.0.0', 'complete': True}, {'version': 'v9.20.3', 'complete': True}]) == 'v10.0.0'
+  - name: 'B: nothing complete means nothing to serve'
+    code: |
+      assert tickets_choose([{'version': 'v1.0.0', 'complete': False}]) is None and tickets_choose([]) is None
+  timeout: 24
+  instructions: |-
+    Ticket A: Implement ModelRouter in solution.py (the docstring lists exact rules): sticky blake2b-bucket routing, per-version statistics reset on start_canary, nearest-rank p95, decide() with hold/rollback/promote, promote(), rollback() and rollback_to_previous(). Invalid operations raise ValueError.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: tickets_choose must return the numerically highest version among artifacts with complete=True, or None when there is none. AUC does not matter here.

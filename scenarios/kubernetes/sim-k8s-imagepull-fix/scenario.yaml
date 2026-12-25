@@ -1,4 +1,5 @@
-title: Deployment ImagePullBackOff (set 2)
+title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they never
+  use and encoder matches no node'
 slug: sim-k8s-imagepull-fix
 technology: kubernetes
 category: Fix
@@ -9,54 +10,78 @@ time_limit: 900
 max_score: 100
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: Deployment ImagePullBackOff (set 2). Kubernetes cluster. The api deployment uses
-  image api:missing-tag, which the registry does not have. Pods report ErrImagePull then ImagePullBackOff.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: A Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Describe a failing api pod and confirm the bad image tag; Set the api deployment to a valid
-  image (api:v1); Verify the api pods reach Running state.
+  SYMPTOM:
+
+  1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `encoder` pods in namespace `media` are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough commands and compare the output
-  with your notes.'
-objectives: &id001
-- Describe a failing api pod and confirm the bad image tag
-- Set the api deployment to a valid image (api:v1)
-- Verify the api pods reach Running state
-initial_state: Kubernetes cluster. The api deployment uses image api:missing-tag, which the registry does
-  not have. Pods report ErrImagePull then ImagePullBackOff.
+  OBJECTIVE: Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and
+  nothing more; display pods run without a mounted ServiceAccount token; encoder in namespace media runs 2 ready
+  replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Grant least-privilege RBAC
+- Remove unused API credentials from pods
+- Fix a node selector
+initial_state: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
+  its own namespace.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `encoder` pods in namespace `media` are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Kubernetes cluster. The api deployment uses image api:missing-tag, which the registry
-    does not have. Pods report ErrImagePull then ImagePullBackOff. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl auth can-i list pods
+    -n ops --as=system:serviceaccount:ops:watcher (2) kubectl get deploy display -n kiosk -o yaml (3) kubectl describe
+    pod -n media; kubectl get nodes --show-labels
 - order: 2
   cost: 10
-  content: Gather evidence with `kubectl get deployments -A` and `kubectl rollout history deployment`.
+  content: 'What is wrong underneath: (1) No Role or binding grants the ServiceAccount anything. (2) Token automounting
+    is left at its default. (3) The pods require the label accel=fast, which no node has.'
 - order: 3
   cost: 25
-  content: 'First goal: Describe a failing api pod and confirm the bad image tag.'
+  content: 'How to approach each repair: (1) Create a Role on pods and a RoleBinding to ops:watcher. (2) Set spec.template.spec.automountServiceAccountToken
+    to false. (3) No node is labelled accel=fast. Remove the nodeSelector (or label a worker).'
 - order: 4
   cost: 40
-  content: 'Then: Set the api deployment to a valid image (api:v1); Verify the api pods reach Running
-    state.'
+  content: 'What has to be true when you finish: (1) ServiceAccount ops/watcher can get, list and watch pods in
+    ops, and nothing more. (2) display pods run without a mounted ServiceAccount token. (3) encoder in namespace
+    media runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. kubectl get deployments -A
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    2. kubectl rollout history deployment
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    3. kubectl get pods -A -o wide
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    Then: Set the api deployment to a valid image (api:v1); Verify the api pods reach Running state.'
-summary: 'Deployment ImagePullBackOff (set 2) (practice, not scored): Describe a failing api pod and confirm
-  the bad image tag; Set the api deployment to a valid image (api:v1); Verify the api pods reach Running
-  state.'
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+summary: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing
+  more; display pods run without a mounted ServiceAccount token; encoder in namespace media runs 2 ready replicas.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -66,7 +91,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Role and RoleBinding
+- automountServiceAccountToken
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -84,35 +112,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Deployment ImagePullBackOff (set 2) (practice, not scored): Describe a failing api pod and
-    confirm the bad image tag; Set the api deployment to a valid image (api:v1); Verify the api pods reach
-    Running state.'
+  summary: 'kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Near-duplicate of graded `k8s-imagepull-wrong-tag`: same seeded fault (preset keyed on
-  the slug substring), generic grader (all pods Running); replaced by that lab.'
-solution_explanation: 'Kubernetes cluster. The api deployment uses image api:missing-tag, which the registry
-  does not have. Pods report ErrImagePull then ImagePullBackOff.
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause:
+  No Role or binding grants the ServiceAccount anything.
+
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
 
-  Commands:
+  2. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
 
-  1. kubectl get deployments -A
-
-  2. kubectl rollout history deployment
-
-  3. kubectl get pods -A -o wide
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
 
-  Steps:
+  3. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
 
-  1. Describe a failing api pod and confirm the bad image tag
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they
+    never use and encoder matches no node'
+  description: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops,
+    and nothing more; display pods run without a mounted ServiceAccount token; encoder in namespace media runs 2
+    ready replicas.'
+  background: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
+    its own namespace.
 
-  2. Set the api deployment to a valid image (api:v1)
+    2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.
 
-  3. Verify the api pods reach Running state'
+    3. `encoder` pods in namespace `media` are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

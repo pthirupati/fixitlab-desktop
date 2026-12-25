@@ -1,9 +1,9 @@
-title: Promql Queries — Build Lab (set 2)
+title: 'Prometheus: per-user series flooding storage, registry certificate distrusted and critical route shadowed'
 slug: academy-prometheus-012-build-promql-2
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,51 +11,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Promql Queries: instant and range queries. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on instant and range queries.
+  SYMPTOM:
+
+  1. Series count jumped: the search service exports one series per user id.
+
+  2. The registry target fails with an unknown-authority certificate error.
+
+  3. Critical platform alerts only reach chat.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify instant and range queries
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at instant and range queries.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager
+  while warnings stay in team-slack.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Control label cardinality
+- Trust the correct certificate authority
+- Order a routing tree
+initial_state: '1. Series count jumped: the search service exports one series per user id.
+
+  2. The registry target fails with an unknown-authority certificate error.
+
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Promql Queries: instant and range queries.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) the tls_config of job registry (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the job trusts a
+    decommissioned CA. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Point
+    ca_file at the platform CA, do not switch verification off. (3) The first matching route wins: put the more
+    specific one first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) registry-1 is scraped with its certificate verified. (3) Critical platform alerts page
+    platform-pager while warnings stay in team-slack.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/metrics`
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager while
+  warnings stay in team-slack.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -65,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- dropping series at ingestion
+- ca_file
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -83,23 +108,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:9090/metrics
-  - curl -s http://localhost:9090/api/v1/targets
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at instant and range queries:
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/metrics`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
 
-  Write down the pieces you would add.'
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: per-user series flooding storage, registry certificate distrusted and critical route shadowed'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
+  background: '1. Series count jumped: the search service exports one series per user id.
+
+    2. The registry target fails with an unknown-authority certificate error.
+
+    3. Critical platform alerts only reach chat.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

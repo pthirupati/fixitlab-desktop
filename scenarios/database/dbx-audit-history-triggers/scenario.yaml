@@ -43,24 +43,28 @@ initial_state: A price dropped to 0.99 for two days. The application log is inco
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Three events matter: insert, update and delete. Each needs its own trigger (a trigger
-    fires for one event kind).'
+  content: ORIENT - price_history exists but nothing writes to it. List the events on prices that must leave a row
+    there, and decide what old_cents, new_cents and changed_by should hold for each.
 - order: 2
   cost: 10
-  content: APPROACH - In an AFTER UPDATE trigger OLD and NEW are the row before and after. Compare OLD.price_cents
-    with NEW.price_cents.
+  content: 'APPROACH - Put the logging in the database, not the application: one trigger per event (AFTER INSERT,
+    AFTER UPDATE, AFTER DELETE). Inside them OLD is the row before and NEW the row after; only one of them exists
+    for insert and delete.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - Use IS NOT rather than <> so a change to or from NULL would also count; put the
-    test in a WHEN clause so no-op updates write nothing.
+  content: 'WHICH TOOL - An UPDATE that writes the same price, or only changes updated_by, must log nothing: AFTER
+    UPDATE OF price_cents ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per changed
+    row of a bulk update.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - AFTER UPDATE OF price_cents fires only when that column is in the SET list; combine
-    it with the WHEN test for exactness.
+  content: 'NARROW DOWN - Append-only is a second job: BEFORE UPDATE and BEFORE DELETE triggers on price_history
+    whose body is SELECT RAISE(ABORT, ...). For a delete, changed_by has to come from OLD.updated_by because there
+    is no NEW row.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Protect the audit table with BEFORE UPDATE and BEFORE DELETE triggers whose
-    body is SELECT RAISE(ABORT, '...');
+  content: 'NEAR-SOLUTION - In solution.sql create five triggers: prices insert -> (NEW.sku, ''insert'', NULL, NEW.price_cents,
+    NEW.updated_by); the guarded price update -> (NEW.sku, ''update'', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+    delete -> (OLD.sku, ''delete'', OLD.price_cents, NULL, OLD.updated_by); plus the two RAISE triggers on price_history.'
 summary: Record every real price change (insert, update, delete) in an audit table automatically, and
   make the audit table append-only.
 estimated_minutes: 30

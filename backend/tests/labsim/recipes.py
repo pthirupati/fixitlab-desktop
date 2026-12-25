@@ -89,7 +89,7 @@ VMWARE.update({
 
 LINES.update({
     "broken-nginx": [
-        "nginx -t", "sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default", "nginx -t", "systemctl enable --now nginx",
+        "nginx -t", "sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf", "nginx -t", "systemctl enable --now nginx",
         "curl -I http://localhost"],
     "academy-linux-001-learn-users-groups": ["getent passwd", "useradd appuser", "getent passwd appuser"],
     "sim-nvidia-driver-missing": ["nvidia-smi", "lsmod | grep nvidia", "dnf install -y nvidia-driver", "modprobe nvidia", "nvidia-smi"],

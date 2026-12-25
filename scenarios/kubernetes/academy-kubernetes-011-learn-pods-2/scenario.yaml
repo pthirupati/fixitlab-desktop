@@ -1,9 +1,9 @@
-title: Kubernetes Pods — Learn Lab (set 2)
+title: 'Kubernetes: products cannot pull its image, painter is OOMKilled and cruncher cannot use its dedicated node'
 slug: academy-kubernetes-011-learn-pods-2
 technology: kubernetes
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,50 +11,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Pods: pod phase, restarts and events. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on pod phase, restarts and events.
+  SYMPTOM:
+
+  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify pod phase, restarts and events
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at pod phase, restarts and events.
+  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+  an image tag that exists; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; cruncher runs on
+  the dedicated node batch-1, which keeps its taint.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Diagnose an image pull failure
+- Size memory requests and limits
+- Tolerate a taint instead of removing it
+initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+  is 1.1.
+
+  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Pods: pod phase, restarts and
-    events.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
+    (Events section) (2) kubectl describe pod -n render (Last State) (3) kubectl describe node batch-1; kubectl
+    describe pod -n batch
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A -o wide`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The memory limit
+    of 96Mi is below the working set. (3) The node is tainted dedicated=batch and the pods do not tolerate it.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (2) kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+    (3) Add a toleration for dedicated=batch:NoSchedule to the pod template.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
+    from an image tag that exists. (2) painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. (3)
+    cruncher runs on the dedicated node batch-1, which keeps its taint.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-    3. In the terminal, run `kubectl describe pods`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
+  image tag that exists; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; cruncher runs on the
+  dedicated node batch-1, which keeps its taint.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -64,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ImagePullBackOff and set image
+- OOMKilled
+- Taints and tolerations
 environment:
   nodes:
   - role: primary
@@ -82,23 +113,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A -o wide
-  - kubectl get events -A
-  - kubectl describe pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at pod phase, restarts and events:
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
+  exists. Cause: The Deployment names tag 1.9, which was never pushed.
 
-  1. In the terminal, run `kubectl get pods -A -o wide`
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-  2. In the terminal, run `kubectl get events -A`
 
-  3. In the terminal, run `kubectl describe pods`
+  2. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
+  the working set.
 
-  Write down what normal looks like.'
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+
+
+  3. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
+
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: products cannot pull its image, painter is OOMKilled and cruncher cannot use its dedicated
+    node'
+  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+    an image tag that exists; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; cruncher runs
+    on the dedicated node batch-1, which keeps its taint.'
+  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+    is 1.1.
+
+    2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+    512Mi.
+
+    3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

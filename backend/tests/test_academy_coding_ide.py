@@ -107,26 +107,14 @@ class AcademyCodingIdeTests(SimpleTestCase):
         ok = grade_submission("javascript", fixed, tests, timeout=8)
         self.assertTrue(ok.all_passed, ok.error or ok.outcomes)
 
-    def test_shell_academy_variables_grades(self):
-        path = (
-            ROOT
-            / "scenarios/shell-script/academy-shell-script-001-learn-variables/scenario.yaml"
-        )
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertTrue(data.get("coding_mode"))
-        spec = data["coding_spec"]
-        tests = [{**t, "hidden": False} for t in spec["visible_tests"]] + [
-            {**t, "hidden": True} for t in spec["hidden_tests"]
-        ]
-        stub = grade_submission("javascript", spec["files"][0]["content"], tests, timeout=8)
-        self.assertFalse(stub.all_passed)
-        fixed = (
-            "function expandVar(template, value) {\n"
-            "  return String(template).replace(/\\$X/g, String(value));\n"
-            "}\n"
-        )
-        ok = grade_submission("javascript", fixed, tests, timeout=8)
-        self.assertTrue(ok.all_passed, ok.error or ok.outcomes)
+    def test_shell_academy_variables_is_engine_graded(self):
+        """It is a script-repair lab now: the learner's script is run by real bash, not by coding tests."""
+        from apps.labs.provisioner.simulation.linux_labs import LABS
+
+        slug = "academy-shell-script-001-learn-variables"
+        data = yaml.safe_load((ROOT / "scenarios/shell-script" / slug / "scenario.yaml").read_text(encoding="utf-8"))
+        self.assertFalse(data.get("coding_mode"))
+        self.assertIn(slug, LABS)
 
     def test_nodejs_academy_express_grades(self):
         path = ROOT / "scenarios/nodejs/academy-nodejs-001-learn-express/scenario.yaml"
@@ -169,11 +157,17 @@ class AcademyCodingIdeTests(SimpleTestCase):
         self.assertTrue(ok.all_passed, ok.error or ok.outcomes)
 
     def test_html_hero_has_coding_mode(self):
+        """Every html hero is editable in the IDE, or (nginx/deploy labs) graded on the server state."""
         heroes = sorted(
             p for p in (ROOT / "scenarios/html").iterdir()
             if p.is_dir() and not p.name.startswith("academy-")
         )
-        self.assertTrue(heroes)
-        data = yaml.safe_load((heroes[0] / "scenario.yaml").read_text(encoding="utf-8"))
-        self.assertTrue(data.get("coding_mode"))
-        self.assertTrue(data.get("coding_spec", {}).get("files"))
+        coding = 0
+        for hero in heroes:
+            data = yaml.safe_load((hero / "scenario.yaml").read_text(encoding="utf-8"))
+            if data.get("coding_mode"):
+                coding += 1
+                self.assertTrue(data.get("coding_spec", {}).get("files"), hero.name)
+            else:
+                self.assertTrue(data.get("graded_family") or data.get("is_active") is False, hero.name)
+        self.assertGreater(coding, 40)

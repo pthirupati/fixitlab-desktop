@@ -1,9 +1,9 @@
-title: Exporters — Integration Lab (set 9)
+title: 'Prometheus: slow SNMP exporter timing out, one critical silencing all warnings and etcd certificate name'
 slug: academy-prometheus-090-integration-exporters-9
 technology: prometheus
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,50 +11,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Exporters: whether targets expose metrics. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on whether targets expose metrics.
+  SYMPTOM:
+
+  1. The snmp target fails with ''context deadline exceeded''.
+
+  2. While any critical alert fires, every warning in the company goes quiet.
+
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether targets expose metrics
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at whether targets expose metrics.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
+  alerts of the same instance; etcd-1 is scraped with its certificate name verified.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Size a scrape timeout
+- Scope an inhibit rule
+- Verify a certificate under its real name
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+
+  2. While any critical alert fires, every warning in the company goes quiet.
+
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: whether targets expose metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    inhibit_rules in alertmanager.yml (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9100/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) the inhibit rule has
+    no equal: list. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) An inhibit rule needs an equal: list. (3) The certificate is issued to etcd.internal: tell Prometheus to
+    verify that name.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status node_exporter`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) Inhibition only applies
+    between alerts of the same instance. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9100/metrics`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
 
-    3. In the terminal, run `systemctl status node_exporter`
-
-    Write down each dependency you can see.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
+  alerts of the same instance; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scrape_timeout
+- inhibit_rules equal
+- server_name
 environment:
   nodes:
   - role: primary
@@ -82,23 +106,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9100/metrics
-  - curl -s http://localhost:9090/api/v1/targets
-  - systemctl status node_exporter
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether targets expose metrics:
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  1. In the terminal, run `curl -s http://localhost:9100/metrics`
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  3. In the terminal, run `systemctl status node_exporter`
+  2. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
 
-  Write down each dependency you can see.'
+  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: slow SNMP exporter timing out, one critical silencing all warnings and etcd certificate name'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
+    alerts of the same instance; etcd-1 is scraped with its certificate name verified.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
+
+    2. While any critical alert fires, every warning in the company goes quiet.
+
+    3. The etcd target reports that its certificate is valid for a different name.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

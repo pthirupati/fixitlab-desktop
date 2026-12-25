@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timedelta
 
 from django.conf import settings
@@ -135,6 +136,8 @@ class CandidateProfileView(APIView):
     def put(self, request):
         import json
 
+        if not isinstance(request.data, Mapping):
+            return Response({"error": "Send the profile as an object."}, status=status.HTTP_400_BAD_REQUEST)
         profile, _ = CandidateProfile.objects.get_or_create(user=request.user)
         data = request.data.copy()
         if data.get("primary_technology") in ("", "null", "undefined"):
@@ -267,6 +270,8 @@ class CandidateResumeScoreView(APIView):
         return Response(_profile_resume_score(profile))
 
     def post(self, request):
+        if not isinstance(request.data, Mapping):
+            return Response({"error": "Send the fields as an object."}, status=status.HTTP_400_BAD_REQUEST)
         profile, _ = CandidateProfile.objects.get_or_create(user=request.user)
         inline_text = request.data.get("resume_text")
         if inline_text:
@@ -284,7 +289,7 @@ class CandidateResumeScoreView(APIView):
         else:
             parsed = profile.resume_parsed or {}
             resume_text = profile.resume_text or ""
-        tech_name = (request.data.get("target_technology") or "").strip()
+        tech_name = str(request.data.get("target_technology") or "").strip()
         # Allow passing a primary_technology id (as the setup form holds) and
         # resolve it to the technology name for keyword matching.
         tech_id = request.data.get("primary_technology")
@@ -296,13 +301,17 @@ class CandidateResumeScoreView(APIView):
                 tech_name = getattr(tech, "name", "") or ""
             except (TypeError, ValueError):
                 tech_name = ""
+        try:
+            years = int(request.data.get("years_experience") or profile.years_experience or 0)
+        except (TypeError, ValueError):
+            return Response({"error": "years_experience must be a whole number."}, status=status.HTTP_400_BAD_REQUEST)
         result = score_resume(
             parsed,
             resume_text=resume_text,
             target_technology=tech_name,
             target_role=(request.data.get("target_role") or profile.target_role or ""),
             experience_level=(request.data.get("experience_level") or profile.experience_level or "mid"),
-            years_experience=int(request.data.get("years_experience") or profile.years_experience or 0),
+            years_experience=years,
         )
         return Response(result)
 

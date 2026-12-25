@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-getent passwd appuser
+# academy-linux-011-learn-users-groups-2: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

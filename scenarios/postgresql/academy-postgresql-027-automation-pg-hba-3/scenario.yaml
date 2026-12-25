@@ -1,107 +1,512 @@
-title: Pg_Hba Authentication — Automation Lab (set 3)
+title: 'After a security change the app is rejected: pg_hba.conf lines are read top to bottom / The ticket app is
+  rejected by pg_hba.conf although its rule exists'
 slug: academy-postgresql-027-automation-pg-hba-3
 technology: postgresql
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Pg Hba Authentication: which clients may connect and how
-  they authenticate. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (After a security change the app is rejected: pg_hba.conf lines are read top to bottom): After a security change the app is rejected: pg_hba.conf lines are read top to bottom. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The orders application on 10.0.5.7 gets FATAL: pg_hba.conf rejects connection for host "10.0.5.7", user "app", database "appdb". Security added a reject for the whole 10.0.0.0/8 range last week and put the application's own line after it.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket app is rejected by pg_hba.conf although its rule exists): ticket_app connects from 10.72.0.0/16 to database tickets and gets 'pg_hba.conf rejects connection'. One host, 10.72.9.45, was compromised.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on which clients may connect and how
-  they authenticate.
+  OBJECTIVE: A: Reorder pg_hba.conf so the specific application rule is matched before the broad reject, reload, and prove nobody else got in.
+  Task: Try the connection from the console: `\c appdb app 10.0.5.7`. pg_hba.conf is open in the editor; the server only re-reads it when you run SELECT pg_reload_conf();
 
+  After your script:
+    - app can connect to appdb from 10.0.5.7;
+    - everything else is still rejected: app from 10.0.9.9, readonly from 10.0.5.7 (the rule is for the app role only), and nobody gets `trust`;
+    - the file is valid (SELECT * FROM pg_hba_file_rules shows no error) and was reloaded.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which clients may connect and how they authenticate
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at which clients may connect and how they authenticate.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. pg_hba.conf is a configuration file the modelled server reads when it restarts or reloads. B: Edit ticket_pg_hba.conf. ticket_app must authenticate with scram-sha-256 to tickets from 10.72.0.0/16, except from 10.72.9.45 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server is a model: the tests evaluate your pg_hba.conf with first-match rules.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know that pg_hba.conf is matched top to bottom and the first match decides'
+- Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The orders application on 10.0.5.7 gets FATAL: pg_hba.conf rejects connection for host "10.0.5.7",
+  user "app", database "appdb". Security added a reject for the whole 10.0.0.0/8 range last week and put the application''s
+  own line after it. solution.sql contains the starting point; the tests fail until you finish it. B: ticket_app
+  connects from 10.72.0.0/16 to database tickets and gets ''pg_hba.conf rejects connection''. One host, 10.72.9.45,
+  was compromised.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Pg Hba Authentication: which clients may
-    connect and how they authenticate.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    \c appdb app 10.0.5.7: pg_hba.conf rejects connection. SELECT line_number, type, database, user_name, address,
+    auth_method FROM pg_hba_file_rules; lists the rules in file order. Ticket B: Read ticket_pg_hba.conf from the
+    top: which line matches the app first?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW hba_file;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reorder pg_hba.conf so the specific application rule
+    is matched before the broad reject, reload, and prove nobody else got in. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: know that
+    pg_hba.conf is matched top to bottom and the first match decides). Ticket B: Order the pg_hba rules so the app
+    gets in, the bad host does not, and nothing else does (Order the pg_hba rules so the app gets in, the bad host
+    does not, and nothing else does; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Move the specific line above the broad one: host appdb app 10.0.5.0/24 scram-sha-256
+    must come before host all all 10.0.0.0/8 reject. Keep the reject: it still protects every other host and user.
+    Ticket B: Read ticket_pg_hba.conf from the top: which line matches the app first?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Put the narrowest exception first, then the allow rule, then the
+    catch-all reject. Ticket A: Move the specific line above the broad one: host appdb app 10.0.5.0/24 scram-sha-256
+    must come before host all all 10.0.0.0/8 reject. Keep the reject: it still protects every other host and user.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify all three: \c appdb app 10.0.5.7 works, \c appdb app 10.0.9.9 is rejected, \c appdb readonly 10.0.5.7 is rejected. Do not use trust. Write the statements in solution.sql and use Run to check each one. Ticket B: First line: host all all 10.72.9.45/32 reject, then host tickets ticket_app 10.72.0.0/16 scram-sha-256.
 
-    1. In the terminal, run `psql -c "SHOW hba_file;"`
+    Reference solution (pg_hba.conf):
+    # TYPE  DATABASE  USER  ADDRESS        METHOD
+    local   all       all                  peer
+    host    all       all   127.0.0.1/32   scram-sha-256
+    # the orders application first
+    host    appdb     app   10.0.5.0/24    scram-sha-256
+    # security: block the rest of the office network
+    host    all       all   10.0.0.0/8     reject
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
 
-    3. In the terminal, run `ss -tlnp`
+    Reference solution (ticket_pg_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host all all 10.72.9.45/32 reject
+    host tickets ticket_app 10.72.0.0/16 scram-sha-256
+    host all all 0.0.0.0/0 reject
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-  and how they authenticate.'
-estimated_minutes: 20
+
+    Reference solution (solution.sql):
+    -- ===== Ticket A: After a security change the app is rejected: pg_hba.conf lines are read top to bottom =====
+    SELECT pg_reload_conf();
+    SELECT * FROM pg_hba_file_rules;
+
+
+    -- ===== Ticket B: The ticket app is rejected by pg_hba.conf although its rule exists =====
+    -- The ticket app is rejected by pg_hba.conf although its rule exists
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Reorder pg_hba.conf so the specific application rule is matched before the broad
+  reject, reload, and prove nobody else got in. B: Order the pg_hba rules so the app gets in, the bad host does
+  not, and nothing else does'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- pg-hba
+- pg_hba
+- authentication
+- reload
+- security
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Know that pg_hba.conf is matched top to bottom and the first match decides
+- Order specific rules before broad ones without removing the protection
+- Reload the configuration and verify with real connection attempts
+- apply pg_hba.conf first-match ordering
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server is a model: the tests evaluate your pg_hba.conf with first-match rules.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'After a security change the app is rejected: pg_hba.conf lines are read top to bottom'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The ticket app is rejected by pg_hba.conf although its rule exists
+  description: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
 solution:
-  summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-    and how they authenticate.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW hba_file;"
-  - psql -c "SELECT * FROM pg_hba_file_rules;"
-  - ss -tlnp
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at which clients may connect and how they authenticate:
+  summary: 'A: Edit pg_hba.conf, solution.sql so that every visible and hidden check passes. B: Order the pg_hba
+    rules so the app gets in, the bad host does not, and nothing else does'
+  files_changed:
+  - pg_hba.conf
+  - solution.sql
+  - ticket_pg_hba.conf
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (After a security change the app is rejected: pg_hba.conf lines are read top to bottom): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW hba_file;"`
+  -- pg_hba.conf
+  # TYPE  DATABASE  USER  ADDRESS        METHOD
+  local   all       all                  peer
+  host    all       all   127.0.0.1/32   scram-sha-256
+  # the orders application first
+  host    appdb     app   10.0.5.0/24    scram-sha-256
+  # security: block the rest of the office network
+  host    all       all   10.0.0.0/8     reject
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
 
-  3. In the terminal, run `ss -tlnp`
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_hba_file_rules;
 
-  Write down the commands you would put in a script.'
+  Reference solution (pg_hba.conf):
+  # TYPE  DATABASE  USER  ADDRESS        METHOD
+  local   all       all                  peer
+  host    all       all   127.0.0.1/32   scram-sha-256
+  # the orders application first
+  host    appdb     app   10.0.5.0/24    scram-sha-256
+  # security: block the rest of the office network
+  host    all       all   10.0.0.0/8     reject
+
+  Reference solution (solution.sql):
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_hba_file_rules;
+
+  Ticket B (The ticket app is rejected by pg_hba.conf although its rule exists): Only the first matching line is used, so exceptions must precede the general rule.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5120: orders app cannot connect after the security change');
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('readonly', 1);
+    readonly: true
+  - path: ticket_b_schema_hba_order_3.sql
+    content: |
+      CREATE TABLE tickets_hba_note (host TEXT);
+      INSERT INTO tickets_hba_note VALUES ('10.72.9.45');
+    readonly: true
+  - path: pg_hba.conf
+    content: |
+      # TYPE  DATABASE  USER  ADDRESS        METHOD
+      local   all       all                  peer
+      host    all       all   127.0.0.1/32   scram-sha-256
+      # security: block the whole office network from the database
+      host    all       all   10.0.0.0/8     reject
+      # the orders application
+      host    appdb     app   10.0.5.0/24    scram-sha-256
+    readonly: false
+  - path: ticket_pg_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all all 0.0.0.0/0 reject
+      host tickets ticket_app 10.72.0.0/16 scram-sha-256
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: After a security change the app is rejected: pg_hba.conf lines are read top to bottom =====
+      -- \c appdb app 10.0.5.7
+      -- SELECT * FROM pg_hba_file_rules;
+      -- Edit pg_hba.conf, then:  SELECT pg_reload_conf();
+
+
+      -- ===== Ticket B: The ticket app is rejected by pg_hba.conf although its rule exists =====
+      -- The ticket app is rejected by pg_hba.conf although its rule exists
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: app connects from 10.0.5.7'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('app', 'appdb', '10.0.5.7')
+      assert ok, msg
+  - name: 'B: the app can connect'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hba_note (host TEXT);\nINSERT INTO tickets_hba_note VALUES ('10.72.9.45');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['ticket_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('ticket_app', 'tickets', '10.72.3.7') == 'scram-sha-256', decide('ticket_app', 'tickets', '10.72.3.7')
+  hidden_tests:
+  - name: 'A: app from outside its subnet is still rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('app', 'appdb', '10.0.9.9')
+      assert not ok and 'rejects' in msg, msg
+  - name: 'A: another role from the app subnet is still rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('readonly', 'appdb', '10.0.5.7')
+      assert not ok, msg
+  - name: 'A: the file has no errors'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._refresh_hba_view()
+      assert rows('SELECT COUNT(*) FROM pg_hba_file_rules WHERE error IS NOT NULL')[0][0] == 0
+  - name: 'A: no trust rule was added'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'trust' not in FILES['pg_hba.conf'].replace('# ', '')
+  - name: 'A: the reject for the office network is still in the file'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any(r[5] == 'reject' for r in engine.parse_hba(FILES['pg_hba.conf']))
+  - name: 'A: local and loopback access still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('app', 'appdb', '127.0.0.1')
+      assert ok, msg
+  - name: 'B: the compromised host is shut out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hba_note (host TEXT);\nINSERT INTO tickets_hba_note VALUES ('10.72.9.45');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['ticket_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('ticket_app', 'tickets', '10.72.9.45') == 'reject'
+  - name: 'B: its neighbours still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hba_note (host TEXT);\nINSERT INTO tickets_hba_note VALUES ('10.72.9.45');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['ticket_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('ticket_app', 'tickets', '10.72.9.44') == 'scram-sha-256'
+  - name: 'B: everyone else is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hba_note (host TEXT);\nINSERT INTO tickets_hba_note VALUES ('10.72.9.45');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['ticket_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      for u, d, a in (('postgres', 'tickets', '10.72.1.1'), ('ticket_app', 'payroll', '10.72.1.1'), ('ticket_app', 'tickets', '192.0.2.9')):
+          assert decide(u, d, a) == 'reject', (u, d, a)
+  timeout: 30
+  instructions: |-
+    Ticket A: Try the connection from the console: `\c appdb app 10.0.5.7`. pg_hba.conf is open in the editor; the server only re-reads it when you run SELECT pg_reload_conf();
+
+    After your script:
+      - app can connect to appdb from 10.0.5.7;
+      - everything else is still rejected: app from 10.0.9.9, readonly from 10.0.5.7 (the rule is for the app role only), and nobody gets `trust`;
+      - the file is valid (SELECT * FROM pg_hba_file_rules shows no error) and was reloaded.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. pg_hba.conf is a configuration file the modelled server reads when it restarts or reloads.
+
+    Ticket B: Edit ticket_pg_hba.conf. ticket_app must authenticate with scram-sha-256 to tickets from 10.72.0.0/16, except from 10.72.9.45 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.

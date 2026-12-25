@@ -1,80 +1,188 @@
-title: 'NetApp ONTAP Storage: Snapmirror — Automation Practice (set 14)'
+title: Replicate vol_db_data to the DR Site / The mirror of vol_smi_src_c was never initialized
 slug: academy-netapp-137-automation-snapmirror-14
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Automation
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2700
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Snapmirror: relationship state and lag. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer,
+  storage-VM peer, relationship and baseline. B: The relationship to vol_smi_dst_c has completed its baseline.'
+estimated_minutes: 45
+xp_reward: 150
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- cluster-peer
+- dr
+- fix
+- high-availability-dr
+- netapp
+- snapmirror
+what_you_will_learn:
+- Intercluster LIFs and cluster peering
+- Storage-VM peering across clusters
+- Why peering fails in a fixed order
+- An uninitialized relationship holds no data
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Replicate vol_db_data to the DR Site): Ticket STG-2225: the DR project needs vol_db_data replicated to the DR cluster fixitlab-dr (storage VM svm-remote, volume vol_remote_dp). The DR cluster's intercluster address is 10.9.0.10 and the agreed peering passphrase is Lab-Peer-Secret-9 (a training lab credential). There is no off-site copy of the production database. There is no off-site copy: the DR cluster fixitlab-dr is up, but nothing is replicated to it.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (The mirror of vol_smi_src_c was never initialized): A relationship to vol_smi_dst_c exists but shows 'uninitialized' for a week: there is no copy of vol_smi_src_c at all.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. A second training cluster, fixitlab-dr, represents the DR site (storage VM svm-remote, DP volume vol_remote_dp, client app-dr). The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on relationship state and lag.
+  OBJECTIVE: A: vol_db_data replicates to svm-remote:vol_remote_dp with the baseline complete. B: The relationship to vol_smi_dst_c has completed its baseline.
 
+  RULES: A: Build it end to end; do not create the relationship before the peering exists. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify relationship state and lag
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at relationship state and lag.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. The remote cluster is a small fixed model (one SVM, one DP volume, one client). Peering needs an intercluster LIF per up node, the remote address and the passphrase; encryption negotiation, MTU, firewall and reverse-path checks are not modelled. The passphrase is a training lab credential. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: There is no off-site copy: the DR cluster fixitlab-dr is up, but nothing is replicated to it.
+  B: A relationship to vol_smi_dst_c exists but shows ''uninitialized'' for a week: there is no copy of vol_smi_src_c
+  at all.'
+objectives:
+- Every node has an intercluster LIF
+- fixitlab-dr is an available cluster peer
+- svm-prod and svm-remote are peered across the clusters
+- A relationship from svm-prod:vol_db_data to svm-remote:vol_remote_dp exists
+- The baseline transfer is complete
+- The relationship to vol_smi_dst_c is snapmirrored
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Snapmirror: relationship state and lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Protection. What does it say about cluster peers and intercluster LIFs? Peering needs an intercluster LIF on
+    every node, the remote address, and the exact passphrase. Ticket B: Check the relationship state for vol_smi_dst_c.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Protection > Relationships and read state and lag.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Stand up cross-cluster replication end to end: intercluster
+    LIFs, cluster peer, storage-VM peer, relationship and baseline. (Every node has an intercluster LIF; fixitlab-dr
+    is an available cluster peer; svm-prod and svm-remote are peered across the clusters; A relationship from svm-prod:vol_db_data
+    to svm-remote:vol_remote_dp exists; The baseline transfer is complete). Ticket B: The relationship to vol_smi_dst_c
+    has completed its baseline. (The relationship to vol_smi_dst_c is snapmirrored).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Protection > Relationships and read the destinations.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Create the LIFs first (Protection > Add intercluster LIF), then the cluster peer,
+    then the storage-VM peer with the peer cluster set. CLI: network interface create -lif ic1 -role intercluster
+    -home-node node-01 -home-port e0c -address 10.0.10.61 (and node-02 / 10.0.10.62); cluster peer create -peer-addrs
+    10.9.0.10 -passphrase Lab-Peer-Secret-9; vserver peer create -vserver svm-prod -peer-vserver svm-remote -applications
+    snapmirror -peer-cluster fixitlab-dr. Ticket B: Check the relationship state for vol_smi_dst_c.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Initialize the existing relationship. Ticket A: Create the LIFs
+    first (Protection > Add intercluster LIF), then the cluster peer, then the storage-VM peer with the peer cluster
+    set. CLI: network interface create -lif ic1 -role intercluster -home-node node-01 -home-port e0c -address 10.0.10.61
+    (and node-02 / 10.0.10.62); cluster peer create -peer-addrs 10.9.0.10 -passphrase Lab-Peer-Secret-9; vserver
+    peer create -vserver svm-prod -peer-vserver svm-remote -applications snapmirror -peer-cluster fixitlab-dr.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Protection > Relationships and read state and lag
-
-    2. In the NetApp ONTAP console, open Protection > Relationships and read the destinations
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    Write down the commands you would put in a script.'
+  content: 'Near-solution. Ticket A: Intercluster LIFs on both nodes, cluster peer, cross-cluster SVM peer, relationship,
+    initialize. Then snapmirror create -source-path svm-prod:vol_db_data -destination-path svm-remote:vol_remote_dp
+    and snapmirror initialize. Ticket B: Protection -> SnapMirror -> vol_smi_dst_c -> Initialize. CLI: snapmirror
+    initialize -destination-path svm-dr:vol_smi_dst_c.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: Every node has an intercluster LIF
+  description: Create an intercluster LIF on every node
+  background: 'Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer, storage-VM peer,
+    relationship and baseline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Peer the clusters and storage VMs, create the relationship and run the baseline transfer.
+- id: task_2
+  title: fixitlab-dr is an available cluster peer
+  description: Peer the clusters with fixitlab-dr
+  background: 'Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer, storage-VM peer,
+    relationship and baseline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Peer the clusters and storage VMs, create the relationship and run the baseline transfer.
+- id: task_3
+  title: svm-prod and svm-remote are peered across the clusters
+  description: Peer svm-prod and svm-remote for SnapMirror across the clusters
+  background: 'Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer, storage-VM peer,
+    relationship and baseline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Peer the clusters and storage VMs, create the relationship and run the baseline transfer.
+- id: task_4
+  title: A relationship from svm-prod:vol_db_data to svm-remote:vol_remote_dp exists
+  description: Create the relationship svm-prod:vol_db_data -> svm-remote:vol_remote_dp
+  background: 'Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer, storage-VM peer,
+    relationship and baseline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Peer the clusters and storage VMs, create the relationship and run the baseline transfer.
+- id: task_5
+  title: The baseline transfer is complete
+  description: Complete the baseline transfer
+  background: 'Stand up cross-cluster replication end to end: intercluster LIFs, cluster peer, storage-VM peer,
+    relationship and baseline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Peer the clusters and storage VMs, create the relationship and run the baseline transfer.
+- id: task_6
+  title: The relationship to vol_smi_dst_c is snapmirrored
+  description: Initialize to close this ticket
+  background: An uninitialized relationship holds no data
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Initialize to close this ticket
 solution:
-  summary: 'Practice walkthrough for Snapmirror (not scored): look at relationship state and lag.'
+  summary: 'A: Intercluster LIFs on both nodes, cluster peer, cross-cluster SVM peer, relationship, initialize.
+    B: Protection -> SnapMirror -> vol_smi_dst_c -> Initialize. CLI: snapmirror initialize -destination-path svm-dr:vol_smi_dst_c.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Protection > Relationships and read state and lag
-  - open Protection > Relationships and read the destinations
-  - open Storage > Volumes and read state, size and used space
+  commands_run:
+  - Intercluster LIFs on both nodes, cluster peer, cross-cluster SVM peer, relationship, initialize.
+  - 'Protection -> SnapMirror -> vol_smi_dst_c -> Initialize. CLI: snapmirror initialize -destination-path svm-dr:vol_smi_dst_c.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at relationship state and lag:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- The remote cluster is a small fixed model (one SVM, one DP volume, one client). Peering needs an intercluster
+  LIF per up node, the remote address and the passphrase; encryption negotiation, MTU, firewall and reverse-path
+  checks are not modelled. The passphrase is a simulated lab credential.
+solution_explanation: |-
+  Ticket A (Replicate vol_db_data to the DR Site): Reference solution: Intercluster LIFs on both nodes, cluster peer, cross-cluster SVM peer, relationship, initialize.
 
-  1. In the NetApp ONTAP console, open Protection > Relationships and read state and lag
+  Commands:
+  1. Intercluster LIFs on both nodes, cluster peer, cross-cluster SVM peer, relationship, initialize.
 
-  2. In the NetApp ONTAP console, open Protection > Relationships and read the destinations
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Snapmirror (not scored): look at relationship state and lag.'
+  Ticket B (The mirror of vol_smi_src_c was never initialized): Initialize the existing relationship. Protection -> SnapMirror -> vol_smi_dst_c -> Initialize. CLI: snapmirror initialize -destination-path svm-dr:vol_smi_dst_c.
+graded_family: practice_composite

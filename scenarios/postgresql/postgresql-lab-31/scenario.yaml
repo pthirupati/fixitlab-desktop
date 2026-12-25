@@ -1,133 +1,527 @@
-is_active: false
-title: Refactor postgresql logging (lab 31)
+title: 'Money left one account and never arrived in the other / pg_wal is 53 GB: the archiver has been failing for
+  six days on a path typo'
 slug: postgresql-lab-31
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL logging: where statements and errors are logged. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Work through the area end to end. Focus on where statements and errors are logged.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify where statements and errors are logged
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at where statements and errors are logged.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Money left one account and never arrived in the other): Money left one account and never arrived in the other. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The transfer service runs four statements. A crash between them left 40.00 debited from Ana with no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+
+  TICKET B (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): pg_wal is 53 GB: the archiver has been failing for six days on a path typo. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances, or nothing at all.
+  Task: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+      INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+  Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+    - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+    - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+  Any statement that fails must leave accounts and ledger exactly as they were.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.
+  Task: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+  After your script:
+    - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+    - archive_mode is still on and wal_level is still replica;
+    - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside a transaction. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: make a multi-step business operation one atomic statement'
+- 'Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log'
+initial_state: 'A: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with
+  no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+  solution.sql contains the starting point; the tests fail until you finish it. B: The data disk is 91% full because
+  pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal;
+  the log says cp cannot create regular file in /mnt/archve. solution.sql contains the starting point; the tests
+  fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: where statements and errors are
-    logged.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    service debits accounts.balance_cents, credits it and writes two ledger rows as four separate statements, so
+    a crash or a failed check can fall between any two. What would the database guarantee if the whole transfer
+    were one statement? Ticket B: SELECT * FROM pg_stat_archiver; failed_count is 4812 and last_archived_time is
+    6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log shows the failing command and the cp error.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW log_min_duration_statement;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make a funds transfer a single all-or-nothing statement
+    that writes both ledger legs and both balances, or nothing at all. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: make a multi-step
+    business operation one atomic statement). Ticket B: Read pg_stat_archiver and the server log, fix archive_command
+    in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW log_directory;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: There is no transfers table to fill: make transfers a view with columns from_id,
+    to_id, amount_cents (it can be empty) and put an INSTEAD OF INSERT trigger on it. Ticket B: SELECT * FROM pg_stat_archiver;
+    failed_count is 4812 and last_archived_time is 6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    shows the failing command and the cp error.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u postgresql -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f
+    && cp %p /mnt/archive/%f'' (both occurrences of the directory must agree). Ticket A: There is no transfers table
+    to fill: make transfers a view with columns from_id, to_id, amount_cents (it can be empty) and put an INSTEAD
+    OF INSERT trigger on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0; then CREATE TRIGGER ... INSTEAD OF INSERT ON transfers BEGIN <three RAISE guards>; INSERT INTO ledger(transfer_id, account_id, delta_cents) VALUES (next_id, NEW.from_id, -NEW.amount_cents); INSERT ... (same id, NEW.to_id, NEW.amount_cents); UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id; UPDATE ... + NEW.amount_cents WHERE id = NEW.to_id; END; Ticket B: Verify with SELECT * FROM pg_stat_archiver; (last_archived_time recent, archived_count growing) and check the log again. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+    Reference solution (postgresql.conf):
+    # PostgreSQL configuration (FixitLab lab copy)
+    archive_mode = on
+    archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+    wal_level = replica
+    max_wal_senders = 10
 
-    2. In the terminal, run `psql -c "SHOW log_directory;"`
 
-    3. In the terminal, run `journalctl -u postgresql -n 20`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Money left one account and never arrived in the other =====
+    CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-    Write down a short summary of what you found.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: refactor logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-estimated_minutes: 20
+    CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+    BEGIN
+      SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+      SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+      SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+      UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+      UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+    END;
+
+
+    -- ===== Ticket B: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+    SELECT pg_reload_conf();
+    SELECT * FROM pg_stat_archiver;
+summary: '2 tickets at once: A: Make a funds transfer a single all-or-nothing statement that writes both ledger
+  legs and both balances, or nothing at all. B: Read pg_stat_archiver and the server log, fix archive_command in
+  postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Make a multi-step business operation one atomic statement
+- Use INSTEAD OF triggers on a view as an API
+- Prove conservation of money with ledger invariants
+- Diagnose WAL archiving failures from pg_stat_archiver and the server log
+- Fix archive_command in the configuration and apply it with a reload
+- Avoid 'fixes' that silence the error and lose the WAL (/bin/true, archive_mode off)
+limitations:
+- SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside
+  a transaction.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Refactor postgresql logging (lab 31)
-  description: Restore healthy behavior for Refactor postgresql logging (lab 31) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Money left one account and never arrived in the other
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW log_min_duration_statement;"
-  - psql -c "SHOW log_directory;"
-  - journalctl -u postgresql -n 20
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at where statements and errors are logged:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit postgresql.conf, solution.sql
+    so that every visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  - postgresql.conf
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Money left one account and never arrived in the other): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  2. In the terminal, run `psql -c "SHOW log_directory;"`
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
 
-  3. In the terminal, run `journalctl -u postgresql -n 20`
+  Reference solution (solution.sql):
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  Write down a short summary of what you found.'
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
+
+  Ticket B (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): One correct solution (others pass too: the grader tests behaviour):
+
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
+
+  Reference solution (postgresql.conf):
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+  Reference solution (solution.sql):
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0));
+      CREATE TABLE ledger (id INTEGER PRIMARY KEY, transfer_id INTEGER NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), delta_cents INTEGER NOT NULL);
+      INSERT INTO accounts VALUES (1, 'ana', 10000), (2, 'ben', 500), (3, 'cat', 0);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = 'on' WHERE name = 'archive_mode';
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f' WHERE name = 'archive_command';
+      UPDATE pg_catalog.pg_stat_archiver SET archived_count = 8120, last_archived_wal = '000000010000000000000041', last_archived_time = now() - interval '6 days',
+             failed_count = 4812, last_failed_wal = '000000010000000000000042', last_failed_time = now() - interval '20 seconds';
+      UPDATE __lab.server_state SET v = '53000000000' WHERE k = 'wal_bytes';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5230: pg_wal is 53 GB and growing, disk 91 percent');
+      LAB LOG 'LOG:  archive command failed with exit code 1';
+      LAB LOG 'DETAIL:  The failed archive command was: test ! -f /mnt/archive/000000010000000000000042 && cp pg_wal/000000010000000000000042 /mnt/archve/000000010000000000000042';
+      LAB LOG 'cp: cannot create regular file ''/mnt/archve/000000010000000000000042'': No such file or directory';
+      LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" failed too many times, will try again later';
+      CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
+      WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
+      BEGIN
+        UPDATE pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+        UPDATE server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      archive_mode = on
+      archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f'
+      wal_level = replica
+      max_wal_senders = 10
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Money left one account and never arrived in the other =====
+      -- accounts and ledger exist (see schema.sql). Create the transfers view and its INSTEAD OF trigger.
+
+
+      -- ===== Ticket B: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+      -- SELECT * FROM pg_stat_archiver;
+      -- \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    readonly: false
+  visible_tests:
+  - name: 'A: a transfer writes both legs and both balances'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500)')
+      assert rows('SELECT id, balance_cents FROM accounts ORDER BY id') == [(1, 7500), (2, 3000), (3, 0)]
+      r = rows('SELECT transfer_id, account_id, delta_cents FROM ledger ORDER BY id')
+      assert len(r) == 2 and r[0][0] == r[1][0] and sorted(x[2] for x in r) == [-2500, 2500], r
+  - name: 'A: an overdraft is rejected and leaves nothing behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 1, 501)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (500,), (0,)]
+  - name: 'B: the archiver is archiving again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT __age(last_archived_time) < 600 FROM pg_stat_archiver")[0][0] == 1, rows('SELECT * FROM pg_stat_archiver')
+  - name: 'B: the command targets /mnt/archive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert '/mnt/archive/%f' in v and 'archve' not in v, v
+  hidden_tests:
+  - name: 'A: each transfer gets its own id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 100)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 50)')
+      assert scalar('SELECT COUNT(DISTINCT transfer_id) FROM ledger') == 2 and scalar('SELECT COUNT(*) FROM ledger') == 4
+  - name: 'A: zero and negative amounts are rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 0)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, -5)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: a transfer to the same account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: an unknown account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 99, 10)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (98, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0 and scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+  - name: 'A: spending the exact balance is allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 500)')
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (0,), (500,)]
+  - name: 'A: money is conserved and the ledger nets to zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for a, b, c in ((1, 2, 3000), (2, 3, 1000), (3, 1, 200), (1, 3, 99)):
+          db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (?, ?, ?)', (a, b, c))
+      assert scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+      assert scalar('SELECT SUM(delta_cents) FROM ledger') == 0
+      assert rows('SELECT transfer_id FROM ledger GROUP BY transfer_id HAVING COUNT(*) <> 2 OR SUM(delta_cents) <> 0') == []
+  - name: 'A: balances equal the opening balance plus the ledger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 3, 1234)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 66)')
+      opening = {1: 10000, 2: 500, 3: 0}
+      for acc, bal in rows('SELECT id, balance_cents FROM accounts'):
+          assert bal == opening[acc] + scalar('SELECT COALESCE(SUM(delta_cents), 0) FROM ledger WHERE account_id = ?', (acc,)), acc
+  - name: 'B: the WAL backlog drained'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 10 * 1024 ** 3
+  - name: 'B: archiving was not switched off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'archive_mode'")[0][0] == 'on'
+  - name: 'B: wal_level was not lowered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'wal_level'")[0][0] == 'replica'
+  - name: 'B: the command really copies the file'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert 'cp %p /mnt/archive/%f' in v and v != '/bin/true', v
+  - name: 'B: the file and the running setting agree'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'archve' not in FILES['postgresql.conf'] and '/mnt/archive/%f' in FILES['postgresql.conf']
+  timeout: 30
+  dialect: postgresql
+  instructions: |
+    Ticket A: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+        INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+    Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+      - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+      - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+    Any statement that fails must leave accounts and ledger exactly as they were.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+    After your script:
+      - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+      - archive_mode is still on and wal_level is still replica;
+      - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.

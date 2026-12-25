@@ -1,4 +1,4 @@
-title: Compose File Version Unsupported
+title: 'Docker: netagent runs privileged, chatty fills the disk with logs and notes loses data on redeploy'
 slug: docker-compose-version-deprecated
 technology: docker
 category: Build
@@ -10,53 +10,83 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Compose File Version Unsupported. A compose file with an unsupported schema element.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: compose config errors; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+
+  2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose file with an unsupported schema element.
-objectives: &id001
-- 'Confirm the issue: compose config errors'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `notes`
+  stores /var/lib/notes on the named volume notes-data.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network
+  interfaces.
+
+  2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.'
+objectives:
+- Replace privileged mode with a single capability
+- Configure container log rotation
+- Keep state in a named volume
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose file with an unsupported schema element. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.Privileged}}
+    {{.HostConfig.CapAdd}}' netagent (2) docker inspect -f '{{.HostConfig.LogConfig}}' chatty (3) docker inspect
+    -f '{{.Mounts}}' notes
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) `netagent` was given every capability instead of NET_ADMIN alone. (2)
+    `chatty` uses json-file logging with no rotation options. (3) The data directory is inside the container''s
+    writable layer.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: compose config errors.'
+  content: 'How to approach each repair: (1) docker rm -f netagent; docker run -d --name netagent --cap-add NET_ADMIN
+    -p 9340:9340 acme/netagent:1.0 (2) Log options are fixed at creation: docker rm -f chatty, then run it with
+    --log-opt max-size=10m --log-opt max-file=3. (3) docker rm -f notes; docker run -d --name notes -p 9410:9410
+    -v notes-data:/var/lib/notes acme/notes:1.0'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `netagent` runs without --privileged, with only the NET_ADMIN
+    capability added. (2) `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+    policy. (3) `notes` stores /var/lib/notes on the named volume notes-data.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker rm -f netagent
 
-    2. In the terminal, run `docker compose ps`
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    3. In the terminal, run `docker ps -a`
+    docker rm -f chatty
 
-    Put this in /opt/app/docker-compose.yml:
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    delete the obsolete top-level `version:` line'
-summary: 'Compose File Version Unsupported (practice, not scored): Confirm the issue: compose config errors;
-  Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+    docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
+summary: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `notes`
+  stores /var/lib/notes on the named volume notes-data.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Linux capabilities in containers
+- Log driver options cannot be changed in place
+- Writable layer versus volumes
 environment:
   nodes:
   - role: primary
@@ -83,31 +116,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compose File Version Unsupported (practice, not scored): Confirm the issue: compose config
-    errors; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/app/docker-compose.yml
+  summary: 'docker rm -f netagent
+
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+
+    docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
+  files_changed: []
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A compose file with an unsupported schema element.
+  - docker rm -f netagent
+  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause:
+  `netagent` was given every capability instead of NET_ADMIN alone.
+
+  docker rm -f netagent
+
+  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
 
-  Walkthrough:
+  2. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty`
+  uses json-file logging with no rotation options.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
+  docker rm -f chatty
 
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
 
-  Put this in /opt/app/docker-compose.yml:
+  3. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is inside the container''s
+  writable layer.
 
-  delete the obsolete top-level `version:` line'
+  docker rm -f notes
+
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: netagent runs privileged, chatty fills the disk with logs and notes loses data on redeploy'
+  description: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+    added; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `notes`
+    stores /var/lib/notes on the named volume notes-data.'
+  background: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+
+    2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+    3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

@@ -1,4 +1,4 @@
-title: Configmaps — Production Lab (set 8)
+title: 'Kubernetes: rates has an invalid setting, sender is missing its ConfigMap and tokens is missing its Secret'
 slug: academy-kubernetes-075-production-configmaps-8
 technology: kubernetes
 category: Project
@@ -11,52 +11,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Configmaps: configuration objects and who mounts them. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on configuration objects and who mounts
-  them.
+  SYMPTOM:
+
+  1. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+  2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify configuration objects and who mounts them
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at configuration objects and who mounts them.
+  OBJECTIVE: Resolve every reported problem: rates-config sets MODE=fast and the rates pods are ready on it; ConfigMap
+  sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; Secret token-keys (key
+  signing-key) exists and tokens runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Correct a ConfigMap and roll the pods
+- Supply configuration through a ConfigMap
+- Create the Secret a workload depends on
+initial_state: '1. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+  2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Configmaps: configuration objects and who
-    mounts them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl logs -n shipping deploy/rates;
+    kubectl get configmap rates-config -n shipping -o yaml (2) kubectl describe pod -n mail (3) kubectl describe
+    pod -n auth
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get configmaps -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The ConfigMap holds MODE=fast- (a typo). (2) The Deployment reads key
+    smtp_host from a ConfigMap that does not exist. (3) Secret token-keys was never created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl describe configmap kube-root-ca.crt`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Patch the ConfigMap, then restart the rollout so the pods read the
+    new value. (2) kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+    (3) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) rates-config sets MODE=fast and the rates pods are ready on
+    it. (2) ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas. (3)
+    Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get configmaps -A`
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-    2. In the terminal, run `kubectl describe configmap kube-root-ca.crt`
+    kubectl rollout restart deployment/rates -n shipping
 
-    3. In the terminal, run `kubectl get pods -A`
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Configmaps (not scored): look at configuration objects and who mounts
-  them.'
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+summary: 'Resolve every reported problem: rates-config sets MODE=fast and the rates pods are ready on it; ConfigMap
+  sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; Secret token-keys (key
+  signing-key) exists and tokens runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Environment from a ConfigMap is read at start
+- configMapKeyRef
+- secretKeyRef
 environment:
   nodes:
   - role: primary
@@ -84,24 +113,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Configmaps (not scored): look at configuration objects and who mounts
-    them.'
+  summary: 'kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+    kubectl rollout restart deployment/rates -n shipping
+
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
   files_changed: []
   commands_run:
-  - kubectl get configmaps -A
-  - kubectl describe configmap kube-root-ca.crt
-  - kubectl get pods -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at configuration objects and who mounts them:
+  - 'kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}'''
+  - kubectl rollout restart deployment/rates -n shipping
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. rates-config sets MODE=fast and the rates pods are ready on it. Cause: The ConfigMap holds
+  MODE=fast- (a typo).
 
-  1. In the terminal, run `kubectl get configmaps -A`
+  kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-  2. In the terminal, run `kubectl describe configmap kube-root-ca.crt`
+  kubectl rollout restart deployment/rates -n shipping
 
-  3. In the terminal, run `kubectl get pods -A`
 
-  Write down what is missing before you would sign off.'
+  2. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas. Cause: The
+  Deployment reads key smtp_host from a ConfigMap that does not exist.
+
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+
+  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: rates has an invalid setting, sender is missing its ConfigMap and tokens is missing its Secret'
+  description: 'Resolve every reported problem: rates-config sets MODE=fast and the rates pods are ready on it;
+    ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; Secret token-keys
+    (key signing-key) exists and tokens runs 2 ready replicas.'
+  background: '1. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+    2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

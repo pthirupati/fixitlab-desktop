@@ -6,4 +6,5 @@ class LabsConfig(AppConfig):
 
     def ready(self):
         import apps.labs.signals  # noqa
+        import apps.labs.crosstech_labs  # noqa: F401 - registers the cross-technology labs
 

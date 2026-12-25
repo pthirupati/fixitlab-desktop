@@ -1,9 +1,10 @@
-title: 'Service Mesh: Sidecar — Fundamentals Lab (set 8)'
+title: 'Service mesh: shipping pods have no sidecar, avatar routes to subsets nobody defined and beta users never
+  reach search v2'
 slug: academy-service-mesh-071-learn-sidecar-8
 technology: service-mesh
 category: Core Skills
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,67 +12,137 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Service Mesh Sidecar: which pods have a proxy injected. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on which pods have a proxy injected.
+  SYMPTOM:
+
+  1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which pods have a proxy injected
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at which pods have a proxy injected.
+  OBJECTIVE: Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; All avatar
+  requests are answered by v2; Requests with header x-beta: true reach search v2; all others reach v1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Add workloads to the mesh
+- Define the subsets a route uses
+- Order VirtualService rules correctly
+initial_state: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sidecar: which pods have a proxy injected.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get ns --show-labels;
+    kubectl get pods -n shipping (2) kubectl get destinationrule -n gallery (3) kubectl get virtualservice search
+    -n finder -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The namespace is not labelled for injection. (2) No DestinationRule defines
+    subset v2. (3) The catch-all route comes before the header match.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get ns --show-labels`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Label the namespace istio-injection=enabled, then restart the deployments.
+    (2) Add a DestinationRule for host avatar defining subsets v1 and v2 by the version label. (3) Rules are evaluated
+    top to bottom: put the header match first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -n istio-system`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Every pod in namespace shipping runs with an Istio sidecar.
+    (2) All avatar requests are answered by v2. (3) Requests with header x-beta: true reach search v2; all others
+    reach v1.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get ns --show-labels`
-
-    3. In the terminal, run `kubectl get pods -n istio-system`
-
-    Write down what normal looks like.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit gallery.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n\
+    \  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host:\
+    \ avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+    \ v2\nkubectl apply -f gallery.yaml\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n\
+    \  - match:\n    - headers:\n        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n    \
+    \    host: search\n        subset: v2\n  - route:\n    - destination:\n        host: search\n        subset:\
+    \ v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: search\n  namespace:\
+    \ finder\nspec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n  \
+    \  labels:\n      version: v2\nkubectl apply -f finder.yaml"
 solution:
-  summary: 'Practice walkthrough for Sidecar (not scored): look at which pods have a proxy injected.'
-  files_changed: []
+  summary: "kubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit gallery.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n\
+    \  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host:\
+    \ avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+    \ v2\nkubectl apply -f gallery.yaml\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n\
+    \  - match:\n    - headers:\n        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n    \
+    \    host: search\n        subset: v2\n  - route:\n    - destination:\n        host: search\n        subset:\
+    \ v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: search\n  namespace:\
+    \ finder\nspec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n  \
+    \  labels:\n      version: v2\nkubectl apply -f finder.yaml"
+  files_changed:
+  - gallery.yaml
+  - finder.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get ns --show-labels
-  - kubectl get pods -n istio-system
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at which pods have a proxy injected:
+  - kubectl label namespace shipping istio-injection=enabled
+  - kubectl rollout restart deployment/parcels -n shipping
+  - kubectl rollout restart deployment/sleep -n shipping
+  - kubectl apply -f gallery.yaml
+  - kubectl apply -f finder.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Every pod in namespace shipping runs with an Istio sidecar. Cause: The namespace is not\
+  \ labelled for injection.\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+  \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\n\n2. All avatar requests are answered by\
+  \ v2. Cause: No DestinationRule defines subset v2.\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n\
+  \  - route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  -\
+  \ name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\
+  \n3. Requests with header x-beta: true reach search v2; all others reach v1. Cause: The catch-all route comes\
+  \ before the header match.\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n\
+  \        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset:\
+  \ v2\n  - route:\n    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  -\
+  \ name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml"
+what_you_will_learn:
+- The istio-injection label
+- VirtualService and DestinationRule work as a pair
+- First matching rule wins
+summary: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; All avatar
+  requests are answered by v2; Requests with header x-beta: true reach search v2; all others reach v1.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: shipping pods have no sidecar, avatar routes to subsets nobody defined and beta users never
+    reach search v2'
+  description: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; All
+    avatar requests are answered by v2; Requests with header x-beta: true reach search v2; all others reach v1.'
+  background: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
 
-  1. In the terminal, run `kubectl get pods -A`
+    2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
 
-  2. In the terminal, run `kubectl get ns --show-labels`
-
-  3. In the terminal, run `kubectl get pods -n istio-system`
-
-  Write down what normal looks like.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Sidecar (not scored): look at which pods have a proxy injected.'
+    3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

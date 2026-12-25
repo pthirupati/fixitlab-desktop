@@ -1,0 +1,152 @@
+title: AMD GPUs Missing and the GPU Metrics Are Not Scraped
+slug: xt-amd-driver-and-monitoring
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- monitoring
+summary: 'AMD GPUs Missing and the GPU Metrics Are Not Scraped: gpu-amd-01:5000 is scraped by job amd-gpu; The existing
+  jobs still run; The amdgpu driver is loaded; amdgpu is not blacklisted any more.'
+what_you_will_learn:
+- Remove the blacklist line and load the module.
+- Append a job under scrape_configs with a static target, save and reload.
+description: 'TICKET: The AMD node lost its GPUs and nobody noticed, because it was never monitored. No GPU is visible
+  on this MI300X server: `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot.
+  The new service on gpu-amd-01:5000 has no metrics at all. Add a scrape job named amd-gpu for it and reload Prometheus.
+
+
+  TOOLS: the Prometheus / Alertmanager console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) No GPU is visible on this MI300X server: `rocm-smi` reports that the driver is not initialized.
+  It must work now and after a reboot. (2) The new service on gpu-amd-01:5000 has no metrics at all. Add a scrape
+  job named amd-gpu for it and reload Prometheus.'
+objectives:
+- gpu-amd-01:5000 is scraped by job amd-gpu
+- The existing jobs still run
+- The amdgpu driver is loaded
+- amdgpu is not blacklisted any more
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over the Prometheus / Alertmanager console and the lab terminal (the
+    server named in the ticket). Look before changing anything. (1) `rocm-smi`, `lsmod` and /etc/modprobe.d. (2)
+    Status > Targets and the scrape_configs in prometheus.yml.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) No scrape job lists gpu-amd-01:5000.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Remove the blacklist line and load the module. (2) Append a job under scrape_configs
+    with a static target, save and reload.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) add to scrape_configs: job_name amd-gpu, static_configs targets [''gpu-amd-01:5000'']; reload
+
+    Expected afterwards:
+
+    (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+    (2) query up{job="amd-gpu"} -> one series with value 1'
+consoles:
+- monitoring
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: monitoring:b2-scrape
+    command: '# task:monitoring:b2-scrape'
+    next_on: task_check
+    title: gpu-amd-01:5000 is scraped by job amd-gpu
+    instruction: Add the job and reload. Press Check this task when you are done.
+    expected_output: query up{job="amd-gpu"} -> one series with value 1
+  - step: 2
+    task: monitoring:b2-kept
+    command: '# task:monitoring:b2-kept'
+    next_on: task_check
+    title: The existing jobs still run
+    instruction: Append, do not replace. Press Check this task when you are done.
+    expected_output: query up{job="amd-gpu"} -> one series with value 1
+  - step: 3
+    task: linux:b1-loaded
+    command: '# task:linux:b1-loaded'
+    next_on: task_check
+    title: The amdgpu driver is loaded
+    instruction: modprobe amdgpu. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+  - step: 4
+    task: linux:b1-persist
+    command: '# task:linux:b1-persist'
+    next_on: task_check
+    title: amdgpu is not blacklisted any more
+    instruction: Edit /etc/modprobe.d. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+tasks:
+- id: task_1
+  title: AMD GPUs Missing and the GPU Metrics Are Not Scraped
+  description: 'AMD GPUs Missing and the GPU Metrics Are Not Scraped: gpu-amd-01:5000 is scraped by job amd-gpu;
+    The existing jobs still run; The amdgpu driver is loaded; amdgpu is not blacklisted any more.'
+  background: 'The AMD node lost its GPUs and nobody noticed, because it was never monitored. No GPU is visible
+    on this MI300X server: `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot.
+    The new service on gpu-amd-01:5000 has no metrics at all. Add a scrape job named amd-gpu for it and reload Prometheus.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) add to scrape_configs: job_name amd-gpu, static_configs targets [''gpu-amd-01:5000'']; reload'
+  files_changed: []
+  commands_run:
+  - sed -i '/^blacklist amdgpu/d' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+  - 'add to scrape_configs: job_name amd-gpu, static_configs targets [''gpu-amd-01:5000'']; reload'
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded. (2) No scrape job lists
+  gpu-amd-01:5000.
+
+
+  Fix:
+
+  (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+  (2) add to scrape_configs: job_name amd-gpu, static_configs targets [''gpu-amd-01:5000'']; reload
+
+
+  Expected output:
+
+  (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+  (2) query up{job="amd-gpu"} -> one series with value 1'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

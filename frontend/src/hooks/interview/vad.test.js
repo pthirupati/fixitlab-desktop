@@ -119,3 +119,29 @@ describe('an unfinished sentence in any of the three languages', () => {
     'I checked the logs and.', 'So first I would look at the', 'पहले मैं logs देखूँगा और', 'ముందుగా logs చూస్తాను, కానీ',
   ])('%s', (text) => expect(classifyEnding(text)).toBe('open'))
 })
+
+describe('a pause to think after a short first sentence', () => {
+  const answer = (pause) => play([[1, null], [1.5, -22], [pause, null], [4, -22], [12, null]], {
+    noise: -55, words: () => 'First I would check the logs.',
+  })
+
+  it('does not end the turn at 2.4 s', () => {
+    const r = answer(2.4)
+    expect(r.ended).toBeGreaterThan(8900)
+  })
+
+  it('still ends a short answer within 3.5 s', () => {
+    const r = play([[1, null], [1.5, -22], [12, null]], { noise: -55, words: () => 'First I would check the logs.' })
+    expect(r.ended - r.speechEnd).toBeLessThanOrEqual(3500)
+  })
+})
+
+describe('a piece cut while the candidate is still talking', () => {
+  it('is flagged, so the whole answer is recognised again', () => {
+    const d = createTurnDetector({ now: 0 })
+    for (let t = 0; t <= 2000; t += 40) d.observe(t, -60)
+    expect(d.forcedCut()).toBe(false)
+    for (let t = 2040; t <= 14000; t += 40) d.observe(t, t % 400 < 320 ? -20 : -55)
+    expect(d.forcedCut()).toBe(true)
+  })
+})

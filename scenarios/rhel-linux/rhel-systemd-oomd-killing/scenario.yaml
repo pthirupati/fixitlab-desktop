@@ -3,113 +3,157 @@ slug: rhel-systemd-oomd-killing
 technology: rhel-linux
 category: Fix
 difficulty: hard
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL systemd-oomd Killing Wrong Service. A RHEL host where systemd-oomd targets
-  the wrong workload.
+description: 'CONTEXT: rhel-96 was handed over with open items: (1) systemd-oomd kills healthy services at 20% memory
+  pressure; the limit must be 75%. (2) forge-sync.service stays down after a crash; the standard is Restart=on-failure
+  with RestartSec=5.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-96). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Critical service OOM-killed; Apply the documented fix in /etc/systemd/oomd.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: systemd-oomd kills healthy services at 20% memory pressure; the limit must be 75%. forge-sync.service
+  stays down after a crash; the standard is Restart=on-failure with RestartSec=5.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host where systemd-oomd targets the wrong workload.
-objectives: &id001
-- 'Confirm the issue: Critical service OOM-killed'
-- Apply the documented fix in /etc/systemd/oomd.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Set DefaultMemoryPressureLimit=75% and apply it. Configure automatic restart of forge-sync.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set DefaultMemoryPressureLimit=75% and apply it
+- Configure automatic restart of forge-sync
+- Verify the result on the live host before closing the ticket
+initial_state: systemd-oomd kills healthy services at 20% memory pressure; the limit must be 75%. forge-sync.service
+  stays down after a crash; the standard is Restart=on-failure with RestartSec=5.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host where systemd-oomd targets the wrong workload. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `cat /etc/systemd/oomd.conf`,
+    `systemctl status systemd-oomd`. (2) `systemctl cat forge-sync`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/systemd/oomd.conf`. In the terminal, run `journalctl
-    -n 30`.
+  content: (1) The pressure limit decides when oomd acts. (2) Restart= and RestartSec= belong in [Service]; systemd
+    only sees them after daemon-reload.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Critical service OOM-killed.'
+  content: 'Commands to work with: (1) edit /etc/systemd/oomd.conf; systemctl restart systemd-oomd (2) add both
+    lines under [Service]; systemctl daemon-reload'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/systemd/oomd.conf; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=75%|''
+    /etc/systemd/oomd.conf; systemctl restart systemd-oomd'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/systemd/oomd.conf`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Put this in /etc/systemd/oomd.conf:
-
-    DefaultMemoryPressureLimit=80%'
-summary: 'RHEL systemd-oomd Killing Wrong Service (practice, not scored): Confirm the issue: Critical
-  service OOM-killed; Apply the documented fix in /etc/systemd/oomd.conf; Verify the configuration is
-  corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=75%|'' /etc/systemd/oomd.conf;
+    systemctl restart systemd-oomd; sed -i ''s/^\[Service\]/[Service]\nRestart=on-failure\nRestartSec=5/'' /etc/systemd/system/forge-sync.service;
+    systemctl daemon-reload'
+summary: Set DefaultMemoryPressureLimit=75% and apply it. Configure automatic restart of forge-sync.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- oomd
+- systemd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set DefaultMemoryPressureLimit=75% and apply it
+- Configure automatic restart of forge-sync
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-96
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL systemd-oomd Killing Wrong Service
+  description: Set DefaultMemoryPressureLimit=75% and apply it. Configure automatic restart of forge-sync.
+  background: systemd-oomd kills healthy services at 20% memory pressure; the limit must be 75%. forge-sync.service
+    stays down after a crash; the standard is Restart=on-failure with RestartSec=5.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL systemd-oomd Killing Wrong Service (practice, not scored): Confirm the issue: Critical
-    service OOM-killed; Apply the documented fix in /etc/systemd/oomd.conf; Verify the configuration is
-    corrected.'
-  files_changed:
-  - /etc/systemd/oomd.conf
+  summary: '(1) The pressure limit decides when oomd acts. (2) Restart= and RestartSec= belong in [Service]; systemd
+    only sees them after daemon-reload. Commands: sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=75%|''
+    /etc/systemd/oomd.conf; systemctl restart systemd-oomd; sed -i ''s/^\[Service\]/[Service]\nRestart=on-failure\nRestartSec=5/''
+    /etc/systemd/system/forge-sync.service; systemctl daemon-reload'
+  files_changed: []
   commands_run:
-  - cat /etc/systemd/oomd.conf
-  - journalctl -n 30
-  - systemctl list-units --failed
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about service, tuning; it cannot tell whether
-  the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host where systemd-oomd targets the wrong workload.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/systemd/oomd.conf`
-
-  2. In the terminal, run `journalctl -n 30`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-
-  Put this in /etc/systemd/oomd.conf:
-
-  DefaultMemoryPressureLimit=80%'
+  - '(1) The pressure limit decides when oomd acts. (2) Restart= and RestartSec= belong in [Service]; systemd only
+    sees them after daemon-reload. Commands: sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=75%|''
+    /etc/systemd/oomd.conf; systemctl restart systemd-oomd; sed -i ''s/^\[Service\]/[Service]\nRestart=on-failure\nRestartSec=5/''
+    /etc/systemd/system/forge-sync.service; systemctl daemon-reload'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 75%
+    instruction: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 75%. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 75%
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: systemd-oomd has been restarted with DefaultMemoryPressureLimit=75%
+    instruction: systemd-oomd has been restarted with DefaultMemoryPressureLimit=75%. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: systemd-oomd has been restarted with DefaultMemoryPressureLimit=75%
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: systemd restarts forge-sync with Restart=on-failure
+    instruction: systemd restarts forge-sync with Restart=on-failure. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: systemd restarts forge-sync with Restart=on-failure
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: A restart waits 5 seconds (RestartSec)
+    instruction: A restart waits 5 seconds (RestartSec). Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: A restart waits 5 seconds (RestartSec)
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) The pressure limit decides when oomd acts. (2) Restart= and RestartSec= belong in [Service];
+  systemd only sees them after daemon-reload. Commands: sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=75%|''
+  /etc/systemd/oomd.conf; systemctl restart systemd-oomd; sed -i ''s/^\[Service\]/[Service]\nRestart=on-failure\nRestartSec=5/''
+  /etc/systemd/system/forge-sync.service; systemctl daemon-reload'

@@ -1,104 +1,485 @@
-title: Monitoring — Integration Lab (set 2)
+title: 'Who changed the price? Nobody knows, and the log can be edited / The shipment extensions install but do
+  nothing: they are not preloaded'
 slug: academy-database-020-integration-monitoring-2
 technology: database
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Who changed the price? Nobody knows, and the log can be edited): Who changed the price? Nobody knows, and the log can be edited. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what the old value was or who made the change. The audit table exists but nothing writes to it.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The shipment extensions install but do nothing: they are not preloaded): CREATE EXTENSION succeeded, yet pg_stat_statements says it 'must be loaded via shared_preload_libraries' and auto_explain is silent.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  OBJECTIVE: A: Record every real price change (insert, update, delete) in an audit table automatically, and make the audit table append-only.
+  Task: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
 
+    - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+    - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+    - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+    - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit shipment_preload.conf: shared_preload_libraries must load pg_stat_statements and auto_explain, pg_stat_statements.track must be all, and max_connections must stay 100.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different syntax (NEW/OLD are the same idea). The server is a model: the tests read your configuration file.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: capture insert, update and delete history with triggers'
+- Preload both libraries and track every statement without changing other settings
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what
+  the old value was or who made the change. The audit table exists but nothing writes to it. solution.sql contains
+  the starting point; the tests fail until you finish it. B: CREATE EXTENSION succeeded, yet pg_stat_statements
+  says it ''must be loaded via shared_preload_libraries'' and auto_explain is silent.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: price_history
+    exists but nothing writes to it. List the events on prices that must leave a row there, and decide what old_cents,
+    new_cents and changed_by should hold for each. Ticket B: Some extensions hook into the server and must be loaded
+    when it starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Record every real price change (insert, update, delete)
+    in an audit table automatically, and make the audit table append-only. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: capture
+    insert, update and delete history with triggers). Ticket B: Preload both libraries and track every statement
+    without changing other settings (Preload both libraries and track every statement without changing other settings;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: An UPDATE that writes the same price, or only changes updated_by, must log nothing:
+    AFTER UPDATE OF price_cents ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per
+    changed row of a bulk update. Ticket B: Some extensions hook into the server and must be loaded when it starts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: shared_preload_libraries takes a comma-separated list and needs
+    a restart. Ticket A: An UPDATE that writes the same price, or only changes updated_by, must log nothing: AFTER
+    UPDATE OF price_cents ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per changed
+    row of a bulk update.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create five triggers: prices insert -> (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by); the guarded price update -> (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by); delete -> (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by); plus the two RAISE triggers on price_history. Ticket B: shared_preload_libraries = 'pg_stat_statements,auto_explain' and pg_stat_statements.track = all in shipment_preload.conf.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (shipment_preload.conf):
+    shared_preload_libraries = 'pg_stat_statements,auto_explain'
+    max_connections = 100
+    pg_stat_statements.track = all
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+    CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+    END;
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
+    CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+    WHEN OLD.price_cents IS NOT NEW.price_cents
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+    END;
+
+    CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+    END;
+
+    CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+    CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+
+    -- ===== Ticket B: The shipment extensions install but do nothing: they are not preloaded =====
+    -- The shipment extensions install but do nothing: they are not preloaded
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Record every real price change (insert, update, delete) in an audit table automatically,
+  and make the audit table append-only. B: Preload both libraries and track every statement without changing other
+  settings'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- monitoring
+- triggers
+- audit
+- history
+- compliance
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Capture insert, update and delete history with triggers
+- 'Avoid noise: only real changes are logged'
+- Protect the audit trail from modification
+- preload extension libraries
+limitations:
+- Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different
+  syntax (NEW/OLD are the same idea).
+- 'The server is a model: the tests read your configuration file.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Who changed the price? Nobody knows, and the log can be edited
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'The shipment extensions install but do nothing: they are not preloaded'
+  description: Preload both libraries and track every statement without changing other settings
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Preload both libraries and track every statement without changing other settings
 solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Preload both libraries and track
+    every statement without changing other settings'
+  files_changed:
+  - solution.sql
+  - shipment_preload.conf
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Who changed the price? Nobody knows, and the log can be edited): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
 
-  3. In the terminal, run `df -h`
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
 
-  Write down each dependency you can see.'
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
+
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Ticket B (The shipment extensions install but do nothing: they are not preloaded): Hooks and shared memory can only be set up at server start.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE prices (sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, updated_by TEXT NOT NULL);
+      CREATE TABLE price_history (id INTEGER PRIMARY KEY, sku TEXT NOT NULL, action TEXT NOT NULL, old_cents INTEGER, new_cents INTEGER, changed_by TEXT, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO prices VALUES ('A-1', 1000, 'seed'), ('B-2', 2500, 'seed'), ('C-3', 99, 'seed');
+    readonly: true
+  - path: ticket_b_schema_ext_preload_0.sql
+    content: |
+      CREATE TABLE shipments_libs (name TEXT);
+      INSERT INTO shipments_libs (name) VALUES
+        ('pg_stat_statements'),
+        ('auto_explain');
+    readonly: true
+  - path: shipment_preload.conf
+    content: |
+      shared_preload_libraries = ''
+      max_connections = 100
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+      -- prices and price_history exist (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: The shipment extensions install but do nothing: they are not preloaded =====
+      -- The shipment extensions install but do nothing: they are not preloaded
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: a price change is recorded with old and new value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1200, updated_by = 'dana' WHERE sku = 'A-1'")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'A-1'") == [('update', 1000, 1200, 'dana')]
+  - name: 'A: the history cannot be rewritten'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1 WHERE sku = 'A-1'")
+      assert raises("UPDATE price_history SET new_cents = 1000")
+      assert raises('DELETE FROM price_history')
+  - name: 'B: both libraries are preloaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_libs (name TEXT);\nINSERT INTO shipments_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('auto_explain');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      got = [x.strip() for x in cfg('shared_preload_libraries').split(',')]
+      assert set(['pg_stat_statements', 'auto_explain']) <= set(got), got
+  hidden_tests:
+  - name: 'A: inserts are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO prices VALUES ('D-4', 700, 'erin')")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'D-4'") == [('insert', None, 700, 'erin')]
+  - name: 'A: deletes are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("DELETE FROM prices WHERE sku = 'B-2'")
+      assert rows("SELECT action, old_cents, new_cents FROM price_history WHERE sku = 'B-2'") == [('delete', 2500, None)]
+  - name: 'A: a no-op update writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1000 WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: changing only another column writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET updated_by = 'zed' WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: a bulk update writes one row per changed row'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE prices SET price_cents = price_cents + 1')
+      r = rows('SELECT sku, old_cents, new_cents FROM price_history ORDER BY sku')
+      assert r == [('A-1', 1000, 1001), ('B-2', 2500, 2501), ('C-3', 99, 100)], r
+  - name: 'A: a bulk update that changes only some rows records only those'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 99 WHERE sku IN ('A-1', 'C-3')")
+      assert rows('SELECT sku FROM price_history') == [('A-1',)]
+  - name: 'A: history keeps its timestamps'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 5 WHERE sku = 'A-1'")
+      assert scalar('SELECT changed_at FROM price_history') is not None
+  - name: 'A: the prices themselves were not changed by the setup'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT sku, price_cents FROM prices ORDER BY sku') == [('A-1', 1000), ('B-2', 2500), ('C-3', 99)]
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'B: all statements are tracked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_libs (name TEXT);\nINSERT INTO shipments_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('auto_explain');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('pg_stat_statements.track') == 'all'
+  - name: 'B: other settings are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_libs (name TEXT);\nINSERT INTO shipments_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('auto_explain');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('max_connections') == '100'
+  timeout: 30
+  dialect: postgresql
+  instructions: |-
+    Ticket A: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
+
+      - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+      - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+      - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+      - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Edit shipment_preload.conf: shared_preload_libraries must load pg_stat_statements and auto_explain, pg_stat_statements.track must be all, and max_connections must stay 100.

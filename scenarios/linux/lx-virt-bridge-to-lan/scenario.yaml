@@ -1,0 +1,171 @@
+title: Put a guest directly on the LAN with a bridge
+slug: lx-virt-bridge-to-lan
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: Monitoring server mon01 is behind NAT, so nothing on the LAN can scrape it. Attach it to
+  the LAN through a new bridge br0 on the second NIC (eth1). eth0 is the management interface; leave it alone.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: mon01 has a 192.168.122.x NAT address.
+
+
+  OBJECTIVE: Attach mon01 to the LAN through bridge br0
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Attach mon01 to the LAN through bridge br0
+- Create the bridge persistently on eth1
+- Move the guest's interface to the bridge
+initial_state: mon01 has a 192.168.122.x NAT address.
+hints:
+- order: 1
+  cost: 0
+  content: '`virsh domifaddr mon01` shows the NAT address; `ip link` shows the host''s interfaces.'
+- order: 2
+  cost: 10
+  content: 'Create the bridge with NetworkManager so it survives reboots: `nmcli con add type bridge ifname br0
+    con-name br0`.'
+- order: 3
+  cost: 25
+  content: 'Add the uplink as a port: `nmcli con add type bridge-slave ifname eth1 master br0 con-name br0-eth1`.'
+- order: 4
+  cost: 40
+  content: In the XML the interface becomes type='bridge' with <source bridge='br0'/>; define, then power-cycle.
+- order: 5
+  cost: 60
+  content: '`virsh destroy mon01 && virsh start mon01`, then `virsh domifaddr mon01 --source arp`.'
+summary: Attach mon01 to the LAN through bridge br0
+estimated_minutes: 35
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- bridge
+- networking
+- nmcli
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Linux bridges
+- Bridged versus NAT guests
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Put a guest directly on the LAN with a bridge
+  description: Attach mon01 to the LAN through bridge br0
+  background: mon01 has a 192.168.122.x NAT address.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Create br0 with eth1 as port using nmcli, switch mon01's interface to bridge br0, redefine and power-cycle
+    it.
+  files_changed: []
+  commands_run:
+  - nmcli con add type bridge ifname br0 con-name br0
+  - nmcli con add type bridge-slave ifname eth1 master br0 con-name br0-eth1
+  - virsh dumpxml mon01 > /root/mon01.xml
+  - sed -i -e "s/interface type='network'/interface type='bridge'/" -e "s/source network='default'/source bridge='br0'/"
+    /root/mon01.xml
+  - virsh define /root/mon01.xml
+  - virsh destroy mon01
+  - virsh start mon01
+  reference_docs: linux-zero-hero
+  expected_output: "# bridge link\n3: eth1: <BROADCAST,MULTICAST,UP> mtu 1500 master br0 state forwarding\n# virsh\
+    \ domifaddr mon01 --source arp\n Name    MAC address         Protocol   Address\n-------------------------------------------------------\n\
+    \ vnet0   52:54:00:ab:05:01   ipv4       10.30.0.37/24"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: br0 is up with eth1 as its port
+    instruction: br0 is up with eth1 as its port. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: br0 is up with eth1 as its port
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The bridge configuration is persistent
+    instruction: The bridge configuration is persistent. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: The bridge configuration is persistent
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: mon01 is defined on br0
+    instruction: mon01 is defined on br0. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: mon01 is defined on br0
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The running guest has a LAN address
+    instruction: The running guest has a LAN address. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: "The running guest has a LAN address\n# bridge link\n3: eth1: <BROADCAST,MULTICAST,UP> mtu\
+      \ 1500 master br0 state forwarding\n# virsh domifaddr mon01 --source arp\n Name    MAC address         Protocol\
+      \   Address\n-------------------------------------------------------\n vnet0   52:54:00:ab:05:01   ipv4  \
+      \     10.30.0.37/24"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Create br0 with eth1 as port using nmcli, switch mon01's interface to bridge br0, redefine\
+  \ and power-cycle it.\n\nCommands:\nnmcli con add type bridge ifname br0 con-name br0\nnmcli con add type bridge-slave\
+  \ ifname eth1 master br0 con-name br0-eth1\nvirsh dumpxml mon01 > /root/mon01.xml\nsed -i -e \"s/interface type='network'/interface\
+  \ type='bridge'/\" -e \"s/source network='default'/source bridge='br0'/\" /root/mon01.xml\nvirsh define /root/mon01.xml\n\
+  virsh destroy mon01\nvirsh start mon01\n\nExpected output afterwards:\n# bridge link\n3: eth1: <BROADCAST,MULTICAST,UP>\
+  \ mtu 1500 master br0 state forwarding\n# virsh domifaddr mon01 --source arp\n Name    MAC address         Protocol\
+  \   Address\n-------------------------------------------------------\n vnet0   52:54:00:ab:05:01   ipv4      \
+  \ 10.30.0.37/24"

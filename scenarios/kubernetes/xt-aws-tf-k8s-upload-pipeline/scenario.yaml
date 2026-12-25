@@ -1,0 +1,204 @@
+title: 'Upload Pipeline Down: IAM Role, Log Retention and the Ingest Workers'
+slug: xt-aws-tf-k8s-upload-pipeline
+technology: kubernetes
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'Upload Pipeline Down: IAM Role, Log Retention and the Ingest Workers: DB_PASSWORD is read from the right
+  key; ingest-worker has 2 ready replicas; nightly-uploader may PutObject into acme-nightly-backups; Nothing wider
+  was granted; Retention is 30 days; The group was updated in place.'
+what_you_will_learn:
+- Correct the Resource ARN in the inline policy; do not use wildcards.
+- Change the argument and apply; the plan should show an in-place update.
+- Fix the secretKeyRef; never copy the password into the Deployment as a literal value.
+description: 'TICKET: Nightly uploads stopped, and the audit of the same pipeline is due today. Uploads by the IAM
+  role nightly-uploader into the bucket acme-nightly-backups fail with AccessDenied. Grant exactly s3:PutObject
+  on that bucket''s objects, nothing wider. Audit requires 30 days of logs: the log group /acme/ingest keeps only
+  1 day. Change it in Terraform. The pods of ingest-worker in namespace ingest are stuck in CreateContainerConfigError.
+  The password lives in the Secret ingest-db.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) Uploads by the IAM role nightly-uploader into the bucket acme-nightly-backups fail with AccessDenied.
+  Grant exactly s3:PutObject on that bucket''s objects, nothing wider. (2) Audit requires 30 days of logs: the log
+  group /acme/ingest keeps only 1 day. Change it in Terraform. (3) The pods of ingest-worker in namespace ingest
+  are stuck in CreateContainerConfigError. The password lives in the Secret ingest-db.'
+objectives:
+- DB_PASSWORD is read from the right key
+- ingest-worker has 2 ready replicas
+- nightly-uploader may PutObject into acme-nightly-backups
+- Nothing wider was granted
+- Retention is 30 days
+- The group was updated in place
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) IAM > Roles > nightly-uploader >
+    Permissions, and the policy simulator. (2) main.tf and `terraform plan`. (3) `kubectl describe pod` in ingest
+    and `kubectl describe secret ingest-db -n ingest`.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The inline policy nightly-uploader-s3 names the acme-nightly-backups-staging bucket.
+    (2) retention_in_days of aws_cloudwatch_log_group.ingest is 1.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Deployment reads the key `passwd`; the Secret ingest-db only has `password`.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Correct the Resource ARN in the inline policy; do not use wildcards. (2)
+    Change the argument and apply; the plan should show an in-place update. (3) Fix the secretKeyRef; never copy
+    the password into the Deployment as a literal value.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) IAM > Roles > nightly-uploader: edit nightly-uploader-s3 so Resource is arn:aws:s3:::acme-nightly-backups/*
+
+    (2) set retention_in_days = 30 on aws_cloudwatch_log_group.ingest; terraform apply -auto-approve
+
+    (3) kubectl patch deployment ingest-worker -n ingest -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "ingest-worker", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "ingest-db", "key":
+    "password"}}}]}]}}}}''
+
+    Expected afterwards:
+
+    (1) IAM policy simulator: nightly-uploader, s3:PutObject on acme-nightly-backups/daily.tar.gz -> `allowed`
+
+    (2) terraform plan -> `No changes.` after the apply
+
+    (3) kubectl get pods -n ingest -> the ingest-worker pods Running'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-ref
+    command: '# task:k8s:b3-ref'
+    next_on: task_check
+    title: DB_PASSWORD is read from the right key
+    instruction: kubectl patch deployment. Press Check this task when you are done.
+    expected_output: kubectl get pods -n ingest -> the ingest-worker pods Running
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: ingest-worker has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n ingest -> the ingest-worker pods Running
+  - step: 3
+    task: aws:b1-put
+    command: '# task:aws:b1-put'
+    next_on: task_check
+    title: nightly-uploader may PutObject into acme-nightly-backups
+    instruction: Edit the inline policy. Press Check this task when you are done.
+    expected_output: 'IAM policy simulator: nightly-uploader, s3:PutObject on acme-nightly-backups/daily.tar.gz
+      -> `allowed`'
+  - step: 4
+    task: aws:b1-least
+    command: '# task:aws:b1-least'
+    next_on: task_check
+    title: Nothing wider was granted
+    instruction: No wildcards. Press Check this task when you are done.
+    expected_output: 'IAM policy simulator: nightly-uploader, s3:PutObject on acme-nightly-backups/daily.tar.gz
+      -> `allowed`'
+  - step: 5
+    task: terraform:b2-retention
+    command: '# task:terraform:b2-retention'
+    next_on: task_check
+    title: Retention is 30 days
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+  - step: 6
+    task: terraform:b2-inplace
+    command: '# task:terraform:b2-inplace'
+    next_on: task_check
+    title: The group was updated in place
+    instruction: Keep the name. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+tasks:
+- id: task_1
+  title: 'Upload Pipeline Down: IAM Role, Log Retention and the Ingest Workers'
+  description: 'Upload Pipeline Down: IAM Role, Log Retention and the Ingest Workers: DB_PASSWORD is read from the
+    right key; ingest-worker has 2 ready replicas; nightly-uploader may PutObject into acme-nightly-backups; Nothing
+    wider was granted; Retention is 30 days; The group was updated in place.'
+  background: 'Nightly uploads stopped, and the audit of the same pipeline is due today. Uploads by the IAM role
+    nightly-uploader into the bucket acme-nightly-backups fail with AccessDenied. Grant exactly s3:PutObject on
+    that bucket''s objects, nothing wider. Audit requires 30 days of logs: the log group /acme/ingest keeps only
+    1 day. Change it in Terraform. The pods of ingest-worker in namespace ingest are stuck in CreateContainerConfigError.
+    The password lives in the Secret ingest-db.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) IAM > Roles > nightly-uploader: edit nightly-uploader-s3 so Resource is arn:aws:s3:::acme-nightly-backups/*
+
+    (2) set retention_in_days = 30 on aws_cloudwatch_log_group.ingest; terraform apply -auto-approve
+
+    (3) kubectl patch deployment ingest-worker -n ingest -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "ingest-worker", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "ingest-db", "key":
+    "password"}}}]}]}}}}'''
+  files_changed: []
+  commands_run:
+  - 'IAM > Roles > nightly-uploader: edit nightly-uploader-s3 so Resource is arn:aws:s3:::acme-nightly-backups/*'
+  - set retention_in_days = 30 on aws_cloudwatch_log_group.ingest; terraform apply -auto-approve
+  - 'kubectl patch deployment ingest-worker -n ingest -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "ingest-worker", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "ingest-db", "key":
+    "password"}}}]}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The inline policy nightly-uploader-s3 names the acme-nightly-backups-staging bucket. (2) retention_in_days
+  of aws_cloudwatch_log_group.ingest is 1. (3) The Deployment reads the key `passwd`; the Secret ingest-db only
+  has `password`.
+
+
+  Fix:
+
+  (1) IAM > Roles > nightly-uploader: edit nightly-uploader-s3 so Resource is arn:aws:s3:::acme-nightly-backups/*
+
+  (2) set retention_in_days = 30 on aws_cloudwatch_log_group.ingest; terraform apply -auto-approve
+
+  (3) kubectl patch deployment ingest-worker -n ingest -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "ingest-worker", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "ingest-db", "key": "password"}}}]}]}}}}''
+
+
+  Expected output:
+
+  (1) IAM policy simulator: nightly-uploader, s3:PutObject on acme-nightly-backups/daily.tar.gz -> `allowed`
+
+  (2) terraform plan -> `No changes.` after the apply
+
+  (3) kubectl get pods -n ingest -> the ingest-worker pods Running'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

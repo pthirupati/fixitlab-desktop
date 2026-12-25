@@ -1,89 +1,256 @@
-is_active: false
-title: Scale ai-ml clustering (lab 44)
+title: 'K-Nearest-Neighbours Classifier / Mislabeled training data: find the rows that disagree with all their neighbours'
 slug: ai-ml-lab-44
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning clustering: serving the model from more than
-  one worker. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (K-Nearest-Neighbours Classifier): Ticket: K-Nearest-Neighbours Classifier.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Mislabeled training data: find the rows that disagree with all their neighbours): Mislabeled training data: find the rows that disagree with all their neighbours. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Training accuracy plateaus at 90% however long the model trains; spot checks show a handful of images carry the wrong tag.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on serving the model from more
-  than one worker.
+  OBJECTIVE: A: Complete the k-nearest-neighbours classifier ai ml lab and verify success with the checker B: Implement in solution.py:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Two synthetic Gaussian blobs; real noise is rarely uniform and needs per-class analysis and human review. kNN disagreement finds isolated flips, not systematically mislabeled clusters.
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify serving the model from more than one worker
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at serving the model from more than one worker.
+objectives:
+- Compute Euclidean distance between feature vectors
+- Select the k nearest training points with a deterministic distance tie-break
+- Take a majority vote of their labels with a deterministic label tie-break
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: k-NN is the simplest classifier there is — to label a new point you find the k closest labelled
+  points and let them vote. The catch is determinism: distance ties and vote ties must break the same way every
+  run. Implement Euclidean k-NN with explicit, repeatable tie-breaking so the same query always returns the same
+  label. B: Training accuracy plateaus at 90% however long the model trains; spot checks show a handful of images
+  carry the wrong tag. solution.py is runnable; the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (K-Nearest-Neighbours Classifier): euclidean_distance is sqrt(sum((ai-bi)^2)). classify computes the distance from the query to every
+  training point, then sorts by (distance, original_index) so equal distances break toward the
+  lower index — fully deterministic, no reliance on input order surviving an unstable sort. It takes
+  the first k labels and tallies them with a Counter. When two labels tie on count, it breaks the tie
+  by picking the smallest label (sorted order), so the winner never depends on dict/iteration order.
+
+  Reference solution (solution.py):
+
+  import math
+  import collections
+
+  def euclidean_distance(a, b):
+      return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+  def classify(train, query, k):
+      nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+      votes = collections.Counter(train[i][1] for i in nearest)
+      best = max(votes.values())
+      return sorted(label for label, c in votes.items() if c == best)[0]
+
+  Ticket B (Mislabeled training data: find the rows that disagree with all their neighbours): Label noise caps the quality of every model downstream and is invisible in aggregate metrics. A cheap, model-free screen is neighbourhood disagreement: a point whose k nearest neighbours mostly carry another label is a candidate for relabelling. The key detail is excluding the row itself (leave-one-out); otherwise every point 'agrees with itself' and nothing is ever flagged. Flagged rows should go to a human, or be dropped, before training.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+  Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+  """
+
+
+  def suspect_labels(X, y, k=5, agree=0.8):
+      out = []
+      for i, x in enumerate(X):
+          others = [j for j in range(len(X)) if j != i]
+          others.sort(key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, X[j])), j))
+          near = others[:k]
+          differ = sum(1 for j in near if y[j] != y[i]) / len(near)
+          if differ >= agree:
+              out.append(i)
+      return out
+
+
+  def drop_rows(X, y, indices):
+      gone = set(indices)
+      keep = [i for i in range(len(X)) if i not in gone]
+      return [X[i] for i in keep], [y[i] for i in keep]
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: serving the model from more than
-    one worker.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement two functions (import math, collections allowed):
+      euclidean_distance(a, b) -> float: the straight-line distance sqrt(sum((ai-bi)^2)).
+      classify(train, query, k) -> label: train is a list of (features, label) pairs. Find the k
+        training points nearest to query and return the majority label.
+        DETERMINISTIC TIE-BREAKS (required):
+          * distance ties: prefer the point with the ... Ticket B: ORIENT — Run it. 12 of 120 labels were flipped by the annotator, so a model that memorises (1-nearest-neighbour) inherits those errors. suspect_labels returns [] so nothing is cleaned yet.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `nproc`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the k-nearest-neighbours classifier ai ml
+    lab and verify success with the checker (Compute Euclidean distance between feature vectors; Select the k nearest
+    training points with a deterministic distance tie-break; Take a majority vote of their labels with a deterministic
+    label tie-break). Ticket B: Flag likely label errors with a leave-one-out nearest-neighbour disagreement test
+    (never counting the row itself), then drop them without disturbing the rest. (Reproduce the problem: press Run
+    and read what the code or the prompt produces; Change the part of solution.py above the LAB WORLD marker until
+    the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: `euclidean_distance` is a stub: write the body so the visible example gives what
+    it expects. One rule that is easy to miss: * vote ties: prefer the smaller label (as given by sorted()). Hidden
+    checks also cover: majority vote among k neighbours, distance tie breaks toward lower index, vote tie breaks
+    toward smaller label. Ticket B: ORIENT — Run it. 12 of 120 labels were flipped by the annotator, so a model
+    that memorises (1-nearest-neighbour) inherits those errors. suspect_labels returns [] so nothing is cleaned
+    yet.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — For each i build `others` = every index except i (the
+    row would otherwise be its own nearest neighbour with distance 0 and always agree), sort it by (squared distance,
+    index) and keep the first k. Ticket A: `euclidean_distance` is a stub: write the body so the visible example
+    gives what it expects. One rule that is easy to miss: * vote ties: prefer the smaller label (as given by sorted()).
+    Hidden checks also cover: majority vote among k neighbours, distance tie breaks toward lower index, vote tie
+    breaks toward smaller label.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `nproc`
+    import math
+    import collections
 
-    2. In the terminal, run `ps aux`
+    def euclidean_distance(a, b):
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
-    3. In the terminal, run `ss -tlnp`
+    def classify(train, query, k):
+        nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+        votes = collections.Counter(train[i][1] for i in nearest)
+        best = max(votes.values())
+        return sorted(label for label, c in votes.items() if c == best)[0] Ticket B: NEAR-SOLUTION — drop_rows: gone = set(indices); keep = [i for i in range(len(X)) if i not in gone]; return [X[i] for i in keep], [y[i] for i in keep]. Return new lists, do not delete from the inputs.
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: scale clustering on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for clustering (not scored): look at serving the model from more than one
-  worker.'
-estimated_minutes: 20
+    Reference solution (solution.py):
+    # ===== Ticket A: K-Nearest-Neighbours Classifier =====
+
+    import math
+    import collections
+
+    def euclidean_distance(a, b):
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+    def classify(train, query, k):
+        nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+        votes = collections.Counter(train[i][1] for i in nearest)
+        best = max(votes.values())
+        return sorted(label for label, c in votes.items() if c == best)[0]
+
+
+    # ===== Ticket B: Mislabeled training data: find the rows that disagree with all their neighbours =====
+    """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+    Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+    """
+
+
+    def suspect_labels(X, y, k=5, agree=0.8):
+        out = []
+        for i, x in enumerate(X):
+            others = [j for j in range(len(X)) if j != i]
+            others.sort(key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, X[j])), j))
+            near = others[:k]
+            differ = sum(1 for j in near if y[j] != y[i]) / len(near)
+            if differ >= agree:
+                out.append(i)
+        return out
+
+
+    def drop_rows(X, y, indices):
+        gone = set(indices)
+        keep = [i for i in range(len(X)) if i not in gone]
+        return [X[i] for i in keep], [y[i] for i in keep]
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    def make_data():
+        """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""
+        g = LCG(5)
+        X, y = [], []
+        for i in range(120):
+            c = i % 2
+            cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)
+            X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])
+            y.append(c)
+        flipped = sorted(g.shuffle(range(120))[:12])
+        for i in flipped:
+            y[i] = 1 - y[i]
+        return X, y, flipped
+
+
+    def knn_accuracy(train_X, train_y, test_X, test_y, k=3):
+        hits = 0
+        for x, t in zip(test_X, test_y):
+            near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]
+            vote = sum(train_y[j] for j in near) * 2 > k
+            hits += int(vote) == t
+        return hits / len(test_y)
+
+
+    if __name__ == "__main__":
+        X, y, flipped = make_data()
+        print("rows:", len(X), "| labels flipped by the annotator:", len(flipped))
+        print("1-nearest accuracy on the TRUE labels using the noisy training set is limited by those", len(flipped), "labels")
+        found = suspect_labels(X, y)
+        print("suspect_labels found", len(found), "rows:", found)
+        X2, y2 = drop_rows(X, y, found)
+        print("rows after dropping:", len(X2))
+summary: '2 tickets at once: A: Complete the k-nearest-neighbours classifier ai ml lab and verify success with the
+  checker B: Flag likely label errors with a leave-one-out nearest-neighbour disagreement test (never counting the
+  row itself), then drop them without disturbing the rest.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute Euclidean distance between feature vectors
+- Select the k nearest training points with a deterministic distance tie-break
+- Take a majority vote of their labels with a deterministic label tie-break
+- Why label noise limits accuracy and how to screen for it
+- Leave-one-out neighbourhood disagreement
+- Deterministic tie-breaking so cleaning is reproducible
+- Dropping rows without mutating the dataset
 environment:
   nodes:
   - role: primary
@@ -102,32 +269,263 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Scale ai-ml clustering (lab 44)
-  description: Restore healthy behavior for Scale ai-ml clustering (lab 44) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: K-Nearest-Neighbours Classifier
+  description: Restore healthy behavior for K-Nearest-Neighbours Classifier by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: 'Mislabeled training data: find the rows that disagree with all their neighbours'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at serving the model from more than
-    one worker.'
-  files_changed: []
-  commands_run:
-  - nproc
-  - ps aux
-  - ss -tlnp
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Label noise caps the quality of
+    every model downstream and is invisible in aggregate metrics. A cheap, model-free screen is neighbourhood disagreement:
+    a point whose k nearest neighbours mostly carry another label is a candidate for relabelling. The key detail
+    is excluding the row itself (leave-one-out); otherwise every point ''agrees with itself'' and nothing is ever
+    flagged. Flagged rows should go to a human, or be dropped, before training. Fix is in: suspect_labels, drop_rows.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at serving the model from more than one worker:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: K-Nearest-Neighbours Classifier =====
+      import math
+      import collections
 
-  1. In the terminal, run `nproc`
+      def euclidean_distance(a, b):
+          # TODO: sqrt of the sum of squared differences.
+          pass
 
-  2. In the terminal, run `ps aux`
+      def classify(train, query, k):
+          # TODO: k nearest by (distance, index); majority vote with smaller-label tie-break.
+          pass
 
-  3. In the terminal, run `ss -tlnp`
 
-  Write down which values you would watch.'
+      # ===== Ticket B: Mislabeled training data: find the rows that disagree with all their neighbours =====
+      """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+      Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+      """
+
+
+      def suspect_labels(X, y, k=5, agree=0.8):
+          """Return the sorted indices i whose label looks wrong.
+
+          For row i take its k nearest OTHER rows (squared Euclidean distance, ties broken by the lower index; never the row
+          itself). Row i is suspect when the share of those neighbours whose label differs from y[i] is >= agree.
+          """
+          return []
+
+
+      def drop_rows(X, y, indices):
+          """New (X, y) without the rows at `indices`, order kept."""
+          return X, y
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      def make_data():
+          """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""
+          g = LCG(5)
+          X, y = [], []
+          for i in range(120):
+              c = i % 2
+              cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)
+              X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])
+              y.append(c)
+          flipped = sorted(g.shuffle(range(120))[:12])
+          for i in flipped:
+              y[i] = 1 - y[i]
+          return X, y, flipped
+
+
+      def knn_accuracy(train_X, train_y, test_X, test_y, k=3):
+          hits = 0
+          for x, t in zip(test_X, test_y):
+              near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]
+              vote = sum(train_y[j] for j in near) * 2 > k
+              hits += int(vote) == t
+          return hits / len(test_y)
+
+
+      if __name__ == "__main__":
+          X, y, flipped = make_data()
+          print("rows:", len(X), "| labels flipped by the annotator:", len(flipped))
+          print("1-nearest accuracy on the TRUE labels using the noisy training set is limited by those", len(flipped), "labels")
+          found = suspect_labels(X, y)
+          print("suspect_labels found", len(found), "rows:", found)
+          X2, y2 = drop_rows(X, y, found)
+          print("rows after dropping:", len(X2))
+    readonly: false
+  visible_tests:
+  - name: 'A: euclidean distance of a 3-4-5 triangle'
+    code: |
+      import math
+      assert math.isclose(euclidean_distance([0, 0], [3, 4]), 5.0, rel_tol=1e-9), euclidean_distance([0, 0], [3, 4])
+  - name: 'A: classifies to the obvious nearest cluster'
+    code: |
+      train = [([0, 0], "a"), ([0, 1], "a"), ([10, 10], "b"), ([10, 11], "b")]
+      assert classify(train, [0, 2], 1) == "a", classify(train, [0, 2], 1)
+      assert classify(train, [9, 9], 1) == "b", classify(train, [9, 9], 1)
+  - name: 'B: most of the flipped labels are found'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      found = suspect_labels(X, y)
+      assert len(set(found) & set(flipped)) >= 10, "found only %d of %d" % (len(set(found) & set(flipped)), len(flipped))
+  - name: 'B: drop_rows removes exactly the requested rows'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n', W.__dict__)
+      X, y, _ = W.make_data()
+      X2, y2 = drop_rows(X, y, [0, 5])
+      assert len(X2) == len(y2) == len(X) - 2 and X2[0] == X[1]
+  hidden_tests:
+  - name: 'A: majority vote among k neighbours'
+    code: |
+      train = [([0], "a"), ([1], "a"), ([2], "b"), ([10], "b")]
+      # query 1.0: nearest 3 are idx1(d0,a), idx0(d1,a), idx2(d1,b) -> a wins 2-1
+      assert classify(train, [1], 3) == "a", classify(train, [1], 3)
+  - name: 'A: distance tie breaks toward lower index'
+    code: |
+      # query [0,0] is equidistant (d=1) from both points; k=1 must pick the lower index -> 'first'
+      train = [([1, 0], "first"), ([0, 1], "second")]
+      assert classify(train, [0, 0], 1) == "first", classify(train, [0, 0], 1)
+  - name: 'A: vote tie breaks toward smaller label'
+    code: |
+      # k=2 with one 'x' and one 'z' equally close -> tie, smaller label 'x' wins
+      train = [([0], "z"), ([2], "x")]
+      assert classify(train, [1], 2) == "x", classify(train, [1], 2)
+  - name: 'A: k larger than dataset uses all points'
+    code: |
+      train = [([0], "a"), ([1], "a"), ([5], "b")]
+      assert classify(train, [3], 99) == "a", classify(train, [3], 99)
+  - name: 'A: multi-dimensional features'
+    code: |
+      train = [([1, 1, 1], "near"), ([9, 9, 9], "far")]
+      assert classify(train, [2, 2, 2], 1) == "near", classify(train, [2, 2, 2], 1)
+  - name: 'A: deterministic across repeated calls'
+    code: |
+      train = [([0], "z"), ([2], "x"), ([0], "x"), ([2], "z")]
+      first = classify(train, [1], 4)
+      assert all(classify(train, [1], 4) == first for _ in range(5)), first
+  - name: 'B: precision: clean rows are not accused'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      found = suspect_labels(X, y)
+      false_alarms = [i for i in found if i not in flipped]
+      assert len(false_alarms) <= 2, false_alarms
+      assert set(flipped) <= set(found), "missed flips: %s" % sorted(set(flipped) - set(found))
+  - name: 'B: a row is never its own neighbour'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [0.1], [0.2], [5.0]]
+      y = [0, 0, 1, 1]
+      assert suspect_labels(X, y, k=2, agree=1.0) == [2], suspect_labels(X, y, k=2, agree=1.0)
+  - name: 'B: agree is a real threshold on the share of disagreeing neighbours'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [0.1], [0.2], [0.3], [0.4], [9.0]]
+      y = [0, 0, 1, 1, 0, 1]
+      assert suspect_labels(X, y, k=4, agree=0.75) == [2, 3], suspect_labels(X, y, k=4, agree=0.75)
+      assert suspect_labels(X, y, k=4, agree=1.0) == []
+      assert suspect_labels(X, y, k=4, agree=0.5) == [0, 1, 2, 3, 4, 5]
+  - name: 'B: k is respected: a larger neighbourhood changes who is suspect'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]]
+      y = [0, 0, 1, 0, 0, 0]
+      assert suspect_labels(X, y, k=1, agree=1.0) == [2, 3], suspect_labels(X, y, k=1, agree=1.0)
+      assert suspect_labels(X, y, k=3, agree=1.0) == [2], suspect_labels(X, y, k=3, agree=1.0)
+  - name: 'B: ties in distance go to the lower index (deterministic output)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [1.0], [-1.0], [5.0]]
+      y = [0, 1, 0, 1]
+      assert suspect_labels(X, y, k=1, agree=1.0) == [0, 1], suspect_labels(X, y, k=1, agree=1.0)
+  - name: 'B: dropping the suspects does not touch the input and keeps order'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      import copy
+      X, y, _ = W.make_data()
+      sx, sy = copy.deepcopy(X), copy.deepcopy(y)
+      found = suspect_labels(X, y)
+      X2, y2 = drop_rows(X, y, found)
+      assert X == sx and y == sy
+      assert len(X2) == len(X) - len(found)
+      assert [r for i, r in enumerate(X) if i not in set(found)] == X2
+      assert drop_rows(X, y, []) == (X, y) and drop_rows(X, y, []) is not None
+  - name: 'B: a model trained on the filtered set is more accurate on the true labels'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      true_y = [1 - v if i in set(flipped) else v for i, v in enumerate(y)]
+      noisy = W.knn_accuracy(X, y, X, true_y, k=1)
+      X2, y2 = drop_rows(X, y, suspect_labels(X, y))
+      clean = W.knn_accuracy(X2, y2, X, true_y, k=1)
+      assert clean > noisy + 0.05, (noisy, clean)
+  timeout: 20
+  instructions: |
+    Ticket A: Implement two functions (import math, collections allowed):
+      euclidean_distance(a, b) -> float: the straight-line distance sqrt(sum((ai-bi)^2)).
+      classify(train, query, k) -> label: train is a list of (features, label) pairs. Find the k
+        training points nearest to query and return the majority label.
+        DETERMINISTIC TIE-BREAKS (required):
+          * distance ties: prefer the point with the smaller index in train.
+          * vote ties: prefer the smaller label (as given by sorted()).
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: Implement in solution.py:
+      suspect_labels(X, y, k=5, agree=0.8): sorted indices whose k nearest OTHER rows (squared Euclidean distance, ties by lower index) disagree with y[i] in at least `agree` of cases.
+      drop_rows(X, y, indices): new (X, y) without those rows, order kept.
+    Success = nearly all flipped labels are found with very few false alarms.
+    Click Run to try it, then Check Solution to grade.

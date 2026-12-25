@@ -7,24 +7,36 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Only the publish job may write to the repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   catalog:
     name: Build catalog database
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements-desktop.txt
       - run: pip install -r backend/requirements-desktop.txt
+      - name: The tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want="v$(python -c 'import json; print(json.load(open("desktop-app/package.json"))["version"])')"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "tag $GITHUB_REF_NAME, but desktop-app/package.json says $want"; exit 1; }
+      # A tag push does not run test.yml, so nothing is built from a failing tree.
+      - name: Desktop test suite
+        working-directory: backend
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings_desktop
+        run: python manage.py test desktop
       - name: Build catalog
         run: python tools/build_catalog_db.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: catalog
           path: build/catalog/
@@ -43,12 +55,12 @@ jobs:
           - { label: win-x64,   os: windows-latest, script: dist:win, glob: "desktop-app/dist/*win-x64.exe" }
           - { label: linux-x64, os: ubuntu-22.04,   script: dist:linux, glob: "desktop-app/dist/*linux-x64.AppImage" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: catalog
           path: build/catalog
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -57,7 +69,7 @@ jobs:
         with:
           node-version: "22"
       - name: Cache the speech model
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: build/stt-model
           key: stt-model-${{ hashFiles('packaging/fetch_stt_model.py') }}
@@ -131,26 +143,65 @@ jobs:
         run: |
           npm ci
           npm run ${{ matrix.script }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-${{ matrix.label }}
           path: ${{ matrix.glob }}
           if-no-files-found: error
 
-  publish:
-    name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+  sbom:
+    name: Software bill of materials
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      # CycloneDX files: the engine's Python packages (as resolved on Linux), the UI's
+      # runtime packages, and the desktop shell with Electron and the build tools.
+      - name: Generate
+        run: |
+          mkdir sbom
+          python -m venv "$RUNNER_TEMP/app"
+          "$RUNNER_TEMP/app/bin/pip" install -r backend/requirements-desktop.txt
+          python -m venv "$RUNNER_TEMP/tool"
+          "$RUNNER_TEMP/tool/bin/pip" install cyclonedx-bom==7.3.0
+          "$RUNNER_TEMP/tool/bin/cyclonedx-py" environment "$RUNNER_TEMP/app/bin/python" -o sbom/sbom-engine-python.cdx.json
+          (cd frontend && npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx) > sbom/sbom-interface-npm.cdx.json
+          (cd desktop-app && npm sbom --package-lock-only --sbom-format=cyclonedx) > sbom/sbom-desktop-shell-npm.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, sbom]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: installer-*
           path: out
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: out
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: out/*
-          generate_release_notes: true
+      # The GitHub CLI on the runner, so no third-party action holds the write token.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --generate-notes --verify-tag \
+            || gh release upload "$GITHUB_REF_NAME" out/* --clobber

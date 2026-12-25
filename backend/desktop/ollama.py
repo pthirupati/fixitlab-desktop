@@ -24,7 +24,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from . import config_store
+from . import config_store, system_probe
 from .jobs import Job
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,7 @@ def status() -> dict:
         "binary": binary,
         "models": installed_models() if is_running else [],
         "selected_model": model,
+        "recommended_model": system_probe.recommended_model(),
         "selected_model_ready": bool(model) and is_running and has_model(model),
         "can_auto_install": sys.platform in INSTALL_URLS,
         "platform": sys.platform,
@@ -299,7 +300,8 @@ def apply_interview_llm() -> dict:
         os.environ["INTERVIEW_LLM_PROVIDER"] = "ollama"
         os.environ["INTERVIEW_LLM_BASE_URL"] = base_url() + "/v1"
         os.environ["INTERVIEW_LLM_MODEL"] = model
-        os.environ["INTERVIEW_LLM_TIMEOUT"] = "15"        # CPU-only laptops need more than the 8s server default
+        # A spoken turn cannot wait longer: past this the prepared lines are used. The model is warmed up during the greeting.
+        os.environ["INTERVIEW_LLM_TIMEOUT"] = "5"
         os.environ["INTERVIEW_LLM_MAX_CONCURRENCY"] = "1"  # one local model, one user
     else:
         for key in _ENV_KEYS:

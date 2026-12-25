@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Evaluation Metrics — Build From Scratch (set 13)'
+title: 'OpenTelemetry: payment logs are switched off, checkout exports to localhost and checkout logs cannot be
+  joined to traces'
 slug: academy-opentelemetry-122-build-metrics-13
 technology: opentelemetry
 category: Build Lab
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,69 +12,133 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on OpenTelemetry Evaluation Metrics: metrics the pipeline exposes. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on metrics the pipeline
-  exposes.
+  SYMPTOM:
+
+  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+
+  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+  3. From a failed checkout trace there is no way to find the matching log lines.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify metrics the pipeline exposes
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at metrics the pipeline exposes.
+  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches the
+  Collector; checkout log records carry the trace id.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Enable the logs signal
+- Use the Collector Service address
+- Correlate logs with traces
+initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+
+  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+  3. From a failed checkout trace there is no way to find the matching log lines.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Evaluation Metrics: metrics the pipeline
-    exposes.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
+    the checkout endpoint in services.yaml (3) `backend logs` for checkout: the trace_id column'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:8888/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) The endpoint is localhost, where
+    nothing listens. (3) OTEL_PYTHON_LOG_CORRELATION is not set.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status otelcol`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) The Collector
+    runs in its own pod: use the Service name otel-collector. (3) Python services add trace ids to logs only when
+    log correlation is enabled.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Telemetry from checkout
+    reaches the Collector. (3) checkout log records carry the trace id.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    2. In the terminal, run `systemctl status otelcol`
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-    3. In the terminal, run `ss -tlnp`
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
-  files_changed: []
+  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:8888/metrics
-  - systemctl status otelcol
-  - ss -tlnp
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at metrics the pipeline exposes:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
-  1. In the terminal, run `curl -s http://localhost:8888/metrics`
+  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-  2. In the terminal, run `systemctl status otelcol`
 
-  3. In the terminal, run `ss -tlnp`
+  2. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
 
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+
+  3. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Per-signal exporters
+- In-cluster endpoints
+- Log correlation
+summary: 'Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches the Collector;
+  checkout log records carry the trace id.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: payment logs are switched off, checkout exports to localhost and checkout logs cannot be
+    joined to traces'
+  description: 'Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches
+    the Collector; checkout log records carry the trace id.'
+  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+
+    2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+    3. From a failed checkout trace there is no way to find the matching log lines.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

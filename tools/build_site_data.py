@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Generate the website's data from the shipped content catalog.
 
-    python3 tools/build_site_data.py
+    python3 tools/build_site_data.py [--catalog DIR]
 
-Reads build/catalog/catalog.sqlite3.gz (see tools/build_catalog_db.py) and writes
-site/data/ (counts, technology and scenario lists, tutorials, diagrams' artwork).
+Reads DIR/catalog.sqlite3.gz (default build/catalog, see tools/build_catalog_db.py) and writes
+site/data/ (counts, technology and scenario lists, tutorials with their quizzes, projects,
+blog posts, diagrams' artwork).
 Also vendors mermaid into site/vendor/ when frontend/node_modules has it, so the
 site needs no third-party scripts. Standard library only; output is deterministic.
 Solutions, hints and validation scripts are deliberately not exported.
 """
 from __future__ import annotations
 
+import argparse
 import gzip
+import importlib.util
 import json
 import re
 import shutil
@@ -20,11 +23,25 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "build" / "catalog" / "catalog.sqlite3.gz"
+CATALOG_DIR = ROOT / "build" / "catalog"
 SITE = ROOT / "site"
 DATA = SITE / "data"
 ART_SRC = ROOT / "frontend" / "public" / "tutorials" / "illustrations"
 MERMAID = ROOT / "frontend" / "node_modules" / "mermaid"
+QUIZ_BANK = ROOT / "backend" / "apps" / "tutorials" / "quiz_bank.py"
+# Headings the app treats as the end-of-module quiz (apps/tutorials/serializers.py).
+QUIZ_HEADINGS = ("assess", "assessment", "quiz", "checkpoint", "practice question")
+APP_PACKAGE = ROOT / "desktop-app" / "package.json"
+
+# Only these posts are published: the other seeded posts describe the old hosted product.
+# Each edit removes a product claim or an unsupported figure.
+BLOG = {
+    "debugging-nginx-like-a-pro": [("Nginx powers over 30% of all websites on the internet. ", "")],
+    "top-5-linux-troubleshooting-commands": [("Practice these commands daily on FixitLab scenarios and they'll become second nature.", "")],
+    "dns-troubleshooting-guide": [("## DNS: The #1 Cause of Outages", "## Why DNS matters"),
+                                  ("DNS failures cause more outages than any other single component because", "DNS failures spread widely because")],
+    "kubernetes-crashloop-debugging": [],
+}
 
 # What a user can browse in the app: scored (active) or practice scenario in an active technology.
 # Practice labs run but are not auto-scored, so every count says which is which.
@@ -72,11 +89,19 @@ def repair_mermaid(md: str) -> str:
     return re.sub(r"```mermaid\n.*?```", fix, md, flags=re.S)
 
 
+def load_quiz_bank():
+    """The app's quiz generator, so the website asks the same questions."""
+    spec = importlib.util.spec_from_file_location("quiz_bank", QUIZ_BANK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build_module_quiz
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "general"
 
 
-def export(con: sqlite3.Connection) -> dict:
+def export(con: sqlite3.Connection, catalog_dir: Path) -> dict:
     q = con.execute
     one = lambda sql: q(sql).fetchone()[0]
     join = "question_bank_scenario s JOIN question_bank_technology t ON t.id = s.technology_id"
@@ -104,6 +129,7 @@ def export(con: sqlite3.Connection) -> dict:
         ])
     dump(DATA / "technologies.json", technologies)
 
+    build_quiz = load_quiz_bank()
     courses: dict[str, dict] = {}
     artwork: set[str] = set()
     for tid, slug, title, summary, topic, level, minutes, cslug, ctitle, track in q(
@@ -117,15 +143,22 @@ def export(con: sqlite3.Connection) -> dict:
                                     "level": level, "minutes": minutes,
                                     **({"track": track} if track and track != level else {})})
         sections = []
-        for heading, body, code, lang, caption in q(
-            "SELECT heading, body, code, code_language, code_caption FROM tutorials_tutorialsection "
-            'WHERE tutorial_id = ? ORDER BY "order"', (tid,),
-        ):
+        rows = q(
+            "SELECT heading, body, code, code_language, code_caption, quiz_json FROM tutorials_tutorialsection "
+            'WHERE tutorial_id = ? ORDER BY "order", id', (tid,),
+        ).fetchall()
+        lesson = [r[:4] for r in rows]  # what the quiz is built from, as in the app
+        for heading, body, code, lang, caption, quiz_json in rows:
             artwork.update(IMAGE.findall(body))
             body = repair_mermaid(body).replace("](/tutorials/illustrations/", "](/data/illustrations/")
             section = {"heading": heading, "body": body}
             if code.strip():
                 section.update(code=code, lang=lang, caption=caption)
+            quiz = json.loads(quiz_json) if quiz_json else None
+            if not quiz and any(k in heading.lower() for k in QUIZ_HEADINGS):
+                quiz = build_quiz(topic, title, lesson)
+            if quiz and quiz.get("questions"):
+                section["quiz"] = quiz
             sections.append(section)
         course["_body"][slug] = sections
     for key, course in courses.items():
@@ -141,19 +174,49 @@ def export(con: sqlite3.Connection) -> dict:
             print(f"warning: missing illustration {name}")
 
     certifications = [
-        {"code": c, "name": n, "vendor": v, "description": clip(d, 220)}
-        for c, n, v, d in q('SELECT code, name, vendor, description FROM certifications_certificationtrack '
-                            'WHERE is_active = 1 AND coming_soon = 0 ORDER BY "order", name')
+        {"code": c, "name": n, "vendor": v, "description": clip(d, 220),
+         "objectives": [{"title": o[0], "weight": o[1]} for o in q(
+             'SELECT title, weight FROM certifications_certobjective WHERE track_id = ? ORDER BY "order", code', (i,))]}
+        for i, c, n, v, d in q('SELECT id, code, name, vendor, description FROM certifications_certificationtrack '
+                               'WHERE is_active = 1 AND coming_soon = 0 ORDER BY "order", name').fetchall()
     ]
     journeys = [
-        {"title": t, "role": r, "level": lv, "description": clip(d, 220)}
-        for t, r, lv, d in q('SELECT title, role_label, level, description FROM question_bank_learningjourney '
-                             'WHERE is_active = 1 ORDER BY "order", title')
+        {"title": t, "role": r, "level": lv, "description": clip(d, 220),
+         "steps": [s[0] for s in q('SELECT title FROM question_bank_journeystep WHERE journey_id = ? ORDER BY "order"', (i,))]}
+        for i, t, r, lv, d in q('SELECT id, title, role_label, level, description FROM question_bank_learningjourney '
+                                'WHERE is_active = 1 ORDER BY "order", title').fetchall()
     ]
     dump(DATA / "paths.json", {"certifications": certifications, "journeys": journeys})
 
-    version_file = CATALOG.parent / "catalog.version"
+    projects = [
+        {"title": title, "technology": tech, "difficulty": difficulty, "hours": hours, "description": clip(description, 300),
+         "objectives": json.loads(objectives or "[]"), "tasks": tasks}
+        for title, tech, difficulty, hours, description, objectives, tasks in q(
+            "SELECT p.title, t.name, p.difficulty, p.estimated_hours, p.description, p.objectives, "
+            "(SELECT count(*) FROM question_bank_projecttask k WHERE k.project_id = p.id) "
+            "FROM question_bank_project p JOIN question_bank_technology t ON t.id = p.technology_id "
+            'WHERE p.is_active = 1 ORDER BY t.name, p."order", p.title')
+    ]
+    dump(DATA / "projects.json", projects)
+
+    posts = []
+    for slug, edits in BLOG.items():
+        row = q("SELECT title, excerpt, category, read_minutes, content FROM adminpanel_blogpost "
+                "WHERE slug = ? AND is_published = 1", (slug,)).fetchone()
+        if not row:
+            print(f"warning: blog post {slug} not in the catalog")
+            continue
+        body = re.split(r"(?m)^## Practice(?: on FixitLab)?[ \t]*$", row[4])[0]
+        for old, new in edits:
+            body = body.replace(old, new)
+        intro = next((b for b in body.split("\n\n") if b.strip() and not b.lstrip().startswith(("#", "`", "|", "-"))), row[1])
+        posts.append({"slug": slug, "title": row[0], "excerpt": clip(intro.replace("*", ""), 180), "category": row[2], "minutes": row[3],
+                      "body": body.strip()})
+    dump(DATA / "blog.json", posts)
+
+    version_file = catalog_dir / "catalog.version"
     stats = {
+        "app_version": json.loads(APP_PACKAGE.read_text(encoding="utf-8"))["version"],
         "catalog_version": version_file.read_text().strip() if version_file.is_file() else "",
         "scenarios": sum(t["count"] for t in technologies),
         "scored": sum(t["scored"] for t in technologies),
@@ -161,7 +224,7 @@ def export(con: sqlite3.Connection) -> dict:
         "technologies": len(technologies),
         "tutorials": sum(len(c["tutorials"]) for c in courses.values()),
         "courses": sum(not k.startswith("guides-") for k in courses),
-        "projects": one("SELECT count(*) FROM question_bank_project WHERE is_active = 1"),
+        "projects": len(projects),
         "certifications": len(certifications),
         "journeys": len(journeys),
         "hints": one("SELECT count(*) FROM hints_hint h JOIN question_bank_scenario s ON s.id = h.scenario_id "
@@ -174,16 +237,20 @@ def export(con: sqlite3.Connection) -> dict:
 
 
 def main() -> int:
-    if not CATALOG.is_file():
-        raise SystemExit(f"{CATALOG} not found; run tools/build_catalog_db.py first")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--catalog", type=Path, default=CATALOG_DIR, help="folder holding catalog.sqlite3.gz")
+    catalog_dir = ap.parse_args().catalog
+    catalog = catalog_dir / "catalog.sqlite3.gz"
+    if not catalog.is_file():
+        raise SystemExit(f"{catalog} not found; run tools/build_catalog_db.py first")
     with tempfile.TemporaryDirectory(prefix="fxl-site-") as tmp:
         db = Path(tmp) / "catalog.sqlite3"
-        with gzip.open(CATALOG, "rb") as fin, open(db, "wb") as fout:
+        with gzip.open(catalog, "rb") as fin, open(db, "wb") as fout:
             shutil.copyfileobj(fin, fout)
         shutil.rmtree(DATA, ignore_errors=True)
         con = sqlite3.connect(db)
         try:
-            stats = export(con)
+            stats = export(con, catalog_dir)
         finally:
             con.close()
 

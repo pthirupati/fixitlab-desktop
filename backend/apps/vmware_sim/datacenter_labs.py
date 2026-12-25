@@ -21,6 +21,12 @@ from typing import Callable
 Pred = Callable[[dict], "tuple[bool, str]"]
 
 LABS: dict[str, dict] = {}
+CROSS: dict[str, dict] = {}   # hardware sides of cross-technology labs (apps.labs.crosstech)
+
+
+def _get(slug: str | None) -> dict | None:
+    key = (slug or "").lower()
+    return LABS.get(key) or CROSS.get(key)
 
 
 def register(slug: str, *, title: str, ticket: str, setup: Callable[[dict], None],
@@ -38,17 +44,30 @@ def register(slug: str, *, title: str, ticket: str, setup: Callable[[dict], None
 def _load_families() -> None:
     """Import every family module once so LABS is complete wherever it is read."""
     import importlib
-    for name in ("datacenter_labs_hw", "datacenter_labs_facility", "datacenter_labs_net", "dc_support_labs"):
+    for name in ("datacenter_labs_hw", "datacenter_labs_facility", "datacenter_labs_net", "dc_support_labs", "datacenter_labs_aiops",
+                 "datacenter_labs_aihall"):
         try:
             importlib.import_module(f"apps.vmware_sim.{name}")
         except ModuleNotFoundError as exc:  # a family not written yet; anything else is a real error
             if exc.name != f"apps.vmware_sim.{name}":
                 raise
+    _load_composites()
+
+
+_composites_done = False
+
+
+def _load_composites() -> None:
+    global _composites_done
+    if not _composites_done:
+        _composites_done = True
+        from . import practice_composites
+        practice_composites.datacenter()
 
 
 def has_lab(slug: str | None) -> bool:
     _load_families()
-    return (slug or "").lower() in LABS
+    return _get(slug) is not None
 
 
 def clean_floor(state: dict) -> None:
@@ -70,7 +89,7 @@ def clean_floor(state: dict) -> None:
 
 
 def setup_lab(state: dict, slug: str) -> None:
-    lab = LABS[slug.lower()]
+    lab = _get(slug)
     clean_floor(state)
     lab["setup"](state)
     state["graded"] = True
@@ -89,7 +108,7 @@ def _run(pred: Pred, state: dict) -> tuple[bool, str]:
 
 def task_results(state: dict, slug: str) -> list[dict] | None:
     _load_families()
-    lab = LABS.get((slug or "").lower())
+    lab = _get(slug)
     if lab is None:
         return None
     out = []
@@ -108,7 +127,7 @@ def lab_block(state: dict, slug: str) -> dict | None:
 
 def validate(state: dict, slug: str) -> tuple[bool, str] | None:
     _load_families()
-    lab = LABS.get((slug or "").lower())
+    lab = _get(slug)
     if lab is None:
         return None
     for res in task_results(state, slug) or []:

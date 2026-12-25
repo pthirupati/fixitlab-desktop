@@ -1,9 +1,10 @@
-title: Service Discovery — Automation Lab (set 9)
+title: 'Prometheus: registry certificate distrusted, network alerts merged into one page and latency percentile
+  without buckets'
 slug: academy-prometheus-087-automation-service-discovery-9
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,45 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Service Discovery: how targets are found. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on how targets are found.
+  SYMPTOM:
+
+  1. The registry target fails with an unknown-authority certificate error.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. The recorded p95 latency of catalog returns nothing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how targets are found
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at how targets are found.
+  OBJECTIVE: Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route
+  groups notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Trust the correct certificate authority
+- Group notifications sensibly
+- Query percentiles from histograms
+initial_state: '1. The registry target fails with an unknown-authority certificate error.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. The recorded p95 latency of catalog returns nothing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Service Discovery: how targets are found.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the tls_config of job registry
+    (2) group_by of the team="net" route (3) the job:request_seconds:p95 rule
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the job trusts a decommissioned CA. (2) everything with the same env is
+    grouped together. (3) the aggregation drops le.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Point ca_file at the platform CA, do not switch verification off. (2)
+    group_by decides which alerts share a notification. (3) histogram_quantile needs the le label.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) registry-1 is scraped with its certificate verified. (2) The
+    net route groups notifications by alertname and instance. (3) job:request_seconds:p95 returns a real percentile.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+summary: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route groups
+  notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ca_file
+- group_by
+- histogram_quantile and le
 environment:
   nodes:
   - role: primary
@@ -77,20 +105,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+  summary: 'Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how targets are found:
+solution_explanation: '1. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned
+  CA.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down the commands you would put in a script.'
+  2. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
+
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+
+  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
+
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: registry certificate distrusted, network alerts merged into one page and latency percentile
+    without buckets'
+  description: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route
+    groups notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.'
+  background: '1. The registry target fails with an unknown-authority certificate error.
+
+    2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+    3. The recorded p95 latency of catalog returns nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

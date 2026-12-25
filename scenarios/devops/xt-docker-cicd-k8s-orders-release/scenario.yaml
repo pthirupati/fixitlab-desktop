@@ -1,0 +1,212 @@
+title: 'Ship the Release: Broken Image Build, Wrong Deploy Tag and a Bad Image in Staging'
+slug: xt-docker-cicd-k8s-orders-release
+technology: devops
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- cicd
+- k8s
+summary: 'Ship the Release: Broken Image Build, Wrong Deploy Tag and a Bad Image in Staging: The pipeline is green
+  on the current commit; Production runs that commit; orders-worker runs orders-worker:1.8.0; orders-worker has
+  2 ready replicas; registry.fixitlab.local/shop/orders-worker:1.8.0 is built correctly; registry.fixitlab.local/shop/orders-worker:1.8.0
+  is in the registry.'
+what_you_will_learn:
+- Fix both lines, rebuild with the exact tag, then docker push.
+- Make the deploy step use the same tag the build step pushes.
+- Set the container image to the released tag; do not delete and recreate the Deployment.
+description: 'TICKET: The release is blocked at every stage. The image build in /srv/orders-worker fails. Fix the
+  Dockerfile (the application listens on 9000), build it as registry.fixitlab.local/shop/orders-worker:1.8.0 and
+  push it. Since a change to the pipeline, new commits on main no longer reach production. The pipeline must build,
+  push and deploy the current commit of main. In namespace staging the Deployment orders-worker never becomes ready.
+  The released image tag is 1.8.0; keep 2 replicas.
+
+
+  TOOLS: the CI/CD console (repository and pipeline runs); kubectl in the lab terminal or the Kubernetes console;
+  the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) The image build in /srv/orders-worker fails. Fix the Dockerfile (the application listens on 9000),
+  build it as registry.fixitlab.local/shop/orders-worker:1.8.0 and push it. (2) Since a change to the pipeline,
+  new commits on main no longer reach production. The pipeline must build, push and deploy the current commit of
+  main. (3) In namespace staging the Deployment orders-worker never becomes ready. The released image tag is 1.8.0;
+  keep 2 replicas.
+objectives:
+- The pipeline is green on the current commit
+- Production runs that commit
+- orders-worker runs orders-worker:1.8.0
+- orders-worker has 2 ready replicas
+- registry.fixitlab.local/shop/orders-worker:1.8.0 is built correctly
+- registry.fixitlab.local/shop/orders-worker:1.8.0 is in the registry
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over the CI/CD console (repository and pipeline runs) and kubectl
+    in the lab terminal or the Kubernetes console and the lab terminal (the server named in the ticket). Look before
+    changing anything. (1) `docker build -t registry.fixitlab.local/shop/orders-worker:1.8.0 /srv/orders-worker`
+    and the Dockerfile next to it. (2) CI/CD console: the Actions runs and .github/workflows/deploy.yml. (3) `kubectl
+    get pods -n staging` and `kubectl describe pod` on one of the pods.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead
+    of 9000. (2) The deploy job rolls out a tag that the build job never pushes (branch-runnumber instead of the
+    commit SHA).'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Deployment asks for tag 1.8, which does not exist in the registry
+    (ImagePullBackOff).'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Fix both lines, rebuild with the exact tag, then docker push. (2) Make the
+    deploy step use the same tag the build step pushes. (3) Set the container image to the released tag; do not
+    delete and recreate the Deployment.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 9000/'' /srv/orders-worker/Dockerfile;
+    docker build -t registry.fixitlab.local/shop/orders-worker:1.8.0 /srv/orders-worker; docker push registry.fixitlab.local/shop/orders-worker:1.8.0
+
+    (2) in deploy.yml set app=${{ env.IMAGE }}:${{ github.sha }}
+
+    (3) kubectl set image deployment/orders-worker orders-worker=registry.fixitlab.local/staging/orders-worker:1.8.0
+    -n staging
+
+    Expected afterwards:
+
+    (1) docker push registry.fixitlab.local/shop/orders-worker:1.8.0 -> `1.8.0: digest: sha256:...`
+
+    (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged
+    with the commit SHA
+
+    (3) kubectl get deploy orders-worker -n staging -> `READY 2/2`'
+consoles:
+- cicd
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: cicd:b2-run
+    command: '# task:cicd:b2-run'
+    next_on: task_check
+    title: The pipeline is green on the current commit
+    instruction: Edit the workflow and commit to main. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 2
+    task: cicd:b2-live
+    command: '# task:cicd:b2-live'
+    next_on: task_check
+    title: Production runs that commit
+    instruction: Check the cluster tab. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 3
+    task: k8s:b3-image
+    command: '# task:k8s:b3-image'
+    next_on: task_check
+    title: orders-worker runs orders-worker:1.8.0
+    instruction: kubectl set image. Press Check this task when you are done.
+    expected_output: kubectl get deploy orders-worker -n staging -> `READY 2/2`
+  - step: 4
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: orders-worker has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get deploy orders-worker -n staging -> `READY 2/2`
+  - step: 5
+    task: linux:b1-build
+    command: '# task:linux:b1-build'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/orders-worker:1.8.0 is built correctly
+    instruction: docker build -t. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/orders-worker:1.8.0 -> `1.8.0: digest: sha256:...`'
+  - step: 6
+    task: linux:b1-push
+    command: '# task:linux:b1-push'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/orders-worker:1.8.0 is in the registry
+    instruction: docker push. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/orders-worker:1.8.0 -> `1.8.0: digest: sha256:...`'
+tasks:
+- id: task_1
+  title: 'Ship the Release: Broken Image Build, Wrong Deploy Tag and a Bad Image in Staging'
+  description: 'Ship the Release: Broken Image Build, Wrong Deploy Tag and a Bad Image in Staging: The pipeline
+    is green on the current commit; Production runs that commit; orders-worker runs orders-worker:1.8.0; orders-worker
+    has 2 ready replicas; registry.fixitlab.local/shop/orders-worker:1.8.0 is built correctly; registry.fixitlab.local/shop/orders-worker:1.8.0
+    is in the registry.'
+  background: The release is blocked at every stage. The image build in /srv/orders-worker fails. Fix the Dockerfile
+    (the application listens on 9000), build it as registry.fixitlab.local/shop/orders-worker:1.8.0 and push it.
+    Since a change to the pipeline, new commits on main no longer reach production. The pipeline must build, push
+    and deploy the current commit of main. In namespace staging the Deployment orders-worker never becomes ready.
+    The released image tag is 1.8.0; keep 2 replicas.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 9000/'' /srv/orders-worker/Dockerfile;
+    docker build -t registry.fixitlab.local/shop/orders-worker:1.8.0 /srv/orders-worker; docker push registry.fixitlab.local/shop/orders-worker:1.8.0
+
+    (2) in deploy.yml set app=${{ env.IMAGE }}:${{ github.sha }}
+
+    (3) kubectl set image deployment/orders-worker orders-worker=registry.fixitlab.local/staging/orders-worker:1.8.0
+    -n staging'
+  files_changed: []
+  commands_run:
+  - sed -i 's/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 9000/' /srv/orders-worker/Dockerfile; docker
+    build -t registry.fixitlab.local/shop/orders-worker:1.8.0 /srv/orders-worker; docker push registry.fixitlab.local/shop/orders-worker:1.8.0
+  - in deploy.yml set app=${{ env.IMAGE }}:${{ github.sha }}
+  - kubectl set image deployment/orders-worker orders-worker=registry.fixitlab.local/staging/orders-worker:1.8.0
+    -n staging
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead of 9000. (2) The deploy
+  job rolls out a tag that the build job never pushes (branch-runnumber instead of the commit SHA). (3) The Deployment
+  asks for tag 1.8, which does not exist in the registry (ImagePullBackOff).
+
+
+  Fix:
+
+  (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 9000/'' /srv/orders-worker/Dockerfile;
+  docker build -t registry.fixitlab.local/shop/orders-worker:1.8.0 /srv/orders-worker; docker push registry.fixitlab.local/shop/orders-worker:1.8.0
+
+  (2) in deploy.yml set app=${{ env.IMAGE }}:${{ github.sha }}
+
+  (3) kubectl set image deployment/orders-worker orders-worker=registry.fixitlab.local/staging/orders-worker:1.8.0
+  -n staging
+
+
+  Expected output:
+
+  (1) docker push registry.fixitlab.local/shop/orders-worker:1.8.0 -> `1.8.0: digest: sha256:...`
+
+  (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged with
+  the commit SHA
+
+  (3) kubectl get deploy orders-worker -n staging -> `READY 2/2`'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

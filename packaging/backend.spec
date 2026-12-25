@@ -43,6 +43,10 @@ for sub in ("apps", "config", "common", "celery_app", "desktop"):
                 src = os.path.join(dirpath, f)
                 datas.append((src, os.path.relpath(dirpath, BACKEND)))
 
+# The SQL grading harness embeds these two files' source text (apps/labs/code_exec.py).
+for rel in ("common/sql_guard.py", "apps/labs/sql_dialect.py"):
+    datas.append((os.path.join(BACKEND, rel), os.path.dirname(rel)))
+
 # Third-party packages with dynamic discovery / bundled data / templates.
 for pkg in ("rest_framework", "rest_framework_simplejwt", "drf_spectacular", "django_filters", "corsheaders",
             "channels", "daphne", "django_celery_beat", "django_celery_results", "whitenoise", "celery",

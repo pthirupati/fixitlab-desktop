@@ -21,7 +21,8 @@ from . import k8s_model as M
 from . import k8s_net as N
 from . import k8s_world as W
 
-LABS = graded_labs.LabSet("k8s", families=("k8s_labs_workloads", "k8s_labs_network", "k8s_labs_cluster", "k8s_labs_ops", "k8s_labs_ops2", "k8s_labs_helm"))
+LABS = graded_labs.LabSet("k8s", families=("k8s_labs_workloads", "k8s_labs_network", "k8s_labs_cluster", "k8s_labs_ops", "k8s_labs_ops2", "k8s_labs_helm",
+                                        "practice_kubernetes"))
 
 LIMITS = [
     "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container does when it "

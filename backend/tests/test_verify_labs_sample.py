@@ -12,8 +12,7 @@ from pathlib import Path
 from django.test import SimpleTestCase
 
 ROOT = Path(__file__).resolve().parents[2]
-# Open gap (docs/audit, LS-19): a retired practice lab whose recorded command reads a file the terminal does not have.
-KNOWN_GAPS = {"devops-ci-pull-request-target-fork-pr-exfil"}
+KNOWN_GAPS: set[str] = set()
 
 
 class VerifyLabsSampleTests(SimpleTestCase):
@@ -21,7 +20,7 @@ class VerifyLabsSampleTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as work:
             env = {k: os.environ[k] for k in ("PATH", "LANG", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
             env["HOME"] = work
-            run = subprocess.run([sys.executable, str(ROOT / "tools" / "verify_labs.py"), "--sample", "--work", work],
+            run = subprocess.run([sys.executable, str(ROOT / "tools" / "verify_labs.py"), "--sample", "--per-group", "2", "--work", work],
                                  capture_output=True, text=True, env=env, timeout=900)
             self.assertIn(run.returncode, (0, 1), run.stdout[-6000:] + run.stderr[-3000:])
             results = json.loads((Path(work) / "results.json").read_text())

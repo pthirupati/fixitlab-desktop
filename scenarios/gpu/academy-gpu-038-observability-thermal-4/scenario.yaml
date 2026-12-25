@@ -1,107 +1,157 @@
-title: Thermal Management — Observability Lab (set 4)
-slug: academy-gpu-038-observability-thermal-4
-technology: gpu
-category: Optimize
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on GPU & NVIDIA Thermal Management: temperatures and throttling reasons.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on temperatures and throttling reasons.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify temperatures and throttling reasons
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at temperatures and throttling reasons.
-hints:
-- order: 1
-  cost: 0
-  content: 'Look first and change nothing. This lab is about Thermal Management: temperatures and throttling
-    reasons.'
-- order: 2
-  cost: 10
-  content: 'Step 1: In the terminal, run `nvidia-smi -q -d TEMPERATURE`. Read everything it shows.'
-- order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `nvidia-smi -q -d PERFORMANCE`. Compare it with what the first
-    step showed.'
-- order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `nvidia-smi --query-gpu=index,temperature.gpu --format=csv`.
-    Put the three results together.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi -q -d TEMPERATURE`
-
-    2. In the terminal, run `nvidia-smi -q -d PERFORMANCE`
-
-    3. In the terminal, run `nvidia-smi --query-gpu=index,temperature.gpu --format=csv`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Thermal Management (not scored): look at temperatures and throttling
-  reasons.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic gpu literacy
-tags:
-- do
+max_score: 100
+consoles:
 - gpu
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: No warning before the inlet overheats / thermald cannot start
+summary: '2 tickets at once: A: A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C. The site
+  standard is 32 C. B: CPU packages hit PROCHOT: thermald is failed because of its configuration.'
+initial_state: 'A: A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C. The site standard is
+  32 C. B: CPU packages hit PROCHOT: thermald is failed because of its configuration.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (No warning before the inlet overheats): A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C. The site standard is 32 C.
+
+  TICKET B (thermald cannot start): CPU packages hit PROCHOT: thermald is failed because of its configuration.
+
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
+
+  OBJECTIVE: A: Resolved on the running system: No warning before the inlet overheats; Confirmed with `ipmitool sensor get Inlet`: No warning before the inlet overheats. B: Resolved on the running system: thermald cannot start; Survives a restart: thermald cannot start; Confirmed with `systemctl status thermald`: thermald cannot start.
+
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: No warning before the inlet overheats'
+- 'Confirmed with `ipmitool sensor get Inlet`: No warning before the inlet overheats'
+- 'Resolved on the running system: thermald cannot start'
+- 'Survives a restart: thermald cannot start'
+- 'Confirmed with `systemctl status thermald`: thermald cannot start'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `ipmitool sensor get Inlet` and check it against the symptom: A failed CRAC unit went unnoticed: the inlet
+    warning threshold is 60 C. Ticket B: Start with `journalctl -u thermald` and check it against the symptom: CPU
+    packages hit PROCHOT: thermald is failed because of its configuration.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: A failed CRAC unit went unnoticed: the inlet warning
+    threshold is 60 C. The site standard is 32 C. (Resolved on the running system: No warning before the inlet overheats;
+    Confirmed with `ipmitool sensor get Inlet`: No warning before the inlet overheats). Ticket B: CPU packages hit
+    PROCHOT: thermald is failed because of its configuration. (Resolved on the running system: thermald cannot start;
+    Survives a restart: thermald cannot start; Confirmed with `systemctl status thermald`: thermald cannot start).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: For ''A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C'':
+    work on `ipmitool sensor thresh ...`. Confirm with `ipmitool sensor get Inlet`. Ticket B: Start with `journalctl
+    -u thermald` and check it against the symptom: CPU packages hit PROCHOT: thermald is failed because of its configuration.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: For ''CPU packages hit PROCHOT: thermald is failed because of its
+    configuration'': work on the `THERMALD_ARGS` entry in /etc/default/thermald. Confirm with `systemctl status
+    thermald`. Ticket A: For ''A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C'': work on
+    `ipmitool sensor thresh ...`. Confirm with `ipmitool sensor get Inlet`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Commands: ipmitool sensor thresh Inlet unc 32 ; ipmitool sensor get Inlet Ticket
+    B: Commands: sed -i ''s|^THERMALD_ARGS="\-\-adaptiv"$|THERMALD_ARGS="--adaptive"|'' /etc/default/thermald ;
+    systemctl restart thermald ; systemctl status thermald'
+what_you_will_learn:
+- No warning before the inlet overheats
+- thermald cannot start
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Thermal Management (not scored): look at temperatures and throttling
-    reasons.'
-  files_changed: []
+  summary: 'A: ipmitool sensor thresh Inlet unc 32 ; ipmitool sensor get Inlet B: sed -i ''s|^THERMALD_ARGS="\-\-adaptiv"$|THERMALD_ARGS="--adaptive"|''
+    /etc/default/thermald ; systemctl restart thermald ; systemctl status thermald'
+  files_changed:
+  - /etc/default/thermald
   commands_run:
-  - nvidia-smi -q -d TEMPERATURE
-  - nvidia-smi -q -d PERFORMANCE
-  - nvidia-smi --query-gpu=index,temperature.gpu --format=csv
-  reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at temperatures and throttling reasons:
+  - ipmitool sensor thresh Inlet unc 32
+  - ipmitool sensor get Inlet
+  - sed -i 's|^THERMALD_ARGS="\-\-adaptiv"$|THERMALD_ARGS="--adaptive"|' /etc/default/thermald
+  - systemctl restart thermald
+  - systemctl status thermald
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (No warning before the inlet overheats): For 'A failed CRAC unit went unnoticed: the inlet warning threshold is 60 C': work on `ipmitool sensor thresh ...`. Confirm with `ipmitool sensor get Inlet`. Commands, in order: ipmitool sensor thresh Inlet unc 32 ; ipmitool sensor get Inlet
 
-  1. In the terminal, run `nvidia-smi -q -d TEMPERATURE`
-
-  2. In the terminal, run `nvidia-smi -q -d PERFORMANCE`
-
-  3. In the terminal, run `nvidia-smi --query-gpu=index,temperature.gpu --format=csv`
-
-  Write down the signal and threshold you would use.'
+  Ticket B (thermald cannot start): For 'CPU packages hit PROCHOT: thermald is failed because of its configuration': work on the `THERMALD_ARGS` entry in /etc/default/thermald. Confirm with `systemctl status thermald`. Commands, in order: sed -i 's|^THERMALD_ARGS="\-\-adaptiv"$|THERMALD_ARGS="--adaptive"|' /etc/default/thermald ; systemctl restart thermald ; systemctl status thermald
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: No warning before the inlet overheats'
+  description: 'Start with: ipmitool sensor get Inlet'
+  background: No warning before the inlet overheats
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: ipmitool sensor get Inlet'
+- id: task_2
+  title: 'Confirmed with `ipmitool sensor get Inlet`: No warning before the inlet overheats'
+  description: Run ipmitool sensor get Inlet after the change.
+  background: No warning before the inlet overheats
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run ipmitool sensor get Inlet after the change.
+- id: task_3
+  title: 'Resolved on the running system: thermald cannot start'
+  description: 'Start with: journalctl -u thermald'
+  background: thermald cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u thermald'
+- id: task_4
+  title: 'Survives a restart: thermald cannot start'
+  description: Put the correct value in the configuration file.
+  background: thermald cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_5
+  title: 'Confirmed with `systemctl status thermald`: thermald cannot start'
+  description: Run systemctl status thermald after the change.
+  background: thermald cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status thermald after the change.
+slug: academy-gpu-038-observability-thermal-4
+technology: gpu
+category: Optimize
+scenario_type: do
+is_free: false
+xp_reward: 100
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- gpu
+- thermal
+jira_priority: Medium
+graded_family: practice_composite

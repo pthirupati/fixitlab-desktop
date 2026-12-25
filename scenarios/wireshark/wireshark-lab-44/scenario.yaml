@@ -1,106 +1,184 @@
-title: Repair wireshark scheduling (lab 44)
+title: DNS queries nobody answers, a receiver that advertises a zero window and a handshake rejected for an old
+  TLS version
 slug: wireshark-lab-44
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark scheduling: capturing on a schedule. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3)
+  An old integration to billing on 10.0.13.10 fails at connect time. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on capturing
-  on a schedule.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Uploads to nas-03 (10.0.3.10) pause for
+  seconds with no packet loss. An old integration to billing on 10.0.13.10 fails at connect time.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the TLS alert from 10.0.13.10 and
+  record its alert number.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify capturing on a schedule
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at capturing on a schedule.
+objectives:
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the TLS alert from 10.0.13.10 and record its alert number.
+- Leave everything that already works exactly as it was.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Uploads to nas-03 (10.0.3.10) pause
+  for seconds with no packet loss. An old integration to billing on 10.0.13.10 fails at connect time.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: capturing on a schedule.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    A sender must stop when the receive window is zero. Expert analysis flags it. (3) A failed handshake ends in
+    a TLS alert; its description number says why.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a receiver that advertises
+    a zero window: `tcp.analysis.zero_window`. (3) a handshake rejected for an old TLS version: `tls.alert_message`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: a receiver that advertises a zero window, a handshake rejected for an old TLS version.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Put the three results together.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The application
+    on the receiving side stopped reading, so its buffer filled up. (3) The client offers TLS 1.0 and the server
+    answers with alert 70 (protocol_version).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `crontab -l`
-
-    2. In the terminal, run `systemctl list-timers --all`
-
-    3. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for scheduling (not scored): look at capturing on a schedule.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `tcp.analysis.zero_window && ip.addr ==
+    10.0.3.10` and record ''Address of the host advertising the zero window'' = 10.0.3.10. (3) Apply the display
+    filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert description number'' = 70.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the TLS alert from 10.0.13.10 and
+  record its alert number.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- dns
+- latency
+- observability
+- tcp
+- tls
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- A zero window is flow control from the receiver, not a network fault.
+- 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at capturing on a schedule.'
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
+    'Address of the host advertising the zero window' = 10.0.3.10. Apply the display filter `tls.alert_message &&
+    ip.addr == 10.0.13.10` and record 'Alert description number' = 70.
   files_changed: []
   commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  console_steps:
-  - open the interface list and see which interfaces can be captured on
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
+  - record finding tls-version = 70
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at capturing on a schedule:
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  1. In the terminal, run `crontab -l`
+  2. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
+  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
+  the zero window'' = 10.0.3.10.
 
-  2. In the terminal, run `systemctl list-timers --all`
-
-  3. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  Write down your theory and the one output that supports it.'
+  3. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common: the client has to
+  be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and
+  record ''Alert description number'' = 70.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-noreply
+    command: '# task:dns-noreply'
+    next_on: task_check
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+  - step: 2
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
+    next_on: task_check
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+  - step: 3
+    task: tls-version
+    command: '# task:tls-version'
+    next_on: task_check
+    title: Isolate the TLS alert from 10.0.13.10 and record its alert number
+    instruction: A failed handshake ends in a TLS alert; its description number says why. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
+tasks:
+- id: task_1
+  title: DNS queries nobody answers, a receiver that advertises a zero window and a handshake rejected for an old
+    TLS version
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    zero-window frames of that upload and record which host is not reading its data. Isolate the TLS alert from
+    10.0.13.10 and record its alert number.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) An old integration to billing on 10.0.13.10
+    fails at connect time. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: DNS queries nobody answers; a receiver that advertises a zero window; a handshake
+      rejected for an old TLS version.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

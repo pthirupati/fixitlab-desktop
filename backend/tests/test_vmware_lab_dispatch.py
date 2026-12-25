@@ -7,6 +7,7 @@ from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import vmware_labs as vl
+from apps.vmware_sim.practice_vmware_map import MAP as COMPOSED
 from tests import AuthMixin, ScenarioMixin
 import importlib
 import pkgutil
@@ -49,8 +50,8 @@ class AllFamiliesTests(TestCase):
                 self.assertTrue(ok, f"{slug}: {msg}")
         for slug in FIXES:
             for other, fix in FIXES.items():
-                if other == slug:
-                    continue
+                if other == slug or (slug in COMPOSED and other in COMPOSED):
+                    continue  # composed against composed: distinct fault sets, and leaving any one out is tested with them
                 with self.subTest(slug=slug, other=other):
                     lab = _Lab(slug)
                     try:
@@ -106,7 +107,7 @@ class VmwareLabDispatchTests(TestCase, AuthMixin, ScenarioMixin):
         self.user = self.create_user()
 
     def _provision(self, slug):
-        tech = self.create_tech(name=f"VMware {slug[-14:]}")
+        tech = self.create_tech(name=f"VMware {slug}")
         scenario = self.create_scenario(tech=tech, slug=slug, simulation_type="vmware", lab_mode="simulation",
                                         validation_script=STUB_CHECK)
         lab = LabSession.objects.create(user=self.user, scenario=scenario, status="RUNNING")
@@ -192,9 +193,10 @@ class VmwareSeedTests(TestCase):
         call_command("seed_scenarios", dir=str(root), technologies="vmware", verbosity=0)
         active = set(Scenario.objects.filter(technology__slug="vmware", is_active=True).values_list("slug", flat=True))
         self.assertTrue(set(vl.LABS) <= active)
-        self.assertFalse([s for s in active if s.startswith("academy-vmware-")])
-        retired = Scenario.objects.filter(technology__slug="vmware", is_active=False)
-        self.assertEqual(retired.count(), 112)
+        self.assertFalse([s for s in active if s.startswith("academy-vmware-") and s not in COMPOSED])
+        self.assertEqual(len(COMPOSED), 112)
+        self.assertTrue(set(COMPOSED) <= active)
+        self.assertFalse(Scenario.objects.filter(technology__slug="vmware", is_active=False).exists())
         for slug in vl.LABS:
             sc = Scenario.objects.get(slug=slug)
             self.assertGreaterEqual(len(sc.objectives or []), 3)

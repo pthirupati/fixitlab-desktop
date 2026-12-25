@@ -1,107 +1,352 @@
-title: Kubernetes Storage — Observability Lab (set 5)
+title: Which database volume fills first? Forecast from the last 7 days, not the last 30 / A invoice label fits
+  in characters but not in bytes
 slug: academy-database-048-observability-storage-5
 technology: database
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which database volume fills first? Forecast from the last 7 days, not the last 30): Which database volume fills first? Forecast from the last 7 days, not the last 30. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The capacity dashboard averages growth over the whole month. The sessions volume looked safe at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events are steady, archive is nearly flat.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (A invoice label fits in characters but not in bytes): The downstream system limits labels to 20 BYTES; invoices_labels was validated with length(), which counts characters.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  OBJECTIVE: A: Compute each volume's growth rate from the last 7 samples and the days left until it is full, so a recent change (sessions) is not averaged away.
+  Task: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+    - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+    - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+    - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_over_invoices_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: compute growth over a recent window instead of an all-time average'
+- Report oversize labels by byte length and block new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The capacity dashboard averages growth over the whole month. The sessions volume looked safe
+  at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events
+  are steady, archive is nearly flat. solution.sql contains the starting point; the tests fail until you finish
+  it. B: The downstream system limits labels to 20 BYTES; invoices_labels was validated with length(), which counts
+  characters.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: For
+    each db you need the latest day and the sample six days earlier. ROW_NUMBER() OVER (PARTITION BY db ORDER BY
+    day DESC) numbers the samples newest first: rn = 1 is the latest, rn = 7 is six days earlier. Ticket B: Compare
+    length(label) with length(CAST(label AS BLOB)).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute each volume''s growth rate from the last 7
+    samples and the days left until it is full, so a recent change (sessions) is not averaged away. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: compute growth over a recent window instead of an all-time average). Ticket B: Report oversize labels by
+    byte length and block new ones (Report oversize labels by byte length and block new ones; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Join volumes for size_gb. days_left = CAST((size_gb - latest) / growth AS INTEGER)
+    when growth > 0, else NULL (a CASE expression). Ticket B: Compare length(label) with length(CAST(label AS BLOB)).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Casting to BLOB counts bytes; use the same expression in the view
+    and in the trigger. Ticket A: Join volumes for size_gb. days_left = CAST((size_gb - latest) / growth AS INTEGER)
+    when growth > 0, else NULL (a CASE expression).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT * FROM days_to_full ORDER BY days_left IS NULL, days_left; sessions first with a few days left. Write the statements in solution.sql and use Run to check each one. Ticket B: WHERE length(CAST(label AS BLOB)) > 20, and a BEFORE INSERT trigger with the same condition and RAISE(ABORT, ...).
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+    CREATE VIEW days_to_full AS
+    WITH ranked AS (
+      SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+    ),
+    pivot AS (
+      SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+    )
+    SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+           CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+    FROM pivot p JOIN volumes v ON v.db = p.db;
 
-    2. In the terminal, run `kubectl get pv`
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
+    -- ===== Ticket B: A invoice label fits in characters but not in bytes =====
+    CREATE VIEW v_over_invoices_labels AS SELECT id, length(CAST(label AS BLOB)) AS bytes FROM invoices_labels WHERE length(CAST(label AS BLOB)) > 20;
+    CREATE TRIGGER invoices_labels_len BEFORE INSERT ON invoices_labels WHEN length(CAST(NEW.label AS BLOB)) > 20 BEGIN SELECT RAISE(ABORT, 'label too long'); END;
+summary: '2 tickets at once: A: Compute each volume''s growth rate from the last 7 samples and the days left until
+  it is full, so a recent change (sessions) is not averaged away. B: Report oversize labels by byte length and block
+  new ones'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- storage
+- capacity
+- forecast
+- window-functions
+- monitoring
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute growth over a recent window instead of an all-time average
+- Pivot ranked samples with conditional aggregation
+- Handle non-growing volumes explicitly
+- distinguish character length from byte length
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Which database volume fills first? Forecast from the last 7 days, not the last 30
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: A invoice label fits in characters but not in bytes
+  description: Report oversize labels by byte length and block new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report oversize labels by byte length and block new ones
 solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Report oversize labels by byte
+    length and block new ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Which database volume fills first? Forecast from the last 7 days, not the last 30): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `kubectl get pvc -A`
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  2. In the terminal, run `kubectl get pv`
+  Reference solution (solution.sql):
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  3. In the terminal, run `kubectl get storageclass`
+  Ticket B (A invoice label fits in characters but not in bytes): Multibyte characters take 2 to 4 bytes, so a character limit does not enforce a byte limit.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE volumes (db TEXT PRIMARY KEY, size_gb INTEGER NOT NULL);
+      INSERT INTO volumes VALUES ('orders', 500), ('events', 2000), ('archive', 4000), ('sessions', 100);
+      CREATE TABLE usage_samples (db TEXT NOT NULL, day TEXT NOT NULL, used_gb REAL NOT NULL, PRIMARY KEY (db, day));
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'orders', date('2026-09-27', '+' || n || ' days'), 300 + n * 3.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'events', date('2026-09-27', '+' || n || ' days'), 900 + n * 31 + (n % 5) * 8 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'archive', date('2026-09-27', '+' || n || ' days'), 3000 + n * 0.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'sessions', date('2026-09-27', '+' || n || ' days'), CASE WHEN n <= 24 THEN 45 ELSE 45 + (n - 24) * 6 END FROM seq;
+    readonly: true
+  - path: ticket_b_schema_cs_bytes_1.sql
+    content: |
+      CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO invoices_labels (id, label) VALUES
+        (1, 'aaaaaaaaaaaaaaaaaaaé'),
+        (2, 'äääääääääää'),
+        (3, 'aaaaaaaaaaaaaaaaaaaa'),
+        (4, '€€€€€€€'),
+        (5, 'bbbbbbbbbbbbbbbbbbb'),
+        (6, '中中中中中中');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+      -- CREATE VIEW days_to_full AS ...
 
-  Write down the signal and threshold you would use.'
+
+      -- ===== Ticket B: A invoice label fits in characters but not in bytes =====
+      -- A invoice label fits in characters but not in bytes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: sessions is the first to fill'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT db FROM days_to_full ORDER BY days_left IS NULL, days_left LIMIT 1')
+      assert r == [('sessions',)], r
+  - name: 'B: oversize labels are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_over_invoices_labels')) == [(1,), (2,), (4,)]
+  hidden_tests:
+  - name: 'A: growth is measured over the last 7 samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: round(g, 2) for d, g in rows('SELECT db, growth_gb_per_day FROM days_to_full')}
+      assert r['sessions'] == 6.0 and abs(r['orders'] - 3.5) < 0.01 and abs(r['archive'] - 0.5) < 0.01, r
+  - name: 'A: days left are whole days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: x for d, x in rows('SELECT db, days_left FROM days_to_full')}
+      assert r['sessions'] == 3 and r['orders'] == 27, r
+      assert all(v is None or isinstance(v, int) for v in r.values())
+  - name: 'A: latest usage is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: u for d, u in rows('SELECT db, used_gb FROM days_to_full')}
+      assert abs(r['orders'] - (300 + 30 * 3.5)) < 0.01, r
+  - name: 'A: a shrinking volume has NULL days_left'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE usage_samples SET used_gb = 3100 - CAST(julianday(day) - julianday('2026-09-27') AS INTEGER) WHERE db = 'archive'")
+      assert rows("SELECT days_left FROM days_to_full WHERE db = 'archive'") == [(None,)]
+  - name: 'A: one row per volume'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM days_to_full') == 4
+  - name: 'B: a short-looking multibyte label is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO invoices_labels(label) VALUES ('üüüüüüüüüüü')"), 'accepted'
+  - name: 'B: a label of exactly the limit is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_labels(label) VALUES ('zzzzzzzzzzzzzzzzzzzz')")
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+      - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+      - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+      - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_over_invoices_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.

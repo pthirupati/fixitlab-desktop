@@ -1,132 +1,535 @@
-is_active: false
-title: Automate postgresql caching (lab 26)
+title: 'Money left one account and never arrived in the other / Too many connections: the pools add up to more than
+  the server allows'
 slug: postgresql-lab-26
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL caching: buffer and planner cache settings. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on buffer and planner cache settings.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify buffer and planner cache settings
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at buffer and planner cache settings.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Money left one account and never arrived in the other): Money left one account and never arrived in the other. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The transfer service runs four statements. A crash between them left 40.00 debited from Ana with no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+
+  TICKET B (Too many connections: the pools add up to more than the server allows): Too many connections: the pools add up to more than the server allows. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. At peak the application logs 'FATAL: sorry, too many clients already'. Each team sized its own pool; nobody added them up. Sessions also pile up 'idle in transaction' because no timeout is set.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances, or nothing at all.
+  Task: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+      INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+  Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+    - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+    - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+  Any statement that fails must leave accounts and ledger exactly as they were.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Resize four application pools to fit max_connections with headroom, without starving any app, and stop idle-in-transaction leaks.
+  Task: server_settings and app_pools are a MODELLED snapshot of a PostgreSQL server and four application pool configurations. Total pool demand is the sum of instances * pool_max over all apps.
+
+  Edit app_pools with UPDATE statements in solution.sql so that:
+    1. total demand fits inside (max_connections - superuser_reserved_connections) with at least 10% of that budget left as headroom;
+    2. no app is starved: each instance keeps pool_max >= peak_active + 2 (a little burst room);
+    3. every app has idle_in_tx_timeout_s between 1 and 120 (so leaked transactions are cut loose);
+    4. instances and the server settings are NOT changed (raising max_connections is not the fix: each backend costs memory and the server stays the bottleneck).
+
+  Then create the view pool_budget(budget, demand, headroom) returning ONE row with those three numbers (headroom = budget - demand), computed live from the tables.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside a transaction. The server and pool values are a written snapshot, not live connections. PgBouncer transaction pooling (which lets many clients share few backends) is the usual real-world fix and is not modelled.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: make a multi-step business operation one atomic statement'
+- 'Learn to: add up pool sizes across applications against max_connections'
+initial_state: 'A: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with
+  no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+  solution.sql contains the starting point; the tests fail until you finish it. B: At peak the application logs
+  ''FATAL: sorry, too many clients already''. Each team sized its own pool; nobody added them up. Sessions also
+  pile up ''idle in transaction'' because no timeout is set. solution.sql contains the starting point; the tests
+  fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: buffer and planner cache settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    service debits accounts.balance_cents, credits it and writes two ledger rows as four separate statements, so
+    a crash or a failed check can fall between any two. What would the database guarantee if the whole transfer
+    were one statement? Ticket B: SELECT SUM(instances * pool_max) FROM app_pools and compare it with max_connections
+    minus superuser_reserved_connections.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW shared_buffers;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make a funds transfer a single all-or-nothing statement
+    that writes both ledger legs and both balances, or nothing at all. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: make a multi-step
+    business operation one atomic statement). Ticket B: Resize four application pools to fit max_connections with
+    headroom, without starving any app, and stop idle-in-transaction leaks. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: add up
+    pool sizes across applications against max_connections).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW effective_cache_size;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: There is no transfers table to fill: make transfers a view with columns from_id,
+    to_id, amount_cents (it can be empty) and put an INSTEAD OF INSERT trigger on it. Ticket B: SELECT SUM(instances
+    * pool_max) FROM app_pools and compare it with max_connections minus superuser_reserved_connections.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Each app has a floor: pool_max >= peak_active + 2, and no pool below
+    5. Total instances * floor first, then decide who gets any spare. Ticket A: There is no transfers table to fill:
+    make transfers a view with columns from_id, to_id, amount_cents (it can be empty) and put an INSTEAD OF INSERT
+    trigger on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0; then CREATE TRIGGER ... INSTEAD OF INSERT ON transfers BEGIN <three RAISE guards>; INSERT INTO ledger(transfer_id, account_id, delta_cents) VALUES (next_id, NEW.from_id, -NEW.amount_cents); INSERT ... (same id, NEW.to_id, NEW.amount_cents); UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id; UPDATE ... + NEW.amount_cents WHERE id = NEW.to_id; END; Ticket B: In solution.sql UPDATE app_pools (for example pool_max 5 for checkout, search and workers, 6 for reports, timeouts 30 to 60), then CREATE VIEW pool_budget AS SELECT b AS budget, d AS demand, b - d AS headroom FROM (SELECT <max - reserved> AS b, (SELECT SUM(instances * pool_max) FROM app_pools) AS d);
 
-    1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Money left one account and never arrived in the other =====
+    CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-    2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
+    CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+    BEGIN
+      SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+      SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+      SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+      UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+      UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+    END;
 
-    3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    Write down the commands you would put in a script.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: automate caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-estimated_minutes: 20
+    -- ===== Ticket B: Too many connections: the pools add up to more than the server allows =====
+    UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'checkout';
+    UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'search';
+    UPDATE app_pools SET pool_max = 6, idle_in_tx_timeout_s = 60 WHERE app = 'reports';
+    UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'workers';
+
+    CREATE VIEW pool_budget AS
+    SELECT b AS budget, d AS demand, b - d AS headroom FROM (
+      SELECT (SELECT value FROM server_settings WHERE name = 'max_connections')
+           - (SELECT value FROM server_settings WHERE name = 'superuser_reserved_connections') AS b,
+             (SELECT SUM(instances * pool_max) FROM app_pools) AS d);
+summary: '2 tickets at once: A: Make a funds transfer a single all-or-nothing statement that writes both ledger
+  legs and both balances, or nothing at all. B: Resize four application pools to fit max_connections with headroom,
+  without starving any app, and stop idle-in-transaction leaks.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Make a multi-step business operation one atomic statement
+- Use INSTEAD OF triggers on a view as an API
+- Prove conservation of money with ledger invariants
+- Add up pool sizes across applications against max_connections
+- Size pools from observed peak activity, not from habit
+- Use timeouts to stop idle-in-transaction leaks
+limitations:
+- SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside
+  a transaction.
+- The server and pool values are a written snapshot, not live connections. PgBouncer transaction pooling (which
+  lets many clients share few backends) is the usual real-world fix and is not modelled.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Automate postgresql caching (lab 26)
-  description: Restore healthy behavior for Automate postgresql caching (lab 26) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Money left one account and never arrived in the other
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Too many connections: the pools add up to more than the server allows'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW shared_buffers;"
-  - psql -c "SHOW effective_cache_size;"
-  - psql -c "SELECT * FROM pg_stat_database;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at buffer and planner cache settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Money left one account and never arrived in the other): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
 
-  3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  Reference solution (solution.sql):
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  Write down the commands you would put in a script.'
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
+
+  Ticket B (Too many connections: the pools add up to more than the server allows): One correct solution (others pass too: the grader tests behaviour):
+
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'checkout';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'search';
+  UPDATE app_pools SET pool_max = 6, idle_in_tx_timeout_s = 60 WHERE app = 'reports';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'workers';
+
+  CREATE VIEW pool_budget AS
+  SELECT b AS budget, d AS demand, b - d AS headroom FROM (
+    SELECT (SELECT value FROM server_settings WHERE name = 'max_connections')
+         - (SELECT value FROM server_settings WHERE name = 'superuser_reserved_connections') AS b,
+           (SELECT SUM(instances * pool_max) FROM app_pools) AS d);
+
+  Reference solution (solution.sql):
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'checkout';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'search';
+  UPDATE app_pools SET pool_max = 6, idle_in_tx_timeout_s = 60 WHERE app = 'reports';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'workers';
+
+  CREATE VIEW pool_budget AS
+  SELECT b AS budget, d AS demand, b - d AS headroom FROM (
+    SELECT (SELECT value FROM server_settings WHERE name = 'max_connections')
+         - (SELECT value FROM server_settings WHERE name = 'superuser_reserved_connections') AS b,
+           (SELECT SUM(instances * pool_max) FROM app_pools) AS d);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0));
+      CREATE TABLE ledger (id INTEGER PRIMARY KEY, transfer_id INTEGER NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), delta_cents INTEGER NOT NULL);
+      INSERT INTO accounts VALUES (1, 'ana', 10000), (2, 'ben', 500), (3, 'cat', 0);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED server settings and per-application pool configuration (shape of pg_settings / pgbouncer.ini).
+      CREATE TABLE server_settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO server_settings VALUES ('max_connections', 100), ('superuser_reserved_connections', 3);
+      CREATE TABLE app_pools (
+        app TEXT PRIMARY KEY, instances INTEGER NOT NULL, pool_max INTEGER NOT NULL,
+        peak_active INTEGER NOT NULL,          -- highest concurrently ACTIVE connections observed in a week, per instance
+        idle_in_tx_timeout_s INTEGER NOT NULL);
+      INSERT INTO app_pools VALUES
+       ('checkout', 6, 20, 3, 0),
+       ('search',   4, 25, 3, 0),
+       ('reports',  2, 30, 4, 0),
+       ('workers',  4, 10, 1, 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Money left one account and never arrived in the other =====
+      -- accounts and ledger exist (see schema.sql). Create the transfers view and its INSTEAD OF trigger.
+
+
+      -- ===== Ticket B: Too many connections: the pools add up to more than the server allows =====
+      -- Start by adding up instances * pool_max. Run: SELECT SUM(instances * pool_max) FROM app_pools;
+    readonly: false
+  visible_tests:
+  - name: 'A: a transfer writes both legs and both balances'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500)')
+      assert rows('SELECT id, balance_cents FROM accounts ORDER BY id') == [(1, 7500), (2, 3000), (3, 0)]
+      r = rows('SELECT transfer_id, account_id, delta_cents FROM ledger ORDER BY id')
+      assert len(r) == 2 and r[0][0] == r[1][0] and sorted(x[2] for x in r) == [-2500, 2500], r
+  - name: 'A: an overdraft is rejected and leaves nothing behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 1, 501)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (500,), (0,)]
+  - name: 'B: total demand fits with 10% headroom'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      demand = scalar('SELECT SUM(instances * pool_max) FROM app_pools')
+      assert demand <= 97 * 0.9, demand
+  - name: 'B: pool_budget reports budget, demand and headroom'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT budget, demand, headroom FROM pool_budget')
+      assert len(r) == 1 and r[0][0] == 97 and r[0][2] == r[0][0] - r[0][1], r
+  hidden_tests:
+  - name: 'A: each transfer gets its own id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 100)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 50)')
+      assert scalar('SELECT COUNT(DISTINCT transfer_id) FROM ledger') == 2 and scalar('SELECT COUNT(*) FROM ledger') == 4
+  - name: 'A: zero and negative amounts are rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 0)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, -5)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: a transfer to the same account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: an unknown account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 99, 10)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (98, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0 and scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+  - name: 'A: spending the exact balance is allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 500)')
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (0,), (500,)]
+  - name: 'A: money is conserved and the ledger nets to zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for a, b, c in ((1, 2, 3000), (2, 3, 1000), (3, 1, 200), (1, 3, 99)):
+          db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (?, ?, ?)', (a, b, c))
+      assert scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+      assert scalar('SELECT SUM(delta_cents) FROM ledger') == 0
+      assert rows('SELECT transfer_id FROM ledger GROUP BY transfer_id HAVING COUNT(*) <> 2 OR SUM(delta_cents) <> 0') == []
+  - name: 'A: balances equal the opening balance plus the ledger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 3, 1234)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 66)')
+      opening = {1: 10000, 2: 500, 3: 0}
+      for acc, bal in rows('SELECT id, balance_cents FROM accounts'):
+          assert bal == opening[acc] + scalar('SELECT COALESCE(SUM(delta_cents), 0) FROM ledger WHERE account_id = ?', (acc,)), acc
+  - name: 'B: no app is starved'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      bad = rows('SELECT app, pool_max, peak_active FROM app_pools WHERE pool_max < peak_active + 2')
+      assert bad == [], bad
+  - name: 'B: idle-in-transaction timeouts are set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      bad = rows('SELECT app FROM app_pools WHERE idle_in_tx_timeout_s < 1 OR idle_in_tx_timeout_s > 120')
+      assert bad == [], bad
+  - name: 'B: instances and server settings were left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT app, instances FROM app_pools ORDER BY app') == [('checkout', 6), ('reports', 2), ('search', 4), ('workers', 4)]
+      assert rows('SELECT name, value FROM server_settings ORDER BY name') == [('max_connections', 100), ('superuser_reserved_connections', 3)]
+  - name: 'B: pool_budget follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE server_settings SET value = 200 WHERE name = 'max_connections'")
+      r = rows('SELECT budget FROM pool_budget')
+      assert r == [(197,)], r
+  - name: 'B: pool_budget demand follows the pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO app_pools VALUES ('extra', 1, 5, 1, 10)")
+      assert scalar('SELECT demand FROM pool_budget') == scalar('SELECT SUM(instances * pool_max) FROM app_pools')
+  - name: 'B: pools were not simply deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM app_pools') == 4
+  - name: 'B: each app still gets more than the minimum useful size'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT app FROM app_pools WHERE pool_max < 5') == []
+  timeout: 30
+  instructions: |
+    Ticket A: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+        INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+    Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+      - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+      - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+    Any statement that fails must leave accounts and ledger exactly as they were.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: server_settings and app_pools are a MODELLED snapshot of a PostgreSQL server and four application pool configurations. Total pool demand is the sum of instances * pool_max over all apps.
+
+    Edit app_pools with UPDATE statements in solution.sql so that:
+      1. total demand fits inside (max_connections - superuser_reserved_connections) with at least 10% of that budget left as headroom;
+      2. no app is starved: each instance keeps pool_max >= peak_active + 2 (a little burst room);
+      3. every app has idle_in_tx_timeout_s between 1 and 120 (so leaked transactions are cut loose);
+      4. instances and the server settings are NOT changed (raising max_connections is not the fix: each backend costs memory and the server stays the bottleneck).
+
+    Then create the view pool_budget(budget, demand, headroom) returning ONE row with those three numbers (headroom = budget - demand), computed live from the tables.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

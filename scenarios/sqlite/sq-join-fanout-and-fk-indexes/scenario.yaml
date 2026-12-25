@@ -41,24 +41,25 @@ initial_state: The spend report shows too many orders for customers with several
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Pick one customer and compute their order count and spend by hand with two simple
-    queries. Compare with the view's row.
+  content: ORIENT - Compare customer_spend for one customer with a hand count from orders and order_items. Is the
+    error in which customers appear, in the order count, or both?
 - order: 2
   cost: 10
-  content: APPROACH - Joining orders to order_items multiplies each order by its number of items. COUNT(o.id)
-    then counts an order once per item. COUNT(DISTINCT o.id) counts it once.
+  content: APPROACH - Joining order_items repeats each order once per item, so COUNT(o.id) counts items. The inner
+    joins also drop customers without orders and orders without items.
 - order: 3
   cost: 25
-  content: WHICH TOOL - INNER JOIN removes rows that have no match. To keep every customer (and every
-    order) use LEFT JOIN, and turn NULL sums into 0 with COALESCE.
+  content: WHICH TOOL - Use LEFT JOIN from customers to orders to order_items, COUNT(DISTINCT o.id) for orders,
+    and COALESCE(..., 0) around both sums so they are never NULL.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - The plan scans because there is nothing to search by: orders(customer_id) and
-    order_items(order_id) are the join columns and have no indexes.'
+  content: NARROW DOWN - The single-customer lookup scans because the join columns orders.customer_id and order_items.order_id
+    have no index; SQLite otherwise builds an AUTOMATIC one on every run.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX idx_items_order
-    ON order_items(order_id); then re-run the EXPLAIN for one customer.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX
+    idx_items_order ON order_items(order_id); then the view with c.id AS customer_id, c.name, COUNT(DISTINCT o.id),
+    COALESCE(SUM(i.qty), 0), COALESCE(SUM(i.qty * i.unit_cents), 0), GROUP BY c.id, c.name.'
 summary: Fix a three-table report that inflates counts, hides customers and scans tables, by correcting
   the joins and indexing the foreign keys.
 estimated_minutes: 30

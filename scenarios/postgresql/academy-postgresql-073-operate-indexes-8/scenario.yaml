@@ -1,107 +1,422 @@
-title: Database Indexes — Operate Lab (set 8)
+title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute / Finding a customer's refunds scans
+  every JSON document
 slug: academy-postgresql-073-operate-indexes-8
 technology: postgresql
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Database Indexes: indexes and whether queries use them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'clicks per user' query runs every minute and scans every row of events (type ALL) with Using temporary. The first attempt, an index on kind alone, still left a temporary table.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes and whether queries
-  use them.
+  OBJECTIVE: A: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the grouping from the index alone.
+  Task: The query is exactly:
 
+    SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read type, key and Extra in EXPLAIN'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: The ''clicks per user'' query runs every minute and scans every row of events (type ALL) with
+  Using temporary. The first attempt, an index on kind alone, still left a temporary table. solution.sql contains
+  the starting point; the tests fail until you finish it. B: The refunds lookup reads and parses all 30,000 documents
+  on every call. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id; type ALL means a full scan, and
+    Using temporary means the GROUP BY is built in a temporary table. Ticket B: EXPLAIN QUERY PLAN the refunds query:
+    it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary column index
+    sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Read EXPLAIN''s type and Extra columns and add one
+    composite index that serves both the filter and the grouping from the index alone. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read type, key and Extra in EXPLAIN). Ticket B: Index a field inside a JSON document column so the lookup
+    stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests
+    run your SQL against data you have not seen; Learn to: index an extracted value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Put the grouping column right after the equality column: the index (kind, user_id)
+    returns the clicks already sorted by user_id, so GROUP BY streams from the index. Ticket B: EXPLAIN QUERY PLAN
+    the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary
+    column index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: Put the grouping column
+    right after the equality column: the index (kind, user_id) returns the clicks already sorted by user_id, so
+    GROUP BY streams from the index.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify with EXPLAIN: key = idx_events_kind_user and no Using temporary. Keep to two secondary indexes or fewer. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+    CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+    EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Read EXPLAIN''s type and Extra columns and add one composite index that serves both
+  the filter and the grouping from the index alone. B: Index a field inside a JSON document column so the lookup
+  stops scanning 30,000 rows.'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic MySQL SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- indexes
+- mysql
+- explain
+- index
+- group-by
+- using-temporary
+- json
+- expression-index
+- jsonb
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read type, key and Extra in EXPLAIN
+- 'Order composite index columns: equality, then grouping/sorting columns'
+- Recognise a covering index (Using index)
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT);
+      INSERT INTO events (id, user_id, kind, created_at, payload) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)
+        SELECT n, 1 + (n * 7919) % 900, CASE WHEN n % 11 = 0 THEN 'purchase' WHEN n % 3 = 0 THEN 'click' ELSE 'view' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' 10:00:00'), REPEAT('x', 40) FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+      -- EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert r[0][5] is not None, r
+  - name: 'A: no temporary table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'temporary' not in (r[0][-1] or ''), r
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: the plan is covering (Using index)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'Using index' in (r[0][-1] or ''), r
+  - name: 'A: the index starts with the filter column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      cols = {name: [c[1] for c in rows("SELECT 0, name FROM pragma_index_info('" + name + "')")] for name in indexes('events')}
+      assert any(v[:2] == ['kind', 'user_id'] for v in cols.values()), cols
+  - name: 'A: same result as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = sorted(rows("SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id"))
+      b = sorted(rows("SELECT user_id, COUNT(*) FROM events NOT INDEXED WHERE kind = 'click' GROUP BY user_id"))
+      assert a == b and len(a) > 100
+  - name: 'A: at most two secondary indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('events') if 'autoindex' not in i]) <= 2, indexes('events')
+  - name: 'A: the data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM events')[0][0] == 3000
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: The query is exactly:
+
+      SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+    Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

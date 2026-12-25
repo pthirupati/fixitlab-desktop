@@ -1,108 +1,182 @@
-title: Systemd Targets — Integration Lab (set 6)
+title: 'systemd targets and units: ordering of forge-web and prism-cache, self-healing relay-sync and default kernel'
 slug: academy-rhel-linux-060-integration-systemd-targets-6
 technology: rhel-linux
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Systemd Targets: default target and what it pulls in. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-17 was handed over with open items: (1) After reboots forge-web sometimes starts before
+  prism-cache and serves errors. (2) relay-sync.service stays down after a crash; the standard is Restart=always
+  with RestartSec=30. (3) After patching the host still boots the previous kernel.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-17). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on default target and what it pulls
-  in.
+  SYMPTOM: After reboots forge-web sometimes starts before prism-cache and serves errors. relay-sync.service stays
+  down after a crash; the standard is Restart=always with RestartSec=30. After patching the host still boots the
+  previous kernel.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify default target and what it pulls in
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at default target and what it pulls in.
+  OBJECTIVE: Declare the dependency of forge-web on prism-cache. Configure automatic restart of relay-sync. Make
+  the newest kernel the default.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Declare the dependency of forge-web on prism-cache
+- Configure automatic restart of relay-sync
+- Make the newest kernel the default
+initial_state: After reboots forge-web sometimes starts before prism-cache and serves errors. relay-sync.service
+  stays down after a crash; the standard is Restart=always with RestartSec=30. After patching the host still boots
+  the previous kernel.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Systemd Targets: default target and what
-    it pulls in.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl cat forge-web`.
+    (2) `systemctl cat relay-sync`. (3) `grubby --default-kernel`, `uname -r`, `grubby --info=ALL`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl get-default`. Read everything it shows.'
+  content: (1) Requires= pulls the unit in; After= orders it. Both are needed. (2) Restart= and RestartSec= belong
+    in [Service]; systemd only sees them after daemon-reload. (3) The boot default is independent of which kernels
+    are installed.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-units --type=target`. Compare it with what the
-    first step showed.'
+  content: 'Commands to work with: (1) add Requires= and After= under [Unit]; daemon-reload (2) add both lines under
+    [Service]; systemctl daemon-reload (3) grubby --set-default=/boot/vmlinuz-VERSION'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''s/^\[Unit\]/[Unit]\nRequires=prism-cache.service\nAfter=prism-cache.service/''
+    /etc/systemd/system/forge-web.service; systemctl daemon-reload; sed -i ''s/^\[Service\]/[Service]\nRestart=always\nRestartSec=30/''
+    /etc/systemd/system/relay-sync.service; systemctl daemon-reload'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl get-default`
-
-    2. In the terminal, run `systemctl list-units --type=target`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it pulls
-  in.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^\[Unit\]/[Unit]\nRequires=prism-cache.service\nAfter=prism-cache.service/''
+    /etc/systemd/system/forge-web.service; systemctl daemon-reload; sed -i ''s/^\[Service\]/[Service]\nRestart=always\nRestartSec=30/''
+    /etc/systemd/system/relay-sync.service; systemctl daemon-reload; grubby --set-default=/boot/vmlinuz-5.14.0-362.8.1.el9_3.x86_64'
+summary: Declare the dependency of forge-web on prism-cache. Configure automatic restart of relay-sync. Make the
+  newest kernel the default.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- grubby
+- kernel
+- systemd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Declare the dependency of forge-web on prism-cache
+- Configure automatic restart of relay-sync
+- Make the newest kernel the default
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-17
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'systemd targets and units: ordering of forge-web and prism-cache, self-healing relay-sync and default
+    kernel'
+  description: Declare the dependency of forge-web on prism-cache. Configure automatic restart of relay-sync. Make
+    the newest kernel the default.
+  background: After reboots forge-web sometimes starts before prism-cache and serves errors. relay-sync.service
+    stays down after a crash; the standard is Restart=always with RestartSec=30. After patching the host still boots
+    the previous kernel.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it
-    pulls in.'
+  summary: '(1) Requires= pulls the unit in; After= orders it. Both are needed. (2) Restart= and RestartSec= belong
+    in [Service]; systemd only sees them after daemon-reload. (3) The boot default is independent of which kernels
+    are installed. Commands: sed -i ''s/^\[Unit\]/[Unit]\nRequires=prism-cache.service\nAfter=prism-cache.service/''
+    /etc/systemd/system/forge-web.service; systemctl daemon-reload; sed -i ''s/^\[Service\]/[Service]\nRestart=always\nRestartSec=30/''
+    /etc/systemd/system/relay-sync.service; systemctl daemon-reload; grubby --set-default=/boot/vmlinuz-5.14.0-362.8.1.el9_3.x86_64'
   files_changed: []
   commands_run:
-  - systemctl get-default
-  - systemctl list-units --type=target
-  - systemctl list-units --failed
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of ~10 copies of one lab with a byte-identical single-line check.sh
-  (systemctl is-active sssd (a systemd-targets lab that grades sssd)), templated hints. Replaced by the
-  state-graded rhel-*-down labs and the lx-* labs.'
-solution_explanation: 'Work through these, looking at default target and what it pulls in:
-
-  1. In the terminal, run `systemctl get-default`
-
-  2. In the terminal, run `systemctl list-units --type=target`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down each dependency you can see.'
+  - '(1) Requires= pulls the unit in; After= orders it. Both are needed. (2) Restart= and RestartSec= belong in
+    [Service]; systemd only sees them after daemon-reload. (3) The boot default is independent of which kernels
+    are installed. Commands: sed -i ''s/^\[Unit\]/[Unit]\nRequires=prism-cache.service\nAfter=prism-cache.service/''
+    /etc/systemd/system/forge-web.service; systemctl daemon-reload; sed -i ''s/^\[Service\]/[Service]\nRestart=always\nRestartSec=30/''
+    /etc/systemd/system/relay-sync.service; systemctl daemon-reload; grubby --set-default=/boot/vmlinuz-5.14.0-362.8.1.el9_3.x86_64'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: forge-web.service requires prism-cache.service
+    instruction: forge-web.service requires prism-cache.service. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: forge-web.service requires prism-cache.service
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: forge-web.service is started after prism-cache.service
+    instruction: forge-web.service is started after prism-cache.service. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: forge-web.service is started after prism-cache.service
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: systemd restarts relay-sync with Restart=always
+    instruction: systemd restarts relay-sync with Restart=always. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: systemd restarts relay-sync with Restart=always
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: A restart waits 30 seconds (RestartSec)
+    instruction: A restart waits 30 seconds (RestartSec). Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: A restart waits 30 seconds (RestartSec)
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: The newest kernel (5.14.0-362.8.1) is the default boot entry
+    instruction: The newest kernel (5.14.0-362.8.1) is the default boot entry. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: The newest kernel (5.14.0-362.8.1) is the default boot entry
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+cross_technology: true
+graded_family: linux_practice
+solution_explanation: '(1) Requires= pulls the unit in; After= orders it. Both are needed. (2) Restart= and RestartSec=
+  belong in [Service]; systemd only sees them after daemon-reload. (3) The boot default is independent of which
+  kernels are installed. Commands: sed -i ''s/^\[Unit\]/[Unit]\nRequires=prism-cache.service\nAfter=prism-cache.service/''
+  /etc/systemd/system/forge-web.service; systemctl daemon-reload; sed -i ''s/^\[Service\]/[Service]\nRestart=always\nRestartSec=30/''
+  /etc/systemd/system/relay-sync.service; systemctl daemon-reload; grubby --set-default=/boot/vmlinuz-5.14.0-362.8.1.el9_3.x86_64'

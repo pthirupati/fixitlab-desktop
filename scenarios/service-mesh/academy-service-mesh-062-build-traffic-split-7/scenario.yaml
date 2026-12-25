@@ -1,9 +1,10 @@
-title: 'Service Mesh: Traffic Split — Build From Scratch (set 7)'
+title: 'Service mesh: avatar routes to subsets nobody defined, the old inventory URL returns 404 and anyone can
+  modify audit records'
 slug: academy-service-mesh-062-build-traffic-split-7
 technology: service-mesh
 category: Build Lab
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,68 +12,130 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Service Mesh Traffic Split: weighted routes between subsets. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on weighted routes between
-  subsets.
+  SYMPTOM:
+
+  1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify weighted routes between subsets
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at weighted routes between subsets.
+  OBJECTIVE: Resolve every reported problem: All avatar requests are answered by v2; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; audit accepts GET only; POST and DELETE get 403.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Define the subsets a route uses
+- Rewrite a request path
+- Write a least-privilege policy
+initial_state: '1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Traffic Split: weighted routes between subsets.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule
+    -n gallery (2) kubectl get virtualservice warehouse -n logistics -o yaml (3) kubectl get authorizationpolicy
+    -n records
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) No DestinationRule defines subset v2. (2) The route forwards the old path
+    unchanged. (3) No authorization policy exists.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get destinationrules -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Add a DestinationRule for host avatar defining subsets v1 and v2 by
+    the version label. (2) Add rewrite: {uri: /stock} to the /inventory route. (3) Add an ALLOW AuthorizationPolicy
+    selecting app=audit whose only operation is GET (write it in records.yaml).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) All avatar requests are answered by v2. (2) http://warehouse.logistics/inventory
+    works by being rewritten to /stock. (3) audit accepts GET only; POST and DELETE get 403.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `kubectl get destinationrules -A`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n\
+    \        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit logistics.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n\
+    \  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n\
+    \    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f\
+    \ logistics.yaml\nEdit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n\
+    \  action: ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
 solution:
-  summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
-  files_changed: []
+  summary: "Edit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n\
+    \        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit logistics.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n\
+    \  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n\
+    \    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f\
+    \ logistics.yaml\nEdit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n\
+    \  action: ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+  files_changed:
+  - gallery.yaml
+  - logistics.yaml
+  - records.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - kubectl get destinationrules -A
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at weighted routes between subsets:
+  - kubectl apply -f gallery.yaml
+  - kubectl apply -f logistics.yaml
+  - kubectl apply -f records.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. All avatar requests are answered by v2. Cause: No DestinationRule defines subset v2.\n\
+  Edit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n       \
+  \ host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\n2. http://warehouse.logistics/inventory\
+  \ works by being rewritten to /stock. Cause: The route forwards the old path unchanged.\nEdit logistics.yaml so\
+  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n  namespace:\
+  \ logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n   \
+  \ route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\
+  \n3. audit accepts GET only; POST and DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml\
+  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n\
+  \  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  -\
+  \ to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+what_you_will_learn:
+- VirtualService and DestinationRule work as a pair
+- rewrite.uri
+- An ALLOW policy denies everything it does not list
+summary: 'Resolve every reported problem: All avatar requests are answered by v2; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; audit accepts GET only; POST and DELETE get 403.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: avatar routes to subsets nobody defined, the old inventory URL returns 404 and anyone can
+    modify audit records'
+  description: 'Resolve every reported problem: All avatar requests are answered by v2; http://warehouse.logistics/inventory
+    works by being rewritten to /stock; audit accepts GET only; POST and DELETE get 403.'
+  background: '1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
-  2. In the terminal, run `kubectl get destinationrules -A`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
+    3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

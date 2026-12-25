@@ -21,6 +21,7 @@ from apps.vmware_sim import nmap_engine as ne
 from apps.vmware_sim import nmap_model as nm
 from apps.vmware_sim import nmap_scan
 from apps.vmware_sim.nmap_labs import LABS
+from apps.vmware_sim.nmap_labs_practice import MAP as COMPOSED
 
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "nmap-labs"}}
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -87,7 +88,7 @@ class NmapLabBase(SimpleTestCase):
 
 class LabCatalogueTests(NmapLabBase):
     def test_every_lab_has_a_fix_and_enough_tasks(self):
-        self.assertEqual(sorted(LABS.labs), SLUGS)
+        self.assertEqual(sorted(set(LABS.labs) - set(COMPOSED)), SLUGS)
         for slug in SLUGS:
             self.assertGreaterEqual(len(LABS.labs[slug]["tasks"]), 3, slug)
             self.assertTrue(LABS.labs[slug]["limitations"], slug)
@@ -450,10 +451,10 @@ class FreePlayTests(NmapLabBase):
         ne.apply_action(sid, "scan", {"command": "nmap -sn 10.10.10.0/24"})
         self.assertTrue(ne.validate_nmap_lab(sid, "")[0])
 
-    def test_retired_clone_slug_does_not_grade_on_a_free_play_goal(self):
-        sid = self.start("academy-nmap-001-learn-tcp-scan")
+    def test_an_unregistered_slug_does_not_grade_on_a_free_play_goal(self):
+        sid = self.start("nmap-not-a-lab")
         ne.apply_action(sid, "scan", {"command": "nmap -sn 10.10.10.0/24"})
-        ok, msg = ne.validate_nmap_lab(sid, "academy-nmap-001-learn-tcp-scan")
+        ok, msg = ne.validate_nmap_lab(sid, "nmap-not-a-lab")
         self.assertFalse(ok)
         self.assertIn("retired", msg)
 
@@ -491,16 +492,15 @@ class ScenarioFilesTests(SimpleTestCase):
                 self.assertEqual([s["task"] for s in steps], [t[0] for t in LABS.labs[slug]["tasks"]])
                 self.assertEqual(d["limitations"], LABS.labs[slug]["limitations"])
 
-    def test_template_clones_are_retired_and_keep_their_content(self):
+    def test_every_other_scenario_is_a_composed_lab(self):
         for d in SCENARIOS.iterdir():
             if not d.is_dir() or d.name in SLUGS:
                 continue
             with self.subTest(slug=d.name):
                 data = yaml.safe_load((d / "scenario.yaml").read_text(encoding="utf-8"))
-                self.assertIs(data.get("is_active"), False)
-                self.assertTrue(data.get("retired_reason"))
-                self.assertTrue(data.get("hints"))
-
+                self.assertNotIn("is_active", data)
+                self.assertEqual(data.get("graded_family"), "nmap_practice")
+                self.assertIn(data["slug"], COMPOSED)
 
 STUB_CHECK = "#!/usr/bin/env bash\nexit 0\n"
 

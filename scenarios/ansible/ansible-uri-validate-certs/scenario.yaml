@@ -1,117 +1,160 @@
-title: Ansible URI Task Failing on Certs
+title: A config change that never restarts the service, a check task that always reports changed and a long task
+  that times out the connection
 slug: ansible-uri-validate-certs
 technology: ansible
 category: Fix
 difficulty: easy
 lab_mode: simulation
-simulation_type: generic
-awx_link: true
-consoles:
-- terminal
-- awx
+simulation_type: secops
 time_limit: 1200
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Ansible URI Task Failing on Certs. An Ansible uri task with incorrect cert validation
-  config.
+description: 'CONTEXT: A config change that never restarts the service, a check task that always reports changed
+  and a long task that times out the connection.
 
 
-  ENVIRONMENT: The Ansible practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
+  over the automation content. Offline and synthetic.
 
 
-  OBJECTIVE: Confirm the issue: uri task TLS errors; Apply the documented fix in /home/ansible/uri.yml;
-  Verify the configuration is corrected.
+  TICKET: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving the
+  old settings. (2) Every run reports changes and a broken app still passes. (3) The play reports success while
+  the reindex is killed after 30 seconds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An Ansible uri task with incorrect cert validation config.
-objectives: &id001
-- 'Confirm the issue: uri task TLS errors'
-- Apply the documented fix in /home/ansible/uri.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Repair a config change that never restarts the service, a check task that always reports changed and
+  a long task that times out the connection in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+initial_state: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
+  the old settings. (2) Every run reports changes and a broken app still passes. (3) The play reports success while
+  the reindex is killed after 30 seconds.
+objectives:
+- A changed nginx config is validated and then restarts nginx
+- Reading the version never reports a change and fails when it should
+- The reindex has a long enough async budget and the play waits for it
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An Ansible uri task with incorrect cert validation config. Look before changing anything.'
+  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: Config changes
+    are copied but nginx keeps serving the old settings. Every run reports changes and a broken app still passes.
+    The play reports success while the reindex is killed after 30 seconds.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /home/ansible/uri.yml`. In the terminal, run `ansible-playbook
-    --syntax-check site.yml`.
+  content: Where to look. In playbooks/nginx.yml, check the notify name, handler state and template validation.
+    In playbooks/health.yml, check change reporting and failure conditions. In playbooks/reindex.yml, check async
+    limit and how completion is checked.
 - order: 3
-  cost: 25
-  content: 'First goal: Confirm the issue: uri task TLS errors.'
+  cost: 20
+  content: 'Background. Handlers run only when notified by the exact name. command tasks report changed unless told
+    otherwise. poll: 0 is fire and forget unless you check the job later.'
 - order: 4
-  cost: 40
-  content: 'Then: Apply the documented fix in /home/ansible/uri.yml; Verify the configuration is corrected.'
+  cost: 35
+  content: 'Start with playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate:
+    nginx -t -c %s. Then playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or
+    empty stdout and drop ignore_errors. For playbooks/reindex.yml, apply the same thinking to async limit and how
+    completion is checked.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /home/ansible/uri.yml`
-
-    2. In the terminal, run `ansible-playbook --syntax-check site.yml`
-
-    3. In the terminal, run `ansible all --list-hosts`
-
-    Put this in /home/ansible/uri.yml:
-
-    trust the CA and keep `validate_certs: true`; set `ca_path:` to the CA file'
-summary: 'Ansible URI Task Failing on Certs (practice, not scored): Confirm the issue: uri task TLS errors;
-  Apply the documented fix in /home/ansible/uri.yml; Verify the configuration is corrected.'
+  cost: 50
+  content: 'Full solution. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
+    validate: nginx -t -c %s. playbooks/health.yml: register the result, set changed_when: false, fail on rc !=
+    0 or empty stdout and drop ignore_errors. playbooks/reindex.yml: set async 3600, register it and poll async_status
+    until finished with retries 120, delay 30. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a config change that never restarts the service, a check task that always reports changed and a
+  long task that times out the connection in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic ansible literacy
 tags:
 - ansible
-- fix
-- hands-on
+- handler
+- changed
+- async
 linked_tutorial: ansible-automation-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Handlers run only when notified by the exact name.
+- command tasks report changed unless told otherwise.
+- 'poll: 0 is fire and forget unless you check the job later.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab Ansible control node
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - ansible
-  - ansible-playbook
-  - bash
-  - coreutils
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Ansible URI Task Failing on Certs (practice, not scored): Confirm the issue: uri task TLS
-    errors; Apply the documented fix in /home/ansible/uri.yml; Verify the configuration is corrected.'
+  summary: 'playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate: nginx
+    -t -c %s. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout
+    and drop ignore_errors. playbooks/reindex.yml: set async 3600, register it and poll async_status until finished
+    with retries 120, delay 30.'
   files_changed:
-  - /home/ansible/uri.yml
+  - playbooks/nginx.yml
+  - playbooks/health.yml
+  - playbooks/reindex.yml
   commands_run:
-  - cat /home/ansible/uri.yml
-  - ansible-playbook --syntax-check site.yml
-  - ansible all --list-hosts
-  reference_docs: ansible-fundamentals
-is_active: false
-retired_reason: Template clone, not a real lab. Its grader was the terminal check `ansible webservers
-  -m ping` (the same single ssh-copy-id fix for all 144 of them) or, for the 6 ansible-awx labs, an AWX
-  flag that a one-click action cleared without work. Replaced by the graded ans-* labs, see docs/implementation-progress.md
-solution_explanation: 'An Ansible uri task with incorrect cert validation config.
+  - ansible-lint
+  reference_docs: ansible-automation-zero-hero
+solution_explanation: '1. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
+  validate: nginx -t -c %s. Why: Handlers run only when notified by the exact name.
 
+  2. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
+  ignore_errors. Why: command tasks report changed unless told otherwise.
 
-  Walkthrough:
-
-  1. In the terminal, run `cat /home/ansible/uri.yml`
-
-  2. In the terminal, run `ansible-playbook --syntax-check site.yml`
-
-  3. In the terminal, run `ansible all --list-hosts`
-
-
-  Put this in /home/ansible/uri.yml:
-
-  trust the CA and keep `validate_certs: true`; set `ca_path:` to the CA file'
+  3. playbooks/reindex.yml: set async 3600, register it and poll async_status until finished with retries 120, delay
+  30. Why: poll: 0 is fire and forget unless you check the job later.'
+scenario_type: do
+graded_family: practice_dso_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A changed nginx config is validated and then restarts nginx
+    instruction: 'Edit playbooks/nginx.yml: the notify name, handler state and template validation. Press Check
+      this task when you are done.'
+    expected_output: A changed nginx config is validated and then restarts nginx
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Reading the version never reports a change and fails when it should
+    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
+      you are done.'
+    expected_output: Reading the version never reports a change and fails when it should
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The reindex has a long enough async budget and the play waits for it
+    instruction: 'Edit playbooks/reindex.yml: async limit and how completion is checked. Press Check this task when
+      you are done.'
+    expected_output: The reindex has a long enough async budget and the play waits for it
+tasks:
+- id: task_1
+  title: A config change that never restarts the service, a check task that always reports changed and a long task
+    that times out the connection
+  description: Repair a config change that never restarts the service, a check task that always reports changed
+    and a long task that times out the connection in the project files.
+  background: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
+    the old settings. (2) Every run reports changes and a broken app still passes. (3) The play reports success
+    while the reindex is killed after 30 seconds.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs lint and dry-run rules over the automation content with a deterministic model that reads your
+  files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

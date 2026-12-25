@@ -1,105 +1,368 @@
-title: Innodb — Automation Lab (set 7)
 slug: academy-mysql-067-automation-innodb-7
-technology: mysql
+title: 'The reading database swaps and reads from disk: size the InnoDB buffer pool / A power cut lost committed
+  orders: InnoDB durability settings'
+summary: '2 tickets at once: A: Give InnoDB most of the memory without letting the server run out B: Make commits
+  durable and size the redo log for an hour of writes'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Innodb: buffer pool size and engine status. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The reading database swaps and reads from disk: size the InnoDB buffer pool): A 64 GB dedicated server runs with a 128M buffer pool. Each connection may use 16 MB and the applications never open more than 150.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (A power cut lost committed orders: InnoDB durability settings): After a crash the last second of committed orders was gone and the replica was ahead of the primary. The redo log also wraps every few minutes at 4 MB/s of writes.
 
+  OBJECTIVE: A: Edit reading_my.cnf: set innodb_buffer_pool_size to at least half of the 64 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 16 MB) must leave at least 10% of RAM free. B: Edit order_durability.cnf: every commit must be flushed to disk in both the redo log and the binary log, and innodb_redo_log_capacity must hold at least one hour of writes at 4 MB/s.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on buffer pool size and engine status.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify buffer pool size and engine status
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at buffer pool size and engine status.
+  LIMITATIONS: The server is a model: the tests read your configuration file and compute memory use. The server is a model: the tests read your configuration file.
+objectives:
+- Give InnoDB most of the memory without letting the server run out
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Make commits durable and size the redo log for an hour of writes
+initial_state: 'A: A 64 GB dedicated server runs with a 128M buffer pool. Each connection may use 16 MB and the
+  applications never open more than 150. B: After a crash the last second of committed orders was gone and the replica
+  was ahead of the primary. The redo log also wraps every few minutes at 4 MB/s of writes.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Innodb: buffer pool size and engine status.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    reading_my.cnf. What is the worst case today, and how much of 64 GB is unused? Ticket B: Which two settings
+    in order_durability.cnf decide whether a COMMIT survives a power cut?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Give InnoDB most of the memory without letting the
+    server run out (Give InnoDB most of the memory without letting the server run out; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Make commits durable and size the redo log for an hour
+    of writes (Make commits durable and size the redo log for an hour of writes; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Buffer pool plus per-connection memory times max_connections is the budget; keep
+    10% for the OS. Ticket B: Which two settings in order_durability.cnf decide whether a COMMIT survives a power
+    cut?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`. Put
-    the three results together.'
+  content: 'Approach, the other side. Ticket B: innodb_flush_log_at_trx_commit covers the redo log, sync_binlog
+    the binary log; 1 means on every commit. Ticket A: Buffer pool plus per-connection memory times max_connections
+    is the budget; keep 10% for the OS.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For example innodb_buffer_pool_size = 40G and max_connections = 170 in reading_my.cnf. Ticket B: Set both to 1 and innodb_redo_log_capacity to at least 15G.
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (reading_my.cnf):
+    [mysqld]
+    innodb_buffer_pool_size = 40G
+    max_connections = 170
 
-    2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
+    Reference solution (order_durability.cnf):
+    [mysqld]
+    innodb_flush_log_at_trx_commit = 1
+    sync_binlog = 1
+    innodb_redo_log_capacity = 15G
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-estimated_minutes: 20
-xp_reward: 100
+
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The reading database swaps and reads from disk: size the InnoDB buffer pool =====
+    -- The reading database swaps and reads from disk: size the InnoDB buffer pool
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+    -- ===== Ticket B: A power cut lost committed orders: InnoDB durability settings =====
+    -- A power cut lost committed orders: InnoDB durability settings
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- size the InnoDB buffer pool against per-connection memory
+- configure crash-safe commits
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Give InnoDB most of the memory without letting the server run out B: Make commits durable and size
+    the redo log for an hour of writes'
+  files_changed:
+  - reading_my.cnf
+  - solution.sql
+  - order_durability.cnf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The reading database swaps and reads from disk: size the InnoDB buffer pool): The buffer pool is the main cache, but every connection also allocates memory.
+
+  Ticket B (A power cut lost committed orders: InnoDB durability settings): Only flush-on-commit for both logs guarantees an acknowledged transaction survives.
+limitations:
+- 'The server is a model: the tests read your configuration file and compute memory use.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: 'The reading database swaps and reads from disk: size the InnoDB buffer pool'
+  description: Give InnoDB most of the memory without letting the server run out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Give InnoDB most of the memory without letting the server run out
+- id: task_2
+  title: 'A power cut lost committed orders: InnoDB durability settings'
+  description: Make commits durable and size the redo log for an hour of writes
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make commits durable and size the redo log for an hour of writes
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- innodb
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema_innodb_memory_4.sql
+    content: |
+      CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);
+      INSERT INTO readings_server VALUES (64, 16);
+    readonly: true
+  - path: ticket_b_schema_innodb_durability_5.sql
+    content: |
+      CREATE TABLE orders_write_rate (mb_per_s INTEGER);
+      INSERT INTO orders_write_rate VALUES (4);
+    readonly: true
+  - path: order_durability.cnf
+    content: |
+      [mysqld]
+      innodb_flush_log_at_trx_commit = 2
+      sync_binlog = 0
+      innodb_redo_log_capacity = 100M
+    readonly: false
+  - path: reading_my.cnf
+    content: |
+      [mysqld]
+      innodb_buffer_pool_size = 128M
+      max_connections = 4000
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The reading database swaps and reads from disk: size the InnoDB buffer pool =====
+      -- The reading database swaps and reads from disk: size the InnoDB buffer pool
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: A power cut lost committed orders: InnoDB durability settings =====
+      -- A power cut lost committed orders: InnoDB durability settings
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the buffer pool is at least half of RAM'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp >= 64 * 1024 ** 3 // 2, bp
+  - name: 'B: redo is flushed at every commit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_write_rate (mb_per_s INTEGER);\nINSERT INTO orders_write_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_durability.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('innodb_flush_log_at_trx_commit') == '1'
+  hidden_tests:
+  - name: 'A: all connections can be served'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert mc >= 150, mc
+  - name: 'A: worst-case memory fits'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp + mc * 16 * 1024 ** 2 <= 64 * 1024 ** 3 * 0.9, 'the server would swap or be OOM-killed'
+  - name: 'B: the binary log is synced at every commit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_write_rate (mb_per_s INTEGER);\nINSERT INTO orders_write_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_durability.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('sync_binlog') == '1'
+  - name: 'B: the redo log holds an hour of writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_write_rate (mb_per_s INTEGER);\nINSERT INTO orders_write_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_durability.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert size(cfg('innodb_redo_log_capacity')) >= 14400 * 1024 ** 2
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit reading_my.cnf: set innodb_buffer_pool_size to at least half of the 64 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 16 MB) must leave at least 10% of RAM free.
+    Ticket B: Edit order_durability.cnf: every commit must be flushed to disk in both the redo log and the binary log, and innodb_redo_log_capacity must hold at least one hour of writes at 4 MB/s.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW ENGINE INNODB STATUS\G"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock%';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at buffer pool size and engine status:
-
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
-
-  2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
-
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
-
-  Write down the commands you would put in a script.'

@@ -1,9 +1,10 @@
-title: Kubernetes Storage — Automation Lab (set 8)
+title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and edge has no
+  autoscaler'
 slug: academy-kubernetes-077-automation-storage-8
 technology: kubernetes
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,50 +12,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Storage: claims, volumes and storage classes.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on claims, volumes and storage classes.
+  SYMPTOM:
+
+  1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes.
+  OBJECTIVE: Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
+  2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Resume a suspended CronJob
+- Make a workload schedulable
+- Add horizontal autoscaling
+initial_state: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+  02:00 daily) still exists.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get cronjob -n archive
+    (2) kubectl describe pod -n etl (3) kubectl get hpa -n front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The CronJob is suspended. (2) Each pod requests 16 CPUs; the nodes have
+    4. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
+    (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) kubectl autoscale deployment
+    edge -n front --min=2 --max=6 --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) CronJob nightly-dump runs again on its original schedule. (2)
+    loader runs 2 ready replicas with a CPU request of 1 core or less. (3) A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pvc -A`
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
-    2. In the terminal, run `kubectl get pv`
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes.'
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+summary: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
+  2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- spec.suspend
+- Requests drive scheduling
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -82,24 +113,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes.'
+  summary: 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
   files_changed: []
   commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes:
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
 
-  1. In the terminal, run `kubectl get pvc -A`
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
-  2. In the terminal, run `kubectl get pv`
 
-  3. In the terminal, run `kubectl get storageclass`
+  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
 
-  Write down the commands you would put in a script.'
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and edge has
+    no autoscaler'
+  description: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader
+    runs 2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge
+    between 2 and 6 replicas at 70% CPU.'
+  background: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+    02:00 daily) still exists.
+
+    2. `loader` pods in namespace `etl` stay Pending.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

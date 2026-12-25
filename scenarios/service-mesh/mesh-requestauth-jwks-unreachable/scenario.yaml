@@ -1,4 +1,5 @@
-title: JWT Auth Fails on Unreachable JWKS
+title: 'Service mesh: statements times out, anyone can modify audit records and shadow traffic doubles the load
+  on live ranking'
 slug: mesh-requestauth-jwks-unreachable
 technology: service-mesh
 category: Fix
@@ -11,57 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: JWT Auth Fails on Unreachable JWKS. All authenticated requests to `api` return
-  401 with `Jwks doesn''t have key to match kid`. The RequestAuthentication''s jwksUri points at an issuer
-  host the mesh cannot reach, so Envoy has no keys to validate tokens.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Valid JWTs are accepted by the api service; The unreachable JWKS endpoint is confirmed as
-  root cause; Token validation succeeds after jwksUri is corrected.
+  SYMPTOM:
+
+  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Valid JWTs are accepted by the api service
-- The unreachable JWKS endpoint is confirmed as root cause
-- Token validation succeeds after jwksUri is corrected
-initial_state: All authenticated requests to `api` return 401 with `Jwks doesn't have key to match kid`.
-  The RequestAuthentication's jwksUri points at an issuer host the mesh cannot reach, so Envoy has no
-  keys to validate tokens.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); audit accepts
+  GET only; POST and DELETE get 403; ranking v1 serves users and a copy of the traffic is mirrored to v2.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Set a timeout that fits the backend
+- Write a least-privilege policy
+- Mirror traffic to the right version
+initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: All authenticated requests to `api` return 401 with `Jwks doesn''t have key to match
-    kid`. The RequestAuthentication''s jwksUri points at an issuer host the mesh cannot reach, so Envoy
-    has no keys to validate tokens. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    banking -o yaml (2) kubectl get authorizationpolicy -n records (3) kubectl get virtualservice ranking -n discovery
+    -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) No authorization policy exists. (3) The
+    mirror destination is the live subset v1.'
 - order: 3
   cost: 25
-  content: 'First goal: Valid JWTs are accepted by the api service.'
+  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
+    (2) Add an ALLOW AuthorizationPolicy selecting app=audit whose only operation is GET (write it in records.yaml).
+    (3) Point mirror.subset at v2.'
 - order: 4
   cost: 40
-  content: 'Then: The unreachable JWKS endpoint is confirmed as root cause; Token validation succeeds
-    after jwksUri is corrected.'
+  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
+    (2) audit accepts GET only; POST and DELETE get 403. (3) ranking v1 serves users and a copy of the traffic is
+    mirrored to v2.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The unreachable JWKS endpoint is confirmed as root cause; Token validation succeeds after jwksUri
-    is corrected.'
-summary: 'JWT Auth Fails on Unreachable JWKS (practice, not scored): Valid JWTs are accepted by the api
-  service; The unreachable JWKS endpoint is confirmed as root cause; Token validation succeeds after jwksUri
-  is corrected.'
+  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit records.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n\
+    \  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n \
+    \ - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); audit accepts
+  GET only; POST and DELETE get 403; ranking v1 serves users and a copy of the traffic is mirrored to v2.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -72,7 +94,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Route timeouts
+- An ALLOW policy denies everything it does not list
+- Traffic mirroring
 environment:
   nodes:
   - role: primary
@@ -90,33 +115,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'JWT Auth Fails on Unreachable JWKS (practice, not scored): Valid JWTs are accepted by the
-    api service; The unreachable JWKS endpoint is confirmed as root cause; Token validation succeeds after
-    jwksUri is corrected.'
-  files_changed: []
+  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit records.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace:\
+    \ records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    -\
+    \ operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\nEdit discovery.yaml so that it\
+    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n  namespace:\
+    \ discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host: ranking\n\
+    \        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n      value:\
+    \ 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n  namespace:\
+    \ discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n\
+    \    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
+  files_changed:
+  - banking.yaml
+  - records.yaml
+  - discovery.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'All authenticated requests to `api` return 401 with `Jwks doesn''t have key to
-  match kid`. The RequestAuthentication''s jwksUri points at an issuer host the mesh cannot reach, so
-  Envoy has no keys to validate tokens.
+  - kubectl apply -f banking.yaml
+  - kubectl apply -f records.yaml
+  - kubectl apply -f discovery.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. audit accepts GET only; POST and\
+  \ DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n\
+  \      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl\
+  \ apply -f records.yaml\n\n3. ranking v1 serves users and a copy of the traffic is mirrored to v2. Cause: The\
+  \ mirror destination is the live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+  \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+  \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+  \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: statements times out, anyone can modify audit records and shadow traffic doubles the load
+    on live ranking'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); audit
+    accepts GET only; POST and DELETE get 403; ranking v1 serves users and a copy of the traffic is mirrored to
+    v2.'
+  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
+    2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. Valid JWTs are accepted by the api service
-
-  2. The unreachable JWKS endpoint is confirmed as root cause
-
-  3. Token validation succeeds after jwksUri is corrected'
+    3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

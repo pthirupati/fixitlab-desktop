@@ -52,11 +52,11 @@ class SupportBotChatView(APIView):
             if profile and not profile.support_bot_enabled:
                 return Response({"error": "You disabled the support assistant"}, status=403)
 
-        text = (request.data.get("message") or request.data.get("text") or "").strip()
+        text = str(request.data.get("message") or request.data.get("text") or "").strip()
         if not text:
             return Response({"error": "message is required"}, status=400)
 
-        page_path = (request.data.get("page_path") or "")[:500]
+        page_path = str(request.data.get("page_path") or "")[:500]
         result = generate_support_reply(
             text,
             is_authenticated=request.user.is_authenticated,
@@ -75,9 +75,9 @@ class SupportBotFeedbackView(APIView):
 
     def post(self, request):
         helpful = bool(request.data.get("helpful"))
-        message = (request.data.get("message") or "")[:1000]
-        reply = (request.data.get("reply") or "")[:2000]
-        page_path = (request.data.get("page_path") or "")[:500]
+        message = str(request.data.get("message") or "")[:1000]
+        reply = str(request.data.get("reply") or "")[:2000]
+        page_path = str(request.data.get("page_path") or "")[:500]
         username = request.user.get_username() if request.user.is_authenticated else ""
         record_support_feedback(
             message=message,

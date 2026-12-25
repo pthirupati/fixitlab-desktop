@@ -1,4 +1,5 @@
-title: Pod Pending from Resource Quota Exhausted
+title: 'Kubernetes: relay is restarted by its liveness probe, display pods carry an API token they never use and
+  exporter crash loops on a bad command'
 slug: k8s-pending-quota-exhausted
 technology: kubernetes
 category: Fix
@@ -10,50 +11,75 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pod Pending from Resource Quota Exhausted. A Kubernetes namespace whose ResourceQuota
-  is fully consumed, leaving new pods Pending.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm pods are Pending due to quota; Lower requests or raise the quota; Verify pods schedule
-  and the cluster is healthy.
+  SYMPTOM:
+
+  1. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes namespace whose ResourceQuota is fully consumed, leaving new pods Pending.
-objectives: &id001
-- Confirm pods are Pending due to quota
-- Lower requests or raise the quota
-- Verify pods schedule and the cluster is healthy
+  OBJECTIVE: Resolve every reported problem: relay runs 2 ready replicas and keeps a liveness probe; display pods
+  run without a mounted ServiceAccount token; Deployment exporter in namespace reports is running (2 ready replicas).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
+objectives:
+- Repair a liveness probe
+- Remove unused API credentials from pods
+- Fix a container command
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes namespace whose ResourceQuota is fully consumed, leaving new pods Pending.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n stream
+    (2) kubectl get deploy display -n kiosk -o yaml (3) kubectl describe pod -n reports
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get events -A`. In the terminal, run `kubectl
-    get nodes`.
+  content: 'What is wrong underneath: (1) The liveness probe checks port 9999, where nothing listens. (2) Token
+    automounting is left at its default. (3) The command override points at /app/serv, which is not in the image.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm pods are Pending due to quota.'
+  content: 'How to approach each repair: (1) The application listens on 8080: point the liveness probe there. (2)
+    Set spec.template.spec.automountServiceAccountToken to false. (3) The image already has the right entrypoint:
+    remove the command override from the Deployment.'
 - order: 4
   cost: 40
-  content: 'Then: Lower requests or raise the quota; Verify pods schedule and the cluster is healthy.'
+  content: 'What has to be true when you finish: (1) relay runs 2 ready replicas and keeps a liveness probe. (2)
+    display pods run without a mounted ServiceAccount token. (3) Deployment exporter in namespace reports is running
+    (2 ready replicas).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
 
-    2. In the terminal, run `kubectl get nodes`
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    Then: Lower requests or raise the quota; Verify pods schedule and the cluster is healthy.'
-summary: 'Pod Pending from Resource Quota Exhausted (practice, not scored): Confirm pods are Pending due
-  to quota; Lower requests or raise the quota; Verify pods schedule and the cluster is healthy.'
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+summary: 'Resolve every reported problem: relay runs 2 ready replicas and keeps a liveness probe; display pods run
+  without a mounted ServiceAccount token; Deployment exporter in namespace reports is running (2 ready replicas).'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +89,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Liveness failures restart containers
+- automountServiceAccountToken
+- command versus the image entrypoint
 environment:
   nodes:
   - role: primary
@@ -81,33 +110,57 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pod Pending from Resource Quota Exhausted (practice, not scored): Confirm pods are Pending
-    due to quota; Lower requests or raise the quota; Verify pods schedule and the cluster is healthy.'
+  summary: 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   files_changed: []
   commands_run:
-  - kubectl get events -A
-  - kubectl get nodes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes namespace whose ResourceQuota is fully consumed, leaving new pods
-  Pending.
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks
+  port 9999, where nothing listens.
+
+  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+  "value": 8080}]''
 
 
-  Walkthrough:
+  2. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
 
-  1. In the terminal, run `kubectl get events -A`
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
-  2. In the terminal, run `kubectl get nodes`
 
+  3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
+  at /app/serv, which is not in the image.
 
-  Goals:
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: relay is restarted by its liveness probe, display pods carry an API token they never use and
+    exporter crash loops on a bad command'
+  description: 'Resolve every reported problem: relay runs 2 ready replicas and keeps a liveness probe; display
+    pods run without a mounted ServiceAccount token; Deployment exporter in namespace reports is running (2 ready
+    replicas).'
+  background: '1. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-  1. Confirm pods are Pending due to quota
+    2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.
 
-  2. Lower requests or raise the quota
-
-  3. Verify pods schedule and the cluster is healthy'
+    3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

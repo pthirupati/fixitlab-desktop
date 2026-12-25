@@ -73,14 +73,15 @@ class NoEmptyPublishedLabsTests(SimpleTestCase):
         )
 
     def test_the_detector_is_not_vacuous(self):
-        """If the shape ever changes, the test above would pass by finding nothing at
-        all rather than by finding nothing published. Assert the population exists."""
-        empties = [p.parent.name for p, d in _load() if _is_empty_coding_lab(d)]
-        self.assertGreater(
-            len(empties), 100,
-            "the empty-lab detector matched almost nothing — its heuristic has "
-            "drifted from the scenario format and it is no longer protecting anything",
-        )
+        """If the shape ever changes, the test above would pass by finding nothing at all. Every empty lab has since been
+        authored, so the detector is proven on the shape those labs had rather than on a surviving population."""
+        def lab(body, test_name):
+            return {"coding_spec": {"files": [{"path": "solution.py", "content": body}],
+                                    "hidden_tests": [{"name": test_name, "code": "assert True"}]}}
+
+        self.assertTrue(_is_empty_coding_lab(lab("def solve():\n    raise NotImplementedError\n", "placeholder 1")))
+        self.assertTrue(_is_empty_coding_lab({"coding_spec": {"files": [{"content": "x"}]}}))
+        self.assertFalse(_is_empty_coding_lab(lab("def solve():\n    return 0\n", "adds two numbers")))
 
     def test_every_empty_lab_is_unpublished(self):
         empties = [(p, d) for p, d in _load() if _is_empty_coding_lab(d)]

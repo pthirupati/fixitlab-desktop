@@ -59,24 +59,25 @@ initial_state: The daily activity report groups by the UTC date. Berlin's evenin
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Take one event: ''2026-03-28 23:30:00'' UTC. In winter Berlin is UTC+1, so locally
-    it is already 00:30 on March 29th. Which day should it count for?'
+  content: ORIENT - Take the event '2026-03-28 23:30:00' UTC. What date and time is that in Berlin, and which day
+    does the current view count it on?
 - order: 2
   cost: 10
-  content: APPROACH - SQLite's date(ts, '+60 minutes') shifts a timestamp before taking its date. The
-    shift must come from the data.
+  content: 'APPROACH - Convert first, group second: local time = ts_utc + the offset in force at that instant, and
+    the calendar day is taken from the converted value.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Find the rule in force at that instant: the latest tz_rules row with valid_from_utc
-    <= the event''s ts_utc (ORDER BY valid_from_utc DESC LIMIT 1).'
+  content: 'WHICH TOOL - The rule in force is the newest tz_rules row whose valid_from_utc <= ts_utc: ORDER BY valid_from_utc
+    DESC LIMIT 1. Nothing about 60, 120 or the 2026 switch dates should appear in your view.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Use a correlated scalar subquery inside date(...) and build the modifier text
-    with offset_minutes || ' minutes'.
+  content: NARROW DOWN - date(ts_utc, modifier) accepts text like '120 minutes', so the modifier can be built from
+    a correlated subquery returning offset_minutes. Check 00:59:59 and 01:00:00 on 2026-03-29.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Group by the computed local date. Check the two switchover seconds (00:59:59
-    and 01:00:00 UTC on March 29th) separately.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE VIEW daily_activity AS SELECT date(e.ts_utc, (SELECT r.offset_minutes
+    FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc ORDER BY r.valid_from_utc DESC LIMIT 1) || '' minutes'')
+    AS local_day, COUNT(*) AS events FROM events e GROUP BY local_day;'
 summary: Group UTC timestamps into the business's local calendar days using the UTC offset that was valid
   at each moment, across a DST change.
 estimated_minutes: 25

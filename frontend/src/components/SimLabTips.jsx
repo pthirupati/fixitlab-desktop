@@ -37,7 +37,7 @@ export const SIM_LAB_TIPS = {
   nginx: [
     'nginx -t tests configuration syntax',
     'systemctl status nginx && journalctl -u nginx',
-    'Check /etc/nginx/sites-enabled/default for typos',
+    'Check /etc/nginx/conf.d/default.conf for typos',
   ],
 }
 

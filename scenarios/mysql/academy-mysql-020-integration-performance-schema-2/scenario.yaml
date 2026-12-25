@@ -1,110 +1,444 @@
-title: Performance Schema — Integration Lab (set 2)
+title: 'ERROR 1040 Too many connections: free the slots without killing the work / The booking throughput graph
+  shows a huge negative spike'
 slug: academy-mysql-020-integration-performance-schema-2
 technology: mysql
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Performance Schema: which statements cost the most. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (ERROR 1040 Too many connections: free the slots without killing the work): ERROR 1040 Too many connections: free the slots without killing the work. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Every new client gets ERROR 1040 (HY000): Too many connections. SHOW PROCESSLIST lists 30 sessions against max_connections = 30; Connection_errors_max_connections keeps climbing. Billing is running month-end queries and replication is healthy: none of that may be disturbed.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The booking throughput graph shows a huge negative spike): bookings_counters stores a counter that only goes up, sampled every 60 s. It restarts from zero when the server restarts, and the graph subtracts blindly.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on which statements cost the most.
+  OBJECTIVE: A: Find the stale idle connections that hold every slot, kill only those, and set the limits so it does not happen again.
+  Task: Read SHOW PROCESSLIST (or information_schema.processlist) and decide which sessions are safe to kill. A session is stale when it belongs to the web application, is in Sleep and has been idle for more than 1800 seconds.
 
+  In solution.sql:
+    - KILL every stale web session (14 of them), and nothing else: billing's running queries, the report sessions, the replication thread (Binlog Dump), the event scheduler and the 8 recent web sessions must survive;
+    - keep the fix after a restart: wait_timeout between 60 and 3600 seconds (it is 28800), max_connections between 40 and 100 (it is 30), and the web account limited with MAX_USER_CONNECTIONS between 10 and 25, so one application cannot take every slot again;
+    - after your script, a new connection of the api account from 10.0.2.55 must be accepted: `\! mysql -u api -h 10.0.2.55 -e "SELECT 1"`.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which statements cost the most
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at which statements cost the most.
+  Tip: you can generate the KILL statements: SELECT CONCAT('KILL ', id, ';') FROM information_schema.processlist WHERE ... ;
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads. B: Create view v_rate_bookings_counters(at, per_s) for every sample after the first: the increase since the previous sample divided by the seconds between them, rounded to 2 decimals. If the value went down the server restarted: the increase is then the new value itself.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read SHOW PROCESSLIST and classify sessions before killing anything'
+- Compute per-second rates that survive a counter reset
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Every new client gets ERROR 1040 (HY000): Too many connections. SHOW PROCESSLIST lists 30 sessions
+  against max_connections = 30; Connection_errors_max_connections keeps climbing. Billing is running month-end queries
+  and replication is healthy: none of that may be disturbed. solution.sql contains the starting point; the tests
+  fail until you finish it. B: bookings_counters stores a counter that only goes up, sampled every 60 s. It restarts
+  from zero when the server restarts, and the graph subtracts blindly.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Performance Schema: which statements cost
-    the most.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SHOW
+    PROCESSLIST: 30 rows. Group them: SELECT user, command, COUNT(*), MAX(time) FROM information_schema.processlist
+    GROUP BY user, command; which user has 22 sessions and what are they doing? Ticket B: Order bookings_counters
+    by at and look for the sample that is smaller than the one before.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`. Read
-    everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the stale idle connections that hold every slot,
+    kill only those, and set the limits so it does not happen again. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read SHOW PROCESSLIST
+    and classify sessions before killing anything). Ticket B: Compute per-second rates that survive a counter reset
+    (Compute per-second rates that survive a counter reset; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-    LIMIT 5;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Generate the statements instead of typing them: SELECT CONCAT(''KILL '', id, '';'')
+    FROM information_schema.processlist WHERE user = ''web'' AND command = ''Sleep'' AND time > 1800; then paste
+    the 14 KILL lines into solution.sql. Ticket B: Order bookings_counters by at and look for the sample that is
+    smaller than the one before.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW PROCESSLIST;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: LAG gives the previous value and time; a CASE handles the reset.
+    Ticket A: Generate the statements instead of typing them: SELECT CONCAT(''KILL '', id, '';'') FROM information_schema.processlist
+    WHERE user = ''web'' AND command = ''Sleep'' AND time > 1800; then paste the 14 KILL lines into solution.sql.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: SET GLOBAL alone is lost at the next restart: use SET PERSIST (or edit my.cnf). Check with \! mysql -u api -h 10.0.2.55 -e "SELECT 1" that a new client gets in. Ticket B: CREATE VIEW v_rate_bookings_counters AS SELECT at, ROUND(1.0*CASE WHEN value >= pv THEN value - pv ELSE value END/(at - pa), 2) AS per_s FROM (SELECT at, value, LAG(value) OVER (ORDER BY at) pv, LAG(at) OVER (ORDER BY at) pa FROM bookings_counters) WHERE pv IS NOT NULL;
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: ERROR 1040 Too many connections: free the slots without killing the work =====
+    KILL 101;
+    KILL 102;
+    KILL 103;
+    KILL 104;
+    KILL 105;
+    KILL 106;
+    KILL 107;
+    KILL 108;
+    KILL 109;
+    KILL 110;
+    KILL 111;
+    KILL 112;
+    KILL 113;
+    KILL 114;
+    SET PERSIST wait_timeout = 600;
+    SET PERSIST max_connections = 60;
+    ALTER USER 'web'@'10.0.1.%' WITH MAX_USER_CONNECTIONS 20;
 
-    2. In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-    LIMIT 5;"`
 
-    3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Performance Schema (not scored): look at which statements cost the
-  most.'
-estimated_minutes: 20
+    -- ===== Ticket B: The booking throughput graph shows a huge negative spike =====
+    CREATE VIEW v_rate_bookings_counters AS SELECT at, ROUND(1.0 * CASE WHEN value >= pv THEN value - pv ELSE value END / (at - pa), 2) AS per_s
+    FROM (SELECT at, value, LAG(value) OVER (ORDER BY at) AS pv, LAG(at) OVER (ORDER BY at) AS pa FROM bookings_counters) WHERE pv IS NOT NULL;
+summary: '2 tickets at once: A: Find the stale idle connections that hold every slot, kill only those, and set the
+  limits so it does not happen again. B: Compute per-second rates that survive a counter reset'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- performance-schema
+- connections
+- processlist
+- kill
+- wait_timeout
+- max_connections
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read SHOW PROCESSLIST and classify sessions before killing anything
+- Fix the cause (idle timeouts, per-account limits), not just the symptom
+- Know that SET GLOBAL is lost at restart and SET PERSIST is not
+- derive rates from monotonic counters and handle resets
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'ERROR 1040 Too many connections: free the slots without killing the work'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The booking throughput graph shows a huge negative spike
+  description: Compute per-second rates that survive a counter reset
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute per-second rates that survive a counter reset
 solution:
-  summary: 'Practice walkthrough for Performance Schema (not scored): look at which statements cost the
-    most.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'performance_schema';"
-  - mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest LIMIT 5;"
-  - mysql -e "SHOW PROCESSLIST;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at which statements cost the most:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Compute per-second rates that
+    survive a counter reset'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (ERROR 1040 Too many connections: free the slots without killing the work): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`
+  KILL 101;
+  KILL 102;
+  KILL 103;
+  KILL 104;
+  KILL 105;
+  KILL 106;
+  KILL 107;
+  KILL 108;
+  KILL 109;
+  KILL 110;
+  KILL 111;
+  KILL 112;
+  KILL 113;
+  KILL 114;
+  SET PERSIST wait_timeout = 600;
+  SET PERSIST max_connections = 60;
+  ALTER USER 'web'@'10.0.1.%' WITH MAX_USER_CONNECTIONS 20;
 
-  2. In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-  LIMIT 5;"`
+  Reference solution (solution.sql):
+  KILL 101;
+  KILL 102;
+  KILL 103;
+  KILL 104;
+  KILL 105;
+  KILL 106;
+  KILL 107;
+  KILL 108;
+  KILL 109;
+  KILL 110;
+  KILL 111;
+  KILL 112;
+  KILL 113;
+  KILL 114;
+  SET PERSIST wait_timeout = 600;
+  SET PERSIST max_connections = 60;
+  ALTER USER 'web'@'10.0.1.%' WITH MAX_USER_CONNECTIONS 20;
 
-  3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+  Ticket B (The booking throughput graph shows a huge negative spike): A counter is only meaningful as a difference over time, and a drop means a restart.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='30' WHERE VARIABLE_NAME='max_connections';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='28800' WHERE VARIABLE_NAME='wait_timeout';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='28800' WHERE VARIABLE_NAME='interactive_timeout';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='0' WHERE VARIABLE_NAME='max_user_connections';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-4411: apps cannot connect, ERROR 1040 Too many connections');
+      INSERT INTO mysql.user (Host, User) VALUES ('10.0.1.%', 'web'), ('10.0.2.%', 'billing'), ('%', 'api');
+      INSERT INTO mysql.privs VALUES ('web','10.0.1.%','db','lab',NULL,'SELECT',0), ('web','10.0.1.%','db','lab',NULL,'INSERT',0),
+                                     ('api','%','db','lab',NULL,'SELECT',0), ('billing','10.0.2.%','db','lab',NULL,'SELECT',0);
+      INSERT INTO information_schema.processlist VALUES (2, 'event_scheduler', 'localhost', NULL, 'Daemon', 90000, 'Waiting on empty queue', NULL);
+      INSERT INTO information_schema.processlist VALUES (3, 'repl', '10.0.9.4:40412', NULL, 'Binlog Dump GTID', 86000, 'Source has sent all binlog to replica; waiting for more updates', NULL);
+      INSERT INTO information_schema.processlist VALUES (4, 'billing', '10.0.2.7:51022', 'lab', 'Query', 118, 'Sending data', 'SELECT customer_id, SUM(total_cents) FROM invoices GROUP BY customer_id');
+      INSERT INTO information_schema.processlist VALUES (5, 'billing', '10.0.2.7:51030', 'lab', 'Query', 64, 'Sending data', 'SELECT * FROM invoices WHERE paid = 0');
+      INSERT INTO information_schema.processlist VALUES (6, 'billing', '10.0.2.8:49100', 'lab', 'Query', 12, 'updating', 'UPDATE invoices SET paid = 1 WHERE id = 90412');
+      INSERT INTO information_schema.processlist VALUES (7, 'report', '10.0.3.2:33310', 'lab', 'Sleep', 240, '', NULL);
+      INSERT INTO information_schema.processlist VALUES (8, 'report', '10.0.3.2:33318', 'lab', 'Sleep', 180, '', NULL);
+      INSERT INTO information_schema.processlist WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 22)
+        SELECT 100 + n, 'web', '10.0.1.' || (10 + n) || ':5' || (1000 + n), 'lab', 'Sleep',
+               CASE WHEN n <= 14 THEN 2400 + n * 211 ELSE 5 + n * 9 END, '', NULL FROM seq;
+      INSERT INTO performance_schema.global_status VALUES ('Connection_errors_max_connections', '1840');
+      UPDATE performance_schema.global_status SET VARIABLE_VALUE='30' WHERE VARIABLE_NAME IN ('Threads_connected','Max_used_connections');
+    readonly: true
+  - path: ticket_b_schema_mon_counter_rate_2.sql
+    content: |
+      CREATE TABLE bookings_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO bookings_counters (at, value) VALUES
+        (0, 6147),
+        (60, 6581),
+        (120, 7058),
+        (180, 291),
+        (240, 798),
+        (300, 865),
+        (360, 1075),
+        (420, 1251);
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      max_connections = 30
+      wait_timeout = 28800
+      interactive_timeout = 28800
+      max_user_connections = 0
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: ERROR 1040 Too many connections: free the slots without killing the work =====
+      -- SHOW PROCESSLIST;
+      -- SELECT id, user, command, time FROM information_schema.processlist ORDER BY time DESC;
 
-  Write down each dependency you can see.'
+
+      -- ===== Ticket B: The booking throughput graph shows a huge negative spike =====
+      -- The booking throughput graph shows a huge negative spike
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the stale web sessions are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM information_schema.processlist WHERE user='web' AND command='Sleep' AND time>1800")[0][0] == 0
+  - name: 'A: a new api connection is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('api', 'lab', '10.0.2.55')
+      assert ok, msg
+  - name: 'B: no rate is negative'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO bookings_counters (at, value) VALUES\n  (0, 6147),\n  (60, 6581),\n  (120, 7058),\n  (180, 291),\n  (240, 798),\n  (300, 865),\n  (360, 1075),\n  (420, 1251);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(per_s) FROM v_rate_bookings_counters') >= 0
+      assert scalar('SELECT COUNT(*) FROM v_rate_bookings_counters') == 7
+  hidden_tests:
+  - name: 'A: billing, report, replication and the scheduler survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = {r[0] for r in rows('SELECT id FROM information_schema.processlist')}
+      assert {2, 3, 4, 5, 6, 7, 8} <= ids, sorted(ids)
+  - name: 'A: the 8 recent web sessions survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM information_schema.processlist WHERE user='web'")[0][0] == 8
+  - name: 'A: wait_timeout is persisted and sane'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      v = int(sql("SHOW VARIABLES LIKE 'wait_timeout'")[0][1])
+      assert 60 <= v <= 3600, 'after a restart wait_timeout is %d (SET GLOBAL alone is lost: use SET PERSIST or my.cnf)' % v
+  - name: 'A: max_connections is raised, within the memory budget, and persisted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      v = int(sql("SHOW VARIABLES LIKE 'max_connections'")[0][1])
+      assert 40 <= v <= 100, v
+  - name: 'A: the web account has its own limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = rows("SELECT max_user_connections FROM mysql.user WHERE user='web'")[0][0]
+      assert 10 <= v <= 25, v
+  - name: 'A: other accounts were not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM mysql.user WHERE user IN ('api','billing') AND max_user_connections=0")[0][0] == 2
+  - name: 'B: every rate is right, the reset included'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO bookings_counters (at, value) VALUES\n  (0, 6147),\n  (60, 6581),\n  (120, 7058),\n  (180, 291),\n  (240, 798),\n  (300, 865),\n  (360, 1075),\n  (420, 1251);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT at, per_s FROM v_rate_bookings_counters ORDER BY at') == [(60, 7.23), (120, 7.95), (180, 4.85), (240, 8.45), (300, 1.12), (360, 3.5), (420, 2.93)]
+  - name: 'B: uneven sampling is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO bookings_counters (at, value) VALUES\n  (0, 6147),\n  (60, 6581),\n  (120, 7058),\n  (180, 291),\n  (240, 798),\n  (300, 865),\n  (360, 1075),\n  (420, 1251);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      last = scalar('SELECT value FROM bookings_counters ORDER BY at DESC LIMIT 1')
+      db.execute('INSERT INTO bookings_counters VALUES (540, ?)', (last + 600,))
+      assert scalar('SELECT per_s FROM v_rate_bookings_counters WHERE at = 540') == 5.0
+  timeout: 30
+  instructions: |-
+    Ticket A: Read SHOW PROCESSLIST (or information_schema.processlist) and decide which sessions are safe to kill. A session is stale when it belongs to the web application, is in Sleep and has been idle for more than 1800 seconds.
+
+    In solution.sql:
+      - KILL every stale web session (14 of them), and nothing else: billing's running queries, the report sessions, the replication thread (Binlog Dump), the event scheduler and the 8 recent web sessions must survive;
+      - keep the fix after a restart: wait_timeout between 60 and 3600 seconds (it is 28800), max_connections between 40 and 100 (it is 30), and the web account limited with MAX_USER_CONNECTIONS between 10 and 25, so one application cannot take every slot again;
+      - after your script, a new connection of the api account from 10.0.2.55 must be accepted: `\! mysql -u api -h 10.0.2.55 -e "SELECT 1"`.
+
+    Tip: you can generate the KILL statements: SELECT CONCAT('KILL ', id, ';') FROM information_schema.processlist WHERE ... ;
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+
+    Ticket B: Create view v_rate_bookings_counters(at, per_s) for every sample after the first: the increase since the previous sample divided by the seconds between them, rounded to 2 decimals. If the value went down the server restarted: the increase is then the new value itself.

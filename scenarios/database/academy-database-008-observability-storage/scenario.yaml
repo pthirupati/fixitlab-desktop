@@ -1,107 +1,389 @@
-title: Kubernetes Storage — Observability Lab (set 1)
+title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? / Prune shipment
+  backups without breaking a restore chain'
 slug: academy-database-008-observability-storage
 technology: database
 category: Optimize
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days, including the month-end ones.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Prune shipment backups without breaking a restore chain): shipments_backups lists full and incremental backups grouped in chains. The newest full (chain 5) failed verification (verified = 0). Old sets fill the store.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  OBJECTIVE: A: Compute a grandfather-father-son retention set with window functions and delete exactly the backups outside it.
+  Task: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+    - daily: the newest `daily` backups;
+    - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+    - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+  Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Delete from shipments_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: express a grandfather-father-son retention policy in SQL'
+- Keep the two newest chains with a verified full backup and delete everything else
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily
+  backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the
+  last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days,
+  including the month-end ones. solution.sql contains the starting point; the tests fail until you finish it. B:
+  shipments_backups lists full and incremental backups grouped in chains. The newest full (chain 5) failed verification
+  (verified = 0). Old sets fill the store.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Three
+    independent rules, then a union. Start with daily: SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT
+    v FROM retention_policy WHERE k = ''daily''); the limit can be a scalar subquery. To UNION it with the other
+    rules wrap it in a subquery: SELECT id FROM (SELECT id ... LIMIT ...). Ticket B: SELECT chain, day, verified
+    FROM shipments_backups WHERE kind = ''full'' ORDER BY day DESC.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a grandfather-father-son retention set with
+    window functions and delete exactly the backups outside it. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: express a grandfather-father-son
+    retention policy in SQL). Ticket B: Keep the two newest chains with a verified full backup and delete everything
+    else (Keep the two newest chains with a verified full backup and delete everything else; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Monthly is the same with substr(taken_on, 1, 7) as the partition; keep the latest
+    backup of each of the newest 6 months. Ticket B: SELECT chain, day, verified FROM shipments_backups WHERE kind
+    = ''full'' ORDER BY day DESC.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: First pick the chain numbers to keep (verified fulls only, newest
+    two), then delete by chain, never by single row or age. Ticket A: Monthly is the same with substr(taken_on,
+    1, 7) as the partition; keep the latest backup of each of the newest 6 months.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set); Because keep_set is a view over backups, compute the set before deleting (materialise it into a temp table or delete using the view in a single statement): check the three month ends survive. Write the statements in solution.sql and use Run to check each one. Ticket B: DELETE FROM shipments_backups WHERE chain NOT IN (SELECT chain FROM shipments_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2);
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+    CREATE VIEW keep_set AS
+    WITH w AS (
+      SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+    ),
+    wk AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+    ),
+    mo AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+    )
+    SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+    UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+    UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-    2. In the terminal, run `kubectl get pv`
+    CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+    DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-    3. In the terminal, run `kubectl get storageclass`
 
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
+    -- ===== Ticket B: Prune shipment backups without breaking a restore chain =====
+    DELETE FROM shipments_backups WHERE chain NOT IN (SELECT chain FROM shipments_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2);
+summary: '2 tickets at once: A: Compute a grandfather-father-son retention set with window functions and delete
+  exactly the backups outside it. B: Keep the two newest chains with a verified full backup and delete everything
+  else'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- storage
+- backup
+- retention
+- gfs
+- window-functions
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Express a grandfather-father-son retention policy in SQL
+- Rank weeks and months with DENSE_RANK and pick the latest backup in each
+- Materialise a keep-set before deleting from the table it is derived from
+- apply retention to whole backup chains and ignore unverified fulls
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Prune shipment backups without breaking a restore chain
+  description: Keep the two newest chains with a verified full backup and delete everything else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Keep the two newest chains with a verified full backup and delete everything else
 solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Keep the two newest chains with
+    a verified full backup and delete everything else'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `kubectl get pvc -A`
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  2. In the terminal, run `kubectl get pv`
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-  3. In the terminal, run `kubectl get storageclass`
+  Reference solution (solution.sql):
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  Write down the signal and threshold you would use.'
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
+
+  Ticket B (Prune shipment backups without breaking a restore chain): An incremental without its full is useless, and a backup that failed verification is not a backup.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT NOT NULL UNIQUE, size_gb INTEGER NOT NULL);
+      INSERT INTO backups (taken_on, size_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120) SELECT date('2026-06-28', '+' || n || ' days'), 40 + n % 7 FROM seq;
+      CREATE TABLE retention_policy (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+      INSERT INTO retention_policy VALUES ('daily', 7), ('weekly', 4), ('monthly', 6);
+      CREATE TABLE today (d TEXT NOT NULL);
+      INSERT INTO today VALUES ('2026-10-26');
+    readonly: true
+  - path: ticket_b_schema_backup_retention_0.sql
+    content: |
+      CREATE TABLE shipments_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO shipments_backups (id, chain, kind, day, verified) VALUES
+        (1, 1, 'full', 10, 1),
+        (2, 1, 'incr', 11, 1),
+        (3, 2, 'full', 20, 1),
+        (4, 2, 'incr', 21, 1),
+        (5, 2, 'incr', 22, 1),
+        (6, 2, 'incr', 23, 1),
+        (7, 3, 'full', 30, 1),
+        (8, 3, 'incr', 31, 1),
+        (9, 3, 'incr', 32, 1),
+        (10, 4, 'full', 40, 1),
+        (11, 4, 'incr', 41, 1),
+        (12, 4, 'incr', 42, 1),
+        (13, 5, 'full', 50, 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+      -- CREATE VIEW keep_set AS ...   (window functions: ROW_NUMBER OVER (PARTITION BY week / month ORDER BY taken_on DESC))
+      -- DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+
+
+      -- ===== Ticket B: Prune shipment backups without breaking a restore chain =====
+      -- Prune shipment backups without breaking a restore chain
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the newest 7 backups are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = {r[0] for r in rows('SELECT id FROM backups ORDER BY taken_on DESC LIMIT 7')}
+      assert ids <= {r[0] for r in rows('SELECT id FROM backups')} and len(ids) == 7
+  - name: 'A: old, non-boundary backups are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') < 30
+  - name: 'B: two chains remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO shipments_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 2, 'full', 20, 1),\n  (4, 2, 'incr', 21, 1),\n  (5, 2, 'incr', 22, 1),\n  (6, 2, 'incr', 23, 1),\n  (7, 3, 'full', 30, 1),\n  (8, 3, 'incr', 31, 1),\n  (9, 3, 'incr', 32, 1),\n  (10, 4, 'full', 40, 1),\n  (11, 4, 'incr', 41, 1),\n  (12, 4, 'incr', 42, 1),\n  (13, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM shipments_backups WHERE kind = 'full'") == 2
+  hidden_tests:
+  - name: 'A: the remaining set is exactly the policy'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript('CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT);')
+      for n in range(1, 121):
+          c.execute("INSERT INTO backups (taken_on) VALUES (date('2026-06-28', ?))", ('+' + str(n) + ' days',))
+      days = [r[0] for r in c.execute('SELECT taken_on FROM backups ORDER BY taken_on')]
+      import datetime
+      keep = set(days[-7:])
+      weeks = {}
+      for d in days:
+          dt = datetime.date.fromisoformat(d)
+          weeks[dt - datetime.timedelta(days=dt.weekday())] = d
+      keep |= {weeks[k] for k in sorted(weeks)[-4:]}
+      months = {}
+      for d in days:
+          months[d[:7]] = d
+      keep |= {months[k] for k in sorted(months)[-6:]}
+      assert sorted(r[0] for r in rows('SELECT taken_on FROM backups')) == sorted(keep)
+  - name: 'A: month ends survive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM backups WHERE taken_on IN ('2026-07-31', '2026-08-31', '2026-09-30')")[0][0] == 3
+  - name: 'A: keep_set matches the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(r[0] for r in rows('SELECT backup_id FROM keep_set')) == sorted(r[0] for r in rows('SELECT id FROM backups'))
+  - name: 'A: keep_set follows the policy table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE retention_policy SET v = 14 WHERE k = 'daily'")
+      assert rows('SELECT COUNT(*) FROM keep_set')[0][0] > rows('SELECT COUNT(*) FROM backups')[0][0] - 1
+  - name: 'A: each backup is listed once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM keep_set') == scalar('SELECT COUNT(DISTINCT backup_id) FROM keep_set')
+  - name: 'B: they are the newest verified chains, complete'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO shipments_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 2, 'full', 20, 1),\n  (4, 2, 'incr', 21, 1),\n  (5, 2, 'incr', 22, 1),\n  (6, 2, 'incr', 23, 1),\n  (7, 3, 'full', 30, 1),\n  (8, 3, 'incr', 31, 1),\n  (9, 3, 'incr', 32, 1),\n  (10, 4, 'full', 40, 1),\n  (11, 4, 'incr', 41, 1),\n  (12, 4, 'incr', 42, 1),\n  (13, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM shipments_backups ORDER BY id') == [(7,), (8,), (9,), (10,), (11,), (12,)]
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+      - daily: the newest `daily` backups;
+      - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+      - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+    Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Delete from shipments_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two.

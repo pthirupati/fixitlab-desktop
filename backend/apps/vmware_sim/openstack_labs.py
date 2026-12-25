@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from . import graded_labs
 
-LABS = graded_labs.LabSet("openstack", families=("openstack_labs_core", "openstack_labs_more"))
+LABS = graded_labs.LabSet("openstack", families=("openstack_labs_core", "openstack_labs_more", "openstack_labs_practice"))
 register = LABS.register
 
 

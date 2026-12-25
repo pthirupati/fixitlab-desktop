@@ -1,9 +1,10 @@
-title: 'Service Mesh: Observability — Automation Practice (set 10)'
+title: 'Service mesh: stock is slow because of an injected delay, shadow traffic doubles the load on live ranking
+  and the pricing canary takes too much traffic'
 slug: academy-service-mesh-097-automation-observability-10
 technology: service-mesh
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,59 +12,142 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Observability: proxy sync status and metrics. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on proxy sync status and metrics.
+  SYMPTOM:
+
+  1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
+
+  3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify proxy sync status and metrics
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at proxy sync status and metrics.
+  OBJECTIVE: Resolve every reported problem: Requests to stock answer in under one second; ranking v1 serves users
+  and a copy of the traffic is mirrored to v2; pricing sends about 90% of requests to v1 and 10% to v2.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Find the source of added latency
+- Mirror traffic to the right version
+- Control a canary with route weights
+initial_state: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
+
+  3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Observability: proxy sync status and metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice stock
+    -n depot -o yaml (2) kubectl get virtualservice ranking -n discovery -o yaml (3) kubectl get virtualservice
+    -n market -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -n istio-system`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) A fault.delay of 7s was left in place. (2) The mirror destination is the
+    live subset v1. (3) The weights are 50/50.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Remove the delay fault from the VirtualService. (2) Point mirror.subset
+    at v2. (3) Set the route weights to 90 and 10.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -n istio-system`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: 'What has to be true when you finish: (1) Requests to stock answer in under one second. (2) ranking v1
+    serves users and a copy of the traffic is mirrored to v2. (3) pricing sends about 90% of requests to v1 and
+    10% to v2.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
+    \        host: stock\nkubectl apply -f depot.yaml\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+    \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+    \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit market.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: pricing\n\
+    \  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n        host: pricing\n\
+    \        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset: v2\n     \
+    \ weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n \
+    \ namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+    \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml"
 solution:
-  summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
-  files_changed: []
+  summary: "Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n  \
+    \      host: stock\nkubectl apply -f depot.yaml\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+    \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+    \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit market.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: pricing\n\
+    \  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n        host: pricing\n\
+    \        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset: v2\n     \
+    \ weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n \
+    \ namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+    \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml"
+  files_changed:
+  - depot.yaml
+  - discovery.yaml
+  - market.yaml
   commands_run:
-  - kubectl get pods -n istio-system
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at proxy sync status and metrics:
+  - kubectl apply -f depot.yaml
+  - kubectl apply -f discovery.yaml
+  - kubectl apply -f market.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Requests to stock answer in under one second. Cause: A fault.delay of 7s was left in place.\n\
+  Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host:\
+  \ stock\nkubectl apply -f depot.yaml\n\n2. ranking v1 serves users and a copy of the traffic is mirrored to v2.\
+  \ Cause: The mirror destination is the live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+  \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+  \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+  \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\n\n3. pricing\
+  \ sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\nEdit market.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: pricing\n  namespace: market\n\
+  spec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n        host: pricing\n        subset:\
+  \ v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset: v2\n      weight: 10\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n  namespace: market\nspec:\n\
+  \  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+  \ v2\nkubectl apply -f market.yaml"
+what_you_will_learn:
+- Delay injection
+- Traffic mirroring
+- Weighted routing
+summary: 'Resolve every reported problem: Requests to stock answer in under one second; ranking v1 serves users
+  and a copy of the traffic is mirrored to v2; pricing sends about 90% of requests to v1 and 10% to v2.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: stock is slow because of an injected delay, shadow traffic doubles the load on live ranking
+    and the pricing canary takes too much traffic'
+  description: 'Resolve every reported problem: Requests to stock answer in under one second; ranking v1 serves
+    users and a copy of the traffic is mirrored to v2; pricing sends about 90% of requests to v1 and 10% to v2.'
+  background: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
 
-  1. In the terminal, run `kubectl get pods -n istio-system`
+    2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.
 
-  2. In the terminal, run `kubectl get events -A`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
+    3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

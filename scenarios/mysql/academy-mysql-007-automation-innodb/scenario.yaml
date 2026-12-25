@@ -1,105 +1,443 @@
-title: Innodb — Automation Lab (set 1)
+title: 'Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? / Emoji in a shipment
+  note is rejected: ''Incorrect string value'''
 slug: academy-mysql-007-automation-innodb
 technology: mysql
 category: Optimize
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Innodb: buffer pool size and engine status. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?): Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Orders for id 7 cannot be updated: two sessions (44 and 45) sit in 'updating' for a minute. Nobody can say whose transaction is holding the lock. The on-call before you suggests killing everything that has been running more than a minute.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Emoji in a shipment note is rejected: 'Incorrect string value'): The server still defaults to utf8mb3, which stores at most 3 bytes per character. shipments_notes is about to be converted and nobody knows which rows need 4.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on buffer pool size and engine status.
+  OBJECTIVE: A: Use innodb_trx and sys.innodb_lock_waits to find the idle transaction holding the row lock and kill that one, not the waiting sessions or the long report.
+  Task: Investigate with SHOW PROCESSLIST, information_schema.innodb_trx and sys.innodb_lock_waits (columns waiting_pid and blocking_pid).
 
+  In solution.sql, release the lock with the least damage:
+    - the blocking session must be gone (KILL it; KILL QUERY would do nothing because it is idle inside an open transaction);
+    - sessions 44 and 45 are victims: they must still exist and their updates must complete (order 7 ends as 'shipped' with total 1600);
+    - session 52 (billing's long report, 40 minutes) is slow but not blocking anything: it must survive;
+    - sys.innodb_lock_waits must be empty afterwards, and innodb_lock_wait_timeout must still be 50.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify buffer pool size and engine status
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at buffer pool size and engine status.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_4byte_shipments_notes(id) listing the ids whose body contains a character outside the Basic Multilingual Plane (code point > 65535). In shipment_charset.cnf set the server character set to utf8mb4 with a matching utf8mb4 collation.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: join innodb_trx and sys.innodb_lock_waits to find the root blocker'
+- List the rows that need four-byte characters and change the server default to utf8mb4
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Orders for id 7 cannot be updated: two sessions (44 and 45) sit in ''updating'' for a minute.
+  Nobody can say whose transaction is holding the lock. The on-call before you suggests killing everything that
+  has been running more than a minute. solution.sql contains the starting point; the tests fail until you finish
+  it. B: The server still defaults to utf8mb3, which stores at most 3 bytes per character. shipments_notes is about
+  to be converted and nobody knows which rows need 4.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Innodb: buffer pool size and engine status.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM sys.innodb_lock_waits shows waiting_pid and blocking_pid. Both waiters (44 and 45) report the same blocking_pid.
+    Which session is that, and what is it doing right now? Ticket B: unicode(x) gives the code point of a character;
+    anything above 65535 needs 4 bytes in UTF-8.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Use innodb_trx and sys.innodb_lock_waits to find the
+    idle transaction holding the row lock and kill that one, not the waiting sessions or the long report. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: join innodb_trx and sys.innodb_lock_waits to find the root blocker). Ticket B: List the
+    rows that need four-byte characters and change the server default to utf8mb4 (List the rows that need four-byte
+    characters and change the server default to utf8mb4; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Killing the waiters (44, 45) only rolls their work back and the next writer waits
+    again. KILL QUERY 31 does nothing because 31 has no running query: it has an open transaction. Ticket B: unicode(x)
+    gives the code point of a character; anything above 65535 needs 4 bytes in UTF-8.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`. Put
-    the three results together.'
+  content: 'Approach, the other side. Ticket B: Walk each string with a recursive CTE (position 1..length) and test
+    each character. Ticket A: Killing the waiters (44, 45) only rolls their work back and the next writer waits
+    again. KILL QUERY 31 does nothing because 31 has no running query: it has an open transaction.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Then re-run SHOW PROCESSLIST and SELECT * FROM sys.innodb_lock_waits: 44 and 45 are Sleep (they finished) and the report session 52 still runs. Do not touch 52: it is slow, not blocking. Write the statements in solution.sql and use Run to check each one. Ticket B: Set character-set-server = utf8mb4 and collation-server = utf8mb4_unicode_ci in shipment_charset.cnf, then build v_4byte_shipments_notes with substr and unicode().
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (shipment_charset.cnf):
+    [mysqld]
+    character-set-server = utf8mb4
+    collation-server = utf8mb4_unicode_ci
 
-    2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? =====
+    KILL 31;
+    SELECT * FROM sys.innodb_lock_waits;
+    SHOW PROCESSLIST;
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: Emoji in a shipment note is rejected: 'Incorrect string value' =====
+    CREATE VIEW v_4byte_shipments_notes AS WITH RECURSIVE c(id, i, body) AS (SELECT id, 1, body FROM shipments_notes UNION ALL SELECT id, i + 1, body FROM c WHERE i < length(body))
+    SELECT DISTINCT id FROM c WHERE unicode(substr(body, i, 1)) > 65535;
+summary: '2 tickets at once: A: Use innodb_trx and sys.innodb_lock_waits to find the idle transaction holding the
+  row lock and kill that one, not the waiting sessions or the long report. B: List the rows that need four-byte
+  characters and change the server default to utf8mb4'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- innodb
+- locking
+- processlist
+- kill
+- lock-wait
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Join innodb_trx and sys.innodb_lock_waits to find the root blocker
+- Tell a blocker (idle in a transaction) from a victim and from a merely slow query
+- Know what KILL QUERY does and does not release
+- know why utf8mb3 rejects emoji and find the affected rows
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Emoji in a shipment note is rejected: ''Incorrect string value'''
+  description: List the rows that need four-byte characters and change the server default to utf8mb4
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List the rows that need four-byte characters and change the server default to utf8mb4
 solution:
-  summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW ENGINE INNODB STATUS\G"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock%';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at buffer pool size and engine status:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: List the rows that need four-byte
+    characters and change the server default to utf8mb4'
+  files_changed:
+  - solution.sql
+  - shipment_charset.cnf
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+  KILL 31;
+  SELECT * FROM sys.innodb_lock_waits;
+  SHOW PROCESSLIST;
 
-  2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
+  Reference solution (solution.sql):
+  KILL 31;
+  SELECT * FROM sys.innodb_lock_waits;
+  SHOW PROCESSLIST;
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
+  Ticket B (Emoji in a shipment note is rejected: 'Incorrect string value'): utf8mb3 cannot hold code points above U+FFFF; utf8mb4 can.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, total_cents INTEGER);
+      INSERT INTO orders VALUES (7, 'open', 1500), (8, 'open', 2500), (9, 'paid', 900);
+      INSERT INTO information_schema.processlist VALUES (31, 'app', '10.0.1.17:51944', 'lab', 'Sleep', 4310, '', NULL);
+      INSERT INTO information_schema.processlist VALUES (44, 'app', '10.0.1.21:50210', 'lab', 'Query', 61, 'updating', 'UPDATE orders SET status = ''shipped'' WHERE id = 7');
+      INSERT INTO information_schema.processlist VALUES (45, 'app', '10.0.1.22:50266', 'lab', 'Query', 58, 'updating', 'UPDATE orders SET total_cents = 1600 WHERE id = 7');
+      INSERT INTO information_schema.processlist VALUES (52, 'billing', '10.0.2.7:51022', 'lab', 'Query', 2400, 'Sending data', 'SELECT customer_id, SUM(total_cents) FROM invoices GROUP BY customer_id');
+      INSERT INTO information_schema.processlist VALUES (60, 'app', '10.0.1.30:50900', 'lab', 'Sleep', 3, '', NULL);
+      INSERT INTO information_schema.innodb_trx VALUES (9001, 'RUNNING', '2026-10-26 07:41:03', 31, NULL, 12, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9044, 'LOCK WAIT', '2026-10-26 08:49:20', 44, 'UPDATE orders SET status = ''shipped'' WHERE id = 7', 1, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9045, 'LOCK WAIT', '2026-10-26 08:49:23', 45, 'UPDATE orders SET total_cents = 1600 WHERE id = 7', 1, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9052, 'RUNNING', '2026-10-26 08:10:00', 52, 'SELECT customer_id, SUM(total_cents) FROM invoices GROUP BY customer_id', 0, 0);
+      INSERT INTO sys.innodb_lock_waits VALUES ('2026-10-26 08:49:20', 61, '`lab`.`orders`', 44, 'UPDATE orders SET status = ''shipped'' WHERE id = 7', 31, NULL);
+      INSERT INTO sys.innodb_lock_waits VALUES ('2026-10-26 08:49:23', 58, '`lab`.`orders`', 45, 'UPDATE orders SET total_cents = 1600 WHERE id = 7', 31, NULL);
+      UPDATE performance_schema.global_status SET VARIABLE_VALUE='212' WHERE VARIABLE_NAME='Innodb_row_lock_waits';
+      CREATE TEMP TRIGGER blocker_released AFTER DELETE ON information_schema.processlist WHEN OLD.ID = 31
+      BEGIN
+        UPDATE processlist SET COMMAND = 'Sleep', STATE = '', INFO = NULL, TIME = 0 WHERE ID IN (44, 45);
+        UPDATE orders SET status = 'shipped', total_cents = 1600 WHERE id = 7;
+        DELETE FROM innodb_trx WHERE trx_mysql_thread_id IN (31, 44, 45);
+        DELETE FROM innodb_lock_waits;
+      END;
+      CREATE TEMP TRIGGER victim_rolled_back AFTER DELETE ON information_schema.processlist WHEN OLD.ID IN (44, 45)
+      BEGIN
+        DELETE FROM innodb_trx WHERE trx_mysql_thread_id = OLD.ID;
+        DELETE FROM innodb_lock_waits WHERE waiting_pid = OLD.ID;
+      END;
+    readonly: true
+  - path: ticket_b_schema_cs_4byte_0.sql
+    content: |
+      CREATE TABLE shipments_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+      INSERT INTO shipments_notes (id, body) VALUES
+        (1, 'late shipment'),
+        (2, 'ok 💡'),
+        (3, 'café ✓'),
+        (4, '𠮷 great'),
+        (5, 'plain'),
+        (6, 'naïve €');
+    readonly: true
+  - path: shipment_charset.cnf
+    content: |
+      [mysqld]
+      character-set-server = utf8mb3
+      collation-server = utf8mb3_general_ci
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? =====
+      -- SHOW PROCESSLIST;
+      -- SELECT * FROM sys.innodb_lock_waits;
+      -- SELECT * FROM information_schema.innodb_trx;
 
-  Write down the commands you would put in a script.'
+
+      -- ===== Ticket B: Emoji in a shipment note is rejected: 'Incorrect string value' =====
+      -- Emoji in a shipment note is rejected: 'Incorrect string value'
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nobody is waiting on a lock any more'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM sys.innodb_lock_waits')[0][0] == 0
+  - name: 'A: the waiting updates completed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT status, total_cents FROM orders WHERE id = 7') == [('shipped', 1600)]
+  - name: 'B: the four-byte rows are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO shipments_notes (id, body) VALUES\n  (1, 'late shipment'),\n  (2, 'ok 💡'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_4byte_shipments_notes')) == [(2,), (4,)]
+  hidden_tests:
+  - name: 'A: the blocker (thread 31) is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM information_schema.processlist WHERE id = 31')[0][0] == 0
+  - name: 'A: the victims were not killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, command FROM information_schema.processlist WHERE id IN (44, 45) ORDER BY id') == [(44, 'Sleep'), (45, 'Sleep')]
+  - name: 'A: the billing report survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT command FROM information_schema.processlist WHERE id = 52') == [('Query',)]
+  - name: 'A: the other sessions were not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM information_schema.processlist WHERE id IN (1, 52, 60)')[0][0] == 3
+  - name: 'A: the lock wait timeout was left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'innodb_lock_wait_timeout'")[0][1] == '50'
+  - name: 'A: no transaction is stuck in LOCK WAIT'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'")[0][0] == 0
+  - name: 'B: three-byte characters are not reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO shipments_notes (id, body) VALUES\n  (1, 'late shipment'),\n  (2, 'ok 💡'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_notes VALUES (20, 'é€✓ 中')")
+      db.execute("INSERT INTO shipments_notes VALUES (21, 'x🦄')")
+      assert sorted(rows('SELECT id FROM v_4byte_shipments_notes')) == [(2,), (4,), (21,)]
+  - name: 'B: the server default is utf8mb4'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO shipments_notes (id, body) VALUES\n  (1, 'late shipment'),\n  (2, 'ok 💡'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_charset.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('character_set_server') == 'utf8mb4', cfg('character_set_server')
+  - name: 'B: the collation belongs to utf8mb4'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO shipments_notes (id, body) VALUES\n  (1, 'late shipment'),\n  (2, 'ok 💡'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_charset.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('collation_server').startswith('utf8mb4_'), cfg('collation_server')
+  timeout: 30
+  instructions: |-
+    Ticket A: Investigate with SHOW PROCESSLIST, information_schema.innodb_trx and sys.innodb_lock_waits (columns waiting_pid and blocking_pid).
+
+    In solution.sql, release the lock with the least damage:
+      - the blocking session must be gone (KILL it; KILL QUERY would do nothing because it is idle inside an open transaction);
+      - sessions 44 and 45 are victims: they must still exist and their updates must complete (order 7 ends as 'shipped' with total 1600);
+      - session 52 (billing's long report, 40 minutes) is slow but not blocking anything: it must survive;
+      - sys.innodb_lock_waits must be empty afterwards, and innodb_lock_wait_timeout must still be 50.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_4byte_shipments_notes(id) listing the ids whose body contains a character outside the Basic Multilingual Plane (code point > 65535). In shipment_charset.cnf set the server character set to utf8mb4 with a matching utf8mb4 collation.

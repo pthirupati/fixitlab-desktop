@@ -5,10 +5,11 @@ from apps.vmware_sim import mesh_engine as E
 from apps.vmware_sim import mesh_labs as ml
 from apps.vmware_sim import mesh_model as mm
 from apps.vmware_sim import mesh_traffic as mt
+from apps.vmware_sim import practice_service_mesh
 from apps.vmware_sim.mesh_labs import FIXES, LABS
 
 LABS._load()
-SLUGS = sorted(LABS.labs)
+SLUGS = sorted(set(LABS.labs) - set(practice_service_mesh.PLAN))  # academy labs: test_practice_containers
 
 
 def session(slug, sid=None):

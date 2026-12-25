@@ -1,104 +1,304 @@
-title: Extensions — Observability Lab (set 3)
 slug: academy-postgresql-028-observability-extensions-3
-technology: postgresql
+title: 'The booking extensions install but do nothing: they are not preloaded / After the server upgrade, invoice
+  extensions are still on the old version'
+summary: '2 tickets at once: A: Preload both libraries and track every statement without changing other settings
+  B: List the outdated extensions correctly and upgrade them'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Extensions: installed and available extensions. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The booking extensions install but do nothing: they are not preloaded): CREATE EXTENSION succeeded, yet pg_stat_statements says it 'must be loaded via shared_preload_libraries' and pg_cron is silent.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (After the server upgrade, invoice extensions are still on the old version): invoices_extver holds installed_version and default_version. Comparing them as text says 1.9 is newer than 1.10.
 
+  OBJECTIVE: A: Edit booking_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 100. B: Create view v_outdated_invoices_extver(name, installed, target) comparing the version parts as numbers, then set installed_version = default_version for the outdated ones.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on installed and available extensions.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify installed and available extensions
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at installed and available extensions.
+  LIMITATIONS: The server is a model: the tests read your configuration file. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Preload both libraries and track every statement without changing other settings
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- List the outdated extensions correctly and upgrade them
+initial_state: 'A: CREATE EXTENSION succeeded, yet pg_stat_statements says it ''must be loaded via shared_preload_libraries''
+  and pg_cron is silent. B: invoices_extver holds installed_version and default_version. Comparing them as text
+  says 1.9 is newer than 1.10.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Extensions: installed and available extensions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Some
+    extensions hook into the server and must be loaded when it starts. Ticket B: ''1.10'' < ''1.9'' as text. Split
+    the version at the dot.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dx"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Preload both libraries and track every statement without
+    changing other settings (Preload both libraries and track every statement without changing other settings; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: List the outdated extensions
+    correctly and upgrade them (List the outdated extensions correctly and upgrade them; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: shared_preload_libraries takes a comma-separated list and needs a restart. Ticket
+    B: ''1.10'' < ''1.9'' as text. Split the version at the dot.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW shared_preload_libraries;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: CAST(v AS INTEGER) gives the major part; substr after instr(v, ''.'')
+    the minor. Ticket A: shared_preload_libraries takes a comma-separated list and needs a restart.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: shared_preload_libraries = 'pg_stat_statements,pg_cron' and pg_stat_statements.track = all in booking_preload.conf. Ticket B: Compare major first, then minor when the majors are equal; then UPDATE the rows that differ.
 
-    1. In the terminal, run `psql -c "\dx"`
+    Reference solution (booking_preload.conf):
+    shared_preload_libraries = 'pg_stat_statements,pg_cron'
+    max_connections = 100
+    pg_stat_statements.track = all
 
-    2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
 
-    3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The booking extensions install but do nothing: they are not preloaded =====
+    -- The booking extensions install but do nothing: they are not preloaded
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
 
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: After the server upgrade, invoice extensions are still on the old version =====
+    UPDATE invoices_extver SET installed_version = default_version WHERE installed_version <> default_version;
+    CREATE VIEW v_outdated_invoices_extver AS SELECT name, installed_version AS installed, default_version AS target FROM invoices_extver WHERE
+      CAST(installed_version AS INTEGER) < CAST(default_version AS INTEGER) OR (CAST(installed_version AS INTEGER) = CAST(default_version AS INTEGER)
+      AND CAST(substr(installed_version, instr(installed_version, '.') + 1) AS INTEGER) < CAST(substr(default_version, instr(default_version, '.') + 1) AS INTEGER));
+what_you_will_learn:
+- preload extension libraries
+- compare extension versions and upgrade them
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Preload both libraries and track every statement without changing other settings B: List the outdated
+    extensions correctly and upgrade them'
+  files_changed:
+  - booking_preload.conf
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The booking extensions install but do nothing: they are not preloaded): Hooks and shared memory can only be set up at server start.
+
+  Ticket B (After the server upgrade, invoice extensions are still on the old version): Version parts are numbers; ALTER EXTENSION ... UPDATE is needed after an upgrade.
+limitations:
+- 'The server is a model: the tests read your configuration file.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'The booking extensions install but do nothing: they are not preloaded'
+  description: Preload both libraries and track every statement without changing other settings
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Preload both libraries and track every statement without changing other settings
+- id: task_2
+  title: After the server upgrade, invoice extensions are still on the old version
+  description: List the outdated extensions correctly and upgrade them
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List the outdated extensions correctly and upgrade them
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- extensions
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema_ext_preload_2.sql
+    content: |
+      CREATE TABLE bookings_libs (name TEXT);
+      INSERT INTO bookings_libs (name) VALUES
+        ('pg_stat_statements'),
+        ('pg_cron');
+    readonly: true
+  - path: ticket_b_schema_ext_upgrade_1.sql
+    content: |
+      CREATE TABLE invoices_extver (name TEXT PRIMARY KEY, installed_version TEXT NOT NULL, default_version TEXT NOT NULL);
+      INSERT INTO invoices_extver (name, installed_version, default_version) VALUES
+        ('postgis', '1.10', '1.10'),
+        ('pg_trgm', '3.9', '3.10'),
+        ('hstore', '2.12', '2.12'),
+        ('citext', '1.12', '1.12'),
+        ('pgcrypto', '1.9', '1.10');
+    readonly: true
+  - path: booking_preload.conf
+    content: |
+      shared_preload_libraries = ''
+      max_connections = 100
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The booking extensions install but do nothing: they are not preloaded =====
+      -- The booking extensions install but do nothing: they are not preloaded
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: After the server upgrade, invoice extensions are still on the old version =====
+      -- After the server upgrade, invoice extensions are still on the old version
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: both libraries are preloaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      got = [x.strip() for x in cfg('shared_preload_libraries').split(',')]
+      assert set(['pg_stat_statements', 'pg_cron']) <= set(got), got
+  - name: 'B: nothing is outdated any more'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_extver (name TEXT PRIMARY KEY, installed_version TEXT NOT NULL, default_version TEXT NOT NULL);\nINSERT INTO invoices_extver (name, installed_version, default_version) VALUES\n  ('postgis', '1.10', '1.10'),\n  ('pg_trgm', '3.9', '3.10'),\n  ('hstore', '2.12', '2.12'),\n  ('citext', '1.12', '1.12'),\n  ('pgcrypto', '1.9', '1.10');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM invoices_extver WHERE installed_version <> default_version') == []
+  hidden_tests:
+  - name: 'A: all statements are tracked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('pg_stat_statements.track') == 'all'
+  - name: 'A: other settings are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('max_connections') == '100'
+  - name: 'B: the view compares numbers, not text'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_extver (name TEXT PRIMARY KEY, installed_version TEXT NOT NULL, default_version TEXT NOT NULL);\nINSERT INTO invoices_extver (name, installed_version, default_version) VALUES\n  ('postgis', '1.10', '1.10'),\n  ('pg_trgm', '3.9', '3.10'),\n  ('hstore', '2.12', '2.12'),\n  ('citext', '1.12', '1.12'),\n  ('pgcrypto', '1.9', '1.10');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_extver VALUES ('a', '1.9', '1.10'), ('b', '1.10', '1.9'), ('c', '2.0', '10.0'), ('d', '3.1', '3.1')")
+      assert sorted(rows("SELECT name FROM v_outdated_invoices_extver WHERE name IN ('a','b','c','d')")) == [('a',), ('c',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit booking_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 100.
+    Ticket B: Create view v_outdated_invoices_extver(name, installed, target) comparing the version parts as numbers, then set installed_version = default_version for the outdated ones.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dx"
-  - psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"
-  - psql -c "SHOW shared_preload_libraries;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at installed and available extensions:
-
-  1. In the terminal, run `psql -c "\dx"`
-
-  2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
-
-  3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
-
-  Write down the signal and threshold you would use.'

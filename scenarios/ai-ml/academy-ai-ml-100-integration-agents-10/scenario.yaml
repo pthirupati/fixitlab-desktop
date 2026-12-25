@@ -1,109 +1,742 @@
-title: Agents — Integration Lab (set 10)
+title: 'An agent calls the wrong tool: tool descriptions, schemas and validation / The reading agent can call any
+  tool with any arguments'
 slug: academy-ai-ml-100-integration-agents-10
 technology: ai-ml
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
+coding_mode: true
+time_limit: 3600
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Agents: how the agent loop, its tools and its
-  stop condition are wired. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (An agent calls the wrong tool: tool descriptions, schemas and validation): An agent calls the wrong tool: tool descriptions, schemas and validation. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. 'Where is my order?' triggers a refund attempt; refund amounts arrive as text; tickets get no priority; bad calls crash the agent.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (The reading agent can call any tool with any arguments): readings_call_tool() executes whatever the model asks: a destructive tool that was never allowed, wrong argument types, and exceptions that kill the loop.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on how the agent loop, its tools
-  and its stop condition are wired.
+  OBJECTIVE: A: Models choose tools from their names, descriptions and parameter schemas, nothing else. The registry in solution.py has descriptions that are swapped or empty, a refund `amount` typed as text, no `required` lists and a free-text priority. The dispatcher also trusts whatever the model sends.
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: readings_call_tool must run a tool only if it exists and is in `allowed`, with exactly its parameters and exactly their types. Return {'ok': False, 'error': text} for every refusal or exception, never raise.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how the agent loop, its tools and its stop condition are wired
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at how the agent loop, its tools and its stop
-  condition are wired.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The planner is a deterministic word-overlap stub, not an LLM: it shows how schema text steers selection, not how a particular model behaves. Only a subset of JSON Schema is exercised. Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+- Enforce the allow-list and argument schema and turn failures into observations
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: ''Where is my order?'' triggers a refund attempt; refund amounts arrive as text; tickets get
+  no priority; bad calls crash the agent. solution.py is runnable; the tests fail until you fix it. B: readings_call_tool()
+  executes whatever the model asks: a destructive tool that was never allowed, wrong argument types, and exceptions
+  that kill the loop.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Agents: how the agent loop, its tools and
-    its stop condition are wired.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it and read each decision. Compare what the model chose with what a human would choose from the descriptions
+    alone. Ticket B: Ask for the tool that is not allowed and look at what happens.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls /opt`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Fix the tool registry (descriptions, parameter types,
+    enums, required fields) the model reads, and a dispatcher that validates every call before it touches the backend.
+    (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of solution.py
+    above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have
+    not seen). Ticket B: Enforce the allow-list and argument schema and turn failures into observations (Enforce
+    the allow-list and argument schema and turn failures into observations; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — Three schema defects: descriptions that are swapped or say nothing;
+    a number typed as a string (the planner only extracts numbers for number parameters); no enum, so the allowed
+    priorities are unknowable. Ticket B: Ask for the tool that is not allowed and look at what happens.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Check membership, then the exact set of parameter names and types,
+    then call inside try. Ticket A: WHICH TOOL — Three schema defects: descriptions that are swapped or say nothing;
+    a number typed as a string (the planner only extracts numbers for number parameters); no enum, so the allowed
+    priorities are unknowable.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — Descriptions should name the verb and the object: 'Look up the status/tracking of an order', 'Refund money back for an order', 'Search help articles', 'Open a support ticket'. Remember bool is a subclass of int in Python. Ticket B: Use type(x) is t so True does not pass as an int.
 
-    1. In the terminal, run `ls /opt`
+    Reference solution (solution.py):
+    # ===== Ticket A: An agent calls the wrong tool: tool descriptions, schemas and validation =====
+    """Support agent: 'Where is my order?' opens a refund. Fix the tool registry and the dispatcher.
 
-    2. In the terminal, run `ps aux`
+    The planner is a stub model: it only sees the tool names, descriptions and parameter schemas below (see the lab world).
+    It scores each tool by how many words the request shares with its description (counted double) and its name, then fills
+    the arguments from the schema: a `number` parameter takes the next number in the request, an enum takes the value mentioned, a `*_id` string
+    takes the order id, any other string takes the whole request.
+    """
 
-    3. In the terminal, run `journalctl -n 20`
+    TOOLS = [
+        {"name": "lookup_order",
+         "description": "Look up the status, tracking and delivery progress of an existing customer order by its order id.",
+         "parameters": {"type": "object",
+                        "properties": {"order_id": {"type": "string", "description": "The order id, a letter followed by digits such as A1042."}},
+                        "required": ["order_id"]}},
+        {"name": "refund_order",
+         "description": "Refund money back to the customer for an order. Amount is in dollars and must not exceed the order total.",
+         "parameters": {"type": "object",
+                        "properties": {"order_id": {"type": "string", "description": "The order id to refund, such as B2077."},
+                                       "amount": {"type": "number", "description": "Refund amount in dollars, for example 25.50."}},
+                        "required": ["order_id", "amount"]}},
+        {"name": "search_kb",
+         "description": "Search the help center knowledge base for articles, guides and how-to documentation.",
+         "parameters": {"type": "object",
+                        "properties": {"query": {"type": "string", "description": "What to search the help articles for."}},
+                        "required": ["query"]}},
+        {"name": "create_ticket",
+         "description": "Open or raise a support ticket for a problem or bug report that needs follow up from the team.",
+         "parameters": {"type": "object",
+                        "properties": {"summary": {"type": "string", "description": "Short description of the problem."},
+                                       "priority": {"type": "string", "enum": ["low", "medium", "high"],
+                                                    "description": "Ticket urgency: low, medium or high."}},
+                        "required": ["summary", "priority"]}},
+    ]
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Agents (not scored): look at how the agent loop, its tools and its
-  stop condition are wired.'
-estimated_minutes: 20
+
+    def call_tool(tools, call, backend):
+        """Run ONE tool call produced by the model: call = {"tool": name, "args": {...}}.
+
+        Validate against the tool's schema BEFORE touching the backend and return a dict:
+          {"ok": True, "result": <backend value>}   or   {"ok": False, "error": "<reason>"}
+        Reject: unknown tool; a missing required argument; an argument not in the schema; a wrong type ("number" accepts int
+        or float but not bool, "integer" accepts int but not bool, "string" accepts str); a value outside an `enum`.
+        A backend exception is returned as ok=False with the message; never raise, and never call the backend for an invalid call.
+        """
+        tool = next((t for t in tools if t.get("name") == call.get("tool")), None)
+        if tool is None or call.get("tool") not in backend:
+            return {"ok": False, "error": "unknown tool %r" % call.get("tool")}
+        schema = tool["parameters"]
+        props, args = schema.get("properties", {}), call.get("args") or {}
+        for name in schema.get("required", []):
+            if name not in args:
+                return {"ok": False, "error": "missing required argument %r" % name}
+        for name, value in args.items():
+            if name not in props:
+                return {"ok": False, "error": "unexpected argument %r" % name}
+            kind = props[name].get("type")
+            if kind == "string" and not isinstance(value, str):
+                return {"ok": False, "error": "%r must be a string" % name}
+            if kind == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                return {"ok": False, "error": "%r must be a number" % name}
+            if kind == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+                return {"ok": False, "error": "%r must be an integer" % name}
+            if "enum" in props[name] and value not in props[name]["enum"]:
+                return {"ok": False, "error": "%r must be one of %s" % (name, props[name]["enum"])}
+        try:
+            return {"ok": True, "result": backend[call["tool"]](**args)}
+        except Exception as exc:
+            return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    import re
+
+    ORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},
+              "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}
+    STOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "
+               "if when that this please about want would like from as".split())
+
+
+    VISIBLE_REQUESTS = [
+        ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),
+        ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),
+        ("How do I reset my password? search the help articles", "search_kb", None),
+        ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),
+    ]
+
+
+    def make_backend():
+        """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""
+        calls = []
+
+        def lookup_order(order_id):
+            calls.append(("lookup_order", order_id))
+            return ORDERS[order_id]["status"]
+
+        def refund_order(order_id, amount=0.0):
+            calls.append(("refund_order", order_id, amount))
+            if amount > ORDERS[order_id]["total"]:
+                raise ValueError("refund exceeds the order total")
+            return "refunded %.2f for %s" % (amount, order_id)
+
+        def search_kb(query):
+            calls.append(("search_kb", query))
+            return "3 articles found"
+
+        def create_ticket(summary, priority="low"):
+            calls.append(("create_ticket", priority))
+            return "ticket opened (%s)" % priority
+
+        return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,
+                "create_ticket": create_ticket}, calls
+
+
+    def _tokens(text):
+        """lower-case words, stop words dropped, a trailing plural 's' trimmed ('articles' == 'article')."""
+        words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]
+        return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+
+
+    def plan(request, tools):
+        """The stub 'model'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.
+        Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go
+        to the earlier tool, and a score of 0 means no tool is chosen.
+        Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first
+        token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""
+        req = set(_tokens(request))
+        best, best_score = None, 0
+        for tool in tools:
+            score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))
+            if score > best_score:
+                best, best_score = tool, score
+        if best is None:
+            return {"tool": None, "args": {}}
+        nums = re.findall(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?(?![A-Za-z0-9])", request)
+        args = {}
+        for pname, spec in best["parameters"]["properties"].items():
+            kind = spec.get("type")
+            if kind in ("number", "integer") and nums:
+                args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))
+            elif kind == "string" and spec.get("enum"):
+                low = request.lower()
+                hit = [v for v in spec["enum"] if v in low]
+                if hit:
+                    args[pname] = hit[0]
+            elif kind == "string" and pname.endswith("_id"):
+                m = re.search(r"\b[A-Z]\d{3,}\b", request)
+                if m:
+                    args[pname] = m.group(0)
+            elif kind == "string":
+                args[pname] = request
+        return {"tool": best["name"], "args": args}
+
+
+    def run_agent(request, tools, call_tool):
+        backend, calls = make_backend()
+        decision = plan(request, tools)
+        if decision["tool"] is None:
+            return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}
+        return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),
+                "calls": calls}
+
+
+    if __name__ == "__main__":
+        for request in ("Where is my order A1042?", "Please refund 25.50 for order B2077",
+                        "How do I reset my password? search the help articles",
+                        "Open a ticket: checkout page crashes, priority high"):
+            print(request)
+            try:
+                out = run_agent(request, TOOLS, call_tool)
+            except Exception as exc:
+                print("   the agent crashed:", type(exc).__name__, exc)
+                continue
+            print("   model chose:", out["decision"])
+            print("   outcome:    ", out["outcome"])
+
+
+    # ===== Ticket B: The reading agent can call any tool with any arguments =====
+    def readings_call_tool(tools, allowed, name, args):
+        if name not in tools or name not in allowed:
+            return {"ok": False, "error": "tool not allowed: " + name}
+        func, params = tools[name]
+        if set(args) != set(params) or any(type(args[k]) is not t for k, t in params.items()):
+            return {"ok": False, "error": "bad arguments for " + name}
+        try:
+            return {"ok": True, "result": func(**args)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+summary: '2 tickets at once: A: Fix the tool registry (descriptions, parameter types, enums, required fields) the
+  model reads, and a dispatcher that validates every call before it touches the backend. B: Enforce the allow-list
+  and argument schema and turn failures into observations'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
-- do
+- fix
 - hands-on
+- agents
+- graded-by-execution
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Writing tool descriptions the model can choose by
+- JSON-schema types, enums and required fields
+- Validating model-produced calls before side effects
+- Why bool needs special handling when checking numbers
+- guard agent tool calls
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'An agent calls the wrong tool: tool descriptions, schemas and validation'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: The reading agent can call any tool with any arguments
+  description: Enforce the allow-list and argument schema and turn failures into observations
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Enforce the allow-list and argument schema and turn failures into observations
+solution_explanation: |-
+  Ticket A (An agent calls the wrong tool: tool descriptions, schemas and validation): The tool registry is the model's entire view of your system: names and descriptions drive tool choice and the parameter schema drives argument extraction, so vague or swapped text produces wrong calls with perfect confidence. Because the model's output is untrusted input, the dispatcher validates every call against the schema before any side effect.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Support agent: 'Where is my order?' opens a refund. Fix the tool registry and the dispatcher.
+
+  The planner is a stub model: it only sees the tool names, descriptions and parameter schemas below (see the lab world).
+  It scores each tool by how many words the request shares with its description (counted double) and its name, then fills
+  the arguments from the schema: a `number` parameter takes the next number in the request, an enum takes the value mentioned, a `*_id` string
+  takes the order id, any other string takes the whole request.
+  """
+
+  TOOLS = [
+      {"name": "lookup_order",
+       "description": "Look up the status, tracking and delivery progress of an existing customer order by its order id.",
+       "parameters": {"type": "object",
+                      "properties": {"order_id": {"type": "string", "description": "The order id, a letter followed by digits such as A1042."}},
+                      "required": ["order_id"]}},
+      {"name": "refund_order",
+       "description": "Refund money back to the customer for an order. Amount is in dollars and must not exceed the order total.",
+       "parameters": {"type": "object",
+                      "properties": {"order_id": {"type": "string", "description": "The order id to refund, such as B2077."},
+                                     "amount": {"type": "number", "description": "Refund amount in dollars, for example 25.50."}},
+                      "required": ["order_id", "amount"]}},
+      {"name": "search_kb",
+       "description": "Search the help center knowledge base for articles, guides and how-to documentation.",
+       "parameters": {"type": "object",
+                      "properties": {"query": {"type": "string", "description": "What to search the help articles for."}},
+                      "required": ["query"]}},
+      {"name": "create_ticket",
+       "description": "Open or raise a support ticket for a problem or bug report that needs follow up from the team.",
+       "parameters": {"type": "object",
+                      "properties": {"summary": {"type": "string", "description": "Short description of the problem."},
+                                     "priority": {"type": "string", "enum": ["low", "medium", "high"],
+                                                  "description": "Ticket urgency: low, medium or high."}},
+                      "required": ["summary", "priority"]}},
+  ]
+
+
+  def call_tool(tools, call, backend):
+      """Run ONE tool call produced by the model: call = {"tool": name, "args": {...}}.
+
+      Validate against the tool's schema BEFORE touching the backend and return a dict:
+        {"ok": True, "result": <backend value>}   or   {"ok": False, "error": "<reason>"}
+      Reject: unknown tool; a missing required argument; an argument not in the schema; a wrong type ("number" accepts int
+      or float but not bool, "integer" accepts int but not bool, "string" accepts str); a value outside an `enum`.
+      A backend exception is returned as ok=False with the message; never raise, and never call the backend for an invalid call.
+      """
+      tool = next((t for t in tools if t.get("name") == call.get("tool")), None)
+      if tool is None or call.get("tool") not in backend:
+          return {"ok": False, "error": "unknown tool %r" % call.get("tool")}
+      schema = tool["parameters"]
+      props, args = schema.get("properties", {}), call.get("args") or {}
+      for name in schema.get("required", []):
+          if name not in args:
+              return {"ok": False, "error": "missing required argument %r" % name}
+      for name, value in args.items():
+          if name not in props:
+              return {"ok": False, "error": "unexpected argument %r" % name}
+          kind = props[name].get("type")
+          if kind == "string" and not isinstance(value, str):
+              return {"ok": False, "error": "%r must be a string" % name}
+          if kind == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+              return {"ok": False, "error": "%r must be a number" % name}
+          if kind == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+              return {"ok": False, "error": "%r must be an integer" % name}
+          if "enum" in props[name] and value not in props[name]["enum"]:
+              return {"ok": False, "error": "%r must be one of %s" % (name, props[name]["enum"])}
+      try:
+          return {"ok": True, "result": backend[call["tool"]](**args)}
+      except Exception as exc:
+          return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
+
+  Ticket B (The reading agent can call any tool with any arguments): The model's request is untrusted; the dispatcher is the security boundary.
 solution:
-  summary: 'Practice walkthrough for Agents (not scored): look at how the agent loop, its tools and its
-    stop condition are wired.'
-  files_changed: []
-  commands_run:
-  - ls /opt
-  - ps aux
-  - journalctl -n 20
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at how the agent loop, its tools and its stop condition
-  are wired:
+  summary: 'A: The tool registry is the model''s entire view of your system: names and descriptions drive tool choice
+    and the parameter schema drives argument extraction, so vague or swapped text produces wrong calls with perfect
+    confidence. Because the model''s output is untrusted input, the dispatcher validates every call against the
+    schema before any side effect. Fix is in: call_tool. B: Enforce the allow-list and argument schema and turn
+    failures into observations'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: An agent calls the wrong tool: tool descriptions, schemas and validation =====
+      """Support agent: 'Where is my order?' opens a refund. Fix the tool registry and the dispatcher.
 
-  1. In the terminal, run `ls /opt`
+      The planner is a stub model: it only sees the tool names, descriptions and parameter schemas below (see the lab world).
+      It scores each tool by how many words the request shares with its description (counted double) and its name, then fills
+      the arguments from the schema: a `number` parameter takes the next number in the request, an enum takes the value mentioned, a `*_id` string
+      takes the order id, any other string takes the whole request.
+      """
 
-  2. In the terminal, run `ps aux`
+      TOOLS = [
+          {"name": "lookup_order",
+           "description": "Handles customer money matters.",
+           "parameters": {"type": "object", "properties": {"order_id": {"type": "string", "description": "id"}},
+                          "required": []}},
+          {"name": "refund_order",
+           "description": "Look up the current status and tracking of an order.",
+           "parameters": {"type": "object",
+                          "properties": {"order_id": {"type": "string", "description": "id"},
+                                         "amount": {"type": "string", "description": "how much"}},
+                          "required": ["order_id"]}},
+          {"name": "search_kb",
+           "description": "Search.",
+           "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "text"}},
+                          "required": ["query"]}},
+          {"name": "create_ticket",
+           "description": "Does things for customers.",
+           "parameters": {"type": "object",
+                          "properties": {"summary": {"type": "string", "description": "text"},
+                                         "priority": {"type": "string", "description": "how urgent"}},
+                          "required": ["summary"]}},
+      ]
 
-  3. In the terminal, run `journalctl -n 20`
 
-  Write down each dependency you can see.'
+      def call_tool(tools, call, backend):
+          """Run ONE tool call produced by the model: call = {"tool": name, "args": {...}}.
+
+          Validate against the tool's schema BEFORE touching the backend and return a dict:
+            {"ok": True, "result": <backend value>}   or   {"ok": False, "error": "<reason>"}
+          Reject: unknown tool; a missing required argument; an argument not in the schema; a wrong type ("number" accepts int
+          or float but not bool, "integer" accepts int but not bool, "string" accepts str); a value outside an `enum`.
+          A backend exception is returned as ok=False with the message; never raise, and never call the backend for an invalid call.
+          """
+          return {"ok": True, "result": backend[call["tool"]](**call["args"])}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      import re
+
+      ORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},
+                "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}
+      STOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "
+                 "if when that this please about want would like from as".split())
+
+
+      VISIBLE_REQUESTS = [
+          ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),
+          ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),
+          ("How do I reset my password? search the help articles", "search_kb", None),
+          ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),
+      ]
+
+
+      def make_backend():
+          """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""
+          calls = []
+
+          def lookup_order(order_id):
+              calls.append(("lookup_order", order_id))
+              return ORDERS[order_id]["status"]
+
+          def refund_order(order_id, amount=0.0):
+              calls.append(("refund_order", order_id, amount))
+              if amount > ORDERS[order_id]["total"]:
+                  raise ValueError("refund exceeds the order total")
+              return "refunded %.2f for %s" % (amount, order_id)
+
+          def search_kb(query):
+              calls.append(("search_kb", query))
+              return "3 articles found"
+
+          def create_ticket(summary, priority="low"):
+              calls.append(("create_ticket", priority))
+              return "ticket opened (%s)" % priority
+
+          return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,
+                  "create_ticket": create_ticket}, calls
+
+
+      def _tokens(text):
+          """lower-case words, stop words dropped, a trailing plural 's' trimmed ('articles' == 'article')."""
+          words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]
+          return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+
+
+      def plan(request, tools):
+          """The stub 'model'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.
+          Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go
+          to the earlier tool, and a score of 0 means no tool is chosen.
+          Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first
+          token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""
+          req = set(_tokens(request))
+          best, best_score = None, 0
+          for tool in tools:
+              score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))
+              if score > best_score:
+                  best, best_score = tool, score
+          if best is None:
+              return {"tool": None, "args": {}}
+          nums = re.findall(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?(?![A-Za-z0-9])", request)
+          args = {}
+          for pname, spec in best["parameters"]["properties"].items():
+              kind = spec.get("type")
+              if kind in ("number", "integer") and nums:
+                  args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))
+              elif kind == "string" and spec.get("enum"):
+                  low = request.lower()
+                  hit = [v for v in spec["enum"] if v in low]
+                  if hit:
+                      args[pname] = hit[0]
+              elif kind == "string" and pname.endswith("_id"):
+                  m = re.search(r"\b[A-Z]\d{3,}\b", request)
+                  if m:
+                      args[pname] = m.group(0)
+              elif kind == "string":
+                  args[pname] = request
+          return {"tool": best["name"], "args": args}
+
+
+      def run_agent(request, tools, call_tool):
+          backend, calls = make_backend()
+          decision = plan(request, tools)
+          if decision["tool"] is None:
+              return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}
+          return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),
+                  "calls": calls}
+
+
+      if __name__ == "__main__":
+          for request in ("Where is my order A1042?", "Please refund 25.50 for order B2077",
+                          "How do I reset my password? search the help articles",
+                          "Open a ticket: checkout page crashes, priority high"):
+              print(request)
+              try:
+                  out = run_agent(request, TOOLS, call_tool)
+              except Exception as exc:
+                  print("   the agent crashed:", type(exc).__name__, exc)
+                  continue
+              print("   model chose:", out["decision"])
+              print("   outcome:    ", out["outcome"])
+
+
+      # ===== Ticket B: The reading agent can call any tool with any arguments =====
+      def readings_call_tool(tools, allowed, name, args):
+          """tools: name -> (callable, {param: type}). Run one tool call requested by the reading agent."""
+          func, params = tools[name]
+          return {"ok": True, "result": func(**args)}
+    readonly: false
+  visible_tests:
+  - name: 'A: the four visible requests pick the right tool'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\n', W.__dict__)
+      for request, tool, _args in W.VISIBLE_REQUESTS:
+          assert W.plan(request, TOOLS)["tool"] == tool, (request, W.plan(request, TOOLS))
+  - name: 'A: a call with a missing required argument is rejected before the backend'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\n', W.__dict__)
+      backend, calls = W.make_backend()
+      out = call_tool(TOOLS, {"tool": "refund_order", "args": {"order_id": "B2077"}}, backend)
+      assert out["ok"] is False and out.get("error"), out
+      assert calls == [], "the backend was called: %r" % (calls,)
+  - name: 'B: a tool that is not allowed is not run'
+    code: |
+      log = []
+      def look(id):
+          if id < 0:
+              raise KeyError('no such reading')
+          return 'found %d' % id
+      def wipe(id):
+          log.append(id)
+          return 'deleted'
+      tools = {'look': (look, {'id': int}), 'wipe': (wipe, {'id': int})}
+      r = readings_call_tool(tools, ['look'], 'wipe', {'id': 1})
+      assert r['ok'] is False and log == [], r
+  hidden_tests:
+  - name: 'A: requests you have not seen still pick the right tool'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      for request, tool, _args in W.HIDDEN_REQUESTS:
+          got = W.plan(request, TOOLS)["tool"]
+          assert got == tool, (request, got, tool)
+  - name: 'A: arguments are extracted with the right types for every request'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      for request, tool, want in W.VISIBLE_REQUESTS + W.HIDDEN_REQUESTS:
+          if not want:
+              continue
+          args = W.plan(request, TOOLS)["args"]
+          for k, v in want.items():
+              assert args.get(k) == v and type(args.get(k)) is type(v), (request, k, args.get(k), v)
+  - name: 'A: end to end: the right backend call happens and succeeds'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      for request, tool, _a in W.VISIBLE_REQUESTS + W.HIDDEN_REQUESTS:
+          out = W.run_agent(request, TOOLS, call_tool)
+          assert out["outcome"]["ok"] is True, (request, out["outcome"])
+          assert [c[0] for c in out["calls"]] == [tool], (request, out["calls"])
+  - name: 'A: the schema is well formed and the tool names are intact'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      assert [t["name"] for t in TOOLS] == ["lookup_order", "refund_order", "search_kb", "create_ticket"]
+      by = {t["name"]: t["parameters"] for t in TOOLS}
+      assert by["refund_order"]["properties"]["amount"]["type"] == "number"
+      assert by["create_ticket"]["properties"]["priority"].get("enum") == ["low", "medium", "high"], by["create_ticket"]
+      assert set(by["refund_order"]["required"]) == {"order_id", "amount"}
+      assert set(by["create_ticket"]["required"]) == {"summary", "priority"}
+      assert by["lookup_order"]["required"] == ["order_id"] and by["search_kb"]["required"] == ["query"]
+      for t in TOOLS:
+          assert len(t["description"].split()) >= 6, "description too thin: %r" % t["description"]
+          for pname, spec in t["parameters"]["properties"].items():
+              assert len(spec.get("description", "").split()) >= 3, (t["name"], pname)
+  - name: 'A: a missing required argument never reaches the backend, even when the backend has a default'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      backend, calls = W.make_backend()
+      for call in ({"tool": "refund_order", "args": {"order_id": "B2077"}},
+                   {"tool": "create_ticket", "args": {"summary": "checkout is broken"}},
+                   {"tool": "lookup_order", "args": {}}):
+          out = call_tool(TOOLS, call, backend)
+          assert out["ok"] is False and "required" in out["error"].lower() or "missing" in out["error"].lower(), (call, out)
+      assert calls == [], "the backend ran with a defaulted argument: %r" % (calls,)
+  - name: 'A: call_tool rejects wrong types, bad enums, unknown tools and extra arguments'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      backend, calls = W.make_backend()
+      bad = [
+          {"tool": "refund_order", "args": {"order_id": "B2077", "amount": "25"}},
+          {"tool": "refund_order", "args": {"order_id": "B2077", "amount": True}},
+          {"tool": "refund_order", "args": {"order_id": 7, "amount": 5.0}},
+          {"tool": "create_ticket", "args": {"summary": "x", "priority": "urgent"}},
+          {"tool": "lookup_order", "args": {"order_id": "A1042", "verbose": True}},
+          {"tool": "delete_everything", "args": {}},
+          {"tool": "lookup_order", "args": {}},
+      ]
+      for call in bad:
+          out = call_tool(TOOLS, call, backend)
+          assert out["ok"] is False and isinstance(out.get("error"), str) and out["error"], (call, out)
+      assert calls == [], "invalid calls reached the backend: %r" % (calls,)
+  - name: 'A: call_tool passes valid calls through and reports backend failures instead of raising'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      backend, calls = W.make_backend()
+      ok = call_tool(TOOLS, {"tool": "refund_order", "args": {"order_id": "B2077", "amount": 10}}, backend)
+      assert ok == {"ok": True, "result": "refunded 10.00 for B2077"}, ok
+      ok2 = call_tool(TOOLS, {"tool": "refund_order", "args": {"order_id": "B2077", "amount": 12.5}}, backend)
+      assert ok2["ok"] is True
+      over = call_tool(TOOLS, {"tool": "refund_order", "args": {"order_id": "B2077", "amount": 500.0}}, backend)
+      assert over["ok"] is False and "exceeds" in over["error"], over
+      assert len(calls) == 3
+  - name: 'A: a number is not a string and a bool is not a number'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import re\n\nORDERS = {"A1042": {"status": "shipped", "total": 80.0}, "B2077": {"status": "delivered", "total": 60.0},\n          "C3310": {"status": "processing", "total": 35.0}, "D4001": {"status": "delivered", "total": 20.0}}\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my me you your we our "\n           "if when that this please about want would like from as".split())\n\n\nVISIBLE_REQUESTS = [\n    ("Where is my order A1042?", "lookup_order", {"order_id": "A1042"}),\n    ("Please refund 25.50 for order B2077", "refund_order", {"order_id": "B2077", "amount": 25.5}),\n    ("How do I reset my password? search the help articles", "search_kb", None),\n    ("Open a ticket: checkout page crashes, priority high", "create_ticket", {"priority": "high"}),\n]\n\n\ndef make_backend():\n    """The real tools. Each call is counted so a test can prove that an invalid call never reached the backend."""\n    calls = []\n\n    def lookup_order(order_id):\n        calls.append(("lookup_order", order_id))\n        return ORDERS[order_id]["status"]\n\n    def refund_order(order_id, amount=0.0):\n        calls.append(("refund_order", order_id, amount))\n        if amount > ORDERS[order_id]["total"]:\n            raise ValueError("refund exceeds the order total")\n        return "refunded %.2f for %s" % (amount, order_id)\n\n    def search_kb(query):\n        calls.append(("search_kb", query))\n        return "3 articles found"\n\n    def create_ticket(summary, priority="low"):\n        calls.append(("create_ticket", priority))\n        return "ticket opened (%s)" % priority\n\n    return {"lookup_order": lookup_order, "refund_order": refund_order, "search_kb": search_kb,\n            "create_ticket": create_ticket}, calls\n\n\ndef _tokens(text):\n    """lower-case words, stop words dropped, a trailing plural \'s\' trimmed (\'articles\' == \'article\')."""\n    words = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP]\n    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]\n\n\ndef plan(request, tools):\n    """The stub \'model\'. It reads ONLY what you gave it: tool names, descriptions and parameter schemas.\n    Tool choice: score = 2 x (words shared with the description) + (words shared with the name); highest wins, ties go\n    to the earlier tool, and a score of 0 means no tool is chosen.\n    Arguments: number/integer -> the next number in the request; a string parameter ending in `_id` -> the first\n    token shaped like A1234; enum -> the enum value mentioned in the request; any other string -> the whole request."""\n    req = set(_tokens(request))\n    best, best_score = None, 0\n    for tool in tools:\n        score = 2 * len(req & set(_tokens(tool.get("description", "")))) + len(req & set(_tokens(tool["name"].replace("_", " "))))\n        if score > best_score:\n            best, best_score = tool, score\n    if best is None:\n        return {"tool": None, "args": {}}\n    nums = re.findall(r"(?<![A-Za-z0-9])\\d+(?:\\.\\d+)?(?![A-Za-z0-9])", request)\n    args = {}\n    for pname, spec in best["parameters"]["properties"].items():\n        kind = spec.get("type")\n        if kind in ("number", "integer") and nums:\n            args[pname] = float(nums.pop(0)) if kind == "number" else int(float(nums.pop(0)))\n        elif kind == "string" and spec.get("enum"):\n            low = request.lower()\n            hit = [v for v in spec["enum"] if v in low]\n            if hit:\n                args[pname] = hit[0]\n        elif kind == "string" and pname.endswith("_id"):\n            m = re.search(r"\\b[A-Z]\\d{3,}\\b", request)\n            if m:\n                args[pname] = m.group(0)\n        elif kind == "string":\n            args[pname] = request\n    return {"tool": best["name"], "args": args}\n\n\ndef run_agent(request, tools, call_tool):\n    backend, calls = make_backend()\n    decision = plan(request, tools)\n    if decision["tool"] is None:\n        return {"decision": decision, "outcome": {"ok": False, "error": "no tool chosen"}, "calls": calls}\n    return {"decision": decision, "outcome": call_tool(tools, {"tool": decision["tool"], "args": decision["args"]}, backend),\n            "calls": calls}\nHIDDEN_REQUESTS = [\n    ("what\'s the delivery status of order C3310", "lookup_order", {"order_id": "C3310"}),\n    ("I want my money back, 12 dollars, order D4001", "refund_order", {"order_id": "D4001", "amount": 12.0}),\n    ("find the article about two factor authentication", "search_kb", None),\n    ("raise a low priority ticket about a typo on the pricing page", "create_ticket", {"priority": "low"}),\n]\n', W.__dict__)
+      backend, calls = W.make_backend()
+      assert call_tool(TOOLS, {"tool": "search_kb", "args": {"query": 42}}, backend)["ok"] is False
+      assert call_tool(TOOLS, {"tool": "search_kb", "args": {"query": "reset password"}}, backend)["ok"] is True
+      assert [c[0] for c in calls] == ["search_kb"]
+  - name: 'B: a valid call still works'
+    code: |
+      log = []
+      def look(id):
+          if id < 0:
+              raise KeyError('no such reading')
+          return 'found %d' % id
+      def wipe(id):
+          log.append(id)
+          return 'deleted'
+      tools = {'look': (look, {'id': int}), 'wipe': (wipe, {'id': int})}
+      assert readings_call_tool(tools, ['look'], 'look', {'id': 4}) == {'ok': True, 'result': 'found 4'}
+  - name: 'B: bad arguments are refused'
+    code: |
+      log = []
+      def look(id):
+          if id < 0:
+              raise KeyError('no such reading')
+          return 'found %d' % id
+      def wipe(id):
+          log.append(id)
+          return 'deleted'
+      tools = {'look': (look, {'id': int}), 'wipe': (wipe, {'id': int})}
+      for a in ({'id': '4'}, {}, {'id': 4, 'force': True}, {'id': True}):
+          assert readings_call_tool(tools, ['look'], 'look', a)['ok'] is False, a
+  - name: 'B: errors become observations'
+    code: |
+      log = []
+      def look(id):
+          if id < 0:
+              raise KeyError('no such reading')
+          return 'found %d' % id
+      def wipe(id):
+          log.append(id)
+          return 'deleted'
+      tools = {'look': (look, {'id': int}), 'wipe': (wipe, {'id': int})}
+      assert readings_call_tool(tools, ['look'], 'look', {'id': -1})['ok'] is False
+      assert readings_call_tool(tools, ['look'], 'nope', {})['ok'] is False
+  timeout: 24
+  instructions: |-
+    Ticket A: Models choose tools from their names, descriptions and parameter schemas, nothing else. The registry in solution.py has descriptions that are swapped or empty, a refund `amount` typed as text, no `required` lists and a free-text priority. The dispatcher also trusts whatever the model sends.
+    Fix solution.py:
+      TOOLS: the four tools keep their names (they map to real backend functions). Write descriptions a reader could choose by, type amount as number, give priority an enum [low, medium, high], list the required fields, document every parameter.
+      call_tool(tools, call, backend): validate (unknown tool, missing required, unexpected argument, wrong type, enum) and return {ok, result|error}; never raise; never call the backend for an invalid call.
+    Run replays four requests; the grader replays four you cannot see plus a battery of malformed calls.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: readings_call_tool must run a tool only if it exists and is in `allowed`, with exactly its parameters and exactly their types. Return {'ok': False, 'error': text} for every refusal or exception, never raise.

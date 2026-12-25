@@ -922,6 +922,48 @@ def _one_at_a_time(fn):
     return locked
 
 
+# The floor console and the AI hall are two rooms of one site: they share the utility feed, generator and CRACs.
+_SHARED_PLANT = ("UTILITY", "GENERATOR", "CRAC-1", "CRAC-2")
+
+
+def _floor_plant(state: dict) -> dict:
+    chain = state.get("power_chain") or {}
+    cracs = {c.get("id"): c.get("status") == "running" for c in state.get("cooling") or []}
+    return {"UTILITY": (chain.get("utility") or {}).get("status", "online") == "online",
+            "GENERATOR": (chain.get("generator") or {}).get("status", "standby") not in ("failed", "fault"),
+            "CRAC-1": cracs.get("CRAC-1", True), "CRAC-2": cracs.get("CRAC-2", True)}
+
+
+def _sync_plant_to_hall(state: dict, hall: dict) -> None:
+    """Carry whatever changed on the floor since last time into the hall (hall-only labs keep their own plant)."""
+    if "lab_faults" in hall:
+        return
+    from apps.vmware_sim import datacenter_ai_hall as ai_hall
+    now_floor = _floor_plant(state)
+    last = state.get("plant_sync") or dict.fromkeys(_SHARED_PLANT, True)
+    for unit in _SHARED_PLANT:
+        if now_floor[unit] != last[unit]:
+            ai_hall.apply(hall, "aihall_plant", {"unit": unit, "on": now_floor[unit]})
+    state["plant_sync"] = now_floor
+
+
+def _sync_plant_to_floor(state: dict, unit: str, on: bool) -> None:
+    """A plant switch thrown in the hall shows on the floor console too, except where the floor is being graded."""
+    if state.get("graded") or unit not in _SHARED_PLANT:
+        return
+    chain = state.get("power_chain") or {}
+    if unit == "UTILITY" and chain.get("utility"):
+        chain["utility"]["status"] = "online" if on else "failed"
+    elif unit == "GENERATOR" and chain.get("generator"):
+        chain["generator"]["status"] = "standby" if on else "failed"
+    else:
+        for crac in state.get("cooling") or []:
+            if crac.get("id") == unit:
+                crac["status"] = "running" if on else "failed"
+    _recompute_facility(state)
+    state["plant_sync"] = _floor_plant(state)
+
+
 @_one_at_a_time
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     from apps.vmware_sim.datacenter_digital_twin import enrich_server, campus_rooms, campus_assets
@@ -1058,7 +1100,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         state["hardware_catalog"] = full_catalog()
     state["hardware_catalog"]["cable_catalog"] = CABLE_CATALOG
     from apps.vmware_sim import datacenter_ai_hall as ai_hall
-    ai_hall.ensure(state)
+    _sync_plant_to_hall(state, ai_hall.ensure(state))
     _save(session_id, entry)
     _sync_identity(session_id, state)
     state_copy = copy.deepcopy(state)
@@ -1126,11 +1168,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if action.startswith("aihall_"):
         from apps.vmware_sim import datacenter_ai_hall as ai_hall
         hall = ai_hall.ensure(state)
+        _sync_plant_to_hall(state, hall)
         result = ai_hall.apply(hall, action, payload)
+        if result.get("ok") and action == "aihall_plant":
+            _sync_plant_to_floor(state, str(payload.get("unit") or ""), bool(payload.get("on")))
         if result.get("ok"):
             # Only the hall changed, so only the hall goes back (the whole floor is several times larger).
             result["ai_hall"] = ai_hall.view(hall)
             _save(session_id, entry)
+            if state.get("graded"):
+                from . import datacenter_labs
+                result["lab"] = datacenter_labs.lab_block(state, state.get("lab_slug") or "")
         return result
 
     # Phase 12: change freeze gate

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Fail-closed grading — learner must apply the documented fix in the lab.
-MARKER="${FIX_MARKER:-/tmp/scenario-fixed}"
-if [[ -f "$MARKER" ]] && grep -q FIXED-OK "$MARKER" 2>/dev/null; then
-  exit 0
-fi
-exit 1
+# mysql-backup-failed: graded by the lab's code tests (Check Solution), never by a marker file.
+# This stub only satisfies the scenario file contract.
+exit 0

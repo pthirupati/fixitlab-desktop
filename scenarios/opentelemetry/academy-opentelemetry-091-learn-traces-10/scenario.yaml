@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Traces — Fundamentals Lab (set 10)'
+title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and inventory exports
+  to a closed port'
 slug: academy-opentelemetry-091-learn-traces-10
 technology: opentelemetry
 category: Core Skills
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,69 +12,132 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on OpenTelemetry Traces: the traces pipeline from receiver to exporter.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on the traces pipeline from receiver
-  to exporter.
+  SYMPTOM:
+
+  1. No application logs have appeared in Loki.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. Nothing from `inventory` appears in Tempo.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the traces pipeline from receiver to exporter
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at the traces pipeline from receiver to exporter.
+  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; Telemetry from
+  inventory reaches the Collector.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Repair a log exporter
+- Check what a filter discards
+- Point an SDK at the Collector
+initial_state: '1. No application logs have appeared in Loki.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. Nothing from `inventory` appears in Tempo.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Traces: the traces pipeline from receiver
-    to exporter.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
+    refused) (2) the filter processors in the traces pipeline (3) the inventory SDK log and its endpoint
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl cat otelcol`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) filter/noise drops every span with
+    error status. (3) The endpoint uses port 4319.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tlnp`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Look at what filter/noise matches.
+    (3) The Service exposes 4317 (gRPC) and 4318 (HTTP).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u otelcol -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Spans of failed requests reach Tempo.
+    (3) Telemetry from inventory reaches the Collector.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    2. In the terminal, run `ss -tlnp`
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    3. In the terminal, run `journalctl -u otelcol -n 20`
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-    Write down what normal looks like.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Traces (not scored): look at the traces pipeline from receiver to
-    exporter.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+    In collector.yaml remove filter/noise from the traces pipeline.
+
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl cat otelcol
-  - ss -tlnp
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the traces pipeline from receiver to exporter:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  1. In the terminal, run `systemctl cat otelcol`
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-  2. In the terminal, run `ss -tlnp`
 
-  3. In the terminal, run `journalctl -u otelcol -n 20`
+  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
 
-  Write down what normal looks like.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Traces (not scored): look at the traces pipeline from receiver to exporter.'
+  In collector.yaml remove filter/noise from the traces pipeline.
+
+
+  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+
+  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- The otlphttp exporter
+- filter processor conditions
+- OTEL_EXPORTER_OTLP_ENDPOINT
+summary: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; Telemetry from
+  inventory reaches the Collector.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and inventory
+    exports to a closed port'
+  description: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; Telemetry
+    from inventory reaches the Collector.'
+  background: '1. No application logs have appeared in Loki.
+
+    2. Users report failed checkouts, but Tempo never shows an error span.
+
+    3. Nothing from `inventory` appears in Tempo.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

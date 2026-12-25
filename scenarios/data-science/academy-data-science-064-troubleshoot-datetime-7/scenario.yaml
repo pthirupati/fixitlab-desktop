@@ -1,4 +1,4 @@
-title: Fix timestamps in the quiz attempts feed
+title: Fix deadline checks in the quiz attempts feed
 slug: academy-data-science-064-troubleshoot-datetime-7
 technology: data-science
 category: Fix
@@ -11,45 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Fix timestamps in the quiz attempts feed. A data team relies on this code in production
-  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: Events near
-  midnight land on the wrong day and some rows crash the importer.\n\nOBJECTIVE: The quiz attempts feed
-  mixes timestamp styles and per-day counts are wrong around midnight.\nImplement two functions:\n\n  to_utc_iso(value)
-  -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601 with an offset (+05:30, -05:00) or Z: convert
-  to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS' with no zone: assume UTC\n     - epoch
-  seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n     - anything else, or an impossible
-  date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD': count} by UTC date, keys sorted,
-  skipping unparseable values\n\nVERIFY: Check Solution passes every visible and hidden test. Any correct
-  implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Fix deadline checks in the quiz attempts feed. A data team relies on this code
+  in production and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Students abroad are marked late although they submitted before the deadline,
+  and resubmissions pick the wrong attempt.
+
+
+  OBJECTIVE: Quiz attempts carry ISO-8601 timestamps with the student''s offset (or Z).
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: Events near midnight land on the wrong day and some rows crash the importer. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Students abroad are marked late although they submitted before the deadline, and resubmissions
+  pick the wrong attempt. solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — Reproduce with a timestamp near midnight and a non-UTC offset: which day does it
-    belong to in UTC?'
+  content: ORIENT — '02:00+05:30 on the 11th' is 20:30 UTC on the 10th, so it beats a 23:59Z deadline.
+    Compare instants, never the text.
 - order: 2
   cost: 10
-  content: APPROACH — datetime.fromisoformat handles offsets; astimezone(timezone.utc) converts.
+  content: APPROACH — Aware datetimes compare correctly across offsets. Refuse naive input explicitly,
+    because guessing a zone would be unfair to someone.
 - order: 3
   cost: 25
-  content: WHICH TOOL — Naive datetimes have no tzinfo — decide on UTC explicitly with .replace(tzinfo=timezone.utc).
+  content: WHICH TOOL — datetime.fromisoformat (after replacing 'Z' with '+00:00'), then check .tzinfo;
+    timedelta(seconds=grace_seconds) extends the deadline.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — Epoch seconds: datetime.fromtimestamp(x, tz=timezone.utc). Day-first needs strptime(''%d/%m/%Y
-    %H:%M'').'
+  content: NARROW DOWN — For latest_on_time keep, per student, the pair (instant, attempt_id) and replace
+    it only when the new pair is bigger; tuple comparison handles the tie.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Wrap parsing in try/except ValueError and return None; bool is an int in Python,
-    so exclude it.
-summary: Complete the datetime handling — troubleshoot lab data science lab and verify success with the
-  checker
+  content: 'NEAR-SOLUTION — In solution.py: key = (_aware(a[''submitted_on'']), a[''attempt_id'']); if
+    a[''student''] not in best or key > best[a[''student'']]: best[a[''student'']] = key.'
+summary: 'Fix deadline checks in the quiz attempts feed: implement is_on_time, latest_on_time in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -77,7 +85,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Fix timestamps in the quiz attempts feed
+  title: Fix deadline checks in the quiz attempts feed
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -95,71 +103,64 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "The quiz attempts feed mixes timestamp styles and per-day counts are wrong around midnight.\nImplement
-    two functions:\n\n  to_utc_iso(value) -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601
-    with an offset (+05:30, -05:00) or Z: convert to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS'
-    with no zone: assume UTC\n     - epoch seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n
-    \    - anything else, or an impossible date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD':
-    count} by UTC date, keys sorted, skipping unparseable values\n\nClick Run to try it, then Check Solution
-    to grade.\n"
+  instructions: "Quiz attempts carry ISO-8601 timestamps with the student's offset (or Z).\n\n  is_on_time(submitted,\
+    \ deadline, grace_seconds=0) -> bool\n     - True when the submitted instant <= deadline + grace_seconds\n\
+    \     - either value without an offset raises ValueError: a naive time cannot be judged\n\n  latest_on_time(attempts,\
+    \ deadline) -> {student: attempt_id}\n     - attempts are {'attempt_id', 'student', 'submitted_on'}\n\
+    \     - for each student, the on-time attempt with the latest instant (no grace); a tie keeps the\
+    \ higher attempt_id\n     - students with no on-time attempt are absent\n\nClick Run to try it, then\
+    \ Check Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def to_utc_iso(value):\n    \"\"\"Normalise one timestamp to UTC ISO-8601.\"\"\"\n    raise
-      NotImplementedError('implement to_utc_iso')\n\ndef daily_counts(values):\n    \"\"\"Count timestamps
-      per UTC calendar day.\"\"\"\n    raise NotImplementedError('implement daily_counts')\n"
+    content: "def is_on_time(submitted, deadline, grace_seconds=0):\n    \"\"\"Did a submission beat the\
+      \ deadline?\"\"\"\n    raise NotImplementedError('implement is_on_time')\n\n\ndef latest_on_time(attempts,\
+      \ deadline):\n    \"\"\"Each student's last attempt that was on time.\"\"\"\n    raise NotImplementedError('implement\
+      \ latest_on_time')\n"
     readonly: false
   visible_tests:
-  - name: offsets are converted to UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00+05:30') == '2024-03-10T03:00:00Z'
-  - name: naive timestamps are treated as UTC
-    code: assert to_utc_iso('2024-03-10 08:30:00') == '2024-03-10T08:30:00Z'
+  - name: offsets are honoured
+    code: assert is_on_time('2024-03-11T02:00:00+05:30', '2024-03-10T23:59:00Z') is True
+  - name: a later clock text can be earlier
+    code: 'a = [{''attempt_id'': 1, ''student'': ''mo'', ''submitted_on'': ''2024-03-10T20:00:00Z''},
+      {''attempt_id'': 2, ''student'': ''mo'', ''submitted_on'': ''2024-03-10T22:00:00+05:00''}]
+
+      assert latest_on_time(a, ''2024-03-10T23:59:00Z'') == {''mo'': 1}'
   hidden_tests:
-  - name: a negative offset can roll the UTC date forward
-    code: assert to_utc_iso('2024-03-10T23:30:00-05:00') == '2024-03-11T04:30:00Z'
-  - name: a positive offset can roll the UTC date back
-    code: assert to_utc_iso('2024-03-10T01:00:00+05:30') == '2024-03-09T19:30:00Z'
-  - name: Z suffix means UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00Z') == '2024-03-10T08:30:00Z'
-  - name: epoch seconds (int and float)
-    code: 'assert to_utc_iso(0) == ''1970-01-01T00:00:00Z''
+  - name: the deadline itself and grace
+    code: 'assert is_on_time(''2024-03-10T12:00:00Z'', ''2024-03-10T12:00:00Z'') is True
 
-      assert to_utc_iso(1710000000) == ''2024-03-09T16:00:00Z''
+      assert is_on_time(''2024-03-10T12:00:30Z'', ''2024-03-10T12:00:00Z'') is False
 
-      assert to_utc_iso(1710000000.9) == ''2024-03-09T16:00:00Z'''
-  - name: day-first dates (DD/MM/YYYY HH:MM) are parsed day-first
-    code: assert to_utc_iso('03/04/2024 09:15') == '2024-04-03T09:15:00Z'
-  - name: garbage and impossible dates return None
-    code: "for bad in (None, '', 'yesterday', '2024-02-30 10:00:00', '31/02/2024 10:00', True):\n    assert
-      to_utc_iso(bad) is None, bad"
-  - name: daily_counts buckets by the UTC date, sorted
-    code: 'r = daily_counts([''2024-03-10T23:30:00-05:00'', ''2024-03-11 01:00:00'', ''2024-03-10 12:00:00'',
-      ''junk''])
+      assert is_on_time(''2024-03-10T12:00:30Z'', ''2024-03-10T12:00:00Z'', 30) is True'
+  - name: naive times are refused
+    code: "try:\n    is_on_time('2024-03-10T12:00:00', '2024-03-10T12:00:00Z')\n    ok = False\nexcept\
+      \ ValueError:\n    ok = True\nassert ok"
+  - name: late attempts never win
+    code: 'a = [{''attempt_id'': 1, ''student'': ''a'', ''submitted_on'': ''2024-03-10T10:00:00Z''}, {''attempt_id'':
+      2, ''student'': ''a'', ''submitted_on'': ''2024-03-10T13:00:00Z''}, {''attempt_id'': 3, ''student'':
+      ''b'', ''submitted_on'': ''2024-03-10T13:00:00Z''}]
 
-      assert r == {''2024-03-10'': 1, ''2024-03-11'': 2}, r
+      assert latest_on_time(a, ''2024-03-10T12:00:00Z'') == {''a'': 1}'
+  - name: ties keep the higher attempt_id
+    code: 'a = [{''attempt_id'': 9, ''student'': ''a'', ''submitted_on'': ''2024-03-10T10:00:00Z''}, {''attempt_id'':
+      4, ''student'': ''a'', ''submitted_on'': ''2024-03-10T15:30:00+05:30''}]
 
-      assert list(r) == sorted(r)'
-  - name: daily_counts of nothing is empty
-    code: assert daily_counts([]) == {} and daily_counts([None, 'x']) == {}
+      assert latest_on_time(a, ''2024-03-10T12:00:00Z'') == {''a'': 9}'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime
-  import datetime, timezone\n\n\ndef to_utc_iso(value):\n    try:\n        if isinstance(value, bool)
-  or value is None:\n            return None\n        if isinstance(value, (int, float)):\n            dt
-  = datetime.fromtimestamp(value, tz=timezone.utc)\n        else:\n            s = str(value).strip()\n
-  \           if \"/\" in s:\n                dt = datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n
-  \           else:\n                if s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s
-  = s[:-1] + \"+00:00\"\n                dt = datetime.fromisoformat(s)\n                if dt.tzinfo
-  is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n        return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n
-  \   except (ValueError, OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n
-  \   counts = {}\n    for v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n
-  \       day = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k
-  in sorted(counts)}\n\nReference solution (solution.py):\nfrom datetime import datetime, timezone\n\n\ndef
-  to_utc_iso(value):\n    try:\n        if isinstance(value, bool) or value is None:\n            return
-  None\n        if isinstance(value, (int, float)):\n            dt = datetime.fromtimestamp(value, tz=timezone.utc)\n
-  \       else:\n            s = str(value).strip()\n            if \"/\" in s:\n                dt =
-  datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n            else:\n                if
-  s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s = s[:-1] + \"+00:00\"\n                dt
-  = datetime.fromisoformat(s)\n                if dt.tzinfo is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n
-  \       return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n    except (ValueError,
-  OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n    counts = {}\n    for
-  v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n        day
-  = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k in sorted(counts)}"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime\
+  \ import datetime, timedelta\n\n\ndef _aware(text):\n    dt = datetime.fromisoformat(text.replace(\"\
+  Z\", \"+00:00\"))\n    if dt.tzinfo is None:\n        raise ValueError(\"timestamp has no offset: %r\"\
+  \ % text)\n    return dt\n\n\ndef is_on_time(submitted, deadline, grace_seconds=0):\n    return _aware(submitted)\
+  \ <= _aware(deadline) + timedelta(seconds=grace_seconds)\n\n\ndef latest_on_time(attempts, deadline):\n\
+  \    best = {}\n    for a in attempts:\n        if not is_on_time(a[\"submitted_on\"], deadline):\n\
+  \            continue\n        key = (_aware(a[\"submitted_on\"]), a[\"attempt_id\"])\n        if a[\"\
+  student\"] not in best or key > best[a[\"student\"]]:\n            best[a[\"student\"]] = key\n    return\
+  \ {s: k[1] for s, k in best.items()}\n\nReference solution (solution.py):\nfrom datetime import datetime,\
+  \ timedelta\n\n\ndef _aware(text):\n    dt = datetime.fromisoformat(text.replace(\"Z\", \"+00:00\"))\n\
+  \    if dt.tzinfo is None:\n        raise ValueError(\"timestamp has no offset: %r\" % text)\n    return\
+  \ dt\n\n\ndef is_on_time(submitted, deadline, grace_seconds=0):\n    return _aware(submitted) <= _aware(deadline)\
+  \ + timedelta(seconds=grace_seconds)\n\n\ndef latest_on_time(attempts, deadline):\n    best = {}\n \
+  \   for a in attempts:\n        if not is_on_time(a[\"submitted_on\"], deadline):\n            continue\n\
+  \        key = (_aware(a[\"submitted_on\"]), a[\"attempt_id\"])\n        if a[\"student\"] not in best\
+  \ or key > best[a[\"student\"]]:\n            best[a[\"student\"]] = key\n    return {s: k[1] for s,\
+  \ k in best.items()}"

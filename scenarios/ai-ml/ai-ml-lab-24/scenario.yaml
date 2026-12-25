@@ -1,89 +1,276 @@
-is_active: false
-title: Secure ai-ml scheduling (lab 24)
+title: 'Tokenizer and Bag-of-Words Counts / Training/serving skew: the feature code re-implemented by hand drifted'
 slug: ai-ml-lab-24
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning scheduling: retraining and batch scoring jobs.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Tokenizer and Bag-of-Words Counts): Ticket: Tokenizer and Bag-of-Words Counts.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Training/serving skew: the feature code re-implemented by hand drifted): Training/serving skew: the feature code re-implemented by hand drifted. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Offline AUC 0.93, online the model flags nothing sensible: hour of day is wrong, amounts are 100x off, lowercase countries crash and the weekend flag is missing.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on retraining and batch
-  scoring jobs.
+  OBJECTIVE: A: Complete the tokenizer and bag-of-words counts ai ml lab and verify success with the checker B: In solution.py:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
-scenario_type: fix
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The 'training pipeline' is a Python function in the lab world; real systems usually compare against a feature store or a logged offline dataset. Six features, synthetic requests.
+difficulty: medium
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify retraining and batch scoring jobs
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at retraining and batch scoring jobs.
+objectives:
+- Lowercase text and split it into word tokens, ignoring punctuation
+- Count how many times each token occurs
+- Return a plain dict so results are deterministic and comparable
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Before any model can read text it must be turned into numbers. Implement a simple tokenizer that
+  lowercases and splits on word characters, then a bag-of-words counter that maps each distinct token to how many
+  times it appears. This is the front door of every classic NLP pipeline. B: Offline AUC 0.93, online the model
+  flags nothing sensible: hour of day is wrong, amounts are 100x off, lowercase countries crash and the weekend
+  flag is missing. solution.py is runnable; the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (Tokenizer and Bag-of-Words Counts): tokenize lowercases the string and uses re.findall(r"[a-z0-9]+", ...) to pull out runs of letters
+  and digits, dropping punctuation and whitespace. bag_of_words feeds those tokens into a
+  collections.Counter and returns it as a dict, mapping each unique token to its frequency. Because
+  the steps are pure and order-independent, the same text always yields the same counts.
+
+  Reference solution (solution.py):
+
+  import re
+  import collections
+
+  def tokenize(text):
+      return re.findall(r"[a-z0-9]+", text.lower())
+
+  def bag_of_words(text):
+      return dict(collections.Counter(tokenize(text)))
+
+  Ticket B (Training/serving skew: the feature code re-implemented by hand drifted): Training/serving skew is the most common silent ML production bug. Two code paths compute 'the same' features and diverge on units, time zones, clipping, case sensitivity, unknown categories and None handling. The offline metric cannot see it because it only ever uses the training path. The fixes are to share code where possible and to run a parity check on logged requests in CI and in production so drift becomes a failing test, not a mystery.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """The fraud model scores 0.93 AUC offline and behaves like a stranger in production. The serving code re-implements the
+  training feature pipeline by hand, and it drifted. Make serving reproduce training, then prove it with a parity report.
+
+  Edit the functions in this section. Run prints how many of the 122 logged requests each feature gets wrong.
+  """
+  import math
+
+  COUNTRIES = ["US", "GB", "DE", "FR", "IN"]
+
+
+  def serve_features(req):
+      days = req["ts_ms"] // 86_400_000
+      country = req["country"].upper()
+      return {
+          "hour_utc": (req["ts_ms"] // 3_600_000) % 24,
+          "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,
+          "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),
+          "country_idx": COUNTRIES.index(country) if country in COUNTRIES else len(COUNTRIES),
+          "device_known": 0 if req["device"] is None else 1,
+          "n_items": min(len(req["items"]), 20),
+      }
+
+
+  def parity_report(pairs, serve_fn, tol=1e-9):
+      bad = {}
+      for req, expected in pairs:
+          try:
+              got = serve_fn(req)
+          except Exception:
+              bad["__error__"] = bad.get("__error__", 0) + 1
+              continue
+          for name in set(expected) | set(got):
+              if name not in expected or name not in got or not abs(got[name] - expected[name]) <= tol:
+                  bad[name] = bad.get(name, 0) + 1
+      return bad
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: retraining and batch scoring
-    jobs.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement two functions using only the standard library (import re, collections allowed):
+      tokenize(text) -> list[str]: lowercase the text and return the tokens, where a token is a run
+        of letters/digits ([a-z0-9]+). Punctuation and whitespace separate tokens and are dropped.
+      bag_of_words(text) -> dict[str, int]: map each distinct token from tokenize(text) to its count. Ticket B: ORIENT — Run it. parity_report returns {} no matter what, so the skew is invisible, and serve_features disagrees with train_features on nearly every feature. Fix the report first, then let it guide the fixes.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the tokenizer and bag-of-words counts ai ml
+    lab and verify success with the checker (Lowercase text and split it into word tokens, ignoring punctuation;
+    Count how many times each token occurs; Return a plain dict so results are deterministic and comparable). Ticket
+    B: Make a serving-side feature function reproduce the training pipeline exactly (time units, weekday, scaling
+    and clipping, case, unknown categories, None) and build the parity report that proves it. (Reproduce the problem:
+    press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB WORLD
+    marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: `tokenize` is a stub: write the body so the visible example gives what it expects.
+    One rule that is easy to miss: bag_of_words(text) -> dict[str, int]: map each distinct token from tokenize(text)
+    to its count. Hidden checks also cover: empty string yields no tokens, digits are tokens, collapses multiple
+    spaces and newlines. Ticket B: ORIENT — Run it. parity_report returns {} no matter what, so the skew is invisible,
+    and serve_features disagrees with train_features on nearly every feature. Fix the report first, then let it
+    guide the fixes.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ps aux`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — hour_utc is (ts_ms // 3_600_000) % 24, not // 3600;
+    amount_log is math.log1p(min(amount_cents / 100.0, 10_000.0)); n_items is min(len(req[''items'']), 20). Each
+    is a unit or clipping mistake that offline metrics never see. Ticket A: `tokenize` is a stub: write the body
+    so the visible example gives what it expects. One rule that is easy to miss: bag_of_words(text) -> dict[str,
+    int]: map each distinct token from tokenize(text) to its count. Hidden checks also cover: empty string yields
+    no tokens, digits are tokens, collapses multiple spaces and newlines.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `crontab -l`
+    import re
+    import collections
 
-    2. In the terminal, run `systemctl list-timers --all`
+    def tokenize(text):
+        return re.findall(r"[a-z0-9]+", text.lower())
 
-    3. In the terminal, run `ps aux`
+    def bag_of_words(text):
+        return dict(collections.Counter(tokenize(text))) Ticket B: NEAR-SOLUTION — parity_report: for each (req, expected) call serve_fn in try/except (count '__error__'), loop over set(expected) | set(got) and count a name when it is missing on either side or not abs(got[name] - expected[name]) <= tol; the negated <= makes NaN count as a mismatch.
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: secure scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at retraining and batch scoring jobs.'
-estimated_minutes: 20
+    Reference solution (solution.py):
+    # ===== Ticket A: Tokenizer and Bag-of-Words Counts =====
+
+    import re
+    import collections
+
+    def tokenize(text):
+        return re.findall(r"[a-z0-9]+", text.lower())
+
+    def bag_of_words(text):
+        return dict(collections.Counter(tokenize(text)))
+
+
+    # ===== Ticket B: Training/serving skew: the feature code re-implemented by hand drifted =====
+    """The fraud model scores 0.93 AUC offline and behaves like a stranger in production. The serving code re-implements the
+    training feature pipeline by hand, and it drifted. Make serving reproduce training, then prove it with a parity report.
+
+    Edit the functions in this section. Run prints how many of the 122 logged requests each feature gets wrong.
+    """
+    import math
+
+    COUNTRIES = ["US", "GB", "DE", "FR", "IN"]
+
+
+    def serve_features(req):
+        days = req["ts_ms"] // 86_400_000
+        country = req["country"].upper()
+        return {
+            "hour_utc": (req["ts_ms"] // 3_600_000) % 24,
+            "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,
+            "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),
+            "country_idx": COUNTRIES.index(country) if country in COUNTRIES else len(COUNTRIES),
+            "device_known": 0 if req["device"] is None else 1,
+            "n_items": min(len(req["items"]), 20),
+        }
+
+
+    def parity_report(pairs, serve_fn, tol=1e-9):
+        bad = {}
+        for req, expected in pairs:
+            try:
+                got = serve_fn(req)
+            except Exception:
+                bad["__error__"] = bad.get("__error__", 0) + 1
+                continue
+            for name in set(expected) | set(got):
+                if name not in expected or name not in got or not abs(got[name] - expected[name]) <= tol:
+                    bad[name] = bad.get(name, 0) + 1
+        return bad
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    import math
+
+    COUNTRIES = ["US", "GB", "DE", "FR", "IN"]
+
+
+    def train_features(req):
+        """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""
+        days = req["ts_ms"] // 86_400_000
+        return {
+            "hour_utc": (req["ts_ms"] // 3_600_000) % 24,
+            "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0
+            "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),
+            "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),
+            "device_known": 0 if req["device"] is None else 1,
+            "n_items": min(len(req["items"]), 20),
+        }
+
+
+    def make_requests(n=120):
+        g = LCG(8)
+        base = 1_700_000_000_000
+        out = []
+        for i in range(n):
+            out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),
+                        "amount_cents": int(g.rand() ** 3 * 2_000_000),
+                        "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],
+                        "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],
+                        "items": [0] * int(g.rand() * 30)})
+        out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})
+        out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})
+        return out
+
+
+    if __name__ == "__main__":
+        reqs = make_requests()
+        pairs = [(r, train_features(r)) for r in reqs]
+        print("requests:", len(reqs))
+        print("parity_report ->", parity_report(pairs, serve_features))
+summary: '2 tickets at once: A: Complete the tokenizer and bag-of-words counts ai ml lab and verify success with
+  the checker B: Make a serving-side feature function reproduce the training pipeline exactly (time units, weekday,
+  scaling and clipping, case, unknown categories, None) and build the parity report that proves it.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Lowercase text and split it into word tokens, ignoring punctuation
+- Count how many times each token occurs
+- Return a plain dict so results are deterministic and comparable
+- Common sources of training/serving skew
+- Unit and time-zone discipline for timestamps
+- Handling unknown categories and None the same way in both paths
+- Building a feature parity check
 environment:
   nodes:
   - role: primary
@@ -102,31 +289,278 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Secure ai-ml scheduling (lab 24)
-  description: Restore healthy behavior for Secure ai-ml scheduling (lab 24) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: Tokenizer and Bag-of-Words Counts
+  description: Restore healthy behavior for Tokenizer and Bag-of-Words Counts by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: 'Training/serving skew: the feature code re-implemented by hand drifted'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at retraining and batch scoring jobs.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - ps aux
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Training/serving skew is the most
+    common silent ML production bug. Two code paths compute ''the same'' features and diverge on units, time zones,
+    clipping, case sensitivity, unknown categories and None handling. The offline metric cannot see it because it
+    only ever uses the training path. The fixes are to share code where possible and to run a parity check on logged
+    requests in CI and in production so drift becomes a failing test, not a mystery. Fix is in: serve_features,
+    parity_report.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at retraining and batch scoring jobs:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Tokenizer and Bag-of-Words Counts =====
+      import re
+      import collections
 
-  1. In the terminal, run `crontab -l`
+      def tokenize(text):
+          # TODO: lowercase, then return runs of [a-z0-9] as tokens.
+          pass
 
-  2. In the terminal, run `systemctl list-timers --all`
+      def bag_of_words(text):
+          # TODO: count each token from tokenize(text) into a dict.
+          pass
 
-  3. In the terminal, run `ps aux`
 
-  Write down anything you would tighten.'
+      # ===== Ticket B: Training/serving skew: the feature code re-implemented by hand drifted =====
+      """The fraud model scores 0.93 AUC offline and behaves like a stranger in production. The serving code re-implements the
+      training feature pipeline by hand, and it drifted. Make serving reproduce training, then prove it with a parity report.
+
+      Edit the functions in this section. Run prints how many of the 122 logged requests each feature gets wrong.
+      """
+      import math
+
+      COUNTRIES = ["US", "GB", "DE", "FR", "IN"]
+
+
+      def serve_features(req):
+          """Must return exactly the dict train_features(req) returns (see the lab world for the training pipeline)."""
+          return {
+              "hour_utc": (req["ts_ms"] // 3600) % 24,
+              "amount_log": math.log1p(req["amount_cents"]),
+              "country_idx": COUNTRIES.index(req["country"]),
+              "device_known": int(bool(req["device"])),
+              "n_items": len(req["items"]),
+          }
+
+
+      def parity_report(pairs, serve_fn, tol=1e-9):
+          """pairs: list of (request, expected_feature_dict). Return {feature_name: number_of_mismatching_requests}, only for
+          features with at least one mismatch.
+
+          A feature mismatches when it is missing from serve_fn's output, present but not in `expected`, or differs by more
+          than tol (NaN never matches). When serve_fn raises, count the request under the key "__error__" and carry on."""
+          return {}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      import math
+
+      COUNTRIES = ["US", "GB", "DE", "FR", "IN"]
+
+
+      def train_features(req):
+          """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""
+          days = req["ts_ms"] // 86_400_000
+          return {
+              "hour_utc": (req["ts_ms"] // 3_600_000) % 24,
+              "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0
+              "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),
+              "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),
+              "device_known": 0 if req["device"] is None else 1,
+              "n_items": min(len(req["items"]), 20),
+          }
+
+
+      def make_requests(n=120):
+          g = LCG(8)
+          base = 1_700_000_000_000
+          out = []
+          for i in range(n):
+              out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),
+                          "amount_cents": int(g.rand() ** 3 * 2_000_000),
+                          "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],
+                          "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],
+                          "items": [0] * int(g.rand() * 30)})
+          out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})
+          out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})
+          return out
+
+
+      if __name__ == "__main__":
+          reqs = make_requests()
+          pairs = [(r, train_features(r)) for r in reqs]
+          print("requests:", len(reqs))
+          print("parity_report ->", parity_report(pairs, serve_features))
+    readonly: false
+  visible_tests:
+  - name: 'A: tokenize lowercases and drops punctuation'
+    code: |
+      assert tokenize("Hello, WORLD!") == ["hello", "world"], tokenize("Hello, WORLD!")
+  - name: 'A: bag-of-words counts repeats'
+    code: |
+      assert bag_of_words("the cat the dog the") == {"the": 3, "cat": 1, "dog": 1}, bag_of_words("the cat the dog the")
+  - name: 'B: serving reproduces the training features on the logged requests'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n', W.__dict__)
+      for r in W.make_requests():
+          assert serve_features(r) == W.train_features(r), (r, serve_features(r), W.train_features(r))
+  - name: 'B: parity_report counts mismatches per feature'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n', W.__dict__)
+      pairs = [({"x": i}, {"a": 1.0, "b": 2.0}) for i in range(3)]
+      rep = parity_report(pairs, lambda r: {"a": 1.0, "b": 2.5 if r["x"] else 2.0})
+      assert rep == {"b": 2}, rep
+  hidden_tests:
+  - name: 'A: empty string yields no tokens'
+    code: |
+      assert tokenize("") == [], tokenize("")
+      assert bag_of_words("") == {}, bag_of_words("")
+  - name: 'A: digits are tokens'
+    code: |
+      assert tokenize("Room 101 has 2 beds") == ["room", "101", "has", "2", "beds"], tokenize("Room 101 has 2 beds")
+  - name: 'A: collapses multiple spaces and newlines'
+    code: |
+      assert tokenize("a\n\n  b\tc") == ["a", "b", "c"], tokenize("a\n\n  b\tc")
+  - name: 'A: bag-of-words is a plain dict'
+    code: |
+      r = bag_of_words("a a b")
+      assert type(r) is dict, type(r)
+      assert r == {"a": 2, "b": 1}, r
+  - name: 'A: punctuation only yields empty'
+    code: |
+      assert bag_of_words("!!! ... ???") == {}, bag_of_words("!!! ... ???")
+  - name: 'A: case folds so Cat and cat are one token'
+    code: |
+      assert bag_of_words("Cat cat CAT") == {"cat": 3}, bag_of_words("Cat cat CAT")
+  - name: 'B: hour of day and weekday come from the millisecond timestamp in UTC'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      r = {"ts_ms": 1_700_006_400_000, "amount_cents": 0, "country": "US", "device": "x", "items": []}
+      f = serve_features(r)
+      assert f["hour_utc"] == (1_700_006_400_000 // 3_600_000) % 24 and f["is_weekend"] == W.train_features(r)["is_weekend"]
+      sat = {"ts_ms": 1_700_265_600_000, "amount_cents": 1, "country": "US", "device": "x", "items": []}
+      assert serve_features(sat)["is_weekend"] == 1 and serve_features(sat) == W.train_features(sat)
+  - name: 'B: amounts are converted to dollars, capped at 10000 and log1p-scaled'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      r = {"ts_ms": 1_700_000_000_000, "amount_cents": 99_999_999_999, "country": "US", "device": None, "items": []}
+      import math
+      assert abs(serve_features(r)["amount_log"] - math.log1p(10_000.0)) < 1e-12
+      r["amount_cents"] = 12_345
+      assert abs(serve_features(r)["amount_log"] - math.log1p(123.45)) < 1e-12
+  - name: 'B: country matching ignores case and unknown countries share one bucket'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      base = {"ts_ms": 1_700_000_000_000, "amount_cents": 1, "device": None, "items": []}
+      assert serve_features(dict(base, country="de"))["country_idx"] == 2
+      assert serve_features(dict(base, country="Fr"))["country_idx"] == 3
+      assert serve_features(dict(base, country="BR"))["country_idx"] == 5 == serve_features(dict(base, country="xx"))["country_idx"]
+  - name: 'B: an empty-string device is known, None is not; the item count is capped at 20'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      base = {"ts_ms": 1_700_000_000_000, "amount_cents": 1, "country": "US", "items": []}
+      assert serve_features(dict(base, device=""))["device_known"] == 1
+      assert serve_features(dict(base, device=None))["device_known"] == 0
+      assert serve_features(dict(base, device="a", items=[0] * 50))["n_items"] == 20
+      assert serve_features(dict(base, device="a", items=[0] * 7))["n_items"] == 7
+  - name: 'B: the output has exactly the training feature names'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      r = W.make_requests()[0]
+      assert set(serve_features(r)) == set(W.train_features(r))
+  - name: 'B: parity_report is empty for a faithful implementation and flags a drifted one per feature'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      pairs = [(r, W.train_features(r)) for r in W.make_requests()]
+      assert parity_report(pairs, serve_features) == {}
+      drifted = lambda r: dict(W.train_features(r), hour_utc=(r["ts_ms"] // 3600) % 24)
+      rep = parity_report(pairs, drifted)
+      assert list(rep) == ["hour_utc"] and 0 < rep["hour_utc"] <= len(pairs), rep
+  - name: 'B: parity_report counts missing features, extra features, NaN and exceptions'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      nan = float("nan")
+      pairs = [({"i": i}, {"a": 1.0, "b": 2.0}) for i in range(4)]
+      def serve(r):
+          i = r["i"]
+          if i == 0:
+              raise KeyError("boom")
+          if i == 1:
+              return {"a": 1.0}
+          if i == 2:
+              return {"a": nan, "b": 2.0}
+          return {"a": 1.0, "b": 2.0, "c": 9.0}
+      rep = parity_report(pairs, serve)
+      assert rep == {"__error__": 1, "b": 1, "a": 1, "c": 1}, rep
+  - name: 'B: tol is honoured'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nCOUNTRIES = ["US", "GB", "DE", "FR", "IN"]\n\n\ndef train_features(req):\n    """The feature pipeline the model was TRAINED with (offline job). Serving must reproduce it exactly."""\n    days = req["ts_ms"] // 86_400_000\n    return {\n        "hour_utc": (req["ts_ms"] // 3_600_000) % 24,\n        "is_weekend": 1 if (days + 3) % 7 >= 5 else 0,          # 1970-01-01 was a Thursday; Monday = 0\n        "amount_log": math.log1p(min(req["amount_cents"] / 100.0, 10_000.0)),\n        "country_idx": COUNTRIES.index(req["country"].upper()) if req["country"].upper() in COUNTRIES else len(COUNTRIES),\n        "device_known": 0 if req["device"] is None else 1,\n        "n_items": min(len(req["items"]), 20),\n    }\n\n\ndef make_requests(n=120):\n    g = LCG(8)\n    base = 1_700_000_000_000\n    out = []\n    for i in range(n):\n        out.append({"ts_ms": base + int(g.rand() * 14 * 86_400_000),\n                    "amount_cents": int(g.rand() ** 3 * 2_000_000),\n                    "country": ["us", "GB", "de", "Fr", "in", "BR", "JP"][int(g.rand() * 7)],\n                    "device": None if g.rand() < 0.2 else ["ios", "android", ""][int(g.rand() * 3)],\n                    "items": [0] * int(g.rand() * 30)})\n    out.append({"ts_ms": 1_700_006_400_000 - 1, "amount_cents": 0, "country": "US", "device": "", "items": []})\n    out.append({"ts_ms": 1_700_006_400_000, "amount_cents": 99_999_999_999, "country": "xx", "device": None, "items": [0] * 25})\n    return out\n\n', W.__dict__)
+      pairs = [({}, {"a": 1.0})]
+      assert parity_report(pairs, lambda r: {"a": 1.0 + 1e-6}) == {"a": 1}
+      assert parity_report(pairs, lambda r: {"a": 1.0 + 1e-6}, tol=1e-3) == {}
+  timeout: 20
+  instructions: |
+    Ticket A: Implement two functions using only the standard library (import re, collections allowed):
+      tokenize(text) -> list[str]: lowercase the text and return the tokens, where a token is a run
+        of letters/digits ([a-z0-9]+). Punctuation and whitespace separate tokens and are dropped.
+      bag_of_words(text) -> dict[str, int]: map each distinct token from tokenize(text) to its count.
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: In solution.py:
+      serve_features(req): return exactly the dict that train_features(req) (read it in the lab world) returns.
+      parity_report(pairs, serve_fn, tol=1e-9): {feature: mismatching request count}, features with zero mismatches omitted; missing/extra features and exceptions ('__error__') count; NaN never matches.
+    Success = parity_report over the logged requests is {}.
+    Click Run to try it, then Check Solution to grade.

@@ -31,9 +31,11 @@ from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
 from apps.labs.start_gates import lab_start_block_reason, lab_start_block_http_status
 from apps.labs.provisioner import get_provisioner, terminate_lab_session, DockerProvisioner
+from apps.labs.common_mistakes import with_common_mistakes
 from apps.labs.completion import finalize_validated_session, practice_verdict
 from apps.question_bank.scenario_copy import public_objectives
 from apps.hints.models import Hint, HintFeedback
+from apps.labs.completion import hint_cost
 from apps.progress.models import UserScenarioProgress, UserAchievement
 from apps.progress.services import record_attempt_started
 from apps.billing.services import can_start_lab
@@ -845,6 +847,8 @@ class ScenarioDetailView(APIView):
                 # Only show solution after solving
                 if not progress.completed:
                     data["solution_explanation"] = None
+                else:
+                    data["solution_explanation"] = with_common_mistakes(scenario, data.get("solution_explanation"))
             except UserScenarioProgress.DoesNotExist:
                 data["user_progress"] = None
                 data["solution_explanation"] = None
@@ -979,7 +983,10 @@ class BookmarkView(APIView):
 
     def post(self, request):
         """Toggle bookmark on a scenario."""
-        scenario_id = request.data.get("scenario_id")
+        try:
+            scenario_id = int(request.data.get("scenario_id"))
+        except (TypeError, ValueError, OverflowError):
+            return Response({"error": "scenario_id must be a number"}, status=status.HTTP_400_BAD_REQUEST)
         scenario = get_object_or_404(Scenario, Scenario.browsable_q(), pk=scenario_id)
 
         from apps.account_data import services as _acct
@@ -2315,8 +2322,6 @@ class LabHintsView(APIView):
         4: ("Hint 4: Narrow down", "Closing in on the change"),
         5: ("Hint 5: Full solution", "Walkthrough and verification"),
     }
-    TIER_XP_COSTS = {1: 0, 2: 25, 3: 50}
-
     @classmethod
     def _hint_payload(cls, hint, revealed: bool, unlocked: bool, feedback: str = "", total: int = 0) -> dict:
         label, title = (cls.FIVE_TIER_LABELS if total == 5 else cls.TIER_LABELS).get(
@@ -2328,8 +2333,8 @@ class LabHintsView(APIView):
             "label": label,
             "title": title,
             "content": hint.content if revealed else "",
-            "penalty": hint.penalty,
-            "xp_cost": cls.TIER_XP_COSTS.get(int(hint.order), hint.penalty),
+            "penalty": hint_cost(int(hint.order)),
+            "xp_cost": hint_cost(int(hint.order)),
             "revealed": revealed,
             "unlocked": unlocked,
             "locked": not unlocked,
@@ -2471,7 +2476,7 @@ class LabAiHintView(APIView):
         order = session.hints_used
 
         hint = generate_lab_hint(scenario, order, recent_commands)
-        hint["penalty"] = 15
+        hint["penalty"] = hint_cost(order)
 
         return Response({
             "hint": hint,
@@ -3037,7 +3042,7 @@ class ExpiredSessionSolutionView(APIView):
         return Response({
             "session_id": str(session.id),
             "scenario_title": session.scenario.title,
-            "solution_explanation": session.scenario.solution_explanation or "No solution available.",
+            "solution_explanation": with_common_mistakes(session.scenario) or "No solution available.",
             "status": session.status,
             "score": session.score,
             "validation_passed": session.validation_passed,

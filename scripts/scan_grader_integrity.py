@@ -86,6 +86,7 @@ django.setup()
 from apps.labs.provisioner.simulation.sim_types import normalize_sim_type  # noqa: E402
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine  # noqa: E402
 from apps.labs.provisioner.simulation.validation import (  # noqa: E402
+    is_trivial_validation_script,
     resolve_simulation_validation_script,
     validate_simulation_state,
 )
@@ -430,7 +431,8 @@ _TECH_GRADING_VOCAB: dict[str, set[str]] = {
 # rsyslog), networking 61, devops 43. Fixing a family drops this by ~100 at a stroke.
 # 2026-10-21: sqlite academy family (100) re-topiced as real SQL labs -> 517.
 # 2026-10-21: data-science academy family (100) re-topiced as real Python labs -> 417.
-_TOPIC_INCOHERENT_CEILING = 417
+# 2026-12-24: measured over the check.sh of every script-graded active lab (all Linux storage/network checks)
+_TOPIC_INCOHERENT_CEILING = 11
 
 
 def _tech_vocabulary(technology: str) -> set[str] | None:
@@ -468,6 +470,12 @@ def is_topic_coherent(technology: str, commands: list[str]) -> bool | None:
     return any(word in blob for word in vocab)
 
 
+def _check_body(script: str) -> list[str]:
+    """The lines of a check script that test something (no comments, no bare `exit 0`)."""
+    return [l.strip() for l in (script or "").splitlines()
+            if l.strip() and not l.strip().startswith("#") and l.strip() != "exit 0"]
+
+
 def _iter_topics_from_fs():
     """Yield (slug, technology, [validation commands]) for filesystem scenarios."""
     import yaml
@@ -489,10 +497,13 @@ def _iter_topics_from_fs():
                 continue
             if data.get("is_active", True) is False:
                 continue
-            commands = []
+            # what really grades a script lab is check.sh; the task's validation.command is only the fallback
+            check = sd / "check.sh"
+            commands = [] if data.get("coding_mode") or not check.is_file() else _check_body(
+                check.read_text(encoding="utf-8", errors="replace"))
             for task in data.get("tasks") or []:
                 cmd = ((task or {}).get("validation") or {}).get("command")
-                if cmd:
+                if cmd and not commands:
                     commands.append(str(cmd))
             if not commands:
                 continue
@@ -603,6 +614,52 @@ def _check_is_vestigial(scenario_dir: Path, check_text: str) -> bool:
     return bool(data.get("coding_mode")) and bool(spec.get("hidden_tests"))
 
 
+_REGISTRIES: list | None = None
+_REGISTRY_STUB = re.compile(r"\b(\w+_labs)\.LABS\.validate\b")
+
+
+def _engine_registries():
+    """One `holds(slug)` per in-process grading registry: each engine family, the Linux labs and the combined-ticket tables."""
+    import importlib
+
+    global _REGISTRIES
+    if _REGISTRIES is None:
+        found = []
+        # Shortest name first: a family module (netapp_boot_labs) can only be imported through its parent.
+        for path in sorted((_REPO_ROOT / "backend" / "apps" / "vmware_sim").glob("*_labs.py"), key=lambda p: len(p.stem)):
+            module = importlib.import_module(f"apps.vmware_sim.{path.stem}")
+            labs = getattr(module, "LABS", None)
+            if hasattr(labs, "has_lab"):
+                found.append(labs.has_lab)
+            elif isinstance(labs, dict):
+                found.append(labs.__contains__)
+            for name in ("has_lab", "XT_LABS", "BOOT_LABS"):
+                extra = getattr(module, name, None)
+                if extra is not None:
+                    found.append(extra if callable(extra) else extra.__contains__)
+        found.append(importlib.import_module("apps.labs.provisioner.simulation.linux_labs").LABS.__contains__)
+        found.append(importlib.import_module("apps.labs.crosstech").has_lab)
+        found.append(importlib.import_module("apps.vmware_sim.practice_composites").table().__contains__)
+        _REGISTRIES = found
+    return _REGISTRIES
+
+
+def _check_is_engine_stub(scenario_dir: Path, check_text: str) -> bool:
+    """True when check.sh is a documented `exit 0` stub and an engine registry really holds this lab.
+
+    Those labs are graded on engine state by their own tasks (tools/verify_labs.py proves each fails untouched), so the
+    shared stub says nothing about what is graded. The comment alone is not trusted: the slug must be registered.
+    """
+    body = [l.strip() for l in check_text.splitlines() if l.strip() and not l.strip().startswith("#")]
+    documented = _REGISTRY_STUB.search(check_text) or "file contract" in check_text
+    if body != ["exit 0"] or not documented:
+        return False
+    try:
+        return any(holds(scenario_dir.name) for holds in _engine_registries())
+    except (ImportError, AttributeError):
+        return False
+
+
 def duplicate_checker_groups(root: Path | None = None) -> dict[str, tuple[int, str]]:
     """Largest identical-check.sh group per technology.
 
@@ -627,7 +684,7 @@ def duplicate_checker_groups(root: Path | None = None) -> dict[str, tuple[int, s
                 text = check.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            if _check_is_vestigial(sd, text):
+            if _check_is_vestigial(sd, text) or _check_is_engine_stub(sd, text):
                 continue
             norm = "\n".join(line.rstrip() for line in text.splitlines()).strip()
             per_tech[tech_dir.name][hashlib.sha256(norm.encode()).hexdigest()] += 1
@@ -672,6 +729,11 @@ def classify(slug: str, sim_type: str, db_script: str) -> tuple[str, str]:
     by that validator (not validate_simulation_state); we invoke it so their
     unused check.sh is not mis-flagged as fail-open.
     """
+    # Labs held by an in-process registry and shipping only the `exit 0` stub are graded by their own tasks on engine
+    # state; running the stub here would report a pass the app never gives. tools/verify_labs.py proves each one.
+    if is_trivial_validation_script(db_script or "") and any(holds(slug) for holds in _engine_registries()):
+        return "ENGINE-GRADED", "graded by the lab registry (proven by tools/verify_labs.py)"
+
     # ── Dedicated-validator technologies (windows/vmware/terraform/…) ──
     try:
         ded = _dedicated_validator(slug, sim_type)
@@ -812,7 +874,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"GRADER-INTEGRITY SCAN  (source: {source})")
     print("=" * 72)
     print(f"Scenarios scanned : {total}")
-    for cls in ("FAIL-OPEN", "NO-MATCH", "FAIL-CLOSED", "ERROR"):
+    for cls in ("FAIL-OPEN", "NO-MATCH", "FAIL-CLOSED", "ENGINE-GRADED", "ERROR"):
         if classes.get(cls):
             print(f"  {cls:<12}: {classes[cls]}")
     # NO-MATCH means "not evaluated", not "passed". Printing it silently beside a

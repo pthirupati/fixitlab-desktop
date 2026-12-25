@@ -1,9 +1,9 @@
-title: Service Discovery — Automation Lab (set 7)
+title: 'Prometheus: finance alerts skipping a receiver, per-user series flooding storage and etcd certificate name'
 slug: academy-prometheus-067-automation-service-discovery-7
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,45 +11,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Service Discovery: how targets are found. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on how targets are found.
+  SYMPTOM:
+
+  1. Finance alerts are written to the audit log but never page finance.
+
+  2. Series count jumped: the search service exports one series per user id.
+
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how targets are found
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at how targets are found.
+  OBJECTIVE: Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user
+  series of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name
+  verified.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Deliver to several receivers
+- Control label cardinality
+- Verify a certificate under its real name
+initial_state: '1. Finance alerts are written to the audit log but never page finance.
+
+  2. Series count jumped: the search service exports one series per user id.
+
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Service Discovery: how targets are found.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the two team="fin" routes (2)
+    count by (__name__) ({job="search"}) (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the first matching route stops evaluation. (2) http_requests_by_user_total
+    has a user_id label. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Sibling routes are only tried when the first match says to go on. (2)
+    Drop http_requests_by_user_total with metric_relabel_configs. (3) The certificate is issued to etcd.internal:
+    tell Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) team=fin alerts reach both audit-log and finance-pager. (2)
+    The per-user series of search are dropped at scrape time, the other metrics stay. (3) etcd-1 is scraped with
+    its certificate name verified.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Add `continue: true` to the audit-log route and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user series
+  of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- continue
+- dropping series at ingestion
+- server_name
 environment:
   nodes:
   - role: primary
@@ -77,20 +107,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+  summary: 'Add `continue: true` to the audit-log route and reload Alertmanager.
+
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how targets are found:
+solution_explanation: '1. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route
+  stops evaluation.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Add `continue: true` to the audit-log route and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down the commands you would put in a script.'
+  2. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
+
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: finance alerts skipping a receiver, per-user series flooding storage and etcd certificate
+    name'
+  description: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user
+    series of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate
+    name verified.'
+  background: '1. Finance alerts are written to the audit log but never page finance.
+
+    2. Series count jumped: the search service exports one series per user id.
+
+    3. The etcd target reports that its certificate is valid for a different name.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

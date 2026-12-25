@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -151,7 +153,14 @@ def _read_state() -> dict:
 
 
 def _write_state(state: dict) -> None:
-    _state_path().write_text(json.dumps(state))
+    """Remember the last check. Only a cache: a full or read-only disk must not fail the check."""
+    path = _state_path()
+    try:
+        tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(state))
+        os.replace(tmp, path)  # another request never reads half a file
+    except OSError as exc:
+        logger.warning("could not save the update check: %s", exc.__class__.__name__)
 
 
 def _require_https(url: str) -> None:
@@ -182,7 +191,7 @@ def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
             raw = resp.read(MAX_MANIFEST_BYTES + 1)
     except urllib.error.HTTPError as exc:  # reached a server, but it has no manifest (yet) / is erroring
         raise UpdateError(f"The update server answered {exc.code}. Try again later.") from exc
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
         raise UpdateError(f"offline: {exc.__class__.__name__}") from exc
     if len(raw) > MAX_MANIFEST_BYTES:
         raise UpdateError("Manifest too large")
@@ -428,7 +437,7 @@ def connectivity(url: str | None = None, timeout: float = 3.0) -> dict:
     except urllib.error.HTTPError as exc:
         out["internet"] = True
         out["error"] = f"The update service answered {exc.code}"
-    except (urllib.error.URLError, OSError, TimeoutError, UpdateError) as exc:
+    except (urllib.error.URLError, OSError, TimeoutError, UpdateError, http.client.HTTPException) as exc:
         out["error"] = "Cannot reach the update service" if out["internet"] else "No internet connection"
         logger.debug("connectivity check failed: %s", exc)
     return out
@@ -518,7 +527,7 @@ def download_app(job: Job) -> None:
     except UpdateError:
         part.unlink(missing_ok=True)
         raise
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)
         raise UpdateError(f"The download was interrupted ({exc.__class__.__name__}). Check your connection and retry.") from exc
     (downloads_dir() / "last.json").write_text(json.dumps({"file": name, "version": res["latest"], "sha256": expected}))

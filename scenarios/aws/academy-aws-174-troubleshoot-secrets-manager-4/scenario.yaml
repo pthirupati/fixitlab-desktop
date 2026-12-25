@@ -1,4 +1,5 @@
-title: Secrets Manager — Troubleshoot Lab
+title: 'Secrets manager: a database password has not rotated, a queue is blocked by poison messages and the bastion
+  is stopped'
 slug: academy-aws-174-troubleshoot-secrets-manager-4
 technology: aws
 category: Fix
@@ -6,56 +7,67 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Secrets Manager: secrets and their rotation settings. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on secrets
-  and their rotation settings.
+  SYMPTOM: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+  of malformed messages from a bad release. Nobody can reach the private hosts because the bastion does not answer.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify secrets and their rotation settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at secrets and their rotation settings.
+  OBJECTIVE: Rotate the secret billing/db-password. Purge the queue invoice-mail without deleting it. Start the
+  existing bastion-01 instance (do not launch a new one).
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Rotate the secret billing/db-password.
+- Purge the queue invoice-mail without deleting it.
+- Start the existing bastion-01 instance (do not launch a new one).
+initial_state: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+  of malformed messages from a bad release. Nobody can reach the private hosts because the bastion does not answer.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Secrets Manager: secrets and their rotation
-    settings.'
+  content: Where to look. (1) Secrets Manager > Secrets > billing/db-password. (2) SQS > Queues > invoice-mail.
+    (3) EC2 > Instances, state column.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws secretsmanager list-secrets`. Read everything it shows.'
+  content: What is wrong. (1) Rotation is disabled and the secret is still version 1. (2) invoice-mail holds 4182
+    messages that can never be processed. (3) bastion-01 is in the stopped state.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws kms list-keys`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Use Rotate secret. (2) Purge the queue. (3) Instance state > Start instance
+    on bastion-01.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws lambda list-functions`. Put the three results together.'
+  content: Target state. (1) Rotation enabled and a new secret version. (2) 0 available messages; the queue still
+    exists. (3) bastion-01 reaches the running state.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws secretsmanager list-secrets`
+    1. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.
 
-    2. In the terminal, run `aws kms list-keys`
+    2. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.
 
-    3. In the terminal, run `aws lambda list-functions`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Secrets Manager (not scored): look at secrets and their rotation settings.'
-estimated_minutes: 20
+    3. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.'
+summary: 'Fix 3 problems: a database password has not rotated; a queue is blocked by poison messages; the bastion
+  is stopped.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -64,7 +76,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Rotation is disabled and the secret is still version 1.
+- invoice-mail holds 4182 messages that can never be processed.
+- bastion-01 is in the stopped state.
 environment:
   nodes:
   - role: primary
@@ -82,24 +97,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Secrets Manager (not scored): look at secrets and their rotation
-    settings.'
+  summary: 'A database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version. A
+    queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists. The bastion
+    is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.'
   files_changed: []
   commands_run:
-  - aws secretsmanager list-secrets
-  - aws kms list-keys
-  - aws lambda list-functions
+  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
+  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
+  - instance_action(op='start', instance_ids=['i-0a11bastion0000010'])
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at secrets and their rotation settings:
+solution_explanation: '1. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled
+  and a new secret version.
 
-  1. In the terminal, run `aws secretsmanager list-secrets`
+  2. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
+  still exists.
 
-  2. In the terminal, run `aws kms list-keys`
-
-  3. In the terminal, run `aws lambda list-functions`
-
-  Write down your theory and the one output that supports it.'
+  3. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01 reaches the running
+  state.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: secret_rotate
+    command: '# task:secret_rotate'
+    next_on: task_check
+    title: Rotate the secret billing/db-password.
+    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
+    expected_output: Rotate the secret billing/db-password.
+  - step: 2
+    task: poison_queue
+    command: '# task:poison_queue'
+    next_on: task_check
+    title: Purge the queue invoice-mail without deleting it.
+    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
+    expected_output: Purge the queue invoice-mail without deleting it.
+  - step: 3
+    task: bastion_stopped
+    command: '# task:bastion_stopped'
+    next_on: task_check
+    title: Start the existing bastion-01 instance (do not launch a new one).
+    instruction: Instance state > Start instance on bastion-01. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Start the existing bastion-01 instance (do not launch a new one).
+tasks:
+- id: task_1
+  title: 'Secrets manager: a database password has not rotated, a queue is blocked by poison messages and the bastion
+    is stopped'
+  description: 'Fix 3 problems: a database password has not rotated; a queue is blocked by poison messages; the
+    bastion is stopped.'
+  background: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+    of malformed messages from a bad release. Nobody can reach the private hosts because the bastion does not answer.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

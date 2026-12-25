@@ -7,12 +7,13 @@ engines; a round that started here stays here.
 from __future__ import annotations
 
 import logging
+import re
 import zlib
 
 from django.conf import settings
 from django.utils import timezone
 
-from . import brain
+from . import brain, talk
 
 log = logging.getLogger(__name__)
 
@@ -108,17 +109,19 @@ def start(round_obj) -> dict:
                             seed=str(round_obj.id), exclude=_already_asked(round_obj))
     target = max(3, min(10, round(minutes / 4)))
     state = {
-        "lang": lang, "stage": "warmup", "pool": pool[: target + 8], "asked": [], "target": target, "count": 0,
-        "current": {"id": "warmup", "topic": "intro", "level": 1, "q": "", "probe": "", "keywords": []},
+        "lang": lang, "stage": "smalltalk", "pool": pool[: target + 8], "asked": [], "target": target, "count": 0,
+        "current": {"id": "smalltalk", "topic": "intro", "level": 1, "q": "", "probe": "", "keywords": []},
         "on_table": "", "nudged": False, "probed": False, "practical_done": False, "cq": 0,
         "offset": zlib.crc32(str(round_obj.id).encode()) % 7,
     }
+    brain.warm_model()
     again = round_obj.round_number > 1
     name = _first_name(round_obj)
     greeting = _tidy(brain.phrase(state, "greeting_again" if again else "greeting", name=name, persona=round_obj.persona_name or "Priya",
                                   minutes=minutes))
     intro = _message(round_obj, greeting, "introduction")
-    state["on_table"] = state["current"]["q"] = brain.phrase(state, "warmup_again" if again else "warmup")
+    # A moment of small talk first, as a person would; it is not scored.
+    state["on_table"] = state["current"]["q"] = brain.phrase(state, "small_talk")
     first = _question_message(round_obj, state, state["on_table"], kind="intro")
     _save(round_obj, state, "questions_asked")
     return {"message": intro, "first_question": first, "ends_at": ends_at}
@@ -166,12 +169,14 @@ def _practical_message(round_obj, state: dict):
 
 def _advance(round_obj, state: dict, lead: list[str], *, after_intro_answer: str = ""):
     """Move to the next question, the candidate's questions, or the end. Returns (reply, next_question_message)."""
-    state["nudged"] = state["probed"] = False
+    state["nudged"] = state["probed"] = state["redirected"] = False
+    state["probes"] = 0
     elapsed = _elapsed(round_obj)
     if state["stage"] in ("warmup", "core") and elapsed < 0.85 and state["count"] < state["target"] and state["pool"]:
         state["stage"] = "core"
-        if (state["lang"] == "en" and round_obj.round_type == "technical" and not state["practical_done"]
-                and state["count"] >= PRACTICAL_AFTER):
+        # The interview is spoken. A typed hands-on task appears only where someone has asked for it.
+        if (getattr(settings, "INTERVIEW_TYPED_PRACTICAL", False) and state["lang"] == "en"
+                and round_obj.round_type == "technical" and not state["practical_done"] and state["count"] >= PRACTICAL_AFTER):
             state["practical_done"] = True
             msg = _practical_message(round_obj, state)
             if msg is not None:
@@ -232,7 +237,7 @@ def _score(round_obj, state: dict, answer: str, meta: dict, last_q) -> dict:
                 log.exception("practical validation lookup failed")
         result = score_answer(banked, answer, smeta)
     else:
-        result = brain.score_indic(answer, current["keywords"], round_type=round_obj.round_type)
+        result = brain.score_indic(answer, current["keywords"], round_type=round_obj.round_type, lang=state["lang"])
     result.pop("expected_keywords", None)  # server side only
     if meta.get("transcription_confidence") is not None:
         result["stt_confidence"] = meta["transcription_confidence"]
@@ -242,14 +247,96 @@ def _score(round_obj, state: dict, answer: str, meta: dict, last_q) -> dict:
 
 
 def _ack(state: dict, result: dict, answer: str) -> str:
-    """Acknowledge what was said without praising an answer that did not earn it."""
-    if result.get("quality") not in ("strong", "adequate"):
-        return brain.phrase(state, "okay")
-    hits = brain.matched_keywords(answer, state["current"]["keywords"])
-    terms = [h for h in hits if len(h) > 3]
-    if terms and (state["count"] + state.get("offset", 0)) % 3 == 0:
-        return brain.phrase(state, "mentioned", term=max(terms, key=len))
-    return brain.phrase(state, "good")
+    """Show that the answer was heard. Praise needs both a fair score and something on the subject in it."""
+    matched = brain.matched_keywords(answer, state["current"]["keywords"])
+    good = bool(matched) and result.get("quality") in ("strong", "adequate")
+    flags = result.get("flags") or []
+    if "repeated" in flags:
+        return brain.phrase(state, "repeated")
+    fresh = [h for h in matched if len(h) > 3 and h.lower() not in state.get("followed", [])]
+    if fresh and state["count"] % 3 != 2:
+        heard = brain.phrase(state, "heard_terms", terms=", ".join(sorted(fresh, key=len, reverse=True)[:2]))
+        return f"{brain.phrase(state, 'good')} {heard}" if good and state["count"] % 3 == 0 else heard
+    if good:
+        return brain.phrase(state, "good")
+    if "off_topic" in flags:
+        return brain.phrase(state, "off_topic")
+    return brain.phrase(state, "thin" if result.get("quality") in ("weak", "brief") else "okay")
+
+
+_REPEATED_FEEDBACK = {
+    "en": "This repeated an earlier answer, so it did not answer this question.",
+    "hi": "यह पहले दिया हुआ जवाब ही था, इसलिए इस सवाल का जवाब नहीं मिला।",
+    "te": "ఇది ముందు చెప్పిన సమాధానమే, కాబట్టి ఈ ప్రశ్నకు జవాబు కాలేదు.",
+}
+
+
+def _repeats_earlier(round_obj, answer: str) -> bool:
+    """Much the same words as an earlier answer in this round."""
+    if len(answer.split()) < 5:
+        return False
+    earlier = round_obj.messages.filter(role="candidate", message_type="text").values_list("content", flat=True)
+    return any(brain.similar(answer, old, 0.85) for old in earlier)
+
+
+def _spoken(round_obj) -> list[str]:
+    """What the interviewer has already said in this round, sentence by sentence."""
+    said = round_obj.messages.filter(role="interviewer").values_list("content", flat=True)
+    return [s for text in said for s in re.split(r"(?<=[.?!\u0964])\s+", text) if s]
+
+
+def _simpler(state: dict) -> str:
+    """The question on the table in plainer words: never the same sentence again."""
+    current, on_table = state["current"], state["on_table"]
+    if current.get("simple") and on_table == current["q"] and state.get("simplified") != current["id"]:
+        state["simplified"] = current["id"]
+        return f"{brain.phrase(state, 'simply')} {current['simple']}"
+    asked = [s for s in re.split(r"(?<=[.?!\u0964])\s+", on_table) if s.endswith("?")]
+    first = re.split(r",\s+(?:and|or|so|then)\s+|;\s+", asked[-1])[0].rstrip(" ,?") + "?" if asked else ""
+    if asked and first.rstrip("?") == asked[-1].rstrip("?"):
+        first = ""   # nothing to cut: saying it all again is what "repeat" is for
+    return " ".join(p for p in (brain.phrase(state, "simply"), first, brain.phrase(state, "simplify_end")) if p)
+
+
+def _average_score(round_obj) -> float | None:
+    scores = [s for s in round_obj.messages.filter(role="candidate", score__isnull=False).values_list("score", flat=True)]
+    return sum(scores) / len(scores) if scores else None
+
+
+def stt_hint(round_obj) -> str:
+    """Words the recogniser should expect in this English round: the technologies and the topics' vocabulary.
+
+    All of a topic's terms, not the current question's, so the hint does not steer what is heard towards its answer.
+    """
+    if not is_dialogue_round(round_obj) or _state(round_obj).get("lang") != "en":
+        return ""
+    names = [n for n in _tech_names(round_obj) if n]
+    terms: list[str] = []
+    for topic in brain.topics_for(names)[:3]:
+        for entry in brain.content.TECH.get(topic, []):
+            terms += [t for t in entry[3].split() if len(t) > 2 and t not in terms]
+    if not (names or terms):
+        return ""
+    return f"The candidate may mention {', '.join([*names, *terms])}."[:450]
+
+
+def localise_report(round_obj, report) -> None:
+    """Hindi and Telugu rounds get their written feedback in that language."""
+    state = _state(round_obj)
+    lang = state.get("lang")
+    if lang not in talk.REPORT:
+        return
+    from apps.interviews.services import engine as E
+
+    rows = [r.get("metadata") or {} for r in report.question_breakdown or []
+            if r.get("counted") and (r.get("metadata") or {}).get("question_kind") != "intro"]
+    sample = bool(getattr(round_obj.campaign, "is_sample", False))
+    text = talk.report_text(lang, passed=report.passed, score=float(report.overall_score or 0), need=round_obj.pass_threshold,
+                            rows=rows, min_answers=1 if sample else E.MIN_SCORED_ANSWERS_TO_PASS)
+    report.summary, report.strengths, report.improvements = text["summary"], text["strengths"], text["improvements"]
+    report.confidence_analysis = {k: v for k, v in (report.confidence_analysis or {}).items()
+                                  if k not in ("phrase_coaching", "round_narrative", "summary")}
+    report.save(update_fields=["summary", "strengths", "improvements", "confidence_analysis"])
 
 
 def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
@@ -278,7 +365,17 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
     said = brain.intent(answer)
     reply, next_q, result, skipped = "", None, None, False
 
-    if meta.get("force_advance") or meta.get("user_skip"):
+    if stage == "smalltalk" and said not in ("repeat", "rephrase", "think") and not meta.get("audio_unclear"):
+        skipped = bool(meta.get("force_advance") or meta.get("user_skip"))
+        cand = record(answer, None, small_talk=True)
+        lead = [] if skipped or said == "silent" else [brain.phrase(state, talk.small_talk_reply(answer))]
+        again = round_obj.round_number > 1
+        state["stage"] = "warmup"
+        state["current"] = {"id": "warmup", "topic": "intro", "level": 1, "q": "", "probe": "", "keywords": []}
+        state["on_table"] = state["current"]["q"] = brain.phrase(state, "warmup_again" if again else "warmup")
+        next_q = _question_message(round_obj, state, state["on_table"], kind="intro")
+        reply = " ".join(lead)
+    elif meta.get("force_advance") or meta.get("user_skip"):
         skipped = True
         cand = record(answer, None, message_type="skip" if not answer else "text", user_skip=True, force_advance=True)
         reply, next_q = _advance(round_obj, state, [brain.phrase(state, "skip")])
@@ -295,7 +392,8 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
             state["stage"] = "done"
             reply = _closing(round_obj, state)
         else:
-            reply = f"{brain.phrase(state, 'cq_answer')} {brain.phrase(state, 'cq_more')}"
+            key = talk.candidate_question(answer, _average_score(round_obj)) or "cq_answer"
+            reply = f"{brain.phrase(state, key)} {brain.phrase(state, 'cq_more')}"
     elif stage == "done":
         cand = record(answer)
         reply = _closing(round_obj, state)
@@ -304,7 +402,9 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
         if said == "think":
             reply = brain.phrase(state, "take_time")
         elif said == "rephrase":
-            reply = f"{brain.phrase(state, 'rephrase')} {state['on_table']}"
+            reply = _simpler(state)
+        elif said != "repeat":   # they asked something about the question
+            reply = f"{brain.phrase(state, 'clarify_q')} {state['on_table']}"
         else:
             reply = f"{brain.phrase(state, 'repeat')} {state['on_table']}"
     elif said == "unsure":
@@ -313,33 +413,57 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
         reply, next_q = _advance(round_obj, state, [brain.phrase(state, "unsure")])
     else:
         result = _score(round_obj, state, answer, meta, last_q)
+        if _repeats_earlier(round_obj, answer):   # nothing new: it earns nothing again, and they are told
+            result.update(score=min(result["score"], 10), quality="weak", flags=[*(result.get("flags") or []), "repeated"],
+                          feedback=_REPEATED_FEEDBACK[state["lang"]])
         cand = record(answer, result)
         words = len(answer.split())
         current = state["current"]
+        reaction, model_question = "", ""
+        repeated = "repeated" in (result.get("flags") or [])
+        if current["topic"] != "practical" and not repeated:
+            reaction, model_question = brain.reply_from_model(state["lang"], current["q"] or state["on_table"], answer,
+                                                              _spoken(round_obj), str(round_obj.id),
+                                                              weak=result.get("quality") in ("weak", "brief"))
         if stage == "warmup":
-            reply, next_q = _advance(round_obj, state, [brain.phrase(state, "warm_reply")], after_intro_answer=answer)
-        elif words < 7 and current["topic"] != "practical" and not state["nudged"] and not state["probed"]:
+            thin = result.get("quality") == "brief" or repeated
+            lead = reaction or brain.phrase(state, "okay" if thin else "warm_reply")
+            reply, next_q = _advance(round_obj, state, [lead], after_intro_answer=answer)
+        elif (words < 7 and current["topic"] != "practical" and not state["nudged"] and not state["probed"]
+              and len(brain.matched_keywords(answer, current["keywords"])) < 2):   # short and to the point is fine
             state["nudged"] = True
-            reply = brain.phrase(state, "more")
+            reply = " ".join(part for part in (reaction, model_question) if part) if model_question else brain.phrase(state, "more")
+            state["on_table"] = model_question or state["on_table"]
+        elif "off_topic" in (result.get("flags") or []) and not repeated and not model_question and not state.get("redirected"):
+            state["redirected"] = True
+            reply = f"{brain.phrase(state, 'off_topic')} {brain.phrase(state, 'redirect')} {state['on_table']}"
         else:
             follow_up = None
-            if not state["probed"] and current["topic"] != "practical" and _elapsed(round_obj) < 0.8:
-                if state["lang"] == "en":
-                    follow_up = brain.follow_up_from_model(current["q"], answer, str(round_obj.id))
+            # One follow-up per question; a second when a local model finds something worth pursuing in a thin answer.
+            allowed = 2 if model_question and result["quality"] not in ("strong",) else 1
+            probes = state.get("probes", 0) if state["probed"] else 0
+            if probes < allowed and current["topic"] != "practical" and _elapsed(round_obj) < 0.8:
+                follow_up = model_question
                 # Without a model, follow up when the answer left gaps, and on every other good one.
                 if not follow_up and (result["quality"] in ("weak", "adequate", "brief") or state["count"] % 2 == 1):
                     # Pick up what they actually said before falling back to the prepared follow-up.
-                    term = brain.term_to_follow(state, answer, current["keywords"])
+                    term = None if repeated else brain.term_to_follow(state, answer, current["keywords"])
                     follow_up = brain.phrase(state, "about_term", term=term) if term else current["probe"]
+                    follow_up = follow_up or brain.phrase(state, "ask_example" if state["count"] % 2 else "ask_steps")
             if follow_up:
-                state["probed"] = True
+                state["probed"], state["probes"] = True, probes + 1
                 state["on_table"] = follow_up
-                lead_in = [_ack(state, result, answer), brain.phrase(state, "probe")]
-                if any(term.lower() in follow_up.lower() for term in state.get("followed", [])[-1:]):
+                if repeated:
+                    lead_in = [brain.phrase(state, "repeated"), brain.phrase(state, "probe")]
+                elif reaction:
+                    lead_in = [reaction]
+                elif any(term.lower() in follow_up.lower() for term in state.get("followed", [])[-1:]):
                     lead_in = [brain.phrase(state, "okay")]   # the follow-up already quotes them
+                else:
+                    lead_in = [_ack(state, result, answer), brain.phrase(state, "probe")]
                 reply = " ".join([*lead_in, follow_up])
             else:
-                lead = [_ack(state, result, answer)]
+                lead = [reaction or _ack(state, result, answer)]
                 if state["count"] < state["target"]:
                     lead.append(brain.phrase(state, "next"))
                 reply, next_q = _advance(round_obj, state, lead)

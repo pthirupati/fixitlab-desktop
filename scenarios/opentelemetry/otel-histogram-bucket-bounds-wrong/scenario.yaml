@@ -1,4 +1,5 @@
-title: Latency Histogram Buckets Hide the p99
+title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the metrics pipeline never exposes metrics and
+  inventory metrics are switched off'
 slug: otel-histogram-bucket-bounds-wrong
 technology: opentelemetry
 category: Fix
@@ -11,56 +12,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Latency Histogram Buckets Hide the p99. Dashboards show request latency p99 flat
-  at the top bucket even during incidents. The explicit-bucket histogram''s boundaries top out at 100ms,
-  so all real multi-second latencies collapse into the +Inf bucket.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: The latency histogram resolves p95/p99 instead of pinning to +Inf; The too-small bucket boundaries
-  are confirmed as root cause; Percentiles reflect real latency after boundaries are widened.
+  SYMPTOM:
+
+  1. Every service logs ''connection refused'' when exporting telemetry.
+
+  2. Prometheus has no application metrics.
+
+  3. Every service except `inventory` has request metrics.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The latency histogram resolves p95/p99 instead of pinning to +Inf
-- The too-small bucket boundaries are confirmed as root cause
-- Percentiles reflect real latency after boundaries are widened
-initial_state: Dashboards show request latency p99 flat at the top bucket even during incidents. The explicit-bucket
-  histogram's boundaries top out at 100ms, so all real multi-second latencies collapse into the +Inf bucket.
+  OBJECTIVE: Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics are
+  exposed to Prometheus; inventory exports metrics that reach Prometheus.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Bind receivers so that clients can connect
+- Expose metrics for scraping
+- Enable the metrics signal
+initial_state: '1. Every service logs ''connection refused'' when exporting telemetry.
+
+  2. Prometheus has no application metrics.
+
+  3. Every service except `inventory` has request metrics.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Dashboards show request latency p99 flat at the top bucket even during incidents.
-    The explicit-bucket histogram''s boundaries top out at 100ms, so all real multi-second latencies collapse
-    into the +Inf bucket. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) receivers.otlp.protocols (2)
+    service.pipelines.metrics in collector.yaml (3) the inventory environment
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status otelcol`. In the terminal, run `journalctl
-    -u otelcol -n 20`.
+  content: 'What is wrong underneath: (1) The receivers are bound to localhost. (2) The metrics pipeline exports
+    only to `debug`. (3) OTEL_METRICS_EXPORTER is set to none.'
 - order: 3
   cost: 25
-  content: 'First goal: The latency histogram resolves p95/p99 instead of pinning to +Inf.'
+  content: 'How to approach each repair: (1) Listen on 0.0.0.0 so other pods can connect. (2) Use the prometheus
+    exporter in the metrics pipeline. (3) Check the OTEL_METRICS_EXPORTER setting.'
 - order: 4
   cost: 40
-  content: 'Then: The too-small bucket boundaries are confirmed as root cause; Percentiles reflect real
-    latency after boundaries are widened.'
+  content: 'What has to be true when you finish: (1) Applications can reach the Collector''s OTLP receivers. (2)
+    Metrics are exposed to Prometheus. (3) inventory exports metrics that reach Prometheus.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    Then: The too-small bucket boundaries are confirmed as root cause; Percentiles reflect real latency
-    after boundaries are widened.'
-summary: 'Latency Histogram Buckets Hide the p99 (practice, not scored): The latency histogram resolves
-  p95/p99 instead of pinning to +Inf; The too-small bucket boundaries are confirmed as root cause; Percentiles
-  reflect real latency after boundaries are widened.'
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+summary: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics are exposed
+  to Prometheus; inventory exports metrics that reach Prometheus.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -71,7 +89,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: jaeger-tracing-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Receiver endpoints
+- The prometheus exporter
+- Per-signal exporters
 environment:
   nodes:
   - role: primary
@@ -89,33 +110,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Latency Histogram Buckets Hide the p99 (practice, not scored): The latency histogram resolves
-    p95/p99 instead of pinning to +Inf; The too-small bucket boundaries are confirmed as root cause; Percentiles
-    reflect real latency after boundaries are widened.'
-  files_changed: []
+  summary: 'In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'Dashboards show request latency p99 flat at the top bucket even during incidents.
-  The explicit-bucket histogram''s boundaries top out at 100ms, so all real multi-second latencies collapse
-  into the +Inf bucket.
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound
+  to localhost.
+
+  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
 
-  Walkthrough:
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
-  1. In the terminal, run `systemctl status otelcol`
-
-  2. In the terminal, run `journalctl -u otelcol -n 20`
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
 
-  Goals:
+  3. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to none.
 
-  1. The latency histogram resolves p95/p99 instead of pinning to +Inf
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-  2. The too-small bucket boundaries are confirmed as root cause
 
-  3. Percentiles reflect real latency after boundaries are widened'
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the metrics pipeline never exposes metrics
+    and inventory metrics are switched off'
+  description: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics
+    are exposed to Prometheus; inventory exports metrics that reach Prometheus.'
+  background: '1. Every service logs ''connection refused'' when exporting telemetry.
+
+    2. Prometheus has no application metrics.
+
+    3. Every service except `inventory` has request metrics.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

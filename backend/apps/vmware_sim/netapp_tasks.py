@@ -375,3 +375,7 @@ from .netapp_boot_labs import OUTCOMES as BOOT_OUTCOMES, TASKS as BOOT_TASKS  # 
 
 TASKS.update({k: [(t[0], t[1], t[2]) for t in v] for k, v in BOOT_TASKS.items()})
 OUTCOMES.update(BOOT_OUTCOMES)
+
+from . import practice_composites  # noqa: E402  (two-fault labs built from the entries above)
+
+practice_composites.netapp()

@@ -1,22 +1,33 @@
-title: High cardinality from unbounded label
+title: 'Prometheus: JVM targets dropped by relabeling, disk threshold in the wrong unit and critical route shadowed'
 slug: prometheus-high-cardinality-label
 category: Fix
-description: 'CONTEXT: High cardinality from unbounded label. An unbounded label (user_id) explodes series;
-  drop it via relabel. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — An unbounded label (user_id) explodes series; drop it via relabel; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The jmx job shows zero targets although one is configured.
+
+  2. disk-1 has 3 percent free and no disk alert fired.
+
+  3. Critical platform alerts only reach chat.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; DiskAlmostFull fires below
+  10 percent free and stays quiet on a half empty disk; Critical platform alerts page platform-pager while warnings
+  stay in team-slack.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: hard
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,47 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — An unbounded label (user_id) explodes series; drop it via relabel.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: An unbounded label (user_id) explodes series; drop it via relabel. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Debug dropped targets
+- Choose thresholds in the right unit
+- Order a routing tree
+initial_state: '1. The jmx job shows zero targets although one is configured.
+
+  2. disk-1 has 3 percent free and no disk alert fired.
+
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An unbounded label (user_id) explodes series; drop it via relabel. The Prometheus
-    console renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the threshold of DiskAlmostFull (3) the order of the platform routes'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`.
-    In the terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) the threshold
+    is a hundred times too small. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) The expression is a ratio between 0 and 1. (3) The first matching route wins: put the more specific
+    one first.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — An unbounded label (user_id) explodes series; drop it via relabel;
-    Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check
-    Solution to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) DiskAlmostFull
+    fires below 10 percent free and stays quiet on a half empty disk. (3) Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Compare the DiskAlmostFull ratio with 0.10, then reload.
 
-    Then: Diagnose the fault — An unbounded label (user_id) explodes series; drop it via relabel; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
 technology: prometheus
-summary: 'High cardinality from unbounded label (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — An unbounded
-  label (user_id) explodes series; drop it via relabel; Edit /etc/prometheus/prometheus.yml in the terminal
-  to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; DiskAlmostFull fires below 10
+  percent free and stays quiet on a half empty disk; Critical platform alerts page platform-pager while warnings
+  stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- relabel_configs keep
+- ratios versus percentages
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -94,37 +107,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'High cardinality from unbounded label (practice, not scored): Open the Prometheus console
-    from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — An unbounded
-    label (user_id) explodes series; drop it via relabel; Edit /etc/prometheus/prometheus.yml in the terminal
-    to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+    Compare the DiskAlmostFull ratio with 0.10, then reload.
+
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'An unbounded label (user_id) explodes series; drop it via relabel. The Prometheus
-  console renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
+
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  Walkthrough:
+  2. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Compare the DiskAlmostFull ratio with 0.10, then reload.
 
 
-  Goals:
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: JVM targets dropped by relabeling, disk threshold in the wrong unit and critical route shadowed'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; DiskAlmostFull fires below
+    10 percent free and stays quiet on a half empty disk; Critical platform alerts page platform-pager while warnings
+    stay in team-slack.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-  2. Diagnose the fault — An unbounded label (user_id) explodes series; drop it via relabel.
+    2. disk-1 has 3 percent free and no disk alert fired.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. Critical platform alerts only reach chat.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

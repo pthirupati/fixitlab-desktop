@@ -1,107 +1,359 @@
-title: Database Replication — Production Lab (set 10)
+title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) / The
+  order replica stopped applying changes at position 101'
 slug: academy-postgresql-095-production-replication-10
 technology: postgresql
 category: Project
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Database Replication: replication state and lag. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The order replica stopped applying changes at position 101): orders_replica is behind: orders_changes holds changes up to position 106 but orders_replica_state says 101 is the last one applied.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on replication state and lag.
+  OBJECTIVE: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
+  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
 
+  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replication state and lag
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at replication state and lag.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Apply every change of orders_changes with pos greater than orders_replica_state.applied_pos to orders_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
+- Apply the pending changes to orders_replica in order and record the new position
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The
+  SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds
+  count, and each should show how bad it got. solution.sql contains the starting point; the tests fail until you
+  finish it. B: orders_replica is behind: orders_changes holds changes up to position 106 but orders_replica_state
+  says 101 is the last one applied.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replication state and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Mark
+    the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER() OVER (PARTITION
+    BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run. Ticket B: Compare
+    orders_replica_state.applied_pos with MAX(pos) in orders_changes; change 101 is already in the table.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find runs of consecutive samples above the threshold
+    with a gaps-and-islands query and report each incident''s start, end, length and worst lag. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: turn noisy samples into incidents with a gaps-and-islands query). Ticket B: Apply the pending changes to
+    orders_replica in order and record the new position (Apply the pending changes to orders_replica in order and
+    record the new position; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW wal_level;"`. Compare it with what the first step
-    showed.'
+  content: 'Approach. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
+    high samples shares the same (rn_all - rn_high) value. Group by replica and that value. Ticket B: Compare orders_replica_state.applied_pos
+    with MAX(pos) in orders_changes; change 101 is already in the table.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Work through positions 102..106 one statement at a time; row 7 is
+    inserted and then updated, so order matters. Ticket A: Because the ROW_NUMBER over ALL samples is taken before
+    filtering, a run of consecutive high samples shares the same (rn_all - rn_high) value. Group by replica and
+    that value.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to check each one. Ticket B: Start with DELETE FROM orders_replica WHERE id = 4; (pos 102) and finish with UPDATE orders_replica_state SET applied_pos = 106;
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+    CREATE VIEW lag_incidents AS
+    WITH numbered AS (
+      SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+    ),
+    high AS (
+      SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+    )
+    SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+    FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-    2. In the terminal, run `psql -c "SHOW wal_level;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and lag.'
-estimated_minutes: 20
+    -- ===== Ticket B: The order replica stopped applying changes at position 101 =====
+    DELETE FROM orders_replica WHERE id = 4;
+    INSERT INTO orders_replica VALUES (7, 'store', 11);
+    UPDATE orders_replica SET amount = 188 WHERE id = 7;
+    INSERT INTO orders_replica VALUES (8, 'web', 20);
+    DELETE FROM orders_replica WHERE id = 1;
+    UPDATE orders_replica_state SET applied_pos = 106;
+summary: '2 tickets at once: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query
+  and report each incident''s start, end, length and worst lag. B: Apply the pending changes to orders_replica in
+  order and record the new position'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- replication
+- database
+- lag
+- gaps-and-islands
+- monitoring
+- window-functions
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Turn noisy samples into incidents with a gaps-and-islands query
+- Apply a minimum-duration rule with HAVING
+- 'Handle boundaries: strict threshold and an incident still open at the end'
+- apply a change stream in order from the last applied position
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The order replica stopped applying changes at position 101
+  description: Apply the pending changes to orders_replica in order and record the new position
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Apply the pending changes to orders_replica in order and record the new position
 solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and
-    lag.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_stat_replication;"
-  - psql -c "SHOW wal_level;"
-  - psql -c "SELECT pg_is_in_recovery();"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replication state and lag:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Apply the pending changes to
+    orders_replica in order and record the new position'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  2. In the terminal, run `psql -c "SHOW wal_level;"`
+  Reference solution (solution.sql):
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+  Ticket B (The order replica stopped applying changes at position 101): Replication is replaying the log after the stored position; replaying earlier or out of order diverges.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
+      INSERT INTO lag_samples VALUES
+       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
+       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
+       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
+       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+    readonly: true
+  - path: ticket_b_schema_repl_apply_5.sql
+    content: |
+      CREATE TABLE orders_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_replica (id, area, amount) VALUES
+        (1, 'store', 39),
+        (2, 'web', 646),
+        (3, 'web', 142),
+        (4, 'market', 422),
+        (5, 'phone', 125),
+        (6, 'store', 288);
+      CREATE TABLE orders_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);
+      INSERT INTO orders_changes (pos, op, id, area, amount) VALUES
+        (101, 'update', 2, NULL, 646),
+        (102, 'delete', 4, NULL, NULL),
+        (103, 'insert', 7, 'store', 11),
+        (104, 'update', 7, NULL, 188),
+        (105, 'insert', 8, 'web', 20),
+        (106, 'delete', 1, NULL, NULL);
+      CREATE TABLE orders_replica_state (applied_pos INTEGER NOT NULL);
+      INSERT INTO orders_replica_state VALUES (101);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
 
-  Write down what is missing before you would sign off.'
+
+      -- ===== Ticket B: The order replica stopped applying changes at position 101 =====
+      -- The order replica stopped applying changes at position 101
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the incidents found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
+  - name: 'B: the applied position caught up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_replica (id, area, amount) VALUES\n  (1, 'store', 39),\n  (2, 'web', 646),\n  (3, 'web', 142),\n  (4, 'market', 422),\n  (5, 'phone', 125),\n  (6, 'store', 288);\nCREATE TABLE orders_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO orders_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 646),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'store', 11),\n  (104, 'update', 7, NULL, 188),\n  (105, 'insert', 8, 'web', 20),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE orders_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO orders_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT applied_pos FROM orders_replica_state') == 106
+  hidden_tests:
+  - name: 'A: a single blip is not an incident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
+  - name: 'A: two samples are not enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
+  - name: 'A: an open incident ends at the last sample once it has three samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
+      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
+  - name: 'A: exactly 60 seconds is not above the threshold'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
+  - name: 'A: samples are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
+  - name: 'B: the replica matches the primary after the whole stream'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_replica (id, area, amount) VALUES\n  (1, 'store', 39),\n  (2, 'web', 646),\n  (3, 'web', 142),\n  (4, 'market', 422),\n  (5, 'phone', 125),\n  (6, 'store', 288);\nCREATE TABLE orders_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO orders_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 646),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'store', 11),\n  (104, 'update', 7, NULL, 188),\n  (105, 'insert', 8, 'web', 20),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE orders_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO orders_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, area, amount FROM orders_replica ORDER BY id') == [(2, 'web', 646), (3, 'web', 142), (5, 'phone', 125), (6, 'store', 288), (7, 'store', 188), (8, 'web', 20)]
+  - name: 'B: the change log was left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_replica (id, area, amount) VALUES\n  (1, 'store', 39),\n  (2, 'web', 646),\n  (3, 'web', 142),\n  (4, 'market', 422),\n  (5, 'phone', 125),\n  (6, 'store', 288);\nCREATE TABLE orders_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO orders_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 646),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'store', 11),\n  (104, 'update', 7, NULL, 188),\n  (105, 'insert', 8, 'web', 20),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE orders_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO orders_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM orders_changes') == 6
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Apply every change of orders_changes with pos greater than orders_replica_state.applied_pos to orders_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data.

@@ -1,4 +1,4 @@
-title: Identity And Access — Operate Lab (set 8)
+title: 'Iam: the deploy role can do anything, the task role cannot be assumed and the audit trail is switched off'
 slug: academy-aws-073-operate-iam-8
 technology: aws
 category: Build
@@ -6,58 +6,70 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Identity And Access: users, roles and attached policies. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on users, roles and attached
-  policies.
+  SYMPTOM: Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
+  to assume role''. No API activity has been recorded since last week.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify users, roles and attached policies
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at users, roles and attached policies.
+  OBJECTIVE: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+  Let ECS tasks assume nightly-task-role. Re-enable the CloudTrail trail org-audit-trail.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+- Let ECS tasks assume nightly-task-role.
+- Re-enable the CloudTrail trail org-audit-trail.
+initial_state: 'Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
+  to assume role''. No API activity has been recorded since last week.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Identity And Access: users, roles and attached
-    policies.'
+  content: Where to look. (1) IAM > Policies > CiDeployPolicy, JSON. (2) IAM > Roles > nightly-task-role > Trust
+    relationships. (3) CloudTrail > Trails, Status column.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws iam list-users`. Read everything it shows.'
+  content: What is wrong. (1) CiDeployPolicy allows Action * on Resource *. (2) The trust policy of nightly-task-role
+    names ec2.amazonaws.com. (3) The trail org-audit-trail is Disabled.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws iam list-roles`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Edit the policy document of CiDeployPolicy. (2) Edit trust policy. (3)
+    Open org-audit-trail and use Enable.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws iam list-policies --scope Local`. Put the three results
-    together.'
+  content: Target state. (1) Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action. (2)
+    Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal. (3) org-audit-trail
+    shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws iam list-users`
+    1. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action.
 
-    2. In the terminal, run `aws iam list-roles`
+    2. the task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
+    and no wildcard principal.
 
-    3. In the terminal, run `aws iam list-policies --scope Local`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Identity And Access (not scored): look at users, roles and attached
-  policies.'
-estimated_minutes: 20
+    3. the audit trail is switched off: Open org-audit-trail and use Enable. org-audit-trail shows the status Active.'
+summary: 'Fix 3 problems: the deploy role can do anything; the task role cannot be assumed; the audit trail is switched
+  off.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -66,7 +78,10 @@ tags:
 - do
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- CiDeployPolicy allows Action * on Resource *.
+- The trust policy of nightly-task-role names ec2.amazonaws.com.
+- The trail org-audit-trail is Disabled.
 environment:
   nodes:
   - role: primary
@@ -84,24 +99,69 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Identity And Access (not scored): look at users, roles and attached
-    policies.'
+  summary: 'The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action. The task role cannot be assumed: Edit trust policy. Principal
+    Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal. The audit trail is switched
+    off: Open org-audit-trail and use Enable. org-audit-trail shows the status Active.'
   files_changed: []
   commands_run:
-  - aws iam list-users
-  - aws iam list-roles
-  - aws iam list-policies --scope Local
+  - 'update_iam_policy(name=''CiDeployPolicy'', patch={''document'': {''Version'': ''2012-10-17'', ''Statement'':
+    [{''Effect'': ''Allow'', ''Action'': [''lambda:UpdateFunctionCode'', ''lambda:GetFunction''], ''Resource'':
+    ''*''}]}})'
+  - 'update_assume_role_policy(role=''nightly-task-role'', policy={''Version'': ''2012-10-17'', ''Statement'': [{''Effect'':
+    ''Allow'', ''Principal'': {''Service'': ''ecs-tasks.amazonaws.com''}, ''Action'': ''sts:AssumeRole''}]})'
+  - 'update_generic_resource(service=''cloudtrail'', resource=''trails'', id=''cloudtrail-org-audit-trail'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at users, roles and attached policies:
+solution_explanation: '1. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy.
+  Allow only lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.
 
-  1. In the terminal, run `aws iam list-users`
+  2. The trust policy of nightly-task-role names ec2.amazonaws.com. Edit trust policy. Principal Service ecs-tasks.amazonaws.com
+  with sts:AssumeRole, and no wildcard principal.
 
-  2. In the terminal, run `aws iam list-roles`
-
-  3. In the terminal, run `aws iam list-policies --scope Local`
-
-  Write down which values you would watch.'
+  3. The trail org-audit-trail is Disabled. Open org-audit-trail and use Enable. org-audit-trail shows the status
+  Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: iam_wildcard
+    command: '# task:iam_wildcard'
+    next_on: task_check
+    title: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manag…
+    instruction: Edit the policy document of CiDeployPolicy. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete
+      buckets.
+  - step: 2
+    task: iam_trust
+    command: '# task:iam_trust'
+    next_on: task_check
+    title: Let ECS tasks assume nightly-task-role.
+    instruction: Edit trust policy. Press Check this task when you are done; the check reads the live state.
+    expected_output: Let ECS tasks assume nightly-task-role.
+  - step: 3
+    task: trail_off
+    command: '# task:trail_off'
+    next_on: task_check
+    title: Re-enable the CloudTrail trail org-audit-trail.
+    instruction: Open org-audit-trail and use Enable. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Re-enable the CloudTrail trail org-audit-trail.
+tasks:
+- id: task_1
+  title: 'Iam: the deploy role can do anything, the task role cannot be assumed and the audit trail is switched
+    off'
+  description: 'Fix 3 problems: the deploy role can do anything; the task role cannot be assumed; the audit trail
+    is switched off.'
+  background: 'Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
+    to assume role''. No API activity has been recorded since last week.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

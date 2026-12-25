@@ -1,9 +1,9 @@
-title: Dashboard Sharing — Integration Lab (set 1)
+title: 'Grafana: broken library panel link, p95 panel without buckets and silent failure hidden as OK'
 slug: academy-grafana-010-integration-sharing
 technology: grafana
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: grafana
 time_limit: 1200
@@ -11,49 +11,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Grafana Dashboard Sharing: folders, permissions and provisioned dashboards.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Grafana practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Grafana stack: Grafana over a Prometheus datasource with exporters, dashboards, alert
+  rules, contact points and a notification policy, plus a Lab workbench to edit their JSON models.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on folders, permissions and provisioned
-  dashboards.
+  SYMPTOM:
+
+  1. The Shared dashboard shows ''Library panel was not found''.
+
+  2. The p95 latency panel on the Performance dashboard is empty.
+
+  3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify folders, permissions and provisioned dashboards
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at folders, permissions and provisioned dashboards.
+  OBJECTIVE: Resolve every reported problem: The Shared dashboard uses the Targets up library panel again; The p95
+  latency panel shows a percentile; Ingest heartbeat alerts when its series disappears.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
+  is fixed and nothing is sent anywhere.'
+objectives:
+- Reconnect a library panel
+- Chart histogram percentiles
+- Handle missing data
+initial_state: '1. The Shared dashboard shows ''Library panel was not found''.
+
+  2. The p95 latency panel on the Performance dashboard is empty.
+
+  3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dashboard Sharing: folders, permissions and
-    provisioned dashboards.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the libraryPanel reference (2)
+    the aggregation in p95 latency (3) the no data handling of the rule
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:3000/api/search`. Read everything it
-    shows.'
+  content: 'What is wrong underneath: (1) the dashboard points at a uid that does not exist. (2) the le label is
+    aggregated away. (3) no data is treated as OK.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status grafana-server`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Look up the uid of the library panel. (2) histogram_quantile needs
+    the le label. (3) Decide what ''no data'' means for a heartbeat.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) The Shared dashboard uses the Targets up library panel again.
+    (2) The p95 latency panel shows a percentile. (3) Ingest heartbeat alerts when its series disappears.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:3000/api/search`
+    Set libraryPanel to lib-up on the Shared dashboard.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    Aggregate with sum by (le) inside histogram_quantile.
 
-    Write down each dependency you can see.'
+    Set no_data_state to Alerting on Ingest heartbeat.'
 cross_technology: true
-summary: 'Practice walkthrough for Dashboard Sharing (not scored): look at folders, permissions and provisioned
-  dashboards.'
+summary: 'Resolve every reported problem: The Shared dashboard uses the Targets up library panel again; The p95
+  latency panel shows a percentile; Ingest heartbeat alerts when its series disappears.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +84,10 @@ tags:
 - grafana
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- library panels
+- le buckets
+- no_data_state
 environment:
   nodes:
   - role: primary
@@ -81,21 +105,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Dashboard Sharing (not scored): look at folders, permissions and
-    provisioned dashboards.'
+  summary: 'Set libraryPanel to lib-up on the Shared dashboard.
+
+    Aggregate with sum by (le) inside histogram_quantile.
+
+    Set no_data_state to Alerting on Ingest heartbeat.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:3000/api/search
-  - systemctl status grafana-server
+  - Set libraryPanel to lib-up on the Shared dashboard.
+  - Aggregate with sum by (le) inside histogram_quantile.
+  - Set no_data_state to Alerting on Ingest heartbeat.
   reference_docs: grafana-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded graf-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at folders, permissions and provisioned dashboards:
+solution_explanation: '1. The Shared dashboard uses the Targets up library panel again. Cause: the dashboard points
+  at a uid that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:3000/api/search`
+  Set libraryPanel to lib-up on the Shared dashboard.
 
-  2. In the terminal, run `systemctl status grafana-server`
 
-  Write down each dependency you can see.'
+  2. The p95 latency panel shows a percentile. Cause: the le label is aggregated away.
+
+  Aggregate with sum by (le) inside histogram_quantile.
+
+
+  3. Ingest heartbeat alerts when its series disappears. Cause: no data is treated as OK.
+
+  Set no_data_state to Alerting on Ingest heartbeat.'
+graded_family: grafana-practice
+tasks:
+- id: task_1
+  title: 'Grafana: broken library panel link, p95 panel without buckets and silent failure hidden as OK'
+  description: 'Resolve every reported problem: The Shared dashboard uses the Targets up library panel again; The
+    p95 latency panel shows a percentile; Ingest heartbeat alerts when its series disappears.'
+  background: '1. The Shared dashboard shows ''Library panel was not found''.
+
+    2. The p95 latency panel on the Performance dashboard is empty.
+
+    3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
+  and nothing is sent anywhere.'

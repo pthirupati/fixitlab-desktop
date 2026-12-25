@@ -1,0 +1,208 @@
+title: 'Compliance Sweep: Public Bucket, Audit Log Retention and Ledger Isolation'
+slug: xt-aws-tf-k8s-compliance-sweep
+technology: kubernetes
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'Compliance Sweep: Public Bucket, Audit Log Retention and Ledger Isolation: The policy allows only the
+  client pods; http://ledger/ answers 200 from the toolbox; No policy statement is public; Block Public Access is
+  fully on; Retention is 90 days; The group was updated in place.'
+what_you_will_learn:
+- Remove the public statement, then turn Block Public Access on so it cannot come back.
+- Change the argument and apply; the plan should show an in-place update.
+- Add one ingress rule for pods labelled app=toolbox on TCP 8080 instead of deleting the policy.
+description: 'TICKET: The quarterly compliance sweep left three findings open on the billing platform. Security
+  reports that the S3 bucket acme-billing-statements (customer exports) is readable by anyone. Remove the public
+  grant and turn on all four Block Public Access settings. The data must stay. Audit requires 90 days of logs: the
+  log group /acme/billing keeps only 1 day. Change it in Terraform. Since a security change, the client pods (app=toolbox)
+  in namespace billing cannot reach ledger. Isolation must stay: only that client may connect, on port 8080.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) Security reports that the S3 bucket acme-billing-statements (customer exports) is readable by
+  anyone. Remove the public grant and turn on all four Block Public Access settings. The data must stay. (2) Audit
+  requires 90 days of logs: the log group /acme/billing keeps only 1 day. Change it in Terraform. (3) Since a security
+  change, the client pods (app=toolbox) in namespace billing cannot reach ledger. Isolation must stay: only that
+  client may connect, on port 8080.'
+objectives:
+- The policy allows only the client pods
+- http://ledger/ answers 200 from the toolbox
+- No policy statement is public
+- Block Public Access is fully on
+- Retention is 90 days
+- The group was updated in place
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) S3 > acme-billing-statements > Permissions.
+    (2) main.tf and `terraform plan`. (3) `kubectl get networkpolicy -n billing -o yaml`.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) A bucket policy allows s3:GetObject to Principal * and Block Public Access is off.
+    (2) retention_in_days of aws_cloudwatch_log_group.billing is 1.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) ledger-isolate selects the ledger pods and has an empty ingress list,
+    which denies everything.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Remove the public statement, then turn Block Public Access on so it cannot
+    come back. (2) Change the argument and apply; the plan should show an in-place update. (3) Add one ingress rule
+    for pods labelled app=toolbox on TCP 8080 instead of deleting the policy.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) S3 > acme-billing-statements > Permissions: delete the bucket policy; edit Block public access and tick
+    all four
+
+    (2) set retention_in_days = 90 on aws_cloudwatch_log_group.billing; terraform apply -auto-approve
+
+    (3) kubectl patch networkpolicy ledger-isolate -n billing --type=merge -p ''{"spec": {"ingress": [{"from": [{"podSelector":
+    {"matchLabels": {"app": "toolbox"}}}], "ports": [{"port": 8080}]}]}}''
+
+    Expected afterwards:
+
+    (1) S3 > acme-billing-statements > Permissions -> `Bucket and objects not public`
+
+    (2) terraform plan -> `No changes.` after the apply
+
+    (3) kubectl describe networkpolicy ledger-isolate -n billing -> an ingress rule: From PodSelector app=toolbox,
+    port 8080'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-policy
+    command: '# task:k8s:b3-policy'
+    next_on: task_check
+    title: The policy allows only the client pods
+    instruction: kubectl patch networkpolicy. Press Check this task when you are done.
+    expected_output: 'kubectl describe networkpolicy ledger-isolate -n billing -> an ingress rule: From PodSelector
+      app=toolbox, port 8080'
+  - step: 2
+    task: k8s:b3-reach
+    command: '# task:k8s:b3-reach'
+    next_on: task_check
+    title: http://ledger/ answers 200 from the toolbox
+    instruction: Test the path. Press Check this task when you are done.
+    expected_output: 'kubectl describe networkpolicy ledger-isolate -n billing -> an ingress rule: From PodSelector
+      app=toolbox, port 8080'
+  - step: 3
+    task: aws:b1-policy
+    command: '# task:aws:b1-policy'
+    next_on: task_check
+    title: No policy statement is public
+    instruction: Edit or delete the bucket policy. Press Check this task when you are done.
+    expected_output: S3 > acme-billing-statements > Permissions -> `Bucket and objects not public`
+  - step: 4
+    task: aws:b1-block
+    command: '# task:aws:b1-block'
+    next_on: task_check
+    title: Block Public Access is fully on
+    instruction: Permissions tab. Press Check this task when you are done.
+    expected_output: S3 > acme-billing-statements > Permissions -> `Bucket and objects not public`
+  - step: 5
+    task: terraform:b2-retention
+    command: '# task:terraform:b2-retention'
+    next_on: task_check
+    title: Retention is 90 days
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+  - step: 6
+    task: terraform:b2-inplace
+    command: '# task:terraform:b2-inplace'
+    next_on: task_check
+    title: The group was updated in place
+    instruction: Keep the name. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+tasks:
+- id: task_1
+  title: 'Compliance Sweep: Public Bucket, Audit Log Retention and Ledger Isolation'
+  description: 'Compliance Sweep: Public Bucket, Audit Log Retention and Ledger Isolation: The policy allows only
+    the client pods; http://ledger/ answers 200 from the toolbox; No policy statement is public; Block Public Access
+    is fully on; Retention is 90 days; The group was updated in place.'
+  background: 'The quarterly compliance sweep left three findings open on the billing platform. Security reports
+    that the S3 bucket acme-billing-statements (customer exports) is readable by anyone. Remove the public grant
+    and turn on all four Block Public Access settings. The data must stay. Audit requires 90 days of logs: the log
+    group /acme/billing keeps only 1 day. Change it in Terraform. Since a security change, the client pods (app=toolbox)
+    in namespace billing cannot reach ledger. Isolation must stay: only that client may connect, on port 8080.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) S3 > acme-billing-statements > Permissions: delete the bucket policy; edit Block public access and
+    tick all four
+
+    (2) set retention_in_days = 90 on aws_cloudwatch_log_group.billing; terraform apply -auto-approve
+
+    (3) kubectl patch networkpolicy ledger-isolate -n billing --type=merge -p ''{"spec": {"ingress": [{"from": [{"podSelector":
+    {"matchLabels": {"app": "toolbox"}}}], "ports": [{"port": 8080}]}]}}'''
+  files_changed: []
+  commands_run:
+  - 'S3 > acme-billing-statements > Permissions: delete the bucket policy; edit Block public access and tick all
+    four'
+  - set retention_in_days = 90 on aws_cloudwatch_log_group.billing; terraform apply -auto-approve
+  - 'kubectl patch networkpolicy ledger-isolate -n billing --type=merge -p ''{"spec": {"ingress": [{"from": [{"podSelector":
+    {"matchLabels": {"app": "toolbox"}}}], "ports": [{"port": 8080}]}]}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) A bucket policy allows s3:GetObject to Principal * and Block Public Access is off. (2) retention_in_days of
+  aws_cloudwatch_log_group.billing is 1. (3) ledger-isolate selects the ledger pods and has an empty ingress list,
+  which denies everything.
+
+
+  Fix:
+
+  (1) S3 > acme-billing-statements > Permissions: delete the bucket policy; edit Block public access and tick all
+  four
+
+  (2) set retention_in_days = 90 on aws_cloudwatch_log_group.billing; terraform apply -auto-approve
+
+  (3) kubectl patch networkpolicy ledger-isolate -n billing --type=merge -p ''{"spec": {"ingress": [{"from": [{"podSelector":
+  {"matchLabels": {"app": "toolbox"}}}], "ports": [{"port": 8080}]}]}}''
+
+
+  Expected output:
+
+  (1) S3 > acme-billing-statements > Permissions -> `Bucket and objects not public`
+
+  (2) terraform plan -> `No changes.` after the apply
+
+  (3) kubectl describe networkpolicy ledger-isolate -n billing -> an ingress rule: From PodSelector app=toolbox,
+  port 8080'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

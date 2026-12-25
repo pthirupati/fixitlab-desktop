@@ -1,9 +1,10 @@
-title: Labels And Cardinality — Backup Lab (set 7)
+title: 'Prometheus: security webhook pointing nowhere, database exporters not scraped and slow SNMP exporter timing
+  out'
 slug: academy-prometheus-069-backup-labels-7
 technology: prometheus
 category: Fix
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,54 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Labels And Cardinality: label sets and series counts. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on label sets and
-  series counts.
+  SYMPTOM:
+
+  1. Security alerts are routed but the webhook never arrives.
+
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+
+  3. The snmp target fails with ''context deadline exceeded''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify label sets and series counts
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at label sets and series counts.
+  OBJECTIVE: Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; snmp-1 is scraped within its timeout.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Fix a webhook receiver
+- Add a scrape job
+- Size a scrape timeout
+initial_state: '1. Security alerts are routed but the webhook never arrives.
+
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+
+  3. The snmp target fails with ''context deadline exceeded''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Labels And Cardinality: label sets and series
-    counts.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the sec-webhook receiver (2)
+    the list of scrape jobs (3) scrape_timeout of job snmp
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/labels`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the webhook URL has the wrong port. (2) nobody added a job for them. (3)
+    the exporter needs 8s and the job allows 5s.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Compare it
-    with what the first step showed.'
+  content: 'How to approach each repair: (1) The pager bridge listens at http://pager-bridge:9094/alert. (2) Add
+    a scrape_configs entry with static_configs and labels. (3) It needs about 8 seconds; the timeout may not exceed
+    the scrape interval.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Put
-    the three results together.'
+  content: 'What has to be true when you finish: (1) sec-webhook posts to the pager bridge. (2) Both MySQL exporters
+    are scraped by a job named mysql with env=prod. (3) snmp-1 is scraped within its timeout.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-  counts.'
+    Set `scrape_timeout: 10s` on job snmp, then reload.'
+summary: 'Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; snmp-1 is scraped within its timeout.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- webhook_configs
+- static_configs and target labels
+- scrape_timeout
 environment:
   nodes:
   - role: primary
@@ -86,24 +106,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-    counts.'
+  summary: 'Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+    Set `scrape_timeout: 10s` on job snmp, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/labels
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at label sets and series counts:
+solution_explanation: '1. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
 
-  3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  2. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
 
-  Write down what you would save and how you would restore it.'
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+
+  3. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+
+  Set `scrape_timeout: 10s` on job snmp, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: security webhook pointing nowhere, database exporters not scraped and slow SNMP exporter timing
+    out'
+  description: 'Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are
+    scraped by a job named mysql with env=prod; snmp-1 is scraped within its timeout.'
+  background: '1. Security alerts are routed but the webhook never arrives.
+
+    2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+
+    3. The snmp target fails with ''context deadline exceeded''.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

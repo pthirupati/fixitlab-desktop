@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 export const SUPPORT_EMAIL = 'fixitlab.techsupport@gmail.com'
 export const PRIMARY_EMAIL = 'fixitlab.admin@gmail.com'
 /** "piracy" is deliberate: it is the mailbox that exists. Do not correct it. */
-export const PRIVACY_EMAIL = 'piracy.fixitlab@gmail.com'
+export const PRIVACY_EMAIL = 'fixitlab.admin@gmail.com'
 
 /** Static multi-page site, so a router link is a plain anchor. */
 export function Link({ to, ...props }) {
@@ -33,6 +33,14 @@ export function useRelease() {
   const system = useAsync(() => window.FXL.platform(), { platform: null, archKnown: false })
   const release = useAsync(() => window.FXL.release(), null)
   return { ...system, release }
+}
+
+/** Set while the counts describe a version that is not published yet, so they are never passed off as today's. */
+export function countsNote(stats, release) {
+  const have = release?.version
+  const want = stats?.app_version
+  if (!have || !want || have.localeCompare(want, undefined, { numeric: true }) >= 0) return ''
+  return `Lab and tutorial counts describe version ${want}, which is not published yet. The current download is ${have}.`
 }
 
 export const num = (n) => (n || n === 0 ? Number(n).toLocaleString('en-US') : '—')

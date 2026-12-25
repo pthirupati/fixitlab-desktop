@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-systemctl is-failed --quiet 2>/dev/null; test $? -ne 0
+# aws training-model lab: validation runs in-process through apps.vmware_sim.aws_labs_practice,
+# graded on the engine state: every task true and every constraint holding. This stub only satisfies the scenario
+# file contract.
 exit 0

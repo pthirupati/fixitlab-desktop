@@ -1,4 +1,4 @@
-title: Remote Write — Security Lab (set 7)
+title: 'Prometheus: database alerts going to chat, alert on a raw counter and redis exporter on the wrong port'
 slug: academy-prometheus-066-security-remote-write-7
 technology: prometheus
 category: Harden
@@ -11,51 +11,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Remote Write: where samples are forwarded. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on where samples are
-  forwarded.
+  SYMPTOM:
+
+  1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. LoginFailures has been firing for weeks although logins work.
+
+  3. The redis job has been DOWN since it was added.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify where samples are forwarded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at where samples are forwarded.
+  OBJECTIVE: Resolve every reported problem: team=db alerts are delivered to db-pager; LoginFailures alerts on the
+  current error rate, not the lifetime total; redis-1 is scraped successfully.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Route alerts to the owning team
+- Alert on rates
+- Read a scrape error and correct the target
+initial_state: '1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. LoginFailures has been firing for weeks although logins work.
+
+  3. The redis job has been DOWN since it was added.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Remote Write: where samples are forwarded.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="db" route in alertmanager.yml
+    (2) the LoginFailures expression (3) Status > Targets, job redis
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the route names the wrong receiver. (2) it compares the ever-growing counter
+    with a fixed number. (3) the redis target uses a port nothing listens on.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u prometheus -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Check the receiver of the team="db" route. (2) Counters only ever grow:
+    alert on rate(), here more than 1 error per second. (3) redis_exporter listens on 9121 on this platform.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) team=db alerts are delivered to db-pager. (2) LoginFailures
+    alerts on the current error rate, not the lifetime total. (3) redis-1 is scraped successfully.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+summary: 'Resolve every reported problem: team=db alerts are delivered to db-pager; LoginFailures alerts on the
+  current error rate, not the lifetime total; redis-1 is scraped successfully.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- routes and receivers
+- rate() on counters
+- connection refused versus name lookup failures
 environment:
   nodes:
   - role: primary
@@ -83,23 +104,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+  summary: 'Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
-  - systemctl status prometheus
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at where samples are forwarded:
+solution_explanation: '1. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-  2. In the terminal, run `journalctl -u prometheus -n 20`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
+  counter with a fixed number.
 
-  Write down anything you would tighten.'
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+
+
+  3. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
+
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: database alerts going to chat, alert on a raw counter and redis exporter on the wrong port'
+  description: 'Resolve every reported problem: team=db alerts are delivered to db-pager; LoginFailures alerts on
+    the current error rate, not the lifetime total; redis-1 is scraped successfully.'
+  background: '1. A critical database alert showed up in chat instead of paging the database on-call.
+
+    2. LoginFailures has been firing for weeks although logins work.
+
+    3. The redis job has been DOWN since it was added.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

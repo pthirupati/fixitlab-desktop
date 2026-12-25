@@ -1,22 +1,33 @@
-title: remote_write auth misconfigured
+title: 'Prometheus: alert reading a misnamed recording, finance alerts skipping a receiver and latency percentile
+  without buckets'
 slug: prometheus-remote-write-auth
 category: Fix
-description: 'CONTEXT: remote_write auth misconfigured. remote_write returns 401 — bearer token missing.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — remote_write returns 401 — bearer token missing; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  2. Finance alerts are written to the audit log but never page finance.
+
+  3. The recorded p95 latency of catalog returns nothing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; team=fin alerts
+  reach both audit-log and finance-pager; job:request_seconds:p95 returns a real percentile.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — remote_write returns 401 — bearer token missing.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: remote_write returns 401 — bearer token missing. The Prometheus console renders the broken
-  state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Chain an alert onto a recording rule
+- Deliver to several receivers
+- Query percentiles from histograms
+initial_state: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  2. Finance alerts are written to the audit log but never page finance.
+
+  3. The recorded p95 latency of catalog returns nothing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: remote_write returns 401 — bearer token missing. The Prometheus console renders the
-    broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) recording.yml next to the LedgerSLOBurn
+    expression (2) the two team="fin" routes (3) the job:request_seconds:p95 rule
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`.
-    In the terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the alert queries a series name that is never recorded. (2) the first
+    matching route stops evaluation. (3) the aggregation drops le.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Compare the name the alert queries with the name the recording rule
+    writes. (2) Sibling routes are only tried when the first match says to go on. (3) histogram_quantile needs the
+    le label.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — remote_write returns 401 — bearer token missing; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) LedgerSLOBurn fires from the recorded error ratio. (2) team=fin
+    alerts reach both audit-log and finance-pager. (3) job:request_seconds:p95 returns a real percentile.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Add `continue: true` to the audit-log route and reload Alertmanager.
 
-    Then: Diagnose the fault — remote_write returns 401 — bearer token missing; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
 technology: prometheus
-summary: 'remote_write auth misconfigured (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — remote_write returns
-  401 — bearer token missing; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; team=fin alerts reach
+  both audit-log and finance-pager; job:request_seconds:p95 returns a real percentile.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- recorded series names
+- continue
+- histogram_quantile and le
 environment:
   nodes:
   - role: primary
@@ -94,36 +105,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'remote_write auth misconfigured (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — remote_write returns
-    401 — bearer token missing; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-    remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Add `continue: true` to the audit-log route and reload Alertmanager.
+
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'remote_write returns 401 — bearer token missing. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name
+  that is never recorded.
+
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
 
-  Walkthrough:
+  2. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Add `continue: true` to the audit-log route and reload Alertmanager.
 
 
-  Goals:
+  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: alert reading a misnamed recording, finance alerts skipping a receiver and latency percentile
+    without buckets'
+  description: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; team=fin alerts
+    reach both audit-log and finance-pager; job:request_seconds:p95 returns a real percentile.'
+  background: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  2. Diagnose the fault — remote_write returns 401 — bearer token missing.
+    2. Finance alerts are written to the audit log but never page finance.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The recorded p95 latency of catalog returns nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,111 +1,161 @@
-title: Group Policy — Operate Lab (set 1)
+title: A domain password policy that allows short passwords, a disabled inbound firewall rule and a DHCP scope handing
+  out the wrong gateway
 slug: academy-windows-003-operate-gpo
 technology: windows
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Windows Server Group Policy: policy objects applied to the machine.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Monitoring can no longer reach the agent on tcp/9182. (3) PCs on 10.0.8.0
+  get an address but cannot leave their subnet; the router is 10.0.8.1. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on policy objects applied to
-  the machine.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Monitoring can no longer reach the
+  agent on tcp/9182. PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify policy objects applied to the machine
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at policy objects applied to the machine.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. The inbound allow rule for the
+  monitoring agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+objectives:
+- The default domain password policy requires at least 14 characters.
+- The inbound allow rule for the monitoring agent is enabled.
+- Scope 10.0.8.0 offers 10.0.8.1 as the router.
+- Leave everything that already works exactly as it was.
+initial_state: The security baseline requires 14 characters; the domain allows 7. Monitoring can no longer reach
+  the agent on tcp/9182. PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Group Policy: policy objects applied to the
-    machine.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Find
+    the rule for the agent and check Enabled. (3) Read the option values of the scope.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Windows Server console, open Group Policy and list the policy objects and where
-    they are linked. Read everything it shows.'
+  content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
+    (2) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`. (3)
+    a DHCP scope handing out the wrong gateway: `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Windows Server console, open Group Policy and read which policies apply to
-    this computer. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: a disabled inbound firewall rule,
+    a DHCP scope handing out the wrong gateway.'
 - order: 4
   cost: 40
-  content: 'Step 3: In PowerShell in the Windows console, run `gpupdate /force`. Put the three results
-    together.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) ''Monitoring Agent (TCP-In)'' is disabled. (3) Option
+    3 (router) is set to 10.0.8.254.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Windows Server console, open Group Policy and list the policy objects and where they are
-    linked
-
-    2. In the Windows Server console, open Group Policy and read which policies apply to this computer
-
-    3. In PowerShell in the Windows console, run `gpupdate /force`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Group Policy (not scored): look at policy objects applied to the machine.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent
+    (TCP-In)''` (3) In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+summary: The default domain password policy requires at least 14 characters. The inbound allow rule for the monitoring
+  agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- do
-- hands-on
+- dhcp
+- dns
+- gpo
+- harden
+- integration
+- observability
+- security
+- services
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- Length is the cheapest strength a password policy can buy.
+- Inbound traffic with no matching allow rule is dropped.
+- Clients trust the gateway the scope gives them.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Practice walkthrough for Group Policy (not scored): look at policy objects applied to the
-    machine.'
+  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
+    14` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
+    on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
   files_changed: []
-  commands_run: []
-  console_commands:
-  - gpupdate /force
-  console_steps:
-  - open Group Policy and list the policy objects and where they are linked
-  - open Group Policy and read which policies apply to this computer
+  commands_run:
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
+  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at policy objects applied to the machine:
+solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
+  a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+  -MinPasswordLength 14`
 
-  1. In the Windows Server console, open Group Policy and list the policy objects and where they are linked
+  2. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
 
-  2. In the Windows Server console, open Group Policy and read which policies apply to this computer
-
-  3. In PowerShell in the Windows console, run `gpupdate /force`
-
-  Write down which values you would watch.'
+  3. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
+  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: pw-length
+    command: '# task:pw-length'
+    next_on: task_check
+    title: The default domain password policy requires at least 14 characters
+    instruction: Read the default domain password policy. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The default domain password policy requires at least 14 characters
+  - step: 2
+    task: fw-allow
+    command: '# task:fw-allow'
+    next_on: task_check
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
+  - step: 3
+    task: dhcp-router
+    command: '# task:dhcp-router'
+    next_on: task_check
+    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
+    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
+tasks:
+- id: task_1
+  title: A domain password policy that allows short passwords, a disabled inbound firewall rule and a DHCP scope
+    handing out the wrong gateway
+  description: The default domain password policy requires at least 14 characters. The inbound allow rule for the
+    monitoring agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+  background: 3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Monitoring can no longer reach the agent on tcp/9182. (3) PCs on 10.0.8.0 get an address but cannot leave
+    their subnet; the router is 10.0.8.1. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; a disabled inbound firewall
+      rule; a DHCP scope handing out the wrong gateway.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

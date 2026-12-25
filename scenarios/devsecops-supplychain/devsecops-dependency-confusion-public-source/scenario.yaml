@@ -1,135 +1,156 @@
-title: Internal Package Resolves From the Public Index
+title: A key baked into an image layer, a build context that ships credentials and internal packages that can come
+  from the public registry
 slug: devsecops-dependency-confusion-public-source
 technology: devsecops-supplychain
 category: Harden
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1800
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Internal Package Resolves From the Public Index. A build pulled `acme-internal-utils`
-  from the public registry instead of the private one — a dependency-confusion vector. The package manager
-  config lists the public index first with no scope pinning for internal packages.
+description: 'CONTEXT: A key baked into an image layer, a build context that ships credentials and internal packages
+  that can come from the public registry.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: The internal package resolves only from the private registry; The public-first resolution
-  / missing scope pin is confirmed as root cause; Public fallback for internal scopes is disabled after
-  the fix.
+  TICKET: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) A .env file was found inside a published image. (3) A public package with our internal
+  name and a huge version was installed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The internal package resolves only from the private registry
-- The public-first resolution / missing scope pin is confirmed as root cause
-- Public fallback for internal scopes is disabled after the fix
-initial_state: A build pulled `acme-internal-utils` from the public registry instead of the private one
-  — a dependency-confusion vector. The package manager config lists the public index first with no scope
-  pinning for internal packages.
+  OBJECTIVE: Repair a key baked into an image layer, a build context that ships credentials and internal packages
+  that can come from the public registry in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The build reads the deploy key from a secret mount and never stores it
+- Git history, env files and private keys stay out of the build context
+- Python packages resolve only from the internal index with TLS and hashes
+initial_state: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) A .env file was found inside a published image. (3) A public package with our internal
+  name and a huge version was installed.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A build pulled `acme-internal-utils` from the public registry instead of the private
-    one — a dependency-confusion vector. The package manager config lists the public index first with
-    no scope pinning for internal packages. Look before changing anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: docker history shows the
+    deploy key can be recovered from the worker image. A .env file was found inside a published image. A public
+    package with our internal name and a huge version was installed.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images --digests`. In the terminal, run `docker
-    inspect nginx:1.25`.
+  content: Where to look. In build/Dockerfile.worker, check how the key enters the build. In .dockerignore, check
+    which paths are excluded from the context. In config/pip.conf, check which indexes pip consults.
 - order: 3
-  cost: 25
-  content: 'First goal: The internal package resolves only from the private registry.'
+  cost: 20
+  content: Background. Every layer is kept; rm in a later layer hides nothing. COPY can only take what the context
+    contains. Two indexes means attackers can win by version number.
 - order: 4
-  cost: 40
-  content: 'Then: The public-first resolution / missing scope pin is confirmed as root cause; Public fallback
-    for internal scopes is disabled after the fix.'
+  cost: 35
+  content: 'Start with build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    Then .dockerignore: add .git, .env, *.pem and **/*.key. For config/pip.conf, apply the same thinking to which
+    indexes pip consults.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images --digests`
-
-    2. In the terminal, run `docker inspect nginx:1.25`
-
-    3. In the terminal, run `ls -la`
-
-    4. In the terminal, run `git log --oneline -5`
-
-    Then: The public-first resolution / missing scope pin is confirmed as root cause; Public fallback
-    for internal scopes is disabled after the fix.'
-summary: 'Internal Package Resolves From the Public Index (practice, not scored): The internal package
-  resolves only from the private registry; The public-first resolution / missing scope pin is confirmed
-  as root cause; Public fallback for internal scopes is disabled after the fix.'
+  cost: 50
+  content: 'Full solution. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key
+    /src/fetch.sh. .dockerignore: add .git, .env, *.pem and **/*.key. config/pip.conf: set index-url to the internal
+    index, drop extra-index-url and trusted-host, set require-hashes = true. Run `ci` until all three pass, then
+    press Check.'
+summary: Repair a key baked into an image layer, a build context that ships credentials and internal packages that
+  can come from the public registry in the project files.
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- fix
-- hands-on
-- simulation
+- layersecret
+- dockerignore
+- confusion
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every layer is kept; rm in a later layer hides nothing.
+- COPY can only take what the context contains.
+- Two indexes means attackers can win by version number.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Internal Package Resolves From the Public Index (practice, not scored): The internal package
-    resolves only from the private registry; The public-first resolution / missing scope pin is confirmed
-    as root cause; Public fallback for internal scopes is disabled after the fix.'
-  files_changed: []
+  summary: 'build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    .dockerignore: add .git, .env, *.pem and **/*.key. config/pip.conf: set index-url to the internal index, drop
+    extra-index-url and trusted-host, set require-hashes = true.'
+  files_changed:
+  - build/Dockerfile.worker
+  - .dockerignore
+  - config/pip.conf
   commands_run:
-  - docker images --digests
-  - docker inspect nginx:1.25
-  - ls -la
-  - git log --oneline -5
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A build pulled `acme-internal-utils` from the public registry instead of the private
-  one — a dependency-confusion vector. The package manager config lists the public index first with no
-  scope pinning for internal packages.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+  Why: Every layer is kept; rm in a later layer hides nothing.
 
+  2. .dockerignore: add .git, .env, *.pem and **/*.key. Why: COPY can only take what the context contains.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images --digests`
-
-  2. In the terminal, run `docker inspect nginx:1.25`
-
-  3. In the terminal, run `ls -la`
-
-  4. In the terminal, run `git log --oneline -5`
-
-
-  Goals:
-
-  1. The internal package resolves only from the private registry
-
-  2. The public-first resolution / missing scope pin is confirmed as root cause
-
-  3. Public fallback for internal scopes is disabled after the fix'
+  3. config/pip.conf: set index-url to the internal index, drop extra-index-url and trusted-host, set require-hashes
+  = true. Why: Two indexes means attackers can win by version number.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The build reads the deploy key from a secret mount and never stores it
+    instruction: 'Edit build/Dockerfile.worker: how the key enters the build. Press Check this task when you are
+      done.'
+    expected_output: The build reads the deploy key from a secret mount and never stores it
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Git history, env files and private keys stay out of the build context
+    instruction: 'Edit .dockerignore: which paths are excluded from the context. Press Check this task when you
+      are done.'
+    expected_output: Git history, env files and private keys stay out of the build context
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Python packages resolve only from the internal index with TLS and hashes
+    instruction: 'Edit config/pip.conf: which indexes pip consults. Press Check this task when you are done.'
+    expected_output: Python packages resolve only from the internal index with TLS and hashes
+tasks:
+- id: task_1
+  title: A key baked into an image layer, a build context that ships credentials and internal packages that can
+    come from the public registry
+  description: Repair a key baked into an image layer, a build context that ships credentials and internal packages
+    that can come from the public registry in the project files.
+  background: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+    from the worker image. (2) A .env file was found inside a published image. (3) A public package with our internal
+    name and a huge version was installed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

@@ -1,106 +1,349 @@
-title: Vacuum And Bloat — Troubleshoot Lab (set 10)
 slug: academy-postgresql-094-troubleshoot-vacuum-10
-technology: postgresql
+title: VACUUM runs on payments but dead rows do not go away / The reading table bloats between autovacuum runs
+summary: '2 tickets at once: A: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  B: Turn autovacuum on and make it trigger early enough to control bloat'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Vacuum And Bloat: dead rows and autovacuum settings. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (VACUUM runs on payments but dead rows do not go away): payments_horizon lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 55000.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The reading table bloats between autovacuum runs): The table has 20,000,000 live rows. autovacuum is off, and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.
 
+  OBJECTIVE: A: Create view v_holders_payments_horizon(kind, name, age) with age = 55000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot. B: Edit reading_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on dead rows
-  and autovacuum settings.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dead rows and autovacuum settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at dead rows and autovacuum settings.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Remove exactly the holders that keep the horizon more than 10000 transactions old
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Turn autovacuum on and make it trigger early enough to control bloat
+initial_state: 'A: payments_horizon lists everything that can hold back the cleanup horizon with its xmin. The current
+  transaction id is 55000. B: The table has 20,000,000 live rows. autovacuum is off, and even when it was on, the
+  0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vacuum And Bloat: dead rows and autovacuum
-    settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: An
+    old transaction, an abandoned replication slot and a forgotten prepared transaction all pin old row versions.
+    Ticket B: Autovacuum starts when dead rows > threshold + scale_factor x live rows.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove exactly the holders that keep the horizon more
+    than 10000 transactions old (Remove exactly the holders that keep the horizon more than 10000 transactions old;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Turn autovacuum on and
+    make it trigger early enough to control bloat (Turn autovacuum on and make it trigger early enough to control
+    bloat; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW autovacuum;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Age is 55000 - xmin; NULL xmin holds nothing back. Ticket B: Autovacuum starts when
+    dead rows > threshold + scale_factor x live rows.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "VACUUM;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Solve for the scale factor: 2,000,000 / 20,000,000 is the most it
+    may be. Ticket A: Age is 55000 - xmin; NULL xmin holds nothing back.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM payments_horizon WHERE 55000 - xmin > 10000; and CREATE VIEW v_holders_payments_horizon with the same condition. Ticket B: In reading_autovacuum.conf: autovacuum = on, autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_limit = 2000.
 
-    1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+    Reference solution (reading_autovacuum.conf):
+    autovacuum = on
+    autovacuum_vacuum_scale_factor = 0.01
+    autovacuum_vacuum_threshold = 1000
+    autovacuum_vacuum_cost_limit = 2000
 
-    2. In the terminal, run `psql -c "SHOW autovacuum;"`
 
-    3. In the terminal, run `psql -c "VACUUM;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: VACUUM runs on payments but dead rows do not go away =====
+    DELETE FROM payments_horizon WHERE xmin IS NOT NULL AND 55000 - xmin > 10000;
+    CREATE VIEW v_holders_payments_horizon AS SELECT kind, name, 55000 - xmin AS age FROM payments_horizon WHERE 55000 - xmin > 10000 ORDER BY age DESC;
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The reading table bloats between autovacuum runs =====
+    -- The reading table bloats between autovacuum runs
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- find what holds back VACUUM's horizon
+- tune the autovacuum trigger for large tables
 prerequisites:
-- Basic postgresql literacy
+- Basic SQL
+solution:
+  summary: 'A: Remove exactly the holders that keep the horizon more than 10000 transactions old B: Turn autovacuum
+    on and make it trigger early enough to control bloat'
+  files_changed:
+  - solution.sql
+  - reading_autovacuum.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (VACUUM runs on payments but dead rows do not go away): VACUUM may only remove row versions older than the oldest xmin anyone still needs.
+
+  Ticket B (The reading table bloats between autovacuum runs): A percentage trigger grows with the table, so big tables need a much smaller factor.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: VACUUM runs on payments but dead rows do not go away
+  description: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove exactly the holders that keep the horizon more than 10000 transactions old
+- id: task_2
+  title: The reading table bloats between autovacuum runs
+  description: Turn autovacuum on and make it trigger early enough to control bloat
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Turn autovacuum on and make it trigger early enough to control bloat
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
+linked_tutorial: postgresql-dba-zero-hero
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
-linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+- vacuum
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_vac_horizon_6.sql
+    content: |
+      CREATE TABLE payments_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);
+      INSERT INTO payments_horizon (kind, name, state, xmin) VALUES
+        ('session', '4101', 'active', 54947),
+        ('session', '4102', 'idle in transaction', 19670),
+        ('slot', 'standby_a', 'active', 54814),
+        ('slot', 'old_etl', 'inactive', 20785),
+        ('prepared', 'tx_batch', 'prepared', 24670),
+        ('session', '4103', 'idle', NULL);
+    readonly: true
+  - path: ticket_b_schema_vac_autovacuum_4.sql
+    content: |
+      CREATE TABLE readings_stats (live_rows INTEGER);
+      INSERT INTO readings_stats VALUES (20000000);
+    readonly: true
+  - path: reading_autovacuum.conf
+    content: |
+      autovacuum = off
+      autovacuum_vacuum_scale_factor = 0.2
+      autovacuum_vacuum_threshold = 50
+      autovacuum_vacuum_cost_limit = 200
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: VACUUM runs on payments but dead rows do not go away =====
+      -- VACUUM runs on payments but dead rows do not go away
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The reading table bloats between autovacuum runs =====
+      -- The reading table bloats between autovacuum runs
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nothing old holds the horizon'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO payments_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 54947),\n  ('session', '4102', 'idle in transaction', 19670),\n  ('slot', 'standby_a', 'active', 54814),\n  ('slot', 'old_etl', 'inactive', 20785),\n  ('prepared', 'tx_batch', 'prepared', 24670),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(xmin) FROM payments_horizon') >= 45000
+  - name: 'B: autovacuum is enabled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_stats (live_rows INTEGER);\nINSERT INTO readings_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('autovacuum') == 'on'
+  hidden_tests:
+  - name: 'A: healthy holders remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO payments_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 54947),\n  ('session', '4102', 'idle in transaction', 19670),\n  ('slot', 'standby_a', 'active', 54814),\n  ('slot', 'old_etl', 'inactive', 20785),\n  ('prepared', 'tx_batch', 'prepared', 24670),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(r[0] for r in rows('SELECT name FROM payments_horizon')) == ['4101', '4103', 'standby_a']
+  - name: 'A: the view catches a new offender'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO payments_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 54947),\n  ('session', '4102', 'idle in transaction', 19670),\n  ('slot', 'standby_a', 'active', 54814),\n  ('slot', 'old_etl', 'inactive', 20785),\n  ('prepared', 'tx_batch', 'prepared', 24670),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO payments_horizon VALUES ('slot', 'ghost', 'inactive', 25000), ('session', '9', 'active', 54995)")
+      assert rows('SELECT * FROM v_holders_payments_horizon') == [('slot', 'ghost', 30000)]
+  - name: 'B: it triggers before the limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_stats (live_rows INTEGER);\nINSERT INTO readings_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr <= 2000000, thr
+  - name: 'B: it does not fire on every few rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_stats (live_rows INTEGER);\nINSERT INTO readings_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr >= 1000, thr
+  - name: 'B: each run has enough budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_stats (live_rows INTEGER);\nINSERT INTO readings_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('autovacuum_vacuum_cost_limit')) >= 1000
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_holders_payments_horizon(kind, name, age) with age = 55000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+    Ticket B: Edit reading_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"
-  - psql -c "SHOW autovacuum;"
-  - psql -c "VACUUM;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at dead rows and autovacuum settings:
-
-  1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
-
-  2. In the terminal, run `psql -c "SHOW autovacuum;"`
-
-  3. In the terminal, run `psql -c "VACUUM;"`
-
-  Write down your theory and the one output that supports it.'

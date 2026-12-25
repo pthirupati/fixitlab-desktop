@@ -97,7 +97,7 @@ export default function PlaygroundDetail() {
     return (
       <>
         <div className="max-w-xl mx-auto px-4 py-24 text-center">
-          <p className="text-surface-400 mb-4">Playground not found.</p>
+          <h1 className="text-surface-400 text-base font-normal mb-4">Playground not found.</h1>
           <Link to="/playgrounds" className="btn-secondary text-sm">All playgrounds</Link>
         </div>
       </>

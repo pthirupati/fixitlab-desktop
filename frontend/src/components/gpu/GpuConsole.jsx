@@ -98,6 +98,12 @@ function NodeView({ node, limitations }) {
   )
 }
 
+// The same console serves bare-metal server labs, which are not GPU nodes.
+function consoleTitle(scenario) {
+  const tech = scenario?.technology?.slug || scenario?.technology_slug || scenario?.technology?.name || scenario?.technology
+  return /bare.?metal/i.test(String(tech || '')) ? 'Server Node Console' : 'GPU Node Console'
+}
+
 export default function GpuConsole({
   sessionId, scenario, onExit, onStop, onHints, onCheck, onExtend,
   hintsLabel, checkDisabled, extendDisabled, embedded = false,
@@ -154,7 +160,7 @@ export default function GpuConsole({
 
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f0f4f0] text-slate-900')}>
-      <LabChromeBar title="GPU Node Console" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
+      <LabChromeBar title={consoleTitle(scenario)} subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={NAV} activeKey={nav} onSelect={setNav} accent={ACCENT} className="!w-[200px] !bg-[#1a2118] text-white" />
         <main className="flex-1 overflow-auto p-5 bg-[#f0f4f0]">

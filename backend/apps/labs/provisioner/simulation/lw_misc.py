@@ -11,6 +11,7 @@ import base64
 import calendar
 import datetime as _dt
 import hashlib
+import operator
 import re
 import time
 from typing import Callable, Optional
@@ -291,39 +292,112 @@ def cmd_gzip(shell, args, mode="gzip"):
 
 
 # --------------------------------------------------------------------------- expr / test
+class _ExprError(Exception):
+    pass
+
+
 def cmd_expr(shell, args):
-    if not args:
+    """POSIX expr: arithmetic, comparisons, |, &, length, substr, index, match and the ':' regex operator."""
+    tokens, pos = list(args), [0]
+    if not tokens:
         return fail("expr: missing operand\nTry 'expr --help' for more information.", 2)
-    toks = list(args)
+
+    def peek():
+        return tokens[pos[0]] if pos[0] < len(tokens) else None
+
+    def take():
+        if pos[0] >= len(tokens):
+            raise _ExprError("expr: syntax error: missing argument")
+        pos[0] += 1
+        return tokens[pos[0] - 1]
+
+    def number(v):
+        if not re.fullmatch(r"-?\d{1,18}", v):
+            raise _ExprError("expr: non-integer argument")
+        return int(v)
+
+    def match(text, pattern):
+        # expr uses anchored basic regular expressions: \( \) group, bare ( ) + ? | { } are literal
+        out = re.sub(r"\\([(){}+?|])|([(){}+?|])", lambda m: m.group(1) or "\\" + m.group(2), pattern[:200])
+        try:
+            found = re.match(out, text)
+        except re.error:
+            raise _ExprError("expr: invalid regular expression") from None
+        if re.compile(out).groups:
+            return (found.group(1) or "") if found else ""
+        return str(len(found.group(0))) if found else "0"
+
+    def false(v):
+        return v == "" or re.fullmatch(r"-?0+", v) is not None
+
+    def primary():
+        t = take()
+        if t == "(":
+            v = either()
+            if take() != ")":
+                raise _ExprError("expr: syntax error: expecting ')'")
+            return v
+        if t == "length":
+            return str(len(take()))
+        if t == "substr":
+            text, start, size = take(), number(take()), number(take())
+            return text[start - 1:start - 1 + size] if start > 0 and size > 0 else ""
+        if t == "index":
+            text, chars = take(), take()
+            return str(next((i for i, c in enumerate(text, 1) if c in chars), 0))
+        if t == "match":
+            return match(take(), take())
+        return t
+
+    def regex():
+        v = primary()
+        while peek() == ":":
+            take()
+            v = match(v, primary())
+        return v
+
+    def level(ops, inner):
+        def run():
+            v = inner()
+            while peek() in ops:
+                op = take()
+                v = ops[op](v, inner())
+            return v
+        return run
+
+    def arith(fn):
+        def run(a, b):
+            x, y = number(a), number(b)
+            if fn in (operator.floordiv, operator.mod):
+                if y == 0:
+                    raise _ExprError("expr: division by zero")
+                q = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)   # C truncates toward zero
+                return str(q if fn is operator.floordiv else x - y * q)
+            return str(fn(x, y))
+        return run
+
+    def compare(fn):
+        def run(a, b):
+            if re.fullmatch(r"-?\d+", a) and re.fullmatch(r"-?\d+", b):
+                return str(int(fn(int(a), int(b))))
+            return str(int(fn(a, b)))
+        return run
+
+    product = level({"*": arith(operator.mul), "/": arith(operator.floordiv), "%": arith(operator.mod)}, regex)
+    total = level({"+": arith(operator.add), "-": arith(operator.sub)}, product)
+    relation = level({"=": compare(operator.eq), "==": compare(operator.eq), "!=": compare(operator.ne),
+                      "<": compare(operator.lt), "<=": compare(operator.le), ">": compare(operator.gt),
+                      ">=": compare(operator.ge)}, total)
+    both = level({"&": lambda a, b: "0" if false(a) or false(b) else a}, relation)
+    either = level({"|": lambda a, b: a if not false(a) else (b if not false(b) else "0")}, both)
+
     try:
-        if toks[0] == "length" and len(toks) == 2:
-            return ok(str(len(toks[1])))
-        if toks[0] == "substr" and len(toks) == 4:
-            s, pos, ln = toks[1], int(toks[2]), int(toks[3])
-            return ok(s[pos - 1:pos - 1 + ln])
-        if len(toks) == 1:
-            return CmdOut(toks[0], 0 if toks[0] not in ("", "0") else 1)
-        if len(toks) == 3:
-            a, op, b = toks
-            if op == ":":
-                m = re.match(b, a)
-                return ok(str(m.end() if m and not m.groups() else (m.group(1) if m else 0)))
-            if op in ("+", "-", "*", "/", "%"):
-                x, y = int(a), int(b)
-                if op in ("/", "%") and y == 0:
-                    return fail("expr: division by zero", 2)
-                val = {"+": x + y, "-": x - y, "*": x * y, "/": int(x / y), "%": x % y}[op]
-                return CmdOut(str(val), 0 if val != 0 else 1)
-            if op in ("=", "==", "!=", "<", "<=", ">", ">=", "\\<", "\\>"):
-                try:
-                    x, y = int(a), int(b)
-                except ValueError:
-                    x, y = a, b
-                res = {"=": x == y, "==": x == y, "!=": x != y, "<": x < y, "<=": x <= y, ">": x > y, ">=": x >= y, "\\<": x < y, "\\>": x > y}[op]
-                return CmdOut("1" if res else "0", 0 if res else 1)
-    except ValueError:
-        return fail("expr: non-integer argument", 2)
-    return fail("expr: syntax error: unexpected argument '" + toks[-1] + "'", 2)
+        value = either()
+        if peek() is not None:
+            raise _ExprError(f"expr: syntax error: unexpected argument '{peek()}'")
+    except _ExprError as exc:
+        return fail(str(exc), 2)
+    return CmdOut(value, 1 if false(value) else 0)
 
 
 def _truth(shell, toks: list[str]) -> bool:

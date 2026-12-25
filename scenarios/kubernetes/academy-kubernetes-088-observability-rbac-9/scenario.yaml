@@ -1,9 +1,10 @@
-title: Role-Based Access Control — Observability Lab (set 9)
+title: 'Kubernetes: display pods carry an API token they never use, relay is restarted by its liveness probe and
+  tokens is missing its Secret'
 slug: academy-kubernetes-088-observability-rbac-9
 technology: kubernetes
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +12,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Role-Based Access Control: roles, bindings and what a user
-  may do. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on roles, bindings and what a user may
-  do.
+  SYMPTOM:
+
+  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify roles, bindings and what a user may do
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at roles, bindings and what a user may do.
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs
+  2 ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Remove unused API credentials from pods
+- Repair a liveness probe
+- Create the Secret a workload depends on
+initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+  yet its pods mount a token.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Role-Based Access Control: roles, bindings
-    and what a user may do.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
+    kiosk -o yaml (2) kubectl describe pod -n stream (3) kubectl describe pod -n auth
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get roles,rolebindings -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) The liveness probe checks
+    port 9999, where nothing listens. (3) Secret token-keys was never created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get clusterroles`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) The
+    application listens on 8080: point the liveness probe there. (3) kubectl create secret generic token-keys -n
+    auth --from-literal=signing-key=<value>'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i list pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
+    relay runs 2 ready replicas and keeps a liveness probe. (3) Secret token-keys (key signing-key) exists and tokens
+    runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get roles,rolebindings -A`
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    2. In the terminal, run `kubectl get clusterroles`
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
 
-    3. In the terminal, run `kubectl auth can-i list pods`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Role-Based Access Control (not scored): look at roles, bindings and
-  what a user may do.'
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs 2
+  ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +94,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- automountServiceAccountToken
+- Liveness failures restart containers
+- secretKeyRef
 environment:
   nodes:
   - role: primary
@@ -84,24 +115,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Role-Based Access Control (not scored): look at roles, bindings and
-    what a user may do.'
+  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
   files_changed: []
   commands_run:
-  - kubectl get roles,rolebindings -A
-  - kubectl get clusterroles
-  - kubectl auth can-i list pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at roles, bindings and what a user may do:
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
+  left at its default.
 
-  1. In the terminal, run `kubectl get roles,rolebindings -A`
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
-  2. In the terminal, run `kubectl get clusterroles`
 
-  3. In the terminal, run `kubectl auth can-i list pods`
+  2. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
+  listens.
 
-  Write down the signal and threshold you would use.'
+  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+  "value": 8080}]''
+
+
+  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: display pods carry an API token they never use, relay is restarted by its liveness probe and
+    tokens is missing its Secret'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs
+    2 ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
+    replicas.'
+  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+    yet its pods mount a token.
+
+    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

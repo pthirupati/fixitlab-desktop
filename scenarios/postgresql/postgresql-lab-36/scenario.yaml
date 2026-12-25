@@ -1,136 +1,573 @@
-is_active: false
-title: Optimize postgresql authentication (lab 36)
+title: Splitting one name column into first and last without mangling anyone / Both doctors went off call at once
+  and the ward was empty
 slug: postgresql-lab-36
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL authentication: who may connect and how they prove it. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on who may connect and how
-  they prove it.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify who may connect and how they prove it
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at who may connect and how they prove it.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Splitting one name column into first and last without mangling anyone): Splitting one name column into first and last without mangling anyone. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A quick split on the first space made 'Grace Brewster Hopper' into first 'Grace', last 'Brewster' and could not handle 'van der Berg, Anna'. Mailing labels went out wrong.
+
+  TICKET B (Both doctors went off call at once and the ward was empty): Both doctors went off call at once and the ward was empty. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Alice and Bob each requested time off for night-1 within the same second. Each request checked 'is someone else still on call?', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot: this is write skew.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Backfill first_name and last_name from messy full names (middle names, 'Last, First', spaces, NULL) and make them NOT NULL.
+  Task: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+    - names are trimmed of leading and trailing whitespace first;
+    - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+    - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+    - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+    - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+  SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot both break it.
+  Task: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+    A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+  That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+  (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules and edge cases are the point. SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit locking are the engine-level alternatives and are not executed here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: parse messy text with explicit rules and test every shape'
+- 'Learn to: recognise write skew: two valid snapshot transactions that together break an invariant'
+initial_state: 'A: A quick split on the first space made ''Grace Brewster Hopper'' into first ''Grace'', last ''Brewster''
+  and could not handle ''van der Berg, Anna''. Mailing labels went out wrong. solution.sql contains the starting
+  point; the tests fail until you finish it. B: Alice and Bob each requested time off for night-1 within the same
+  second. Each request checked ''is someone else still on call?'', saw yes, and saved. Nobody was left. Each transaction
+  was valid on its own snapshot: this is write skew. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about authentication: who may connect and how they
-    prove it.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    id, quote(full_name) FROM contacts and list the shapes: two words, three words (''Grace Brewster Hopper''),
+    one (''Cher''), ''Last, First'', padded with spaces, NULL, empty and blank. Ticket B: Alice and Bob each saw
+    the other still on call and each updated only their own roster row, so no row lock conflicted. Where would the
+    rule have to be checked to see both changes?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Backfill first_name and last_name from messy full names
+    (middle names, ''Last, First'', spaces, NULL) and make them NOT NULL. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: parse messy
+    text with explicit rules and test every shape). Ticket B: Enforce ''at least one doctor on call per shift''
+    in the database so two concurrent requests cannot both break it. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise write
+    skew: two valid snapshot transactions that together break an invariant).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\du"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For the comma form, instr(s, '','') gives the cut: trim the left part into last_name
+    and the right part into first_name. Ticket B: Alice and Bob each saw the other still on call and each updated
+    only their own roster row, so no row lock conflicted. Where would the rule have to be checked to see both changes?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW password_encryption;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: The question to ask: is there another row with shift = OLD.shift,
+    on_call = 1 and id <> OLD.id? If not, RAISE(ABORT, ...). Ask it only when the row being changed is on call now.
+    Ticket A: For the comma form, instr(s, '','') gives the cut: trim the left part into last_name and the right
+    part into first_name.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: create contacts_new(id INTEGER PRIMARY KEY, full_name TEXT, first_name TEXT NOT NULL, last_name TEXT NOT NULL), INSERT ... SELECT with a CASE for each part built on the CTE, DROP TABLE contacts, ALTER TABLE contacts_new RENAME TO contacts. Ticket B: In solution.sql: a BEFORE UPDATE ON roster trigger WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift), and a BEFORE DELETE trigger WHEN OLD.on_call = 1, both raising when the COUNT(*) of other on-call rows in OLD.shift is below 1.
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+    CREATE TABLE contacts_new (
+      id INTEGER PRIMARY KEY,
+      full_name TEXT,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL);
 
-    2. In the terminal, run `psql -c "\du"`
+    WITH RECURSIVE
+    t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+    -- pos walks along the string and remembers the position of the last space seen so far
+    scan(id, full_name, s, i, last_space) AS (
+      SELECT id, full_name, s, 1, 0 FROM t
+      UNION ALL
+      SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+    done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+    INSERT INTO contacts_new
+    SELECT id, full_name,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+           WHEN last_space = 0 THEN s
+           ELSE trim(substr(s, 1, last_space - 1)) END,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+           WHEN last_space = 0 THEN ''
+           ELSE substr(s, last_space + 1) END
+    FROM done;
 
-    3. In the terminal, run `psql -c "SHOW password_encryption;"`
+    DROP TABLE contacts;
+    ALTER TABLE contacts_new RENAME TO contacts;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: optimize authentication on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for authentication (not scored): look at who may connect and how they prove
-  it.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+    CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+    WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
+
+    CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+    WHEN OLD.on_call = 1
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
+summary: '2 tickets at once: A: Backfill first_name and last_name from messy full names (middle names, ''Last, First'',
+  spaces, NULL) and make them NOT NULL. B: Enforce ''at least one doctor on call per shift'' in the database so
+  two concurrent requests cannot both break it.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Parse messy text with explicit rules and test every shape
+- Find the last occurrence of a character with a recursive CTE
+- Make a migration lossless and verifiable
+- 'Recognise write skew: two valid snapshot transactions that together break an invariant'
+- Enforce a cross-row invariant in the database
+- Cover every write path that can break it (update, move, delete)
+limitations:
+- String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules
+  and edge cases are the point.
+- SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit
+  locking are the engine-level alternatives and are not executed here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Optimize postgresql authentication (lab 36)
-  description: Restore healthy behavior for Optimize postgresql authentication (lab 36) by investigating
-    the failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Splitting one name column into first and last without mangling anyone
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Both doctors went off call at once and the ward was empty
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for authentication (not scored): look at who may connect and how they
-    prove it.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_hba_file_rules;"
-  - psql -c "\du"
-  - psql -c "SHOW password_encryption;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at who may connect and how they prove it:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Splitting one name column into first and last without mangling anyone): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
 
-  2. In the terminal, run `psql -c "\du"`
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
 
-  3. In the terminal, run `psql -c "SHOW password_encryption;"`
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
 
-  Write down which values you would watch.'
+  Reference solution (solution.sql):
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
+
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
+
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
+
+  Ticket B (Both doctors went off call at once and the ward was empty): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);
+      INSERT INTO contacts VALUES
+       (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),
+       (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE roster (id INTEGER PRIMARY KEY, shift TEXT NOT NULL, doctor TEXT NOT NULL, on_call INTEGER NOT NULL DEFAULT 1 CHECK (on_call IN (0, 1)));
+      INSERT INTO roster(shift, doctor, on_call) VALUES
+       ('night-1', 'Alice', 1), ('night-1', 'Bob', 1),
+       ('night-2', 'Carol', 1), ('night-2', 'Dan', 1), ('night-2', 'Eve', 1),
+       ('night-3', 'Frank', 1), ('night-3', 'Gina', 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+      -- contacts exists (see schema.sql).
+
+
+      -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+      -- roster exists (see schema.sql). Add the guard(s).
+    readonly: false
+  visible_tests:
+  - name: 'A: the columns exist'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('contacts') == ['id', 'full_name', 'first_name', 'last_name'], columns('contacts')
+  - name: 'A: a middle name stays with the first name'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT first_name, last_name FROM contacts WHERE id = 2") == [('Grace Brewster', 'Hopper')]
+  - name: 'B: one of two doctors can go off call'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      assert scalar("SELECT on_call FROM roster WHERE doctor = 'Alice'") == 0
+  - name: 'B: the second request for the same shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")   # request 1
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")   # request 2 would empty the shift
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  hidden_tests:
+  - name: 'A: every original name splits as specified'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      def expected(name):
+          if name is None: return ('', '')
+          s = name.strip()
+          if not s: return ('', '')
+          if ',' in s:
+              last, first = s.split(',', 1)
+              return (first.strip(), last.strip())
+          if ' ' not in s: return (s, '')
+          first, last = s.rsplit(' ', 1)
+          return (first.strip(), last)
+      o = orig()
+      for cid, name in o.execute('SELECT id, full_name FROM contacts'):
+          got = rows('SELECT first_name, last_name FROM contacts WHERE id = ?', (cid,))
+          assert got == [expected(name)], (cid, name, got, expected(name))
+  - name: 'A: Last, First is reversed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (5, 9) ORDER BY id') == [('Anna', 'van der Berg'), ('Chinedu Emeka', 'Okafor')]
+  - name: 'A: NULL, empty and blank names give empty parts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (6, 7, 11) ORDER BY id') == [('', ''), ('', ''), ('', '')]
+  - name: 'A: full_name is preserved byte for byte'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, full_name FROM contacts ORDER BY id') == o.execute('SELECT id, full_name FROM contacts ORDER BY id').fetchall()
+  - name: 'A: the new columns are NOT NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', NULL, 'y')")
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', 'y', NULL)")
+  - name: 'A: no contact was lost'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM contacts') == 12
+  - name: 'B: a shift with three keeps two requests'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Dan'")
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Eve'")
+  - name: 'B: the only doctor on call cannot leave even if others are off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Frank'")
+  - name: 'B: deleting the last on-call doctor is rejected too'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("DELETE FROM roster WHERE doctor = 'Frank'")
+      db.execute("DELETE FROM roster WHERE doctor = 'Gina'")  # off call: free to go
+  - name: 'B: moving the last doctor to another shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET shift = 'night-2' WHERE doctor = 'Frank'")
+  - name: 'B: someone can come back on call and then the other may leave'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 1 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  - name: 'B: other shifts are independent and inserts work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("INSERT INTO roster(shift, doctor, on_call) VALUES ('night-4', 'Hana', 0)")
+      assert scalar('SELECT COUNT(*) FROM roster') == 8
+  - name: 'B: the roster data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT doctor, on_call FROM roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]
+  timeout: 30
+  instructions: |
+    Ticket A: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+      - names are trimmed of leading and trailing whitespace first;
+      - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+      - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+      - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+      - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+    SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+      A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+    That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+    (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

@@ -18,7 +18,7 @@ import json
 from . import aws_labs_model as m
 from . import graded_labs
 
-LABS = graded_labs.LabSet("aws", families=("aws_labs_net", "aws_labs_compute", "aws_labs_iam"))
+LABS = graded_labs.LabSet("aws", families=("aws_labs_net", "aws_labs_compute", "aws_labs_iam", "aws_labs_practice"))
 register = LABS.register
 
 ACCOUNT = "123456789012"

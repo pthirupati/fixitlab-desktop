@@ -32,6 +32,11 @@ import { isEchoOfLine } from '../../hooks/interview/echo'
 import { nextSilenceStep } from '../../hooks/interview/silencePolicy'
 import { normalizeTurnResponse, timeBudgetRemainingSeconds } from '../../hooks/interview/turnResponse'
 import { describeVoiceFailure, derivePhase } from '../../hooks/interview/voiceFailure'
+import {
+  looksLikeQuestion, assessTranscriptClarity, REPEAT_LINE, REPHRASE_LINE, WARM_UP_LINE,
+} from '../../hooks/interview/utterance'
+import { voiceGate } from '../../hooks/interview/voicePick'
+import { watchTracks } from '../../hooks/interview/tracks'
 
 /** Map InterviewRound.language (en|hi|te) → BCP-47 for ASR/TTS. */
 const INTERVIEW_LANG_LOCALE = { en: 'en-US', hi: 'hi-IN', te: 'te-IN' }
@@ -103,48 +108,6 @@ export function mergeStartTranscript(data) {
 // Barge-in thresholds are adaptive too (hooks/interview/bargeIn): the echo level
 // is measured while the interviewer talks instead of being guessed.
 
-// WS5 — lightweight client-side question classifier. The backend is the source
-// of truth for intent, but tagging input_type:'question' up front (e.g. on a
-// barge-in interruption) makes the engine's clarification path deterministic.
-// Matches a trailing '?', leading interrogatives, and common ask/repeat phrasing.
-const _QUESTION_LEADS = /^(what|why|how|when|where|which|who|whom|whose|can|could|would|should|do|does|did|is|are|was|were|will|may|might|shall|sorry|pardon|wait)\b/i
-const _QUESTION_PHRASES = /\b(repeat that|say that again|come again|can you repeat|could you repeat|what do you mean|what does that mean|can you clarify|could you clarify|not sure i (?:understand|follow)|didn'?t (?:catch|hear|understand)|rephrase|one more time|ask that again)\b/i
-function looksLikeQuestion(text) {
-  const t = (text || '').trim()
-  if (!t) return false
-  const words = t.split(/\s+/).length
-  // Explicit meta-phrases always count.
-  if (_QUESTION_PHRASES.test(t)) return true
-  // Long spoken answers are answers — not interruptions — even if they end with '?'.
-  if (words > 20) return false
-  // Otherwise only what the recogniser heard as a question: "What I would do is restart it"
-  // is an answer, and treating it as a question made the interviewer repeat itself.
-  return t.endsWith('?') && words <= 16 && _QUESTION_LEADS.test(t)
-}
-
-function assessTranscriptClarity(text, result) {
-  const t = (text || '').trim()
-  if (!t) {
-    return result?.had_speech ? 'unclear' : 'empty'
-  }
-  const conf = result?.confidence
-  if (typeof conf === 'number' && conf > 0 && conf < 0.42) return 'unclear'
-  const words = t.split(/\s+/).filter(Boolean)
-  if (result?.had_speech && words.length <= 1 && !/^(yes|no|ok|okay)$/i.test(t)) return 'unclear'
-  if (result?.reason === 'error' && result?.had_speech) return 'unclear'
-  // Letters and their vowel marks in any script: Hindi and Telugu answers are clear speech too.
-  const alpha = (t.match(/[\p{L}\p{M}]/gu) || []).length
-  if (t.length > 8 && alpha / t.length < 0.55) return 'unclear'
-  return 'ok'
-}
-
-// What "Repeat" says for the candidate, in the interview language (the engine recognises each).
-const REPEAT_LINE = {
-  en: 'Could you repeat the question, please?',
-  hi: 'क्या आप सवाल दोबारा पूछ सकते हैं?',
-  te: 'ప్రశ్న మళ్ళీ అడగగలరా?',
-}
-
 /** A new round is a new join: its own lobby, with camera and microphone off. */
 export default function InterviewRoomRoute() {
   const { roundId } = useParams()
@@ -154,7 +117,8 @@ export default function InterviewRoomRoute() {
 function InterviewRoom() {
   const { roundId } = useParams()
   const [searchParams] = useSearchParams()
-  const observerToken = searchParams.get('observer')
+  // The desktop app has no live host: its observer screen (with its typed boxes) is never opened there.
+  const observerToken = IS_DESKTOP ? null : searchParams.get('observer')
   const observerTokenRef = useRef(observerToken)
   const processedHostMsgRef = useRef(new Set())
   // True while Join bootstrap TTS is running — blocks VAD barge-in and host-sync
@@ -229,6 +193,8 @@ function InterviewRoom() {
   const stageRef = useRef('')
   const mountedRef = useRef(true)
   const [voicePackReady, setVoicePackReady] = useState(null)
+  const [systemVoiceAccepted, setSystemVoiceAccepted] = useState(false)
+  const pendingHearListenRef = useRef(true)
   const turnModeRef = useRef(turnMode)
   turnModeRef.current = turnMode
   const [relaxedPace, setRelaxedPace] = useState(false)
@@ -1024,9 +990,11 @@ function InterviewRoom() {
     unlockSpeech()
     holdSpeechUnlock()
     // The neural voice needs no warm-up line; the browser voice does.
+    // Not a greeting: the interviewer greets once, when the round starts.
     const gestureWarm = serverTts ? Promise.resolve() : speak(
-      `Hi, this is ${round?.persona_name || 'your interviewer'}. One moment while we begin.`,
+      WARM_UP_LINE[interviewLanguage] || WARM_UP_LINE.en,
       round?.persona_voice_id,
+      { language: interviewLanguage },
     ).catch(() => ({ spoken: false }))
     setPreflight(false)
     setPendingHearText(null)
@@ -1136,6 +1104,7 @@ function InterviewRoom() {
     } else if (ans) {
       unclearAudioCountRef.current = 0
     }
+    const sentAt = Date.now()
     try {
       const res = await interviewsApi.sendMessage(roundId, ans, {
         input_type: isQuestion ? 'question' : 'answer',
@@ -1146,6 +1115,7 @@ function InterviewRoom() {
         transcription_confidence: transcriptionConfidence,
         barge_in: bargeIn,
       })
+      console.debug(`[interview] reply ready: ${Date.now() - sentAt} ms`)
       if (res.host_mode || res.ai_paused) {
         setHostState(prev => ({ ...(prev || {}), joined: true, ai_enabled: false }))
       }
@@ -1313,6 +1283,7 @@ function InterviewRoom() {
     // Interim text goes to the caption store, not React state.
     answerRef.current = ''   // last turn's words must not count as speech in this one
     const result = await listenLive(streamRef.current, {
+      roundId,
       locale: interviewLocale(languageRef.current),
       minSpeechMs: 600,
       // Recorded answers get three minutes (the upload limit allows five).
@@ -1326,6 +1297,9 @@ function InterviewRoom() {
         countdownStore.set(remaining == null ? null : { remaining, total })
       },
       onNoSignal: () => setVoiceProblem(describeVoiceFailure({ reason: 'no_signal' })),
+      // Words from a voice barely above the noise are often wrong, above all in Hindi and Telugu.
+      onFaint: () => toast('Your voice is very quiet compared with the room noise. Move closer to the microphone.',
+        { id: 'faint-voice', icon: '🎤', duration: 6000 }),
     })
     answerEndedRef.current = Date.now()
     countdownStore.set(null)
@@ -1464,20 +1438,25 @@ function InterviewRoom() {
     }
   }, [started, observerMode, turnMode])
 
-  // A microphone that disappears mid-interview (unplugged, revoked) must say so
-  // and offer to reconnect instead of silently going deaf.
+  // A microphone or camera that disappears (unplugged, revoked) must say so, in the lobby as in the
+  // interview, instead of silently going deaf or freezing the picture.
   useEffect(() => {
-    const track = mediaStream?.getAudioTracks?.()[0]
-    if (!track || !started || observerMode) return undefined
-    const onEnded = () => {
+    if (observerMode) return undefined
+    return watchTracks(mediaStream, (kind) => {
+      disableDevice(kind)
+      if (kind === 'video') {
+        const message = 'The camera stopped. Reconnect it and turn it on again; the interview carries on without it.'
+        setMediaError(message)
+        toast(message, { id: 'camera-ended', duration: 6000 })
+        return
+      }
       stopListening()
-      setMicOn(false)
       awaitingAnswerRef.current = false
-      setVoiceProblem(describeVoiceFailure({ reason: 'track_ended' }))
-    }
-    track.addEventListener('ended', onEnded)
-    return () => track.removeEventListener('ended', onEnded)
-  }, [mediaStream, started, observerMode]) // eslint-disable-line react-hooks/exhaustive-deps
+      const problem = describeVoiceFailure({ reason: 'track_ended' })
+      setMediaError(problem.message)
+      if (liveRoundRef.current.started) setVoiceProblem(problem)
+    })
+  }, [mediaStream, observerMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Begin the candidate's turn. Hands-free opens the mic; push-to-talk waits for the
   // candidate but still runs the silence ladder.
@@ -1558,6 +1537,7 @@ function InterviewRoom() {
     // screen; nothing is wrong with the audio device.
     if (status === 'mic_busy') return
     if (spoken === false) {
+      pendingHearListenRef.current = autoListen
       pendingHearVoiceRef.current = vid
       setPendingHearText(text)
       if (!voiceUnavailableToastRef.current) {
@@ -2262,13 +2242,14 @@ function InterviewRoom() {
     )
   }
 
-  // Hindi and Telugu cannot run without their download; English works with the system voice.
-  // A short list: the desktop offers at most four system voices, Indian English first.
-  const rankedVoices = naturalVoices(IS_DESKTOP ? 'en-IN' : 'en-US')
-  const voiceChoices = IS_DESKTOP
-    ? [...rankedVoices].sort((a, b) => (b.lang === 'en-IN') - (a.lang === 'en-IN')).slice(0, 4)
-    : rankedVoices.length ? rankedVoices : browserVoices
-  const voiceMissing = IS_DESKTOP && interviewLanguage !== 'en' && voicePackReady !== true
+  // The desktop app has one interviewer voice and no menu; the website lets the browser's voice be chosen.
+  const rankedVoices = IS_DESKTOP ? [] : naturalVoices('en-US')
+  const voiceChoices = rankedVoices.length ? rankedVoices : browserVoices
+  const gate = voiceGate({
+    desktop: IS_DESKTOP, language: interviewLanguage, packReady: voicePackReady, voices: browserVoices,
+    voiceCode: round?.persona_voice_id, accepted: systemVoiceAccepted, canSpeak: ttsSupported,
+  })
+  const voiceMissing = gate.blocked
 
   if (preflight) {
     return (
@@ -2340,7 +2321,7 @@ function InterviewRoom() {
           <li>Round duration: {round.duration_minutes} minutes{!round.is_sample && ' (+10 optional extension)'}</li>
           {round.is_sample && <li>This is a short preview round</li>}
           <li>Transcripts are stored for feedback; video is not recorded</li>
-          <li>We may ask for fullscreen; tab switches and paste into code answers are noted on your report (not blocked)</li>
+          <li>We may ask for fullscreen; tab switches {!IS_DESKTOP && 'and paste into code answers '}are noted on your report (not blocked)</li>
         </ul>
         <label className="flex items-start gap-2 text-xs text-surface-400 cursor-pointer">
           <input
@@ -2375,6 +2356,17 @@ function InterviewRoom() {
           onBackgroundChange={setBackgroundId}
         />
         {IS_DESKTOP && <VoicePackCard language={interviewLanguage} onStatus={onVoicePack} />}
+        {voiceMissing && interviewLanguage === 'en' && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 space-y-1.5" role="status">
+            <p>
+              {round.persona_name} is meant to speak Indian English. Download the voice above. Without it you
+              would hear {gate.offer}{gate.wrong ? `, which is ${gate.wrong}` : ''}.
+            </p>
+            <button type="button" onClick={() => setSystemVoiceAccepted(true)} className="btn-secondary text-xs">
+              Use this computer&apos;s voice instead
+            </button>
+          </div>
+        )}
         {IS_DESKTOP && <SmartInterviewerCard language={interviewLanguage} />}
         {ttsSupported && (
           <div className="space-y-1.5">
@@ -2383,7 +2375,7 @@ function InterviewRoom() {
               {serverTts ? 'Check that you can hear the interviewer.' : 'Interviewer voice. You can also change this mid-interview.'}
             </p>
             <div className="flex items-center gap-2">
-              {!serverTts && <select
+              {!serverTts && !IS_DESKTOP && <select
                 value={selectedVoiceURI}
                 onChange={e => selectVoice(e.target.value)}
                 className="input-field text-xs flex-1"
@@ -2488,7 +2480,7 @@ function InterviewRoom() {
           <p className="text-sm font-medium text-white truncate">{round.title}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {!serverTts && <label className="flex items-center gap-1 text-[10px] text-surface-400" title="Change interviewer voice anytime">
+          {!serverTts && !IS_DESKTOP && <label className="flex items-center gap-1 text-[10px] text-surface-400" title="Change interviewer voice anytime">
             <Volume2 size={12} className="text-indigo-400" />
             <select
               value={selectedVoiceURI}
@@ -2527,10 +2519,14 @@ function InterviewRoom() {
                 resumeSpeechSynthesis()
                 const text = pendingHearText
                 const vid = pendingHearVoiceRef.current ?? round?.persona_voice_id
-                const { spoken } = await speak(text, vid, { language: languageRef.current }) || {}
+                // Carry on from the sentence that was not heard; say it all only if nothing is left over.
+                const { spoken } = (remainingSpeech()
+                  ? await resumeSpeech()
+                  : await speak(text, vid, { language: languageRef.current })) || {}
                 if (spoken) {
                   setPendingHearText(null)
                   voiceUnavailableToastRef.current = false
+                  if (pendingHearListenRef.current && !isListeningRef.current) openTurn()
                 }
               }}
               className="text-xs inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500 text-white border border-indigo-300/40 hover:bg-indigo-400 animate-pulse"
@@ -2701,7 +2697,7 @@ function InterviewRoom() {
             onHold={holdTurn}
             onRelease={releaseHold}
             onRepeat={() => askQuestion(REPEAT_LINE[languageRef.current] || REPEAT_LINE.en)}
-            onRephrase={() => askQuestion('Could you ask that another way? I am not sure how to approach it.')}
+            onRephrase={() => askQuestion(REPHRASE_LINE[languageRef.current] || REPHRASE_LINE.en)}
             onMoveOn={nextQuestion}
             onDone={stopListening}
             stream={micOn ? mediaStream : null}

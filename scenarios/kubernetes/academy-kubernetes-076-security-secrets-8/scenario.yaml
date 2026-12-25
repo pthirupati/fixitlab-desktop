@@ -1,4 +1,4 @@
-title: Secrets — Security Lab (set 8)
+title: 'Kubernetes: a quota blocks the workers, display pods carry an API token they never use and edge has no autoscaler'
 slug: academy-kubernetes-076-security-secrets-8
 technology: kubernetes
 category: Harden
@@ -11,50 +11,81 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Secrets: secret objects and who reads them. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on secret objects and
-  who reads them.
+  SYMPTOM:
+
+  1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify secret objects and who reads them
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at secret objects and who reads them.
+  OBJECTIVE: Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to
+  10); display pods run without a mounted ServiceAccount token; A HorizontalPodAutoscaler scales deployment edge
+  between 2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Adjust a namespace quota
+- Remove unused API credentials from pods
+- Add horizontal autoscaling
+initial_state: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+  at most 10 pods.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Secrets: secret objects and who reads them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe quota -n team;
+    kubectl get events -n team (2) kubectl get deploy display -n kiosk -o yaml (3) kubectl get hpa -n front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get secrets -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) ResourceQuota team-quota allows only 2 pods. (2) Token automounting is
+    left at its default. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get serviceaccounts -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Raise the pods quota to 6, then restart the rollout so the missing
+    pods are created. (2) Set spec.template.spec.automountServiceAccountToken to false. (3) kubectl autoscale deployment
+    edge -n front --min=2 --max=6 --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i get secrets`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) workers runs 4 ready replicas and team-quota still limits pods
+    (4 to 10). (2) display pods run without a mounted ServiceAccount token. (3) A HorizontalPodAutoscaler scales
+    deployment edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get secrets -A`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    2. In the terminal, run `kubectl get serviceaccounts -A`
+    kubectl rollout restart deployment/workers -n team
 
-    3. In the terminal, run `kubectl auth can-i get secrets`
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+summary: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+  display pods run without a mounted ServiceAccount token; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +95,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ResourceQuota
+- automountServiceAccountToken
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -82,23 +116,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+  summary: 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
   files_changed: []
   commands_run:
-  - kubectl get secrets -A
-  - kubectl get serviceaccounts -A
-  - kubectl auth can-i get secrets
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at secret objects and who reads them:
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota
+  team-quota allows only 2 pods.
 
-  1. In the terminal, run `kubectl get secrets -A`
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-  2. In the terminal, run `kubectl get serviceaccounts -A`
+  kubectl rollout restart deployment/workers -n team
 
-  3. In the terminal, run `kubectl auth can-i get secrets`
 
-  Write down anything you would tighten.'
+  2. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: a quota blocks the workers, display pods carry an API token they never use and edge has no
+    autoscaler'
+  description: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4
+    to 10); display pods run without a mounted ServiceAccount token; A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
+  background: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+    at most 10 pods.
+
+    2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Slos — Integration Lab (set 10)'
+title: 'OpenTelemetry: traces cannot be told apart by environment, the memory limiter refuses everything and traces
+  are sent to the wrong Tempo port'
 slug: academy-opentelemetry-100-integration-slos-10
 technology: opentelemetry
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,138 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Slos: the indicators behind each objective. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the indicators behind each objective.
+  SYMPTOM:
+
+  1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. Tempo shows no traces at all, although the Collector pod is up.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the indicators behind each objective
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the indicators behind each objective.
+  OBJECTIVE: Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+  The Collector accepts data again while keeping a memory limiter; Traces reach Tempo through the otlp/tempo exporter.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Enrich telemetry with resource attributes
+- Size the memory limiter
+- Read an exporter error and correct the backend address
+initial_state: '1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. Tempo shows no traces at all, although the Collector pod is up.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slos: the indicators behind each objective.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend traces` resource attributes
+    (2) processors.memory_limiter and the container limit in environment.txt (3) `kubectl logs` of the Collector
+    (export errors) and environment.txt
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) No component sets the attribute. (2) limit_mib is below what the Collector
+    uses when idle. (3) The gRPC exporter points at Tempo''s HTTP port.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:8888/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Add a resource processor that upserts deployment.environment to the
+    traces pipeline. (2) The limit must leave headroom above the baseline: 400 MiB with a 100 MiB spike suits a
+    512 MiB container. (3) Tempo''s OTLP gRPC port is 4317 (see environment.txt).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Every span carries the resource attribute deployment.environment=prod.
+    (2) The Collector accepts data again while keeping a memory limiter. (3) Traces reach Tempo through the otlp/tempo
+    exporter.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
 
-    2. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-    3. In the terminal, run `systemctl status prometheus`
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-    Write down each dependency you can see.'
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
-  files_changed: []
+  summary: 'In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
+
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:8888/metrics
-  - systemctl status prometheus
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the indicators behind each objective:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Every span carries the resource attribute deployment.environment=prod. Cause: No component
+  sets the attribute.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
 
-  2. In the terminal, run `curl -s http://localhost:8888/metrics`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
 
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+
+  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
+
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- The resource processor
+- limit_mib and spike_limit_mib
+- OTLP gRPC and HTTP ports
+summary: 'Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+  The Collector accepts data again while keeping a memory limiter; Traces reach Tempo through the otlp/tempo exporter.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: traces cannot be told apart by environment, the memory limiter refuses everything and traces
+    are sent to the wrong Tempo port'
+  description: 'Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+    The Collector accepts data again while keeping a memory limiter; Traces reach Tempo through the otlp/tempo exporter.'
+  background: '1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+    2. The Collector is up but logs that data is refused due to high memory usage.
+
+    3. Tempo shows no traces at all, although the Collector pod is up.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

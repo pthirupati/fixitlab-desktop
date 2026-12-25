@@ -1,104 +1,323 @@
-title: Extensions — Observability Lab (set 4)
 slug: academy-postgresql-038-observability-extensions-4
-technology: postgresql
-category: Optimize
+title: 'CREATE EXTENSION fails for booking search: a required extension is missing / The ticket extensions install
+  but do nothing: they are not preloaded'
+summary: '2 tickets at once: A: Install the two extensions the application needs, dependencies first B: Preload
+  both libraries and track every statement without changing other settings'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Optimize
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Extensions: installed and available extensions. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (CREATE EXTENSION fails for booking search: a required extension is missing): bookings_ext_available lists extensions and what each requires. Installing earthdistance or booking_search directly fails with 'required extension is not installed'.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket extensions install but do nothing: they are not preloaded): CREATE EXTENSION succeeded, yet pg_stat_statements says it 'must be loaded via shared_preload_libraries' and pg_cron is silent.
 
+  OBJECTIVE: A: Install earthdistance and booking_search by inserting into bookings_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version. B: Edit ticket_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 110.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on installed and available extensions.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify installed and available extensions
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at installed and available extensions.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Install the two extensions the application needs, dependencies first
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Preload both libraries and track every statement without changing other settings
+initial_state: 'A: bookings_ext_available lists extensions and what each requires. Installing earthdistance or booking_search
+  directly fails with ''required extension is not installed''. B: CREATE EXTENSION succeeded, yet pg_stat_statements
+  says it ''must be loaded via shared_preload_libraries'' and pg_cron is silent.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Extensions: installed and available extensions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM bookings_ext_available: follow the requires column. Ticket B: Some extensions hook into the server and
+    must be loaded when it starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dx"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Install the two extensions the application needs, dependencies
+    first (Install the two extensions the application needs, dependencies first; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Preload both libraries and track every statement without
+    changing other settings (Preload both libraries and track every statement without changing other settings; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Install the requirement before the extension that needs it. Ticket B: Some extensions
+    hook into the server and must be loaded when it starts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW shared_preload_libraries;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: shared_preload_libraries takes a comma-separated list and needs
+    a restart. Ticket A: Install the requirement before the extension that needs it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: INSERT cube before earthdistance, and pg_trgm before booking_search, taking the version from bookings_ext_available. Ticket B: shared_preload_libraries = 'pg_stat_statements,pg_cron' and pg_stat_statements.track = all in ticket_preload.conf.
 
-    1. In the terminal, run `psql -c "\dx"`
+    Reference solution (ticket_preload.conf):
+    shared_preload_libraries = 'pg_stat_statements,pg_cron'
+    max_connections = 110
+    pg_stat_statements.track = all
 
-    2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
 
-    3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: CREATE EXTENSION fails for booking search: a required extension is missing =====
+    INSERT INTO bookings_ext_installed SELECT name, version FROM bookings_ext_available WHERE name = 'cube';
+    INSERT INTO bookings_ext_installed SELECT name, version FROM bookings_ext_available WHERE name = 'earthdistance';
+    INSERT INTO bookings_ext_installed SELECT name, version FROM bookings_ext_available WHERE name = 'pg_trgm';
+    INSERT INTO bookings_ext_installed SELECT name, version FROM bookings_ext_available WHERE name = 'booking_search';
 
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The ticket extensions install but do nothing: they are not preloaded =====
+    -- The ticket extensions install but do nothing: they are not preloaded
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- install extensions in dependency order
+- preload extension libraries
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Install the two extensions the application needs, dependencies first B: Preload both libraries and
+    track every statement without changing other settings'
+  files_changed:
+  - solution.sql
+  - ticket_preload.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (CREATE EXTENSION fails for booking search: a required extension is missing): An extension's objects build on those of its requirements.
+
+  Ticket B (The ticket extensions install but do nothing: they are not preloaded): Hooks and shared memory can only be set up at server start.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: 'CREATE EXTENSION fails for booking search: a required extension is missing'
+  description: Install the two extensions the application needs, dependencies first
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Install the two extensions the application needs, dependencies first
+- id: task_2
+  title: 'The ticket extensions install but do nothing: they are not preloaded'
+  description: Preload both libraries and track every statement without changing other settings
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Preload both libraries and track every statement without changing other settings
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- extensions
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_ext_deps_2.sql
+    content: |
+      CREATE TABLE bookings_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);
+      INSERT INTO bookings_ext_available (name, version, requires) VALUES
+        ('cube', '1.5', NULL),
+        ('earthdistance', '1.1', 'cube'),
+        ('pg_trgm', '1.6', NULL),
+        ('booking_search', '2.0', 'pg_trgm'),
+        ('plperl', '1.0', NULL);
+      CREATE TABLE bookings_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);
+      CREATE TRIGGER bookings_ext_check BEFORE INSERT ON bookings_ext_installed WHEN EXISTS (SELECT 1 FROM bookings_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL
+        AND a.requires NOT IN (SELECT name FROM bookings_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;
+    readonly: true
+  - path: ticket_b_schema_ext_preload_3.sql
+    content: |
+      CREATE TABLE tickets_libs (name TEXT);
+      INSERT INTO tickets_libs (name) VALUES
+        ('pg_stat_statements'),
+        ('pg_cron');
+    readonly: true
+  - path: ticket_preload.conf
+    content: |
+      shared_preload_libraries = ''
+      max_connections = 110
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: CREATE EXTENSION fails for booking search: a required extension is missing =====
+      -- CREATE EXTENSION fails for booking search: a required extension is missing
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The ticket extensions install but do nothing: they are not preloaded =====
+      -- The ticket extensions install but do nothing: they are not preloaded
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the two extensions are installed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO bookings_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('booking_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE bookings_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER bookings_ext_check BEFORE INSERT ON bookings_ext_installed WHEN EXISTS (SELECT 1 FROM bookings_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM bookings_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert {'earthdistance', 'booking_search'} <= {r[0] for r in rows('SELECT name FROM bookings_ext_installed')}
+  - name: 'B: both libraries are preloaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_libs (name TEXT);\nINSERT INTO tickets_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      got = [x.strip() for x in cfg('shared_preload_libraries').split(',')]
+      assert set(['pg_stat_statements', 'pg_cron']) <= set(got), got
+  hidden_tests:
+  - name: 'A: with their requirements and nothing else'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO bookings_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('booking_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE bookings_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER bookings_ext_check BEFORE INSERT ON bookings_ext_installed WHEN EXISTS (SELECT 1 FROM bookings_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM bookings_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, version FROM bookings_ext_installed')) == sorted([('cube', '1.5'), ('earthdistance', '1.1'), ('pg_trgm', '1.6'), ('booking_search', '2.0')])
+  - name: 'A: the dependency check was not removed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO bookings_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('booking_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE bookings_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER bookings_ext_check BEFORE INSERT ON bookings_ext_installed WHEN EXISTS (SELECT 1 FROM bookings_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM bookings_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("DELETE FROM bookings_ext_installed")
+      assert raises("INSERT INTO bookings_ext_installed VALUES ('earthdistance', '1.1')")
+  - name: 'B: all statements are tracked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_libs (name TEXT);\nINSERT INTO tickets_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('pg_stat_statements.track') == 'all'
+  - name: 'B: other settings are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_libs (name TEXT);\nINSERT INTO tickets_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('max_connections') == '110'
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Install earthdistance and booking_search by inserting into bookings_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version.
+    Ticket B: Edit ticket_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 110.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dx"
-  - psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"
-  - psql -c "SHOW shared_preload_libraries;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at installed and available extensions:
-
-  1. In the terminal, run `psql -c "\dx"`
-
-  2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
-
-  3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
-
-  Write down the signal and threshold you would use.'

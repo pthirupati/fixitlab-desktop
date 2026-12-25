@@ -1,4 +1,4 @@
-title: Two Compose Stacks Overlap Subnets
+title: 'Docker: chatty fills the disk with logs, finished CI containers pile up and billing exits for missing settings'
 slug: docker-network-subnet-overlap
 technology: docker
 category: Build
@@ -10,57 +10,82 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Two Compose Stacks Overlap Subnets. Two compose stacks with overlapping network
-  subnets.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Routing between stacks broken; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: Two compose stacks with overlapping network subnets.
-objectives: &id001
-- 'Confirm the issue: Routing between stacks broken'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+  and keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container
+  stays; `billing` runs with the settings from billing.env and answers on port 9330.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.'
+objectives:
+- Configure container log rotation
+- Prune by label without collateral damage
+- Pass configuration to a container with an env file
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Two compose stacks with overlapping network subnets. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty (2) docker ps -a --filter label=purpose=ci-job (3) docker logs billing; then read billing.env in the
+    Files tab
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) `chatty` uses json-file logging with no rotation options. (2) CI jobs
+    were run without --rm. (3) `billing` was run without its environment settings.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Routing between stacks broken.'
+  content: 'How to approach each repair: (1) Log options are fixed at creation: docker rm -f chatty, then run it
+    with --log-opt max-size=10m --log-opt max-file=3. (2) docker container prune -f --filter label=purpose=ci-job
+    (3) Remove the dead container and run it again with --env-file billing.env.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `chatty` rotates its logs (max-size 50m or less, max-file 5
+    or less) and keeps its restart policy. (2) All stopped containers labelled purpose=ci-job are removed; the audit
+    container stays. (3) `billing` runs with the settings from billing.env and answers on port 9330.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker rm -f chatty
 
-    2. In the terminal, run `docker compose ps`
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    3. In the terminal, run `docker ps -a`
+    docker container prune -f --filter label=purpose=ci-job
 
-    4. In the terminal, run `docker network ls`
+    docker rm billing
 
-    Put this in /opt/app/docker-compose.yml:
-
-    give each stack its own `ipam` subnet, for example 172.30.0.0/24 and 172.31.0.0/24'
-summary: 'Two Compose Stacks Overlap Subnets (practice, not scored): Confirm the issue: Routing between
-  stacks broken; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-  corrected.'
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+summary: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and
+  keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container stays;
+  `billing` runs with the settings from billing.env and answers on port 9330.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -70,7 +95,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Log driver options cannot be changed in place
+- Filtered prune
+- Reading a startup error and supplying the environment
 environment:
   nodes:
   - role: primary
@@ -87,35 +115,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Two Compose Stacks Overlap Subnets (practice, not scored): Confirm the issue: Routing between
-    stacks broken; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
-  files_changed:
-  - /opt/app/docker-compose.yml
+  summary: 'docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+  files_changed: []
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'Two compose stacks with overlapping network subnets.
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker container prune -f --filter label=purpose=ci-job
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy. Cause: `chatty` uses json-file logging with no rotation options.
+
+  docker rm -f chatty
+
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
 
-  Walkthrough:
+  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
-
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
-
-  4. In the terminal, run `docker network ls`
+  docker container prune -f --filter label=purpose=ci-job
 
 
-  Put this in /opt/app/docker-compose.yml:
+  3. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
+  its environment settings.
 
-  give each stack its own `ipam` subnet, for example 172.30.0.0/24 and 172.31.0.0/24'
+  docker rm billing
+
+  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: chatty fills the disk with logs, finished CI containers pile up and billing exits for missing
+    settings'
+  description: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+    and keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container
+    stays; `billing` runs with the settings from billing.env and answers on port 9330.'
+  background: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.
+
+    3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

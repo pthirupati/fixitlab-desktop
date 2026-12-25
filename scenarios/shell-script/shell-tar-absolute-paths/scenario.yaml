@@ -3,119 +3,185 @@ slug: shell-tar-absolute-paths
 technology: shell-script
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Backup tar Stores Absolute Paths. An ops backup script using absolute paths in
-  tar.
+description: 'CONTEXT: The team script tar_absolute_paths.sh has defects reported by its users. `backup`: the archive
+  stores full paths and failures are reported as ok. `purge`: the dry run deletes the files. `export`: an existing
+  report is overwritten.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Restore writes to absolute paths; Apply the documented fix in /opt/scripts/make-backup.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `backup`: the archive stores full paths and failures are reported as ok. `purge`: the dry run deletes
+  the files. `export`: an existing report is overwritten.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops backup script using absolute paths in tar.
-objectives: &id001
-- 'Confirm the issue: Restore writes to absolute paths'
-- Apply the documented fix in /opt/scripts/make-backup.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `backup`, `purge`, `export` of tar_absolute_paths.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'backup: create the gzip tar ARCHIVE of DIR with relative member names starting with DIR''s own name, and print
+  `ok`; exit non-zero if DIR is missing.'
+- 'purge: delete the *.tmp files in DIR; with -n only print their names, one per line, and delete nothing.'
+- 'export: write `snapshot` to OUT; if OUT already exists leave it untouched, print an error on stderr and exit
+  3.'
+initial_state: '`backup`: the archive stores full paths and failures are reported as ok. `purge`: the dry run deletes
+  the files. `export`: an existing report is overwritten.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops backup script using absolute paths in tar. Look before changing anything.'
+  content: Read README.txt, then try `backup`, `purge`, `export` of tar_absolute_paths.sh by hand with awkward input
+    (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/make-backup.sh`. In the terminal, run
-    `bash -n /opt/scripts/make-backup.sh`.
+  content: 'backup: tar -C changes directory first, so members are stored relative to it. purge: Parse the flag
+    first and branch before the destructive command. export: Test for the file (or use set -C) before redirecting.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Restore writes to absolute paths.'
+  content: 'Constructs to use in tar_absolute_paths.sh: backup: tar -czf "$2" -C "$(dirname "$1")" "$(basename "$1")"
+    || return 1  purge: if [ "$1" = -n ]; then dry=1; shift; fi  export: [ -e "$1" ] && { echo exists >&2; return
+    3; }'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/make-backup.sh; Verify the configuration is
-    corrected.'
+  content: "A correct version of the `backup` part of tar_absolute_paths.sh:\nbackup_cmd() {\n  [ -d \"$1\" ] ||\
+    \ return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\")\" || return 1\n  tar -tzf \"$2\"\
+    \ > members.txt\n  echo ok\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/make-backup.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/make-backup.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/make-backup.sh:
-
-    `tar -C /var -czf "$out" lib/app`'
-summary: 'Backup tar Stores Absolute Paths (practice, not scored): Confirm the issue: Restore writes to
-  absolute paths; Apply the documented fix in /opt/scripts/make-backup.sh; Verify the configuration is
-  corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of tar_absolute_paths.sh:\npurge_cmd() {\n  local dry=0 f\n  if\
+    \ [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n\
+    \    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n  done\n}\nexport_cmd() {\n  [ -e \"\
+    $1\" ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}"
+summary: Repair the subcommands `backup`, `purge`, `export` of tar_absolute_paths.sh so each behaves as README.txt
+  says.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- backup
+- purge
+- export
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'writing a backup: tar -C changes directory first, so members are stored relative to it.'
+- 'dry run: Parse the flag first and branch before the destructive command.'
+- 'not overwriting output: Test for the file (or use set -C) before redirecting.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Backup tar Stores Absolute Paths
+  description: Repair the subcommands `backup`, `purge`, `export` of tar_absolute_paths.sh so each behaves as README.txt
+    says.
+  background: '`backup`: the archive stores full paths and failures are reported as ok. `purge`: the dry run deletes
+    the files. `export`: an existing report is overwritten.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Backup tar Stores Absolute Paths (practice, not scored): Confirm the issue: Restore writes
-    to absolute paths; Apply the documented fix in /opt/scripts/make-backup.sh; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /opt/scripts/make-backup.sh
+  summary: "backup: tar -C changes directory first, so members are stored relative to it. purge: Parse the flag\
+    \ first and branch before the destructive command. export: Test for the file (or use set -C) before redirecting.\n\
+    \n#!/usr/bin/env bash\n# tar_absolute_paths.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in\
+    \ README.txt)\n\nbackup_cmd() {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"\
+    $(basename \"$1\")\" || return 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\npurge_cmd() {\n  local dry=0\
+    \ f\n  if [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n\
+    \    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n  done\n}\n\nexport_cmd() {\n  [ -e \"\
+    $1\" ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\nmain() {\n  local cmd=${1:-}\n\
+    \  [ $# -gt 0 ] && shift\n  case $cmd in\n    backup) backup_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n\
+    \    export) export_cmd \"$@\" ;;\n    *) echo \"usage: tar_absolute_paths.sh {backup|purge|export} ...\" >&2;\
+    \ exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/make-backup.sh
-  - bash -n /opt/scripts/make-backup.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops backup script using absolute paths in tar.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/make-backup.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/make-backup.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/make-backup.sh:
-
-  `tar -C /var -czf "$out" lib/app`'
+  - "backup: tar -C changes directory first, so members are stored relative to it. purge: Parse the flag first and\
+    \ branch before the destructive command. export: Test for the file (or use set -C) before redirecting.\n\n#!/usr/bin/env\
+    \ bash\n# tar_absolute_paths.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\n\
+    backup_cmd() {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\"\
+    )\" || return 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\npurge_cmd() {\n  local dry=0 f\n  if [ \"\
+    ${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n    if\
+    \ [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n  done\n}\n\nexport_cmd() {\n  [ -e \"$1\"\
+    \ ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\nmain() {\n  local cmd=${1:-}\n\
+    \  [ $# -gt 0 ] && shift\n  case $cmd in\n    backup) backup_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n\
+    \    export) export_cmd \"$@\" ;;\n    *) echo \"usage: tar_absolute_paths.sh {backup|purge|export} ...\" >&2;\
+    \ exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`backup` behaves as described (writing a backup)'
+    instruction: '`backup` behaves as described (writing a backup). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`backup` behaves as described (writing a backup)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`purge` behaves as described (dry run)'
+    instruction: '`purge` behaves as described (dry run). Work in the terminal, then press Check this task; the
+      check reads the live state of the host.'
+    expected_output: '`purge` behaves as described (dry run)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`export` behaves as described (not overwriting output)'
+    instruction: '`export` behaves as described (not overwriting output). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`export` behaves as described (not overwriting output)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "backup: tar -C changes directory first, so members are stored relative to it. purge: Parse\
+  \ the flag first and branch before the destructive command. export: Test for the file (or use set -C) before redirecting.\n\
+  \n#!/usr/bin/env bash\n# tar_absolute_paths.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\
+  \nbackup_cmd() {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\"\
+  )\" || return 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\npurge_cmd() {\n  local dry=0 f\n  if [ \"${1:-}\"\
+  \ = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n    if [ $dry -eq\
+  \ 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n  done\n}\n\nexport_cmd() {\n  [ -e \"$1\" ] && { echo \"\
+  $1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n\
+  \  case $cmd in\n    backup) backup_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n    export) export_cmd \"$@\"\
+  \ ;;\n    *) echo \"usage: tar_absolute_paths.sh {backup|purge|export} ...\" >&2; exit 64 ;;\n  esac\n}\nmain\
+  \ \"$@\"\n"

@@ -1,9 +1,10 @@
-title: Kubernetes Pods — Learn Lab (set 1)
+title: 'Kubernetes: invoicer scaled to zero, cruncher cannot use its dedicated node and avatars pods never become
+  ready'
 slug: academy-kubernetes-001-learn-pods
 technology: kubernetes
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,50 +12,78 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Pods: pod phase, restarts and events. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on pod phase, restarts and events.
+  SYMPTOM:
+
+  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify pod phase, restarts and events
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at pod phase, restarts and events.
+  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; cruncher
+  runs on the dedicated node batch-1, which keeps its taint; avatars runs 2 ready replicas and still has a readiness
+  probe.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Restore the replica count of a Deployment
+- Tolerate a taint instead of removing it
+- Repair a readiness probe
+initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+  2 replicas.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Pods: pod phase, restarts and
-    events.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
+    (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl describe pod -n profile (probe
+    failures in Events)
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A -o wide`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) The
+    node is tainted dedicated=batch and the pods do not tolerate it. (3) The readiness probe requests /redy, which
+    returns 404.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) Add a
+    toleration for dedicated=batch:NoSchedule to the pod template. (3) The application serves /ready: correct the
+    probe path.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
+    (2) cruncher runs on the dedicated node batch-1, which keeps its taint. (3) avatars runs 2 ready replicas and
+    still has a readiness probe.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl scale deployment invoicer -n billing --replicas=2
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-    3. In the terminal, run `kubectl describe pods`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; cruncher
+  runs on the dedicated node batch-1, which keeps its taint; avatars runs 2 ready replicas and still has a readiness
+  probe.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -64,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Desired state and replicas
+- Taints and tolerations
+- Readiness controls endpoints
 environment:
   nodes:
   - role: primary
@@ -82,23 +114,57 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A -o wide
-  - kubectl get events -A
-  - kubectl describe pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at pod phase, restarts and events:
+  - kubectl scale deployment invoicer -n billing --replicas=2
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
+  was scaled to 0 and never scaled back.
 
-  1. In the terminal, run `kubectl get pods -A -o wide`
+  kubectl scale deployment invoicer -n billing --replicas=2
 
-  2. In the terminal, run `kubectl get events -A`
 
-  3. In the terminal, run `kubectl describe pods`
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  Write down what normal looks like.'
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+
+  3. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
+
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: invoicer scaled to zero, cruncher cannot use its dedicated node and avatars pods never become
+    ready'
+  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
+    cruncher runs on the dedicated node batch-1, which keeps its taint; avatars runs 2 ready replicas and still
+    has a readiness probe.'
+  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+    2 replicas.
+
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+    3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

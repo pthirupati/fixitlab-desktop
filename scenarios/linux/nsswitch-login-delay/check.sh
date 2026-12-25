@@ -1,4 +1,4 @@
-#!/bin/bash
-grep -q '^hosts:.*files' /etc/nsswitch.conf && ! grep -q 'myhostname' /etc/nsswitch.conf && echo PASS && exit 0
-echo FAIL: fix /etc/nsswitch.conf hosts line to: hosts: files dns
-exit 1
+#!/usr/bin/env bash
+# nsswitch-login-delay: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

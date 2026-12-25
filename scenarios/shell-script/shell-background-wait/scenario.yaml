@@ -3,118 +3,187 @@ slug: shell-background-wait
 technology: shell-script
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Doesn''t Wait for Background Jobs. An ops script not waiting on background
-  jobs.
+description: 'CONTEXT: The team script background_wait.sh has defects reported by its users. `fetch-all`: the script
+  prints done before the jobs finish and hides failures. `list-logs`: an empty directory yields the literal `*.log`.
+  `find-conf`: paths containing spaces break into fragments.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Script exits before jobs finish; Apply the documented fix in /opt/scripts/parallel.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `fetch-all`: the script prints done before the jobs finish and hides failures. `list-logs`: an empty
+  directory yields the literal `*.log`. `find-conf`: paths containing spaces break into fragments.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script not waiting on background jobs.
-objectives: &id001
-- 'Confirm the issue: Script exits before jobs finish'
-- Apply the documented fix in /opt/scripts/parallel.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `fetch-all`, `list-logs`, `find-conf` of background_wait.sh so each behaves
+  as README.txt says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'fetch-all: run `bin/job NAME` for all names in parallel; exit 0 only if every job succeeded, then print `done`.'
+- 'list-logs: print the name of every *.log file in DIR, one per line; print nothing when there are none.'
+- 'find-conf: print `LINES PATH` for every *.conf file below DIR (LINES is its line count), sorted by path.'
+initial_state: '`fetch-all`: the script prints done before the jobs finish and hides failures. `list-logs`: an empty
+  directory yields the literal `*.log`. `find-conf`: paths containing spaces break into fragments.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script not waiting on background jobs. Look before changing anything.'
+  content: Read README.txt, then try `fetch-all`, `list-logs`, `find-conf` of background_wait.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/parallel.sh`. In the terminal, run
-    `bash -n /opt/scripts/parallel.sh`.
+  content: 'fetch-all: wait PID returns that job''s status; collect every PID and wait for each. list-logs: An unmatched
+    glob stays as text; test that the item exists (or enable nullglob). find-conf: Feed find results to a read loop
+    or -exec, not through word splitting.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Script exits before jobs finish.'
+  content: 'Constructs to use in background_wait.sh: fetch-all: pids+=($!) ... for p in "${pids[@]}"; do wait "$p"
+    || rc=1; done  list-logs: [ -e "$f" ] || continue  find-conf: find "$1" -name "*.conf" | sort | while IFS= read
+    -r f'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/parallel.sh; Verify the configuration is corrected.'
+  content: "A correct version of the `fetch-all` part of background_wait.sh:\nfetch_all_cmd() {\n  local n p rc=0\
+    \ pids=()\n  for n in \"$@\"; do\n    bash bin/job \"$n\" &\n    pids+=($!)\n  done\n  for p in \"${pids[@]}\"\
+    ; do wait \"$p\" || rc=1; done\n  [ $rc -eq 0 ] && echo done\n  return $rc\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/parallel.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/parallel.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/parallel.sh:
-
-    add `wait` after the background jobs and check each status'
-summary: 'Script Doesn''t Wait for Background Jobs (practice, not scored): Confirm the issue: Script exits
-  before jobs finish; Apply the documented fix in /opt/scripts/parallel.sh; Verify the configuration is
-  corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of background_wait.sh:\nlist_logs_cmd() {\n  local f\n  for f in\
+    \ \"$1\"/*.log; do\n    [ -e \"$f\" ] || continue\n    echo \"${f##*/}\"\n  done\n}\nfind_conf_cmd() {\n  find\
+    \ \"$1\" -type f -name '*.conf' | LC_ALL=C sort | while IFS= read -r f; do\n    echo \"$(wc -l < \"$f\" | tr\
+    \ -d ' ') $f\"\n  done\n}"
+summary: Repair the subcommands `fetch-all`, `list-logs`, `find-conf` of background_wait.sh so each behaves as README.txt
+  says.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- fetch-all
+- list-logs
+- find-conf
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'background jobs: wait PID returns that job''s status; collect every PID and wait for each.'
+- 'empty glob: An unmatched glob stays as text; test that the item exists (or enable nullglob).'
+- 'find with spaces: Feed find results to a read loop or -exec, not through word splitting.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Doesn't Wait for Background Jobs
+  description: Repair the subcommands `fetch-all`, `list-logs`, `find-conf` of background_wait.sh so each behaves
+    as README.txt says.
+  background: '`fetch-all`: the script prints done before the jobs finish and hides failures. `list-logs`: an empty
+    directory yields the literal `*.log`. `find-conf`: paths containing spaces break into fragments.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Doesn''t Wait for Background Jobs (practice, not scored): Confirm the issue: Script
-    exits before jobs finish; Apply the documented fix in /opt/scripts/parallel.sh; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /opt/scripts/parallel.sh
+  summary: "fetch-all: wait PID returns that job's status; collect every PID and wait for each. list-logs: An unmatched\
+    \ glob stays as text; test that the item exists (or enable nullglob). find-conf: Feed find results to a read\
+    \ loop or -exec, not through word splitting.\n\n#!/usr/bin/env bash\n# background_wait.sh SUBCOMMAND [ARGS...]\
+    \   (the contract of each subcommand is in README.txt)\n\nfetch_all_cmd() {\n  local n p rc=0 pids=()\n  for\
+    \ n in \"$@\"; do\n    bash bin/job \"$n\" &\n    pids+=($!)\n  done\n  for p in \"${pids[@]}\"; do wait \"\
+    $p\" || rc=1; done\n  [ $rc -eq 0 ] && echo done\n  return $rc\n}\n\nlist_logs_cmd() {\n  local f\n  for f in\
+    \ \"$1\"/*.log; do\n    [ -e \"$f\" ] || continue\n    echo \"${f##*/}\"\n  done\n}\n\nfind_conf_cmd() {\n \
+    \ find \"$1\" -type f -name '*.conf' | LC_ALL=C sort | while IFS= read -r f; do\n    echo \"$(wc -l < \"$f\"\
+    \ | tr -d ' ') $f\"\n  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n  \
+    \  fetch-all) fetch_all_cmd \"$@\" ;;\n    list-logs) list_logs_cmd \"$@\" ;;\n    find-conf) find_conf_cmd\
+    \ \"$@\" ;;\n    *) echo \"usage: background_wait.sh {fetch-all|list-logs|find-conf} ...\" >&2; exit 64 ;;\n\
+    \  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/parallel.sh
-  - bash -n /opt/scripts/parallel.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops script not waiting on background jobs.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/parallel.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/parallel.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/parallel.sh:
-
-  add `wait` after the background jobs and check each status'
+  - "fetch-all: wait PID returns that job's status; collect every PID and wait for each. list-logs: An unmatched\
+    \ glob stays as text; test that the item exists (or enable nullglob). find-conf: Feed find results to a read\
+    \ loop or -exec, not through word splitting.\n\n#!/usr/bin/env bash\n# background_wait.sh SUBCOMMAND [ARGS...]\
+    \   (the contract of each subcommand is in README.txt)\n\nfetch_all_cmd() {\n  local n p rc=0 pids=()\n  for\
+    \ n in \"$@\"; do\n    bash bin/job \"$n\" &\n    pids+=($!)\n  done\n  for p in \"${pids[@]}\"; do wait \"\
+    $p\" || rc=1; done\n  [ $rc -eq 0 ] && echo done\n  return $rc\n}\n\nlist_logs_cmd() {\n  local f\n  for f in\
+    \ \"$1\"/*.log; do\n    [ -e \"$f\" ] || continue\n    echo \"${f##*/}\"\n  done\n}\n\nfind_conf_cmd() {\n \
+    \ find \"$1\" -type f -name '*.conf' | LC_ALL=C sort | while IFS= read -r f; do\n    echo \"$(wc -l < \"$f\"\
+    \ | tr -d ' ') $f\"\n  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n  \
+    \  fetch-all) fetch_all_cmd \"$@\" ;;\n    list-logs) list_logs_cmd \"$@\" ;;\n    find-conf) find_conf_cmd\
+    \ \"$@\" ;;\n    *) echo \"usage: background_wait.sh {fetch-all|list-logs|find-conf} ...\" >&2; exit 64 ;;\n\
+    \  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`fetch-all` behaves as described (background jobs)'
+    instruction: '`fetch-all` behaves as described (background jobs). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`fetch-all` behaves as described (background jobs)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`list-logs` behaves as described (empty glob)'
+    instruction: '`list-logs` behaves as described (empty glob). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`list-logs` behaves as described (empty glob)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`find-conf` behaves as described (find with spaces)'
+    instruction: '`find-conf` behaves as described (find with spaces). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`find-conf` behaves as described (find with spaces)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "fetch-all: wait PID returns that job's status; collect every PID and wait for each. list-logs:\
+  \ An unmatched glob stays as text; test that the item exists (or enable nullglob). find-conf: Feed find results\
+  \ to a read loop or -exec, not through word splitting.\n\n#!/usr/bin/env bash\n# background_wait.sh SUBCOMMAND\
+  \ [ARGS...]   (the contract of each subcommand is in README.txt)\n\nfetch_all_cmd() {\n  local n p rc=0 pids=()\n\
+  \  for n in \"$@\"; do\n    bash bin/job \"$n\" &\n    pids+=($!)\n  done\n  for p in \"${pids[@]}\"; do wait\
+  \ \"$p\" || rc=1; done\n  [ $rc -eq 0 ] && echo done\n  return $rc\n}\n\nlist_logs_cmd() {\n  local f\n  for f\
+  \ in \"$1\"/*.log; do\n    [ -e \"$f\" ] || continue\n    echo \"${f##*/}\"\n  done\n}\n\nfind_conf_cmd() {\n\
+  \  find \"$1\" -type f -name '*.conf' | LC_ALL=C sort | while IFS= read -r f; do\n    echo \"$(wc -l < \"$f\"\
+  \ | tr -d ' ') $f\"\n  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    fetch-all)\
+  \ fetch_all_cmd \"$@\" ;;\n    list-logs) list_logs_cmd \"$@\" ;;\n    find-conf) find_conf_cmd \"$@\" ;;\n  \
+  \  *) echo \"usage: background_wait.sh {fetch-all|list-logs|find-conf} ...\" >&2; exit 64 ;;\n  esac\n}\nmain\
+  \ \"$@\"\n"

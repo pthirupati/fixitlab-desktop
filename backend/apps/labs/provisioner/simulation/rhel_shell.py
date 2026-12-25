@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import traceback
 import sys
@@ -10,8 +11,13 @@ import shlex
 import time
 from typing import Callable
 
+from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
+from .shell_arith import value_of
+from .shell_limits import MAX_EXPANSION, MAX_FIELD_WIDTH, MAX_ITEMS, ShellLimit, bounded
+
+logger = logging.getLogger(__name__)
 
 
 def redis_bind_ok(state) -> bool:
@@ -185,6 +191,25 @@ class RHELShell:
         return f"[{u}@{h} {disp}]{sym} "
 
     def run(self, line: str) -> str:
+        """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
+        self._depth = getattr(self, "_depth", 0) + 1
+        try:
+            return self._run_line(line)
+        except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
+            if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
+                raise  # abandon the whole line, not only the nested command
+            self.state.last_exit_code = 1 if isinstance(exc, ShellLimit) else 2
+            if isinstance(exc, ShellLimit):
+                return str(exc)
+            if isinstance(exc, RecursionError):
+                return "bash: maximum nesting level exceeded"
+            logger.warning("terminal command failed: %s", type(exc).__name__, exc_info=True)
+            words = line.split()
+            return f"{words[0][:60] if words else 'bash'}: invalid argument"
+        finally:
+            self._depth -= 1
+
+    def _run_line(self, line: str) -> str:
         # Heredoc support: `cat > file <<EOF\n...body...\nEOF` (and `<<-`,
         # quoted delimiters). The terminal submits the whole block as one line
         # with embedded newlines, so handle it before the usual strip/parse.
@@ -732,6 +757,8 @@ class RHELShell:
         i = 0
         n = len(line)
         found = False
+        depth = 0
+        test = False
         while i < n:
             ch = line[i]
             if quote:
@@ -746,6 +773,25 @@ class RHELShell:
                 continue
             if ch in ("'", '"'):
                 quote = ch
+                buf += ch
+                i += 1
+                continue
+            if line.startswith("$(", i):
+                depth += 1
+                buf += "$("
+                i += 2
+                continue
+            if depth and ch in "()":
+                depth += 1 if ch == "(" else -1
+            if depth:
+                buf += ch
+                i += 1
+                continue
+            if line.startswith("[[", i) and not buf.strip():
+                test = True
+            elif test and line.startswith("]]", i):
+                test = False
+            if test:
                 buf += ch
                 i += 1
                 continue
@@ -840,7 +886,7 @@ class RHELShell:
                 continue
             i += 1
         out.append(expand(self._expand_tilde(raw[plain:])))
-        return "".join(out)
+        return bounded("".join(out))
 
     def _expand(self, line: str) -> str:
         """Perform the common word expansions on a command line.
@@ -886,7 +932,9 @@ class RHELShell:
                 if a.lstrip("-").isdigit() and b.lstrip("-").isdigit():
                     lo, hi = int(a), int(b)
                     width = max(len(a), len(b)) if (a.startswith("0") and len(a) > 1) or (b.startswith("0") and len(b) > 1) else 0
-                    rng = range(lo, hi + 1, st_) if lo <= hi else range(lo, hi - 1, -st_)
+                    rng = range(lo, hi + 1, abs(st_)) if lo <= hi else range(lo, hi - 1, -abs(st_))
+                    if len(rng) > MAX_ITEMS or width > MAX_FIELD_WIDTH:
+                        raise ShellLimit("bash: brace expansion: range is too large")
                     parts = [str(x).zfill(width) for x in rng]
                 elif len(a) == 1 and len(b) == 1 and a.isalpha() and b.isalpha():
                     lo, hi = ord(a), ord(b)
@@ -898,8 +946,13 @@ class RHELShell:
                 i = word.find("{", i + 1)
                 continue
             out: list[str] = []
+            size = 0
             for part in parts:
-                out.extend(RHELShell._brace_words(pre + part + post))
+                more = RHELShell._brace_words(pre + part + post)
+                size += sum(len(w) + 1 for w in more)
+                if size > MAX_EXPANSION * 4:
+                    raise ShellLimit("bash: brace expansion: range is too large")
+                out.extend(more)
             return out
         return [word]
 
@@ -929,17 +982,12 @@ class RHELShell:
 
         def ev(m):
             expr = m.group(1)
-            expr = re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda v: str(self.state.env.get(v.group(1), "0") or "0"), expr)
-            expr = re.sub(r"\b([A-Za-z_]\w*)\b", lambda v: str(self.state.env.get(v.group(1), "0") or "0") if not v.group(1).isdigit() else v.group(1), expr)
-            if not re.fullmatch(r"[\d\s+\-*/%()<>=!&|^~]*", expr):
-                return "0"
-            expr = expr.replace("/", "//") if "//" not in expr else expr
             try:
-                return str(int(eval(expr, {"__builtins__": {}}, {})))  # noqa: S307 - restricted to digits and operators above
+                return str(value_of(self.state.env, expr))
             except ZeroDivisionError:
                 self.state.last_exit_code = 1
                 return "bash: division by 0 (error token is \"0\")"
-            except Exception:  # noqa: BLE001
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
                 return "0"
         return self._ARITH_RE.sub(ev, line)
 
@@ -951,7 +999,7 @@ class RHELShell:
         def run_inner(inner: str) -> str:
             out = self.run(inner.strip())
             # Command substitution collapses runs of whitespace/newlines.
-            return " ".join(out.split())
+            return bounded(" ".join(out.split()))
 
         # $( ... ) — scan for balanced parentheses, skipping single-quoted spans.
         out = ""
@@ -982,7 +1030,7 @@ class RHELShell:
                         break
                     j += 1
                 inner = line[i + 2:j]
-                out += run_inner(inner)
+                out = bounded(out + run_inner(inner))
                 i = j + 1
                 continue
             out += line[i]
@@ -1054,18 +1102,22 @@ class RHELShell:
                                     env[name] = word
                             else:  # ${VAR:+word}: word only when VAR is set (and non-empty with the colon form)
                                 val = "" if unset else word
-                            out += val
+                            out = bounded(out + val)
                         else:
-                            out += lookup(body)
+                            out = bounded(out + lookup(body))
                         i = j + 1
                         continue
                 if nxt == "?":
                     out += lookup("?")
                     i += 2
                     continue
+                if (nxt.isdigit() or nxt in "#@*") and nxt in env:  # set inside scripts and functions
+                    out = bounded(out + env[nxt])
+                    i += 2
+                    continue
                 m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", line[i + 1:])
                 if m:
-                    out += lookup(m.group(0))
+                    out = bounded(out + lookup(m.group(0)))
                     i += 1 + m.end()
                     continue
             out += ch
@@ -1076,21 +1128,16 @@ class RHELShell:
         """Expand a leading ``~`` in each unquoted word to the user's home."""
         home = (self.state.users.get(self.state.current_user).home
                 if self.state.current_user in self.state.users else "/root")
-        try:
-            tokens = shlex.split(line, posix=True)
-        except ValueError:
+        if "~" not in line:
             return line
-        changed = False
-        for k, tok in enumerate(tokens):
-            if tok == "~":
-                tokens[k] = home
-                changed = True
-            elif tok.startswith("~/"):
-                tokens[k] = home + tok[1:]
-                changed = True
-        if not changed:
-            return line
-        return " ".join(shlex.quote(t) for t in tokens)
+
+        def expand(m):
+            if m.group("quoted"):
+                return m.group(0)
+            return m.group("before") + shlex.quote(home)
+
+        return re.sub(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?P<before>(?:^|(?<=[\s=<>])))~(?=/|\s|$|[<>;|&])""",
+                      expand, line)
 
     def _expand_globs(self, line: str) -> str:
         """Expand ``*`` / ``?`` / ``[...]`` patterns against the VFS.
@@ -1290,61 +1337,57 @@ class RHELShell:
         """
         if ">" not in line:
             return line, None
-        try:
-            tokens = shlex.split(line, posix=True)
-        except ValueError:
-            return line, None
-        cmd_tokens: list[str] = []
         redirect: dict = {"stdout": None, "stderr": None, "append": False,
                           "stderr_append": False, "merge": False, "raw": line}
-        found = False
-        i = 0
-        while i < len(tokens):
-            tok = tokens[i]
-            if tok in (">", ">>", "2>", "2>>") and i + 1 < len(tokens):
-                target = tokens[i + 1]
-                if tok == ">":
-                    redirect["stdout"] = target
-                elif tok == ">>":
-                    redirect["stdout"] = target
-                    redirect["append"] = True
-                elif tok == "2>":
-                    redirect["stderr"] = target
-                elif tok == "2>>":
-                    redirect["stderr"] = target
-                    redirect["stderr_append"] = True
-                found = True
+        kept, quote, i, n, found, word_start = [], "", 0, len(line), False, 0
+        while i < n:
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                kept.append(line[i:i + 2])
                 i += 2
                 continue
-            if tok == "2>&1":
-                redirect["merge"] = True
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"`":
+                quote = ch
+            elif ch.isspace():
+                word_start = len(kept) + 1
+            elif ch == ">" or (ch == "&" and line[i + 1:i + 2] == ">"):
+                both = ch == "&"
+                i += 1 if both else 0
+                append = line[i + 1:i + 2] == ">"
+                i += 2 if append else 1
+                fd = "".join(kept[word_start:])
+                if fd in ("1", "2"):
+                    del kept[word_start:]                      # `2>` and `1>`: the digit belongs to the operator
+                if line[i:i + 1] == "&":                       # `2>&1`, `>&2`
+                    target = line[i + 1:i + 2]
+                    i += 2
+                    found = True                               # `>&2`: still printed on the terminal
+                    if fd == "2" and target == "1":
+                        redirect["merge"] = True
+                    continue
+                m = re.compile(r"""\|?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s<>|&;'"\\])+)""").match(line, i)
+                if not m:
+                    return line, None
+                i = m.end()
+                try:
+                    target = "".join(shlex.split(m.group(1)))
+                except ValueError:
+                    return line, None
+                if fd == "2" and not both:
+                    redirect["stderr"], redirect["stderr_append"] = target, append
+                else:
+                    redirect["stdout"], redirect["append"] = target, append
+                    redirect["merge"] = redirect["merge"] or both
                 found = True
-                i += 1
+                word_start = len(kept)
                 continue
-            # Glued forms like ">/tmp/f" or "2>/tmp/f".
-            m = re.match(r"^(2?>>?)(\S+)$", tok)
-            if m and not tok.startswith("/") and m.group(1):
-                op, target = m.group(1), m.group(2)
-                if op == ">":
-                    redirect["stdout"] = target
-                elif op == ">>":
-                    redirect["stdout"] = target
-                    redirect["append"] = True
-                elif op == "2>":
-                    redirect["stderr"] = target
-                elif op == "2>>":
-                    redirect["stderr"] = target
-                    redirect["stderr_append"] = True
-                found = True
-                i += 1
-                continue
-            cmd_tokens.append(tok)
+            kept.append(ch)
             i += 1
         if not found:
             return line, None
-        # Re-quote tokens so the rebuilt line survives a second shlex.split.
-        rebuilt = " ".join(shlex.quote(t) for t in cmd_tokens)
-        return rebuilt, redirect
+        return "".join(kept).strip(), redirect
 
     @staticmethod
     def _looks_like_stderr(out: str) -> bool:
@@ -1521,6 +1564,18 @@ class RHELShell:
         show_all = "a" in opt
         one_per_line = "1" in opt
         paths = [a for a in p[1:] if not a.startswith("-")]
+        if len(paths) > 1:
+            blocks = []
+            failed = 0
+            for one in paths:
+                out = self._cmd_ls([a for a in p if a.startswith("-") or a == p[0]] + [one])
+                if self.state.list_dir(one) is not None:
+                    out = f"{one}:\n{out}"
+                elif self.state.read_file(one) is None:
+                    failed = 2
+                blocks.append(out)
+            self.state.last_exit_code = failed
+            return "\n\n".join(blocks)
         path = paths[0] if paths else self.state.cwd
         entries = self.state.list_dir(path)
         if entries is None:
@@ -1533,6 +1588,8 @@ class RHELShell:
                 return path
             self.state.last_exit_code = 2
             return f"ls: cannot access '{path}': No such file or directory"
+        if not show_all and "A" not in opt:
+            entries = [e for e in entries if not e.startswith(".")]
         # -a/-A prepends the . and .. dot entries as real ls does.
         if show_all:
             entries = [".", ".."] + entries
@@ -1574,18 +1631,8 @@ class RHELShell:
         return "\n".join(out)
 
     def _cmd_echo(self, p: list[str]) -> str:
-        # Redirection (> >> 2>) is handled centrally in run()/_apply_redirect,
-        # so by the time echo runs the line is already clean. We still guard the
-        # legacy in-text form for any direct callers.
+        # Redirection is handled centrally in run(); any ">" left here was quoted and is text.
         text = " ".join(p[1:])
-        if ">>" in text:
-            left, right = text.split(">>", 1)
-            self.state.write_file(right.strip(), left.strip().strip('"').strip("'") + "\n", append=True)
-            return ""
-        if ">" in text:
-            left, right = text.split(">", 1)
-            self.state.write_file(right.strip(), left.strip().strip('"').strip("'") + "\n")
-            return ""
         return text.strip('"').strip("'")
 
     def _cmd_mkdir(self, p: list[str]) -> str:
@@ -2779,14 +2826,31 @@ class RHELShell:
         return f"  {lines}  {words}  {len(content)} {f}"
 
     def _cmd_chmod(self, p: list[str]) -> str:
-        if len(p) < 3:
+        from .lw_fs import parse_mode
+        args = p[1:]
+        recursive = any(a in ("-R", "--recursive") for a in args)
+        operands = [a for a in args if a not in ("-R", "-c", "-f", "-v", "--recursive", "--verbose")]
+        if len(operands) < 2:
+            self.state.last_exit_code = 1
             return "chmod: missing operand"
-        mode, path = p[1], p[2]
-        ap = self.state.resolve_path(path)
-        node = self.state.vfs.get(ap)
-        if isinstance(node, dict) and node.get("type") == "file":
-            node["mode"] = mode
-        return ""
+        spec, errors = operands[0], []
+        if parse_mode(spec, "644", False) is None:
+            self.state.last_exit_code = 1
+            return f"chmod: invalid mode: '{spec}'"
+        for path in operands[1:]:
+            ap = self.state.resolve_path(path)
+            below = [k for k in self.state.vfs if k.startswith(ap.rstrip("/") + "/")] if recursive else []
+            if not isinstance(self.state.vfs.get(ap), dict) and not below:
+                if not self.state.is_dir(ap):
+                    errors.append(f"chmod: cannot access '{path}': No such file or directory")
+                continue
+            for target in [ap, *below]:
+                node = self.state.vfs.get(target)
+                if isinstance(node, dict):
+                    is_dir = node.get("type") == "dir"
+                    node["mode"] = parse_mode(spec, str(node.get("mode") or ("755" if is_dir else "644")), is_dir)
+        self.state.last_exit_code = 1 if errors else 0
+        return "\n".join(errors)
 
     def _cmd_chown(self, p: list[str]) -> str:
         if len(p) < 3:
@@ -3526,9 +3590,11 @@ class RHELShell:
             if nginx and nginx.active == "active":
                 if not st.firewall.is_port_open(80):
                     return "curl: (7) Failed to connect to host port 80: Connection refused"
-                sites = st.read_file("/etc/nginx/sites-enabled/default") or ""
+                sites = st.nginx_site_text()
                 if "listn" in sites:
                     return "curl: (52) Empty reply from server"
+                if "--head" in p or any(a[:1] == "-" and a[:2] != "--" and "I" in a for a in p[1:]):
+                    return "HTTP/1.1 200 OK\nServer: nginx\nContent-Type: text/html\nConnection: keep-alive"
                 if "root /var/www/wrong" in sites:
                     html = st.read_file("/var/www/wrong/index.html") or ""
                     if "Wrong Site" in html:
@@ -3549,16 +3615,18 @@ class RHELShell:
             return "bash: nginx: command not found"
         if len(p) > 1 and p[1] == "-t":
             cfg = self.state.read_file("/etc/nginx/nginx.conf")
-            sites = self.state.read_file("/etc/nginx/sites-enabled/default") or ""
             if cfg is None:
                 # Installed but no config yet — nginx bails opening the main conf.
                 self.state.last_exit_code = 1
                 return ("nginx: [emerg] open() \"/etc/nginx/nginx.conf\" failed "
                         "(2: No such file or directory)")
-            if "listn" in sites or "listn" in cfg:
+            bad = [(f, t) for f, t in [*self.state.nginx_site_files(), ("/etc/nginx/nginx.conf", cfg)] if "listn" in t]
+            if bad:
                 self.state.last_exit_code = 1
+                bad_file, text = bad[0]
+                line = next(n for n, row in enumerate(text.splitlines(), 1) if "listn" in row)
                 return ("nginx: [emerg] unknown directive \"listn\" in "
-                        "/etc/nginx/sites-enabled/default:12\n"
+                        f"{bad_file}:{line}\n"
                         "nginx: configuration file /etc/nginx/nginx.conf test failed")
             return ("nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n"
                     "nginx: configuration file /etc/nginx/nginx.conf test is successful")
@@ -4457,12 +4525,11 @@ class RHELShell:
 
     def _run_python_source(self, source: str, name: str, argv: list[str]) -> str:
         """Run the learner's Python for real, but only where the OS sandbox can confine it (see learner_sandbox)."""
-        from django.conf import settings
+        from .py_labs import can_run_python, run_python
 
-        if sys.platform != "darwin" or not getattr(settings, "LEARNER_CODE_SANDBOX", False):
+        if not can_run_python():
             self.state.last_exit_code = 1
             return "python3: running Python is not available in this lab terminal on this computer; use a coding lab"
-        from .py_labs import run_python
 
         driver = (f"sys.argv = {argv!r}\n"
                   f"code = compile({source!r}, {name!r}, 'exec')\n"
@@ -4805,6 +4872,30 @@ class RHELShell:
             return f"public\n  interfaces: eth0"
         return "success"
 
+    def _nmcli_modify(self, words: list[str]):
+        """`nmcli connection modify NAME prop value ...`: stored on the profile and applied by `connection up`."""
+        if len(words) < 3 or len(words) % 2 == 0:
+            return CmdOut("Error: <setting>.<property> argument or its value is missing.", 2)
+        name, pairs = words[0], words[1:]
+        if name not in self.state.network_ifs or name == "lo":
+            return CmdOut(f"Error: unknown connection '{name}'.", 10)
+        props = dict(self.state.network_ifs[name].get("nm", {}))
+        for key, value in zip(pairs[::2], pairs[1::2]):
+            prop = key.lstrip("+-")
+            if prop not in ("ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns", "connection.autoconnect"):
+                return CmdOut(f"Error: invalid or not allowed setting: property '{key}' is not modelled by the lab terminal.", 2)
+            if prop == "ipv4.method" and value not in ("auto", "manual", "disabled", "link-local", "shared"):
+                return CmdOut(f"Error: failed to modify ipv4.method: invalid method '{value}'.", 2)
+            old = [v for v in props.get(prop, "").split(",") if v]
+            if key.startswith("+"):
+                props[prop] = ",".join(old + [value])
+            elif key.startswith("-"):
+                props[prop] = ",".join(v for v in old if v != value)
+            else:
+                props[prop] = value
+        self.state.network_ifs[name]["nm"] = props
+        return ""
+
     def _cmd_nmcli(self, p: list[str]) -> str:
         # Real nmcli accepts abbreviated objects (dev/device, con/connection,
         # gen/general, net/networking) and terse `-t -f FIELD` output.
@@ -4840,8 +4931,17 @@ class RHELShell:
                         f"IP4.ADDRESS[1]:                         {addr}\n"
                         f"IP4.GATEWAY:                            10.0.0.1")
 
-        # nmcli connection / con [show]
-        if obj in ("c", "con", "connection"):
+        # nmcli connection / con [show|modify|up|down]
+        if obj in ("c", "con", "conn", "connection"):
+            if sub in ("mod", "modify"):
+                return self._nmcli_modify(p[p.index(sub) + 1:])
+            if sub == "show" and len(args) > 2:
+                if args[2] not in dict(ifaces()):
+                    return CmdOut(f"Error: {args[2]} - no such connection profile.", 10)
+                data = self.state.network_ifs[args[2]]
+                props = {"connection.id": args[2], "ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "",
+                         "ipv4.dns": "", "connection.autoconnect": "yes", **data.get("nm", {})}
+                return "\n".join(f"{k + ':':<40}{v or '--'}" for k, v in props.items())
             if sub in ("", "show"):
                 if terse:
                     fields = []
@@ -4860,7 +4960,10 @@ class RHELShell:
             if sub in ("up", "down") and len(args) > 2:
                 dev = args[2]
                 if dev in self.state.network_ifs:
-                    self.state.network_ifs[dev]["up"] = (sub == "up")
+                    data = self.state.network_ifs[dev]
+                    data["up"] = (sub == "up")
+                    if sub == "up" and data.get("nm", {}).get("ipv4.addresses"):
+                        data["addrs"] = data["nm"]["ipv4.addresses"].split(",")
                 verb = "activated" if sub == "up" else "deactivated"
                 return f"Connection successfully {verb} (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/1)"
 
@@ -4946,13 +5049,15 @@ class RHELShell:
             return "POSTCHECK PASSED: kernel and package state match baseline"
         script = self.state.read_file(p[1])
         if script:
-            outputs = []
-            for line in script.splitlines():
-                if line.strip() and not line.strip().startswith("#"):
-                    out = self.run(line.strip())
-                    if out:
-                        outputs.append(out)
-            return "\n".join(outputs)
+            from .shell_lang import run_compound, set_arguments
+            self.state.last_exit_code = 0
+            functions = self.__dict__.pop("_functions", {})  # a script is its own shell
+            previous = set_arguments(self.state.env, p[2:])
+            try:
+                return run_compound(self, script, script=True)
+            finally:
+                set_arguments(self.state.env, previous)
+                self._functions = functions
         return f"bash: {p[1]}: No such file or directory"
 
     def _cmd_nano(self, p: list[str]) -> str:
@@ -6470,6 +6575,8 @@ class RHELShell:
             start, step, end = vals[0], vals[1], vals[2]
         else:
             return "seq: missing operand"
+        if step and (end - start) // step > MAX_ITEMS:
+            raise ShellLimit("seq: the range is too large for this terminal")
         if step == 0:
             return ""
         out = []

@@ -1,4 +1,5 @@
-title: AuthorizationPolicy Denies Legitimate Traffic
+title: 'Service mesh: the pricing canary takes too much traffic, the QA header route never matches and profile returns
+  503 for its new subset'
 slug: mesh-authz-policy-denies
 technology: service-mesh
 category: Fix
@@ -11,61 +12,83 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: AuthorizationPolicy Denies Legitimate Traffic. The `frontend` can no longer call
-  `payments`: every request returns RBAC: access denied (HTTP 403). A new AuthorizationPolicy on payments
-  allows only a principal that doesn''t match frontend''s actual service-account identity, so legitimate
-  traffic is denied by default.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: The AuthorizationPolicy principal matches frontend''s real service-account identity; frontend
-  can call payments (no more RBAC 403) while unauthorized callers stay denied; The wrong-principal root
-  cause is confirmed via Envoy rbac debug logs.
+  SYMPTOM:
+
+  1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The AuthorizationPolicy principal matches frontend's real service-account identity
-- frontend can call payments (no more RBAC 403) while unauthorized callers stay denied
-- The wrong-principal root cause is confirmed via Envoy rbac debug logs
-initial_state: 'The `frontend` can no longer call `payments`: every request returns RBAC: access denied
-  (HTTP 403). A new AuthorizationPolicy on payments allows only a principal that doesn''t match frontend''s
-  actual service-account identity, so legitimate traffic is denied by default.'
+  OBJECTIVE: Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests with
+  header x-team: qa reach feed v2; all others reach v1; All traffic to profile is answered by version v2 without
+  errors.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Control a canary with route weights
+- Debug a header match
+- Make subset labels match pods
+initial_state: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+  half.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The `frontend` can no longer call `payments`: every request returns RBAC: access
-    denied (HTTP 403). A new AuthorizationPolicy on payments allows only a principal that doesn''t match
-    frontend''s actual service-account identity, so legitimate traffic is denied by default. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    market -o yaml (2) kubectl get virtualservice feed -n social -o yaml (3) kubectl get pods -n members --show-labels;
+    kubectl get destinationrule -n members -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The weights are 50/50. (2) The rule matches header x_team, not x-team.
+    (3) Subset v2 selects version=v-2, which no pod carries.'
 - order: 3
   cost: 25
-  content: 'First goal: The AuthorizationPolicy principal matches frontend''s real service-account identity.'
+  content: 'How to approach each repair: (1) Set the route weights to 90 and 10. (2) Check the exact header name
+    in the match. (3) Compare the subset labels in the DestinationRule with the pod labels.'
 - order: 4
   cost: 40
-  content: 'Then: frontend can call payments (no more RBAC 403) while unauthorized callers stay denied;
-    The wrong-principal root cause is confirmed via Envoy rbac debug logs.'
+  content: 'What has to be true when you finish: (1) pricing sends about 90% of requests to v1 and 10% to v2. (2)
+    Requests with header x-team: qa reach feed v2; all others reach v1. (3) All traffic to profile is answered by
+    version v2 without errors.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: frontend can call payments (no more RBAC 403) while unauthorized callers stay denied; The wrong-principal
-    root cause is confirmed via Envoy rbac debug logs.'
-summary: 'AuthorizationPolicy Denies Legitimate Traffic (practice, not scored): The AuthorizationPolicy
-  principal matches frontend''s real service-account identity; frontend can call payments (no more RBAC
-  403) while unauthorized callers stay denied; The wrong-principal root cause is confirmed via Envoy rbac
-  debug logs.'
+  content: "Full solution:\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit social.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace:\
+    \ social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact:\
+    \ qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n\
+    \        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version:\
+    \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\nEdit members.yaml so that\
+    \ it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+    \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n  \
+    \      subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+    \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
+summary: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests with
+  header x-team: qa reach feed v2; all others reach v1; All traffic to profile is answered by version v2 without
+  errors.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -76,7 +99,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Weighted routing
+- Header-based routing
+- DestinationRule subsets
 environment:
   nodes:
   - role: primary
@@ -94,34 +120,71 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AuthorizationPolicy Denies Legitimate Traffic (practice, not scored): The AuthorizationPolicy
-    principal matches frontend''s real service-account identity; frontend can call payments (no more RBAC
-    403) while unauthorized callers stay denied; The wrong-principal root cause is confirmed via Envoy
-    rbac debug logs.'
-  files_changed: []
+  summary: "Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit social.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace:\
+    \ social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact:\
+    \ qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n\
+    \        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version:\
+    \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\nEdit members.yaml so that\
+    \ it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+    \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n  \
+    \      subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+    \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
+  files_changed:
+  - market.yaml
+  - social.yaml
+  - members.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'The `frontend` can no longer call `payments`: every request returns RBAC: access
-  denied (HTTP 403). A new AuthorizationPolicy on payments allows only a principal that doesn''t match
-  frontend''s actual service-account identity, so legitimate traffic is denied by default.
+  - kubectl apply -f market.yaml
+  - kubectl apply -f social.yaml
+  - kubectl apply -f members.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. pricing sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\n\
+  Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n      \
+  \  host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset:\
+  \ v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n\
+  \  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\n\n2. Requests with header x-team: qa reach\
+  \ feed v2; all others reach v1. Cause: The rule matches header x_team, not x-team.\nEdit social.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\n\
+  spec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n\
+  \    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n\
+  \        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n\
+  \  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\n\n3. All traffic to profile is answered by\
+  \ version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so\
+  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+  \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n    \
+  \    subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+  \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the pricing canary takes too much traffic, the QA header route never matches and profile
+    returns 503 for its new subset'
+  description: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests
+    with header x-team: qa reach feed v2; all others reach v1; All traffic to profile is answered by version v2
+    without errors.'
+  background: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+    half.
 
+    2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. The AuthorizationPolicy principal matches frontend''s real service-account identity
-
-  2. frontend can call payments (no more RBAC 403) while unauthorized callers stay denied
-
-  3. The wrong-principal root cause is confirmed via Envoy rbac debug logs'
+    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

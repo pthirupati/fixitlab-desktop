@@ -1,11 +1,4 @@
-#!/bin/bash
-if sudo -u devops -n true 2>/dev/null; then
-  echo "OK: devops can sudo"
-  exit 0
-fi
-if grep 'ALLL' /etc/sudoers 2>/dev/null; then
-  echo "FAIL: typo ALLL in sudoers — should be ALL"
-  exit 1
-fi
-echo "FAIL: devops still cannot sudo"
-exit 1
+#!/usr/bin/env bash
+# broken-sudoers: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

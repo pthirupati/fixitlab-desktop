@@ -1,0 +1,228 @@
+title: 'cloud-init ignored the user-data: nobody can log in'
+slug: lx-virt-cloudinit-user-missing
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: app01 was deployed with a NoCloud seed (sources in /root/seed). The guest boots but the ''deploy''
+  account the pipeline uses does not exist. It needs passwordless sudo and the key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJumpHostKey
+  deploy@jump01
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: app01 boots; SSH as deploy is refused.
+
+
+  OBJECTIVE: Get cloud-init to create the deploy user with key and sudo
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Get cloud-init to create the deploy user with key and sudo
+- Produce a valid NoCloud seed
+- Make cloud-init run again on an initialised guest
+initial_state: app01 boots; SSH as deploy is refused.
+hints:
+- order: 1
+  cost: 0
+  content: '`virsh console app01` shows what cloud-init said about the user-data.'
+- order: 2
+  cost: 10
+  content: cloud-init only treats user-data as cloud-config when its first line is exactly `#cloud-config`.
+- order: 3
+  cost: 25
+  content: 'Add a `sudo: ALL=(ALL) NOPASSWD:ALL` line to the user, rebuild with `cloud-localds`, and power-cycle.'
+- order: 4
+  cost: 40
+  content: Nothing changes? This instance-id has already run. Give meta-data a new instance-id.
+- order: 5
+  cost: 60
+  content: Rewrite /root/seed/user-data and meta-data (app01-002), `cloud-localds` the same ISO path, `virsh destroy
+    app01; virsh start app01`.
+summary: Get cloud-init to create the deploy user with key and sudo
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- cloud-init
+- nocloud
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- cloud-config header
+- instance-id and per-instance modules
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'cloud-init ignored the user-data: nobody can log in'
+  description: Get cloud-init to create the deploy user with key and sudo
+  background: app01 boots; SSH as deploy is refused.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: 'Add the #cloud-config header and sudo rule, bump instance-id, rebuild the seed ISO and power-cycle the
+    guest.'
+  files_changed: []
+  commands_run:
+  - 'printf ''#cloud-config\nusers:\n  - name: deploy\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    ssh_authorized_keys:\n      -
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJumpHostKey deploy@jump01\n'' > /root/seed/user-data'
+  - 'printf ''instance-id: app01-002\nlocal-hostname: app01\n'' > /root/seed/meta-data'
+  - cloud-localds /var/lib/libvirt/images/app01-seed.iso /root/seed/user-data /root/seed/meta-data
+  - virsh destroy app01
+  - virsh start app01
+  reference_docs: linux-zero-hero
+  expected_output: '# virsh console app01
+
+    Connected to domain ''app01''
+
+    Escape character is ^] (Ctrl + ])
+
+
+    SeaBIOS (version 1.16.3)
+
+    Booting from Hard Disk...
+
+    cloud-init[612]: applied NoCloud data for instance app01-002: users [''deploy'']
+
+    XFS (vda1): Ending clean mount; root filesystem 20G
+
+
+    app01 login:
+
+
+    (console closed)'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The seed's user-data is valid cloud-config
+    instruction: The seed's user-data is valid cloud-config. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The seed's user-data is valid cloud-config
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The guest has user deploy with the pipeline key
+    instruction: The guest has user deploy with the pipeline key. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The guest has user deploy with the pipeline key
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: deploy has passwordless sudo
+    instruction: deploy has passwordless sudo. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: 'deploy has passwordless sudo
+
+      # virsh console app01
+
+      Connected to domain ''app01''
+
+      Escape character is ^] (Ctrl + ])
+
+
+      SeaBIOS (version 1.16.3)
+
+      Booting from Hard Disk...
+
+      cloud-init[612]: applied NoCloud data for instance app01-002: users [''deploy'']
+
+      XFS (vda1): Ending clean mount; root filesystem 20G
+
+
+      app01 login:
+
+
+      (console closed)'
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: 'Add the #cloud-config header and sudo rule, bump instance-id, rebuild the seed ISO and power-cycle
+  the guest.
+
+
+  Commands:
+
+  printf ''#cloud-config\nusers:\n  - name: deploy\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    ssh_authorized_keys:\n      -
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJumpHostKey deploy@jump01\n'' > /root/seed/user-data
+
+  printf ''instance-id: app01-002\nlocal-hostname: app01\n'' > /root/seed/meta-data
+
+  cloud-localds /var/lib/libvirt/images/app01-seed.iso /root/seed/user-data /root/seed/meta-data
+
+  virsh destroy app01
+
+  virsh start app01
+
+
+  Expected output afterwards:
+
+  # virsh console app01
+
+  Connected to domain ''app01''
+
+  Escape character is ^] (Ctrl + ])
+
+
+  SeaBIOS (version 1.16.3)
+
+  Booting from Hard Disk...
+
+  cloud-init[612]: applied NoCloud data for instance app01-002: users [''deploy'']
+
+  XFS (vda1): Ending clean mount; root filesystem 20G
+
+
+  app01 login:
+
+
+  (console closed)'

@@ -1,83 +1,167 @@
-title: 'Dell EMC Unisphere / PowerMax: Host Mapping — Production Readiness (set 12)'
+title: db01 Cannot See Its Database LUN / etl37 is racked but unknown to the array
 slug: academy-dellemc-115-production-host-mapping-12
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Production
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Dell EMC PowerMax Host Mapping: masking views that map storage to hosts.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01. B: Host
+  etl37 is registered and sees 7E03.'
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- dellemc
+- host-connectivity
+- masking-view
+- powermax
+- fix
+- host-mapping
+what_you_will_learn:
+- 'The provisioning chain: volume, storage group, masking view'
+- Reading masking-view validation
+- Why a host must rescan
+- The array only presents storage to registered initiators
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (db01 Cannot See Its Database LUN): Ticket STG-5101: the database server db01 was rebuilt this morning and is waiting for its data LUN. The storage team provisioned volume 0003 into storage group SG_db_prod last week. The database cannot start without its disk. The application owner needs it before the nightly batch. db01 reports no new disk. SG_db_prod holds volume 0003, db01 is registered with its initiator and the fabric zones exist, but db01's disk list is empty.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (etl37 is racked but unknown to the array): etl37 (WWPN 10:00:00:00:c9:e3:00:01) needs SG_etl37 on PG_etl37. It is zoned already, but no host object exists.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage. The training Dell EMC estate (PowerMax array, DR array, PowerStore, Data Domain). Work in the Unisphere console.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on masking views that map storage to hosts.
+  OBJECTIVE: A: db01 sees volume 0003 over two paths and has discovered it. B: Host etl37 is registered and sees 7E03.
 
+  RULES: A: Change only what db01 needs. Do not present the database LUN to any other host. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify masking views that map storage to hosts
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at masking views that map storage to hosts.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled. A training model of Dell EMC management consoles (PowerMax, PowerStore, Data Domain), not Dell software: nothing was compared with a live array.
+initial_state: 'A: db01 reports no new disk. SG_db_prod holds volume 0003, db01 is registered with its initiator
+  and the fabric zones exist, but db01''s disk list is empty. B: etl37 (WWPN 10:00:00:00:c9:e3:00:01) needs SG_etl37
+  on PG_etl37. It is zoned already, but no host object exists.'
+objectives:
+- A masking view binds SG_db_prod, db01 and a port group
+- db01 is given LUN 0003 over two live paths
+- db01 has discovered the LUN after a rescan
+- Host etl37 owns its WWPN
+- etl37 sees volume 7E03
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Mapping: masking views that map storage
-    to hosts.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Hosts and look at what db01 sees and which blockers are listed under it. Compare with web01: it is in a masking
+    view. Open Masking views and see which hosts have one. Ticket B: Look for etl37 under Hosts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open Host connectivity > Masking views. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Create masking view MV_db01 (SG_db_prod, db01, PG_db),
+    then rescan db01. (A masking view binds SG_db_prod, db01 and a port group; db01 is given LUN 0003 over two live
+    paths; db01 has discovered the LUN after a rescan). Ticket B: Host etl37 is registered and sees 7E03. (Host
+    etl37 owns its WWPN; etl37 sees volume 7E03).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Storage > Storage groups. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: A masking view binds a storage group, a host and a port group. db01 and its port
+    group PG_db already exist. Masking views > Create: name MV_db01, storage group SG_db_prod, host db01, port group
+    PG_db. Then Hosts > Rescan host for db01. Ticket B: Look for etl37 under Hosts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Host connectivity > Port groups. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Register the initiator as a host, then mask its storage group. Ticket
+    A: A masking view binds a storage group, a host and a port group. db01 and its port group PG_db already exist.
+    Masking views > Create: name MV_db01, storage group SG_db_prod, host db01, port group PG_db. Then Hosts > Rescan
+    host for db01.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open Host connectivity > Masking views
-
-    2. In the Dell EMC PowerMax console, open Storage > Storage groups
-
-    3. In the Dell EMC PowerMax console, open Host connectivity > Port groups
-
-    Write down what is missing before you would sign off.'
+  content: 'Near-solution. Ticket A: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01. After
+    creating the view check Masking views > Validation: it must say 1 LUN visible, and db01 should show 2 paths.
+    Ticket B: Hosts -> create etl37 with WWPN 10:00:00:00:c9:e3:00:01; create MV_etl37; rescan.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: A masking view binds SG_db_prod, db01 and a port group
+  description: Create a masking view that binds storage group SG_db_prod, host db01 and port group PG_db
+  background: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: A masking view binds SG_db_prod, db01 and a port group.'
+- id: task_2
+  title: db01 is given LUN 0003 over two live paths
+  description: 'Check what db01 sees: it should have LUN 0003 with two live paths'
+  background: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01 is given LUN 0003 over two live paths.'
+- id: task_3
+  title: db01 has discovered the LUN after a rescan
+  description: Rescan db01 so it discovers the LUN
+  background: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01 has discovered the LUN after a rescan.'
+- id: task_4
+  title: Host etl37 owns its WWPN
+  description: Register etl37 to close this ticket
+  background: The array only presents storage to registered initiators
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Register etl37 to close this ticket
+- id: task_5
+  title: etl37 sees volume 7E03
+  description: Create MV_etl37 to close this ticket
+  background: The array only presents storage to registered initiators
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Create MV_etl37 to close this ticket
 solution:
-  summary: 'Practice walkthrough for Host Mapping (not scored): look at masking views that map storage
-    to hosts.'
+  summary: 'A: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01. B: Hosts -> create etl37
+    with WWPN 10:00:00:00:c9:e3:00:01; create MV_etl37; rescan.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Host connectivity > Masking views
-  - open Storage > Storage groups
-  - open Host connectivity > Port groups
+  commands_run:
+  - Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
+  - Hosts -> create etl37 with WWPN 10:00:00:00:c9:e3:00:01; create MV_etl37; rescan.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at masking views that map storage to hosts:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (db01 Cannot See Its Database LUN): Reference solution: Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
 
-  1. In the Dell EMC PowerMax console, open Host connectivity > Masking views
+  Commands:
+  1. Create masking view MV_db01 (SG_db_prod, db01, PG_db), then rescan db01.
 
-  2. In the Dell EMC PowerMax console, open Storage > Storage groups
-
-  3. In the Dell EMC PowerMax console, open Host connectivity > Port groups
-
-  Write down what is missing before you would sign off.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Host Mapping (not scored): look at masking views that map storage to
-  hosts.'
+  Ticket B (etl37 is racked but unknown to the array): Register the initiator as a host, then mask its storage group. Hosts -> create etl37 with WWPN 10:00:00:00:c9:e3:00:01; create MV_etl37; rescan.
+graded_family: practice_composite

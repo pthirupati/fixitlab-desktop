@@ -1,22 +1,33 @@
-title: rate() on a gauge not a counter
+title: 'Prometheus: database alerts going to chat, security webhook pointing nowhere and one critical silencing
+  all warnings'
 slug: prometheus-query-rate-counter-reset
 category: Fix
-description: 'CONTEXT: rate() on a gauge not a counter. rate() is applied to a gauge, producing nonsense.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/recording.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — rate() is applied to a gauge, producing nonsense; Edit /etc/prometheus/rules/recording.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. While any critical alert fires, every warning in the company goes quiet.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: team=db alerts are delivered to db-pager; sec-webhook posts to the
+  pager bridge; Inhibition only applies between alerts of the same instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — rate() is applied to a gauge, producing nonsense.
-- Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: rate() is applied to a gauge, producing nonsense. The Prometheus console renders the broken
-  state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+objectives:
+- Route alerts to the owning team
+- Fix a webhook receiver
+- Scope an inhibit rule
+initial_state: '1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. While any critical alert fires, every warning in the company goes quiet.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: rate() is applied to a gauge, producing nonsense. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected. Look
-    before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="db" route in alertmanager.yml
+    (2) the sec-webhook receiver (3) inhibit_rules in alertmanager.yml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) the route names the wrong receiver. (2) the webhook URL has the wrong
+    port. (3) the inhibit rule has no equal: list.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Check the receiver of the team="db" route. (2) The pager bridge listens
+    at http://pager-bridge:9094/alert. (3) An inhibit rule needs an equal: list.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — rate() is applied to a gauge, producing nonsense; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) team=db alerts are delivered to db-pager. (2) sec-webhook posts
+    to the pager bridge. (3) Inhibition only applies between alerts of the same instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    Then: Diagnose the fault — rate() is applied to a gauge, producing nonsense; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
 technology: prometheus
-summary: 'rate() on a gauge not a counter (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — rate() is applied
-  to a gauge, producing nonsense; Edit /etc/prometheus/rules/recording.yml in the terminal to apply the
-  documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: team=db alerts are delivered to db-pager; sec-webhook posts to the pager
+  bridge; Inhibition only applies between alerts of the same instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- routes and receivers
+- webhook_configs
+- inhibit_rules equal
 environment:
   nodes:
   - role: primary
@@ -94,36 +104,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'rate() on a gauge not a counter (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — rate() is applied
-    to a gauge, producing nonsense; Edit /etc/prometheus/rules/recording.yml in the terminal to apply
-    the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/recording.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'rate() is applied to a gauge, producing nonsense. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+solution_explanation: '1. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
+
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
 
-  Walkthrough:
+  2. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
 
-  Goals:
+  3. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: database alerts going to chat, security webhook pointing nowhere and one critical silencing
+    all warnings'
+  description: 'Resolve every reported problem: team=db alerts are delivered to db-pager; sec-webhook posts to the
+    pager bridge; Inhibition only applies between alerts of the same instance.'
+  background: '1. A critical database alert showed up in chat instead of paging the database on-call.
 
-  2. Diagnose the fault — rate() is applied to a gauge, producing nonsense.
+    2. Security alerts are routed but the webhook never arrives.
 
-  3. Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. While any critical alert fires, every warning in the company goes quiet.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,4 +1,4 @@
-title: Ingress — Troubleshoot Lab (set 3)
+title: 'Kubernetes: the query Service has no endpoints, products cannot pull its image and a quota blocks the workers'
 slug: academy-kubernetes-024-troubleshoot-ingress-3
 technology: kubernetes
 category: Fix
@@ -11,49 +11,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Ingress: hosts, paths and backing services. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on hosts,
-  paths and backing services.
+  SYMPTOM:
+
+  1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify hosts, paths and backing services
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at hosts, paths and backing services.
+  OBJECTIVE: Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
+  products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
+  and team-quota still limits pods (4 to 10).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Match a Service selector to pod labels
+- Diagnose an image pull failure
+- Adjust a namespace quota
+initial_state: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Ingress: hosts, paths and backing services.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get endpoints query
+    -n search; kubectl get pods -n search --show-labels (2) kubectl describe pod -n catalog (Events section) (3)
+    kubectl describe quota -n team; kubectl get events -n team
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get ingress -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Service selects app=querry, a label no pod carries. (2) The Deployment
+    names tag 1.9, which was never pushed. (3) ResourceQuota team-quota allows only 2 pods.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get svc -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Make the Service selector match the pod label app=query. (2) The released
+    tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog (3)
+    Raise the pods quota to 6, then restart the rollout so the missing pods are created.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get endpoints -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://query.search:8080/ answers from inside the cluster.
+    (2) Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) workers
+    runs 4 ready replicas and team-quota still limits pods (4 to 10).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get ingress -A`
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    2. In the terminal, run `kubectl get svc -A`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    3. In the terminal, run `kubectl get endpoints -A`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Ingress (not scored): look at hosts, paths and backing services.'
+    kubectl rollout restart deployment/workers -n team'
+summary: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
+  products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
+  and team-quota still limits pods (4 to 10).'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +90,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- How Services find pods
+- ImagePullBackOff and set image
+- ResourceQuota
 environment:
   nodes:
   - role: primary
@@ -81,23 +111,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Ingress (not scored): look at hosts, paths and backing services.'
+  summary: 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team'
   files_changed: []
   commands_run:
-  - kubectl get ingress -A
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at hosts, paths and backing services:
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects
+  app=querry, a label no pod carries.
 
-  1. In the terminal, run `kubectl get ingress -A`
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-  2. In the terminal, run `kubectl get svc -A`
 
-  3. In the terminal, run `kubectl get endpoints -A`
+  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
 
-  Write down your theory and the one output that supports it.'
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+
+  3. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows
+  only 2 pods.
+
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the query Service has no endpoints, products cannot pull its image and a quota blocks the
+    workers'
+  description: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
+    products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
+    and team-quota still limits pods (4 to 10).'
+  background: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+    3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
+    pods.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

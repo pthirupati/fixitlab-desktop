@@ -1,172 +1,158 @@
 title: Extend a Full Filesystem via a ServiceNow Storage Ticket
 slug: linux-disk-extend-itsm-ticket
-difficulty: medium
+technology: linux
 category: Fix
-description: 'CONTEXT: Extend a Full Filesystem via a ServiceNow Storage Ticket. RHEL 9 server (web-prod-01).
-  The volume group `rhel` has no free extents and there is no spare disk attached. A ServiceNow Incident
-  is open and assigned to the Service Desk; the Storage team must add a disk before the LV can be extended.
-
-
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Open the Ticket panel and review the Incident assigned to you; Raise a sub-ticket to the
-  Storage team for a 50 GiB disk; After the Storage team resolves it, run a SCSI rescan so the new disk
-  (/dev/sdc) appears; pvcreate the new disk, vgextend the rhel VG, and lvextend the root LV to use the
-  space; Resolve the Incident with a close code once the filesystem is extended.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'RHEL 9 server (web-prod-01). The volume group `rhel` has no free extents and
-
-  there is no spare disk attached. A ServiceNow Incident is open and assigned to the
-
-  Service Desk; the Storage team must add a disk before the LV can be extended.
-
-  '
-objectives: &id001
-- Open the Ticket panel and review the Incident assigned to you
-- Raise a sub-ticket to the Storage team for a 50 GiB disk
-- After the Storage team resolves it, run a SCSI rescan so the new disk (/dev/sdc) appears
-- pvcreate the new disk, vgextend the rhel VG, and lvextend the root LV to use the space
-- Resolve the Incident with a close code once the filesystem is extended
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-itsm_enabled: true
-itsm_ticket_type: incident
-itsm_config:
-  short_description: / filesystem nearly full on web-prod-01 — need to extend
-  description: 'Monitoring alerted that / on web-prod-01 is at 98%. The LVM volume group has no
-
-    free space. Raise a request to the Storage team for additional disk, attach it,
-
-    and extend the root logical volume. Resolve this Incident once / has free space.
-
-    '
-  priority: '2'
-  assignment_group: service_desk
-  allowed_actions:
-  - add_disk
-  teams:
-  - service_desk
-  - storage
-cross_technology: false
-vmware_link: false
-docker_privileged: false
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
-jira_priority: High
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-34 was handed over with open items: (1) /srv/cache is 93% full; grow it from 10 GiB to
+  15 GiB online. (2) /var/log/prism/prism.log is not kept: the policy is weekly rotation, 7 generations, compressed
+  (config in /etc/logrotate.d/prism).
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-34). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
+
+
+  SYMPTOM: /srv/cache is 93% full; grow it from 10 GiB to 15 GiB online. /var/log/prism/prism.log is not kept: the
+  policy is weekly rotation, 7 generations, compressed (config in /etc/logrotate.d/prism).
+
+
+  OBJECTIVE: Extend lv_cache and its XFS filesystem. Correct the logrotate policy of prism.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Extend lv_cache and its XFS filesystem
+- Correct the logrotate policy of prism
+- Verify the result on the live host before closing the ticket
+initial_state: '/srv/cache is 93% full; grow it from 10 GiB to 15 GiB online. /var/log/prism/prism.log is not kept:
+  the policy is weekly rotation, 7 generations, compressed (config in /etc/logrotate.d/prism).'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: RHEL 9 server (web-prod-01). The volume group `rhel` has no free extents and there
-    is no spare disk attached. A ServiceNow Incident is open and assigned to the Service Desk; the Storage
-    team must add a disk before the LV can be extended. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `df -h /srv/cache`, `lvs`,
+    `vgs`. (2) `cat /etc/logrotate.d/prism`; `logrotate -d /etc/logrotate.d/prism`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/resolv.conf`. In the terminal, run `cat /etc/hosts`.
+  content: (1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Directives inside
+    the braces control frequency, generations (rotate) and compression.
 - order: 3
   cost: 25
-  content: 'First goal: Open the Ticket panel and review the Incident assigned to you.'
+  content: 'Commands to work with: (1) lvextend -L +nG /dev/vg/lv; xfs_growfs /mount (2) rewrite the stanza with
+    the frequency, rotate N and compress'
 - order: 4
   cost: 40
-  content: 'Then: Raise a sub-ticket to the Storage team for a 50 GiB disk; After the Storage team resolves
-    it, run a SCSI rescan so the new disk (/dev/sdc) appears; pvcreate the new disk, vgextend the rhel
-    VG, and lvextend the root LV to use the space; Resolve the Incident with a close code once the filesystem
-    is extended.'
+  content: 'Exact commands for the first part: lvextend -L +5G /dev/vg_data/lv_cache; xfs_growfs /srv/cache'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/resolv.conf`
-
-    2. In the terminal, run `cat /etc/hosts`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Raise a sub-ticket to the Storage team for a 50 GiB disk; After the Storage team resolves it,
-    run a SCSI rescan so the new disk (/dev/sdc) appears; pvcreate the new disk, vgextend the rhel VG,
-    and lvextend the root LV to use the space; Resolve the Incident with a close code once the filesystem
-    is extended.'
-objectives_validation: 'Pass when /dev/sdc is a PV in the rhel VG and the root LV has been extended.
-
-  '
-technology: linux
-summary: 'Extend a Full Filesystem via a ServiceNow Storage Ticket (practice, not scored): Open the Ticket
-  panel and review the Incident assigned to you; Raise a sub-ticket to the Storage team for a 50 GiB disk;
-  After the Storage team resolves it, run a SCSI rescan so the new disk (/dev/sdc) appears; pvcreate the
-  new disk, vgextend the rhel VG, and lvextend the root LV to use the space; Resolve the Incident with
-  a close code once the filesystem is extended.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: lvextend -L +5G /dev/vg_data/lv_cache; xfs_growfs /srv/cache; printf ''/var/log/prism/prism.log
+    {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/prism'
+summary: Extend lv_cache and its XFS filesystem. Correct the logrotate policy of prism.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- logrotate
+- lvm
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Extend lv_cache and its XFS filesystem
+- Correct the logrotate policy of prism
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-34
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Extend a Full Filesystem via a ServiceNow Storage Ticket
+  description: Extend lv_cache and its XFS filesystem. Correct the logrotate policy of prism.
+  background: '/srv/cache is 93% full; grow it from 10 GiB to 15 GiB online. /var/log/prism/prism.log is not kept:
+    the policy is weekly rotation, 7 generations, compressed (config in /etc/logrotate.d/prism).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Extend a Full Filesystem via a ServiceNow Storage Ticket (practice, not scored): Open the
-    Ticket panel and review the Incident assigned to you; Raise a sub-ticket to the Storage team for a
-    50 GiB disk; After the Storage team resolves it, run a SCSI rescan so the new disk (/dev/sdc) appears;
-    pvcreate the new disk, vgextend the rhel VG, and lvextend the root LV to use the space; Resolve the
-    Incident with a close code once the filesystem is extended.'
+  summary: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Directives inside
+    the braces control frequency, generations (rotate) and compression. Commands: lvextend -L +5G /dev/vg_data/lv_cache;
+    xfs_growfs /srv/cache; printf ''/var/log/prism/prism.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n''
+    > /etc/logrotate.d/prism'
   files_changed: []
   commands_run:
-  - cat /etc/resolv.conf
-  - cat /etc/hosts
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about lvm; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'RHEL 9 server (web-prod-01). The volume group `rhel` has no free extents and there
-  is no spare disk attached. A ServiceNow Incident is open and assigned to the Service Desk; the Storage
-  team must add a disk before the LV can be extended.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/resolv.conf`
-
-  2. In the terminal, run `cat /etc/hosts`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Open the Ticket panel and review the Incident assigned to you
-
-  2. Raise a sub-ticket to the Storage team for a 50 GiB disk
-
-  3. After the Storage team resolves it, run a SCSI rescan so the new disk (/dev/sdc) appears
-
-  4. pvcreate the new disk, vgextend the rhel VG, and lvextend the root LV to use the space
-
-  5. Resolve the Incident with a close code once the filesystem is extended'
+  - '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Directives inside the
+    braces control frequency, generations (rotate) and compression. Commands: lvextend -L +5G /dev/vg_data/lv_cache;
+    xfs_growfs /srv/cache; printf ''/var/log/prism/prism.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n''
+    > /etc/logrotate.d/prism'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The logical volume lv_cache is at least 15 GiB
+    instruction: The logical volume lv_cache is at least 15 GiB. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The logical volume lv_cache is at least 15 GiB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The filesystem on /srv/cache has been grown to match
+    instruction: The filesystem on /srv/cache has been grown to match. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The filesystem on /srv/cache has been grown to match
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: prism.log is rotated weekly keeping 7 old files
+    instruction: prism.log is rotated weekly keeping 7 old files. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: prism.log is rotated weekly keeping 7 old files
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: Old rotations are compressed
+    instruction: Old rotations are compressed. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: Old rotations are compressed
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+cross_technology: false
+graded_family: linux_practice
+solution_explanation: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Directives
+  inside the braces control frequency, generations (rotate) and compression. Commands: lvextend -L +5G /dev/vg_data/lv_cache;
+  xfs_growfs /srv/cache; printf ''/var/log/prism/prism.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n''
+  > /etc/logrotate.d/prism'

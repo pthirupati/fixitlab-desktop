@@ -1,9 +1,9 @@
-title: Image Registry — Backup Lab (set 5)
+title: 'Docker: the wiki volume has no backup, notes loses data on redeploy and the compose services do not restart'
 slug: academy-docker-049-backup-registry-5
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,50 +11,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Image Registry: image names, tags and digests. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on image names, tags
-  and digests.
+  SYMPTOM:
+
+  1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
+
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify image names, tags and digests
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at image names, tags and digests.
+  OBJECTIVE: Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `notes`
+  stores /var/lib/notes on the named volume notes-data; Both compose services are running with a restart policy,
+  set in docker-compose.yml.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Back up a named volume from a helper container
+- Keep state in a named volume
+- Declare restart behaviour in the compose file
+initial_state: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+  on the host.
+
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Image Registry: image names, tags and digests.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker volume ls; docker run
+    --rm -v wiki-data:/data alpine ls /data (2) docker inspect -f '{{.Mounts}}' notes (3) docker compose ps; read
+    docker-compose.yml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker images --digests`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) No archive of the volume exists. (2) The data directory is inside the
+    container''s writable layer. (3) The compose file sets no restart policy.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker pull alpine:3.20`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
+    alpine tar czf /backup/wiki.tgz -C /data . (2) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v
+    notes-data:/var/lib/notes acme/notes:1.0 (3) Add `restart: unless-stopped` under each service and run docker
+    compose up -d.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker images`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.
+    (2) `notes` stores /var/lib/notes on the named volume notes-data. (3) Both compose services are running with
+    a restart policy, set in docker-compose.yml.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images --digests`
-
-    2. In the terminal, run `docker pull alpine:3.20`
-
-    3. In the terminal, run `docker images`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Image Registry (not scored): look at image names, tags and digests.'
+  content: "Full solution:\ndocker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz\
+    \ -C /data .\ndocker rm -f notes\ndocker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
+    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
+    \ up -d"
+summary: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `notes`
+  stores /var/lib/notes on the named volume notes-data; Both compose services are running with a restart policy,
+  set in docker-compose.yml.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +89,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Archiving volumes with tar
+- Writable layer versus volumes
+- Compose service options
 environment:
   nodes:
   - role: primary
@@ -81,23 +109,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Image Registry (not scored): look at image names, tags and digests.'
-  files_changed: []
+  summary: "docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C\
+    \ /data .\ndocker rm -f notes\ndocker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
+    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
+    \ up -d"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker images --digests
-  - docker pull alpine:3.20
-  - docker images
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at image names, tags and digests:
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker compose up -d
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the\
+  \ volume exists.\ndocker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz\
+  \ -C /data .\n\n2. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is\
+  \ inside the container's writable layer.\ndocker rm -f notes\ndocker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes\
+  \ acme/notes:1.0\n\n3. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
+  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
+  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the wiki volume has no backup, notes loses data on redeploy and the compose services do not restart'
+  description: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data;
+    `notes` stores /var/lib/notes on the named volume notes-data; Both compose services are running with a restart
+    policy, set in docker-compose.yml.'
+  background: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.
 
-  1. In the terminal, run `docker images --digests`
+    2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
-  2. In the terminal, run `docker pull alpine:3.20`
-
-  3. In the terminal, run `docker images`
-
-  Write down what you would save and how you would restore it.'
+    3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

@@ -1,107 +1,299 @@
-title: Database Replication — Production Lab (set 2)
 slug: academy-database-015-production-replication-2
-technology: database
-category: Project
+title: The shipment replica drifted from its source / Point-in-time restore of the invoice balances to just before
+  1437
+summary: '2 tickets at once: A: Make shipments_copy identical to shipments_source by repairing only the rows that
+  differ, then keep it read-only B: Rebuild the table from the full backup plus the log, stopping before the damage'
 difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
+category: Project
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Database Replication: replication state and lag. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The shipment replica drifted from its source): Checksums of shipments_source and shipments_copy differ: someone wrote on the replica and one replicated row never arrived.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Point-in-time restore of the invoice balances to just before 1437): At time 1437 a script wiped the balances (op 'wipe' in invoices_acct_oplog). invoices_acct_full is the last full backup, taken before any logged operation.
 
+  OBJECTIVE: A: Change shipments_copy until it holds exactly the rows of shipments_source: remove errant rows, add missing ones, correct changed ones. Do not modify shipments_source. Afterwards block further writes on shipments_copy with triggers for INSERT, UPDATE and DELETE. B: Fill the empty table invoices_acct from invoices_acct_full and replay invoices_acct_oplog in time order for every entry strictly before 1437. 'set' replaces a balance, 'add' creates a row.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on replication state and lag.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replication state and lag
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at replication state and lag.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Make shipments_copy identical to shipments_source by repairing only the rows that differ, then keep it read-only
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Rebuild the table from the full backup plus the log, stopping before the damage
+initial_state: 'A: Checksums of shipments_source and shipments_copy differ: someone wrote on the replica and one
+  replicated row never arrived. B: At time 1437 a script wiped the balances (op ''wipe'' in invoices_acct_oplog).
+  invoices_acct_full is the last full backup, taken before any logged operation.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replication state and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM shipments_copy EXCEPT SELECT * FROM shipments_source; then the other way round. Ticket B: SELECT * FROM
+    invoices_acct_oplog ORDER BY at: which entry is the accident, and what comes after it?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make shipments_copy identical to shipments_source by
+    repairing only the rows that differ, then keep it read-only (Make shipments_copy identical to shipments_source
+    by repairing only the rows that differ, then keep it read-only; Pass Check Solution: hidden tests cover rows
+    and cases you have not seen). Ticket B: Rebuild the table from the full backup plus the log, stopping before
+    the damage (Rebuild the table from the full backup plus the log, stopping before the damage; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW wal_level;"`. Compare it with what the first step
-    showed.'
+  content: 'Approach. Ticket A: Delete ids the source does not have, then copy the source rows that are missing
+    or different. Add the read-only triggers last. Ticket B: SELECT * FROM invoices_acct_oplog ORDER BY at: which
+    entry is the accident, and what comes after it?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Load the full backup, then apply the entries with at lower than
+    the accident, oldest first. Later entries are not replayed. Ticket A: Delete ids the source does not have, then
+    copy the source rows that are missing or different. Add the read-only triggers last.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM shipments_copy WHERE id NOT IN (SELECT id FROM shipments_source); INSERT OR REPLACE INTO shipments_copy SELECT * FROM shipments_source; then three BEFORE triggers with RAISE(ABORT, 'replica is read-only'). Ticket B: INSERT INTO invoices_acct SELECT * FROM invoices_acct_full; then apply the three operations before 1437.
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The shipment replica drifted from its source =====
+    DELETE FROM shipments_copy WHERE id NOT IN (SELECT id FROM shipments_source);
+    INSERT OR REPLACE INTO shipments_copy SELECT * FROM shipments_source s WHERE NOT EXISTS (SELECT 1 FROM shipments_copy d WHERE d.id = s.id AND d.ref = s.ref AND d.amount = s.amount);
+    CREATE TRIGGER shipments_copy_ro_insert BEFORE INSERT ON shipments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER shipments_copy_ro_update BEFORE UPDATE ON shipments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER shipments_copy_ro_delete BEFORE DELETE ON shipments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
 
-    2. In the terminal, run `psql -c "SHOW wal_level;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and lag.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Point-in-time restore of the invoice balances to just before 1437 =====
+    INSERT INTO invoices_acct SELECT * FROM invoices_acct_full;
+    UPDATE invoices_acct SET balance = 15 WHERE id = 1;
+    INSERT INTO invoices_acct VALUES (6, 302);
+    UPDATE invoices_acct SET balance = 85 WHERE id = 3;
+what_you_will_learn:
+- reconcile a drifted replica and stop it from drifting again
+- perform a point-in-time restore from a base backup and an operation log
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Make shipments_copy identical to shipments_source by repairing only the rows that differ, then keep
+    it read-only B: Rebuild the table from the full backup plus the log, stopping before the damage'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The shipment replica drifted from its source): The source is the truth; fixing only the difference and then refusing writes restores and protects the copy.
+
+  Ticket B (Point-in-time restore of the invoice balances to just before 1437): The recovery target is the moment before the damage; anything after it is discarded.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The shipment replica drifted from its source
+  description: Make shipments_copy identical to shipments_source by repairing only the rows that differ, then keep
+    it read-only
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make shipments_copy identical to shipments_source by repairing only the rows that differ, then
+      keep it read-only
+- id: task_2
+  title: Point-in-time restore of the invoice balances to just before 1437
+  description: Rebuild the table from the full backup plus the log, stopping before the damage
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rebuild the table from the full backup plus the log, stopping before the damage
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- replication
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_repl_errant_0.sql
+    content: |
+      CREATE TABLE shipments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_source (id, ref, amount) VALUES
+        (1, 'shipment-1', 832),
+        (2, 'shipment-2', 86),
+        (3, 'shipment-3', 54),
+        (4, 'shipment-4', 378),
+        (5, 'shipment-5', 452),
+        (6, 'shipment-6', 751),
+        (7, 'shipment-7', 397),
+        (8, 'shipment-8', 672);
+      CREATE TABLE shipments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_copy (id, ref, amount) VALUES
+        (1, 'shipment-1', 832),
+        (2, 'shipment-2', 86),
+        (3, 'shipment-3', 54),
+        (4, 'shipment-4', 378),
+        (6, 'shipment-6', 751),
+        (7, 'shipment-7', 397),
+        (8, 'shipment-8', 679),
+        (50, 'shipment-manual', 1),
+        (51, 'shipment-test', 2);
+    readonly: true
+  - path: ticket_b_schema_restore_pitr_1.sql
+    content: |
+      CREATE TABLE invoices_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);
+      CREATE TABLE invoices_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);
+      INSERT INTO invoices_acct_full (id, balance) VALUES
+        (1, 861),
+        (2, 131),
+        (3, 703),
+        (4, 788),
+        (5, 520);
+      CREATE TABLE invoices_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);
+      INSERT INTO invoices_acct_oplog (at, op, id, balance) VALUES
+        (1137, 'set', 1, 15),
+        (1317, 'add', 6, 302),
+        (1432, 'set', 3, 85),
+        (1437, 'wipe', 0, NULL),
+        (1441, 'set', 2, 7);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The shipment replica drifted from its source =====
+      -- The shipment replica drifted from its source
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Point-in-time restore of the invoice balances to just before 1437 =====
+      -- Point-in-time restore of the invoice balances to just before 1437
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: source and replica match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_source (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (5, 'shipment-5', 452),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 672);\nCREATE TABLE shipments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_copy (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 679),\n  (50, 'shipment-manual', 1),\n  (51, 'shipment-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM shipments_copy ORDER BY id') == rows('SELECT * FROM shipments_source ORDER BY id')
+  - name: 'B: the table is populated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE invoices_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO invoices_acct_full (id, balance) VALUES\n  (1, 861),\n  (2, 131),\n  (3, 703),\n  (4, 788),\n  (5, 520);\nCREATE TABLE invoices_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO invoices_acct_oplog (at, op, id, balance) VALUES\n  (1137, 'set', 1, 15),\n  (1317, 'add', 6, 302),\n  (1432, 'set', 3, 85),\n  (1437, 'wipe', 0, NULL),\n  (1441, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_acct') == 6
+  hidden_tests:
+  - name: 'A: the source was not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_source (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (5, 'shipment-5', 452),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 672);\nCREATE TABLE shipments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_copy (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 679),\n  (50, 'shipment-manual', 1),\n  (51, 'shipment-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM shipments_source ORDER BY id') == orig().execute('SELECT * FROM shipments_source ORDER BY id').fetchall()
+  - name: 'A: the replica refuses writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_source (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (5, 'shipment-5', 452),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 672);\nCREATE TABLE shipments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_copy (id, ref, amount) VALUES\n  (1, 'shipment-1', 832),\n  (2, 'shipment-2', 86),\n  (3, 'shipment-3', 54),\n  (4, 'shipment-4', 378),\n  (6, 'shipment-6', 751),\n  (7, 'shipment-7', 397),\n  (8, 'shipment-8', 679),\n  (50, 'shipment-manual', 1),\n  (51, 'shipment-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for s in ("INSERT INTO shipments_copy VALUES (99, 'x', 1)", "UPDATE shipments_copy SET amount = 0 WHERE id = 1", "DELETE FROM shipments_copy WHERE id = 1"):
+          assert raises(s), s
+  - name: 'B: the balances are those just before the accident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE invoices_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO invoices_acct_full (id, balance) VALUES\n  (1, 861),\n  (2, 131),\n  (3, 703),\n  (4, 788),\n  (5, 520);\nCREATE TABLE invoices_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO invoices_acct_oplog (at, op, id, balance) VALUES\n  (1137, 'set', 1, 15),\n  (1317, 'add', 6, 302),\n  (1432, 'set', 3, 85),\n  (1437, 'wipe', 0, NULL),\n  (1441, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, balance FROM invoices_acct ORDER BY id') == [(1, 15), (2, 131), (3, 85), (4, 788), (5, 520), (6, 302)]
+  - name: 'B: backup and log are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE invoices_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO invoices_acct_full (id, balance) VALUES\n  (1, 861),\n  (2, 131),\n  (3, 703),\n  (4, 788),\n  (5, 520);\nCREATE TABLE invoices_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO invoices_acct_oplog (at, op, id, balance) VALUES\n  (1137, 'set', 1, 15),\n  (1317, 'add', 6, 302),\n  (1432, 'set', 3, 85),\n  (1437, 'wipe', 0, NULL),\n  (1441, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_acct_oplog') == 5 and scalar('SELECT COUNT(*) FROM invoices_acct_full') == 5
+  timeout: 24
+  instructions: |-
+    Ticket A: Change shipments_copy until it holds exactly the rows of shipments_source: remove errant rows, add missing ones, correct changed ones. Do not modify shipments_source. Afterwards block further writes on shipments_copy with triggers for INSERT, UPDATE and DELETE.
+    Ticket B: Fill the empty table invoices_acct from invoices_acct_full and replay invoices_acct_oplog in time order for every entry strictly before 1437. 'set' replaces a balance, 'add' creates a row.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and
-    lag.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_stat_replication;"
-  - psql -c "SHOW wal_level;"
-  - psql -c "SELECT pg_is_in_recovery();"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replication state and lag:
-
-  1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
-
-  2. In the terminal, run `psql -c "SHOW wal_level;"`
-
-  3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
-
-  Write down what is missing before you would sign off.'

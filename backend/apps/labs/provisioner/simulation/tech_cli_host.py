@@ -28,7 +28,7 @@ def _disk(shell, name: str, size: str = "50G"):
 def seed(shell) -> None:
     """Add the disks and daemons a SAN or RAID practice lab talks about. Never touches the graded Linux labs' world."""
     slug = _slug(shell)
-    if lx(shell.state).get("active") or not re.search(r"multipath|iscsi|mdadm|raid-degraded", slug):
+    if lx(shell.state).get("active") or not re.search(r"multipath|iscsi|mdadm|raid-degraded|single-path", slug):
         return
     from .rhel_os import SimService
     done = store(shell, "seeded", {"done": False})
@@ -41,6 +41,14 @@ def seed(shell) -> None:
         _disk(shell, "/dev/sdb")
         _disk(shell, "/dev/sdc")
         _san(shell)["paths"] = ["sdb", "sdc"]
+    if "single-path" in slug:
+        _disk(shell, "/dev/sdb")
+        _san(shell).update(paths=["sdb"], single=True, map=True)
+        shell.state.services["multipathd"] = SimService("multipathd", active="active", enabled="enabled",
+                                                        description="multipathd service")
+    # "setup" labs install the package and write the file themselves.
+    if re.search(r"multipath|single-path", slug) and "setup" not in slug and shell.state.read_file("/etc/multipath.conf") is None:
+        shell.state.write_file("/etc/multipath.conf", "defaults {\n\tuser_friendly_names yes\n\tfind_multipaths yes\n}\n\nblacklist {\n}\n")
     if re.search(r"mdadm|raid", slug):
         for name in ("/dev/sdb", "/dev/sdc", "/dev/sdd"):
             _disk(shell, name)
@@ -91,7 +99,7 @@ def multipath(shell, argv):
         san["map"] = False
         shell.state.block_devices.pop("/dev/mapper/mpatha", None)
         return ""
-    usable = len(san["paths"]) > 1 and not _blacklisted(shell)
+    usable = len(san["paths"]) > (0 if san.get("single") else 1) and not _blacklisted(shell)
     if not usable:
         san["map"] = False
         shell.state.block_devices.pop("/dev/mapper/mpatha", None)

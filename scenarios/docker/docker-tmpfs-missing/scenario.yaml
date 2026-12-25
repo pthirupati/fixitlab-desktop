@@ -1,4 +1,5 @@
-title: Sensitive Scratch Data Hits Disk
+title: 'Docker: notify leaks its SMTP password, the database is published to the network and the status image has
+  no built-in health check'
 slug: docker-tmpfs-missing
 technology: docker
 category: Build
@@ -10,46 +11,92 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Sensitive Scratch Data Hits Disk. A compose service that should use tmpfs for scratch.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Secrets written to disk layer; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose service that should use tmpfs for scratch.
-objectives: &id001
-- 'Confirm the issue: Secrets written to disk layer'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from
+  the environment; `vault-db` runs on volume vault-data with no published port; acme/status:1.1 carries its own
+  HTTP HEALTHCHECK.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host
+  as /srv/smtp/smtp_password, and the service accepts SMTP_PASSWORD_FILE.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.'
+objectives:
+- Deliver a secret as a mounted file
+- Unpublish a database without losing its data
+- Bake a health check into an image
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose service that should use tmpfs for scratch. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Env}}'
+    notify (2) docker port vault-db; docker inspect vault-db (note its volume and environment before removing it)
+    (3) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) The secret was passed with -e. (2) `vault-db` publishes 5432 on the host.
+    (3) The Dockerfile has no HEALTHCHECK instruction.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Secrets written to disk layer.'
+  content: 'How to approach each repair: (1) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro
+    -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password. (2) docker rm -f vault-db, then run it again with the same
+    -e and -v options and no -p. (3) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1` to
+    the Dockerfile and build acme/status:1.1.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `notify` reads its password from a read-only mounted file,
+    not from the environment. (2) `vault-db` runs on volume vault-data with no published port. (3) acme/status:1.1
+    carries its own HTTP HEALTHCHECK.'
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. In the terminal, run `cat /opt/app/docker-compose.yml`\n2. In the terminal,
-    run `docker compose ps`\n3. In the terminal, run `docker ps -a`\n4. In the terminal, run `docker volume
-    ls`\nPut this in /opt/app/docker-compose.yml:\ntmpfs:\n  - /tmp"
-summary: 'Sensitive Scratch Data Hits Disk (practice, not scored): Confirm the issue: Secrets written
-  to disk layer; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-  corrected.'
+  content: 'Full solution:
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .'
+summary: 'Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from the
+  environment; `vault-db` runs on volume vault-data with no published port; acme/status:1.1 carries its own HTTP
+  HEALTHCHECK.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +106,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Environment variables are visible to anyone with Docker access
+- Containers on one network need no published ports
+- The HEALTHCHECK instruction
 environment:
   nodes:
   - role: primary
@@ -76,22 +126,82 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Sensitive Scratch Data Hits Disk (practice, not scored): Confirm the issue: Secrets written
-    to disk layer; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  summary: 'docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .'
   files_changed:
-  - /opt/app/docker-compose.yml
+  - Dockerfile
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  - docker volume ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: "A compose service that should use tmpfs for scratch.\n\nWalkthrough:\n1. In the
-  terminal, run `cat /opt/app/docker-compose.yml`\n2. In the terminal, run `docker compose ps`\n3. In
-  the terminal, run `docker ps -a`\n4. In the terminal, run `docker volume ls`\n\nPut this in /opt/app/docker-compose.yml:\ntmpfs:\n
-  \ - /tmp"
+  - docker rm -f notify
+  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
+  - docker rm -f vault-db
+  - docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+  - docker build -t acme/status:1.1 .
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `notify` reads its password from a read-only mounted file, not from the environment. Cause:
+  The secret was passed with -e.
+
+  docker rm -f notify
+
+  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+  acme/notify:1.0
+
+
+  2. `vault-db` runs on volume vault-data with no published port. Cause: `vault-db` publishes 5432 on the host.
+
+  docker rm -f vault-db
+
+  docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+
+  3. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM nginx:1.25
+
+  EXPOSE 80
+
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+  docker build -t acme/status:1.1 .'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: notify leaks its SMTP password, the database is published to the network and the status image
+    has no built-in health check'
+  description: 'Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from
+    the environment; `vault-db` runs on volume vault-data with no published port; acme/status:1.1 carries its own
+    HTTP HEALTHCHECK.'
+  background: '1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host
+    as /srv/smtp/smtp_password, and the service accepts SMTP_PASSWORD_FILE.
+
+    2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+    3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+    Dockerfile.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

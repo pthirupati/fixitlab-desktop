@@ -1,105 +1,344 @@
-title: Database Replication — Operate Lab (set 7)
+title: 'pg_promote() returns false: the standby''s WAL replay was paused for maintenance / VACUUM runs on tickets
+  but dead rows do not go away'
 slug: academy-mysql-063-operate-replication-7
 technology: mysql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Database Replication: replica threads and lag. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (pg_promote() returns false: the standby's WAL replay was paused for maintenance): pg_promote() returns false: the standby's WAL replay was paused for maintenance. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22 MB received but not replayed.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (VACUUM runs on tickets but dead rows do not go away): tickets_horizon lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 71000.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on replica threads and lag.
+  OBJECTIVE: A: Promote a standby without losing the WAL it already received: resume replay, confirm it caught up, then promote.
+  Task: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
 
+  After your script:
+    - the server is promoted: it is no longer in recovery;
+    - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+    - replay is no longer paused and the server log shows the new timeline.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replica threads and lag
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at replica threads and lag.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_holders_tickets_horizon(kind, name, age) with age = 71000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read the recovery state: paused, received vs replayed LSN'
+- Remove exactly the holders that keep the horizon more than 10000 transactions old
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not
+  promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn()
+  is only 0/3A00000: 22 MB received but not replayed. solution.sql contains the starting point; the tests fail until
+  you finish it. B: tickets_horizon lists everything that can hold back the cleanup horizon with its xmin. The current
+  transaction id is 71000.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replica threads and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    pg_is_in_recovery(), pg_is_wal_replay_paused(); says recovery with replay paused: someone ran pg_wal_replay_pause()
+    during maintenance. A paused standby will not complete a promotion. Ticket B: An old transaction, an abandoned
+    replication slot and a forgotten prepared transaction all pin old row versions.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Promote a standby without losing the WAL it already
+    received: resume replay, confirm it caught up, then promote. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read the recovery state:
+    paused, received vs replayed LSN). Ticket B: Remove exactly the holders that keep the horizon more than 10000
+    transactions old (Remove exactly the holders that keep the horizon more than 10000 transactions old; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW BINARY LOGS;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Resume replay first: SELECT pg_wal_replay_resume(); then check that pg_last_wal_replay_lsn()
+    has reached pg_last_wal_receive_lsn(). Ticket B: An old transaction, an abandoned replication slot and a forgotten
+    prepared transaction all pin old row versions.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Age is 71000 - xmin; NULL xmin holds nothing back. Ticket A: Resume
+    replay first: SELECT pg_wal_replay_resume(); then check that pg_last_wal_replay_lsn() has reached pg_last_wal_receive_lsn().'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify with SELECT pg_is_in_recovery(); (false) and \! tail -n 5 /var/log/postgresql/postgresql-16-main.log for 'selected new timeline'. Write the statements in solution.sql and use Run to check each one. Ticket B: DELETE FROM tickets_horizon WHERE 71000 - xmin > 10000; and CREATE VIEW v_holders_tickets_horizon with the same condition.
 
-    1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+    SELECT pg_wal_replay_resume();
+    SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    SELECT pg_promote();
 
-    2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
 
-    3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-estimated_minutes: 20
+    -- ===== Ticket B: VACUUM runs on tickets but dead rows do not go away =====
+    DELETE FROM tickets_horizon WHERE xmin IS NOT NULL AND 71000 - xmin > 10000;
+    CREATE VIEW v_holders_tickets_horizon AS SELECT kind, name, 71000 - xmin AS age FROM tickets_horizon WHERE 71000 - xmin > 10000 ORDER BY age DESC;
+summary: '2 tickets at once: A: Promote a standby without losing the WAL it already received: resume replay, confirm
+  it caught up, then promote. B: Remove exactly the holders that keep the horizon more than 10000 transactions old'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- replication
+- postgresql
+- standby
+- promote
+- failover
+- wal-replay
+- recovery
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Read the recovery state: paused, received vs replayed LSN'
+- Resume replay before promoting so received WAL is not discarded
+- Confirm the promotion from the server and its log
+- find what holds back VACUUM's horizon
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'pg_promote() returns false: the standby''s WAL replay was paused for maintenance'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: VACUUM runs on tickets but dead rows do not go away
+  description: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove exactly the holders that keep the horizon more than 10000 transactions old
 solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW REPLICA STATUS\G"
-  - mysql -e "SHOW BINARY LOGS;"
-  - mysql -e "SHOW VARIABLES LIKE 'server_id';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replica threads and lag:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Remove exactly the holders that
+    keep the horizon more than 10000 transactions old'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (pg_promote() returns false: the standby's WAL replay was paused for maintenance): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
 
-  2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
+  Reference solution (solution.sql):
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
 
-  3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
+  Ticket B (VACUUM runs on tickets but dead rows do not go away): VACUUM may only remove row versions older than the oldest xmin anyone still needs.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
+      INSERT INTO heartbeat VALUES (1, 'last replayed row');
+      UPDATE __lab.server_state SET v = 't' WHERE k = 'in_recovery';
+      INSERT INTO __lab.server_state VALUES ('replay_paused', 't'), ('receive_lsn', '0/5000000'), ('replay_lsn', '0/3A00000');
+      LAB LOG 'LOG:  recovery has paused';
+      LAB LOG 'HINT:  Execute pg_wal_replay_resume() to continue.';
+    readonly: true
+  - path: ticket_b_schema_vac_horizon_3.sql
+    content: |
+      CREATE TABLE tickets_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);
+      INSERT INTO tickets_horizon (kind, name, state, xmin) VALUES
+        ('session', '4101', 'active', 70976),
+        ('session', '4102', 'idle in transaction', 32619),
+        ('slot', 'standby_a', 'active', 70616),
+        ('slot', 'old_etl', 'inactive', 33387),
+        ('prepared', 'tx_batch', 'prepared', 37619),
+        ('session', '4103', 'idle', NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+      -- SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+      -- SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: VACUUM runs on tickets but dead rows do not go away =====
+      -- VACUUM runs on tickets but dead rows do not go away
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the server left recovery'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT pg_is_in_recovery()')[0][0] in (0, False, 'f'), sql('SELECT pg_is_in_recovery()')
+  - name: 'B: nothing old holds the horizon'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO tickets_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 70976),\n  ('session', '4102', 'idle in transaction', 32619),\n  ('slot', 'standby_a', 'active', 70616),\n  ('slot', 'old_etl', 'inactive', 33387),\n  ('prepared', 'tx_batch', 'prepared', 37619),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(xmin) FROM tickets_horizon') >= 61000
+  hidden_tests:
+  - name: 'A: replay caught up with what was received'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_lsn') == engine._state('receive_lsn') == '0/5000000', (engine._state('replay_lsn'), engine._state('receive_lsn'))
+  - name: 'A: replay is not paused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_paused') == 'f'
+  - name: 'A: a new timeline was selected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('new timeline' in l for l in engine.log), engine.log
+  - name: 'A: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM heartbeat')[0][0] == 1
+  - name: 'A: the standby was resumed before it was promoted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      h = [x.lower() for x in engine.history]
+      i = [k for k, x in enumerate(h) if 'pg_wal_replay_resume' in x]
+      j = [k for k, x in enumerate(h) if 'pg_promote' in x]
+      assert i and j and i[0] < [k for k in j if k > i[0]][0], h[-6:]
+  - name: 'B: healthy holders remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO tickets_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 70976),\n  ('session', '4102', 'idle in transaction', 32619),\n  ('slot', 'standby_a', 'active', 70616),\n  ('slot', 'old_etl', 'inactive', 33387),\n  ('prepared', 'tx_batch', 'prepared', 37619),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(r[0] for r in rows('SELECT name FROM tickets_horizon')) == ['4101', '4103', 'standby_a']
+  - name: 'B: the view catches a new offender'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO tickets_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 70976),\n  ('session', '4102', 'idle in transaction', 32619),\n  ('slot', 'standby_a', 'active', 70616),\n  ('slot', 'old_etl', 'inactive', 33387),\n  ('prepared', 'tx_batch', 'prepared', 37619),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_horizon VALUES ('slot', 'ghost', 'inactive', 41000), ('session', '9', 'active', 70995)")
+      assert rows('SELECT * FROM v_holders_tickets_horizon') == [('slot', 'ghost', 30000)]
+  timeout: 30
+  instructions: |-
+    Ticket A: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
+
+    After your script:
+      - the server is promoted: it is no longer in recovery;
+      - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+      - replay is no longer paused and the server log shows the new timeline.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_holders_tickets_horizon(kind, name, age) with age = 71000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.

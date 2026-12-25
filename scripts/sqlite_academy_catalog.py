@@ -12,6 +12,8 @@ different schemas, not copies. `tests/test_sqlite_academy_labs.py` runs every
 """
 from __future__ import annotations
 
+import re
+
 # parent plural, parent singular, child plural, child singular, statuses (first = default)
 DOMAINS = [
     ("customers", "customer", "orders", "order", ("new", "paid", "shipped")),
@@ -31,6 +33,25 @@ TOPICS = (
     "production-backup", "security-pragma", "automation-constraints",
     "observability-views", "backup-triggers", "integration-integrity",
 )
+
+# One concrete way bad or lost data shows up in each domain (same order as DOMAINS); used by the hints.
+STORIES = [
+    ("an order for a customer who was never created", "order value"),
+    ("a loan against a member card that was never issued", "late fee"),
+    ("a visit filed under an unregistered patient number", "consultation charge"),
+    ("a ticket assigned to an agent who does not exist", "minutes logged"),
+    ("an enrollment for a student who never registered", "tuition"),
+    ("a reading from a device missing from the inventory", "measured value"),
+    ("a shipment from a supplier that was never onboarded", "freight cost"),
+    ("a booking held for a traveler with no profile", "fare"),
+    ("an invoice addressed to a client who is not on file", "invoice amount"),
+    ("a match result for a player who never signed up", "score"),
+]
+
+
+def _story(n: int) -> tuple[str, str]:
+    return STORIES[(n - 1) % len(STORIES)]
+
 
 # Prefix injected into every test: a tiny helper to assert a statement is rejected.
 PRE = (
@@ -80,6 +101,7 @@ def _t(name: str, code: str) -> tuple[str, str]:
 # ── 1. learn-schema ─────────────────────────────────────────────────────────
 def _learn_schema(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, ps, c, fk, st = d["p"], d["ps"], d["c"], d["fk"], d["st"]
     stub = (
         f"-- Design a schema for {p} and their {c}.\n"
@@ -132,11 +154,22 @@ def _learn_schema(n: int) -> dict:
         ),
         symptom=f"There is no schema yet; without constraints bad {c} data (duplicate emails, orphans, negative amounts) gets in.",
         hints=[
-            "Start from the entities: which columns are required, unique, or references to another table?",
-            "Constraints live in CREATE TABLE: NOT NULL, UNIQUE, CHECK(...), REFERENCES parent(id).",
-            "Try inserting a bad row by hand — a good schema rejects it with an IntegrityError.",
-            "Foreign keys are OFF by default in SQLite: run PRAGMA foreign_keys = ON; first.",
-            "Defaults: DEFAULT 'value' for status and DEFAULT CURRENT_TIMESTAMP for created_at.",
+            f"List what a bad row looks like here: {_story(n)[0]}, one email registered to two {p}, a negative {_story(n)[1]}. "
+            f"Which of the two tables should refuse each of these by itself?",
+            f"{p} needs exactly the columns id, name, email, in that order: id INTEGER PRIMARY KEY numbers each {ps} automatically, "
+            f"and a {ps} without a name, or with a repeated email, must be rejected by the column definitions.",
+            f"In {c}, {fk} has to be NOT NULL and point at {p}(id), and amount (the {_story(n)[1]}) needs a CHECK so it cannot go below zero.",
+            f"A hidden test inserts only {fk} and amount into {c} and expects status '{st[0]}' plus a filled created_at. Another inserts "
+            f"{fk} = 999, which is rejected only if foreign keys are switched on for this connection.",
+            f"In solution.sql: PRAGMA foreign_keys = ON; CREATE TABLE {p} (... email TEXT NOT NULL UNIQUE); then CREATE TABLE {c} with "
+            f"{fk} INTEGER NOT NULL REFERENCES {p}(id), amount INTEGER NOT NULL CHECK (amount >= 0), status TEXT NOT NULL DEFAULT "
+            f"'{st[0]}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP.",
+        ],
+        summary=f"Declare {p} and {c} so SQLite itself rejects duplicate emails, orphan {c} and negative amounts.",
+        learn=[
+            f"Express the rules for a {ps} and a {cs} as NOT NULL, UNIQUE, CHECK and REFERENCES constraints",
+            f"Turn on foreign-key enforcement so {fk} is actually checked",
+            f"Give {c}.status ('{st[0]}') and created_at database-side defaults",
         ],
     )
 
@@ -186,11 +219,21 @@ def _build_indexes(n: int) -> dict:
         ),
         symptom=f"The {c} lookup and the {p} email lookup scan the whole table.",
         hints=[
-            "Run EXPLAIN QUERY PLAN on the query — SCAN means every row is read.",
-            "A composite index helps when the WHERE columns are equality tests: put those first.",
-            "Rows come back already sorted if the ORDER BY column is next in the index.",
-            "Equality columns first (fk, status), then the ORDER BY column (created_at).",
-            "A UNIQUE index both speeds the email lookup and prevents duplicates.",
+            f"Run EXPLAIN QUERY PLAN on the '{st[1]}' lookup for {fk} = 7. It should report a SCAN of {c} and a temporary b-tree "
+            f"for the ORDER BY: which part of the query causes each line?",
+            f"One composite index on {c} can serve both: the columns tested with = ({fk} and status) pin down a slice, and the next "
+            f"column of the index decides the order inside that slice.",
+            f"created_at must follow the two equality columns. An index on {fk} alone still has to filter '{st[1]}' rows and then sort them.",
+            f"The email lookup for '{ps}5@example.test' is a second index, on {p}, and it must also refuse a duplicate address. "
+            f"Leave the 3,000 {c} untouched and do not add more than three indexes to that table.",
+            f"Append to solution.sql, after the INSERTs: CREATE INDEX idx_{c}_lookup ON {c}({fk}, status, created_at); "
+            f"CREATE UNIQUE INDEX idx_{p}_email ON {p}(email);",
+        ],
+        summary=f"Index {c} and {p} so the '{st[1]}' lookup and the email lookup search instead of scanning, without a sort.",
+        learn=[
+            f"Read EXPLAIN QUERY PLAN output for a {c} query",
+            f"Order composite index columns: {fk} and status first, created_at last",
+            f"Use a UNIQUE index on {p}(email) for both speed and integrity",
         ],
     )
 
@@ -198,6 +241,7 @@ def _build_indexes(n: int) -> dict:
 # ── 3. operate-transactions ─────────────────────────────────────────────────
 def _operate_transactions(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, c, fk, st = d["p"], d["c"], d["fk"], d["st"]
     setup = (
         f"CREATE TABLE {c} (id INTEGER PRIMARY KEY, {fk} INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL);\n"
@@ -251,11 +295,22 @@ def _operate_transactions(n: int) -> dict:
         ),
         symptom="Rows are written one statement at a time with no atomicity; a failure mid-way leaves partial data.",
         hints=[
-            "A transaction groups statements so they all apply, or none do.",
-            "BEGIN starts one; COMMIT makes it permanent; ROLLBACK discards it.",
-            "SAVEPOINT name marks a point inside a transaction you can undo to without abandoning it.",
-            "ROLLBACK TO name undoes work since the savepoint; RELEASE name removes the marker.",
-            "Order: BEGIN; insert; SAVEPOINT; insert; ROLLBACK TO; RELEASE; insert; COMMIT.",
+            f"{c} starts with two '{st[0]}' rows (100 and 250) for {fk} 1. The load adds two '{st[1]}' rows all-or-nothing and "
+            f"tries a '{st[2]}' row that must be thrown away. What groups statements, and what undoes only part of a group?",
+            f"Wrap the whole {cs} load in BEGIN ... COMMIT. The first insert is ({fk}, amount, status) = (1, 300, '{st[1]}'). "
+            f"A script that ends with the transaction still open fails.",
+            f"Set a SAVEPOINT just before the tentative 999 '{st[2]}' row. ROLLBACK TO that name undoes only the work after it; a plain "
+            f"ROLLBACK would also lose the 300 '{st[1]}' row.",
+            f"The 999 row has to be really inserted and then undone: the grader counts changes, so leaving the '{st[2]}' insert out fails. "
+            f"After rolling back, RELEASE the savepoint and add the 400 row. {c} ends with four rows.",
+            f"In solution.sql below the seed rows: BEGIN; INSERT (1,300,'{st[1]}'); SAVEPOINT sp; INSERT (1,999,'{st[2]}'); "
+            f"ROLLBACK TO sp; RELEASE sp; INSERT (1,400,'{st[1]}'); COMMIT;  (each INSERT INTO {c}({fk}, amount, status)).",
+        ],
+        summary=f"Load two '{st[1]}' {c} atomically while rolling a tentative '{st[2]}' row back to a savepoint.",
+        learn=[
+            f"Group several {c} inserts into one transaction",
+            f"Undo a tentative {cs} with SAVEPOINT and ROLLBACK TO without losing earlier work",
+            "Check that no transaction is left open after the script",
         ],
     )
 
@@ -307,11 +362,20 @@ def _troubleshoot_wal(n: int) -> dict:
         ),
         symptom="Locked-database errors under load and risk of corruption after power loss.",
         hints=[
-            "PRAGMA name; (with no value) reads a setting; PRAGMA name = value; changes it.",
-            "busy_timeout = 0 means 'fail immediately' when another writer holds the lock.",
-            "synchronous = OFF skips fsync: fast, but a power loss can corrupt the file.",
-            "With WAL, synchronous = NORMAL is the recommended balance.",
-            "wal_autocheckpoint = 0 disables checkpoints; the -wal file then grows without bound.",
+            f"solution.sql opens with four PRAGMA lines before the {c} table. Match them to the complaints: 'database is locked', "
+            f"writes corrupted by a power loss, and a -wal file that only grows.",
+            "busy_timeout = 0 makes a second writer fail immediately. It is in milliseconds; a few seconds is expected, not an hour.",
+            f"synchronous = OFF skips the flush to disk, which is how recent {c} writes were damaged. With journal_mode = WAL, which level keeps durability without FULL's cost?",
+            "wal_autocheckpoint = 0 means the log is never folded back into the database. Give it a bounded page count. "
+            "journal_mode reads back as 'memory' in this editor, which is expected.",
+            f"In solution.sql set journal_mode = WAL, synchronous = NORMAL, busy_timeout = 5000 and wal_autocheckpoint = 1000, and keep "
+            f"the {c} table with its '{st[0]}' and '{st[1]}' rows.",
+        ],
+        summary=f"Fix the connection pragmas behind locked-database errors and lost {c} writes.",
+        learn=[
+            f"Relate busy_timeout and synchronous to the failures seen on the {c} database",
+            "Keep the write-ahead log bounded with wal_autocheckpoint",
+            "Read a pragma back to confirm what is in effect",
         ],
     )
 
@@ -319,6 +383,7 @@ def _troubleshoot_wal(n: int) -> dict:
 # ── 5. production-backup ────────────────────────────────────────────────────
 def _production_backup(n: int) -> dict:
     d = _d(n)
+    cs, ps = d["cs"], d["ps"]
     p, c, fk = d["p"], d["c"], d["fk"]
     live = _base_ddl(d) + _seed(d, 20, 60)
     stub = live + "\n-- TODO: ATTACH a database named 'backup' and copy both tables (structure + rows) into it.\n"
@@ -367,11 +432,21 @@ def _production_backup(n: int) -> dict:
         ),
         symptom="No restorable copy exists before the migration.",
         hints=[
-            "ATTACH DATABASE <file> AS <alias> gives the connection a second schema.",
-            "Qualify tables with the alias: backup.mytable vs main.mytable.",
-            "CREATE TABLE backup.t (...) first, so primary keys are preserved (CREATE TABLE AS drops them).",
-            "INSERT INTO backup.t SELECT * FROM main.t copies the rows.",
-            "Verify: PRAGMA backup.integrity_check returns 'ok'.",
+            f"The snapshot must be a second database holding its own {p} (20 rows) and {c} (60 rows). Deleting every {cs} from the "
+            f"live side afterwards must leave the copy intact.",
+            f"ATTACH DATABASE ':memory:' AS backup adds a schema called backup to this connection; a {ps} row in main.{p} and its copy in backup.{p} are then stored separately.",
+            f"CREATE TABLE backup.{c} AS SELECT ... silently drops the PRIMARY KEY, and a hidden test reads backup.table_info({c}) for it. "
+            f"Declare the columns yourself: id INTEGER PRIMARY KEY, {fk}, amount, status, created_at.",
+            f"Copy each {ps} with INSERT INTO backup.{p} SELECT * FROM main.{p}, then each {cs} (with its {fk}) the same way. The check compares rows with EXCEPT in both "
+            f"directions, so column order must match; finish by looking at PRAGMA backup.integrity_check.",
+            f"In solution.sql after the seed data: ATTACH DATABASE ':memory:' AS backup; CREATE TABLE backup.{p} (id INTEGER PRIMARY KEY, "
+            f"name TEXT NOT NULL, email TEXT NOT NULL); CREATE TABLE backup.{c} (id, {fk}, amount, status, created_at as in main); then one INSERT ... SELECT * per table.",
+        ],
+        summary=f"Snapshot {p} and {c} into an attached backup database with identical rows and primary keys.",
+        learn=[
+            f"Attach a second schema and copy {p} and {c} into it",
+            f"Keep the primary key of {c} by declaring the backup table explicitly",
+            "Verify a copy with EXCEPT and PRAGMA integrity_check",
         ],
     )
 
@@ -379,6 +454,7 @@ def _production_backup(n: int) -> dict:
 # ── 6. security-pragma ──────────────────────────────────────────────────────
 def _security_pragma(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, ps, c, fk = d["p"], d["ps"], d["c"], d["fk"]
     live = (
         f"CREATE TABLE {p} (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, api_token TEXT NOT NULL);\n"
@@ -427,11 +503,20 @@ def _security_pragma(n: int) -> dict:
         ),
         symptom="Reporting reads the raw table, including API tokens; deleted tokens stay recoverable in the file.",
         hints=[
-            "PRAGMA settings are per connection — set them at the top of your script.",
-            "trusted_schema=OFF stops views/triggers from running unsafe SQL functions.",
-            "secure_delete=ON zero-fills freed pages so removed secrets can't be carved out of the file.",
-            "A view is a stored SELECT: list only the columns that are safe to share.",
-            f"CREATE VIEW public_{p} AS SELECT id, name FROM {p};",
+            f"Each {ps} row carries an api_token ('tok-AAA', 'tok-BBB') and an email that reporting must never see. Separately, ask which "
+            f"connection settings control orphan {c}, SQL hidden in views or triggers, and bytes left behind by deleted rows.",
+            f"{c}.{fk} already declares REFERENCES {p}(id), but SQLite ignores it until PRAGMA foreign_keys = ON; "
+            f"inserting a {cs} with {fk} = 99 must fail.",
+            f"trusted_schema = OFF stops the schema of the {p} database from calling risky functions; secure_delete = ON overwrites a deleted {ps}'s api_token instead of leaving it in the file.",
+            f"Reporting gets a view over {p} that names two columns, each {ps}'s id and name. SELECT * would publish api_token and email.",
+            f"In solution.sql put the three PRAGMA lines first (foreign_keys = ON, trusted_schema = OFF, secure_delete = ON) and add "
+            f"CREATE VIEW public_{p} AS SELECT id, name FROM {p};  Then confirm a {cs} with an unknown {fk} is refused.",
+        ],
+        summary=f"Harden the {p} database and expose a public_{p} view that hides api_token and email.",
+        learn=[
+            f"Enforce the {c} to {p} foreign key on the connection",
+            "Use trusted_schema and secure_delete to reduce what a database file can do or leak",
+            f"Publish only safe {p} columns through a view",
         ],
     )
 
@@ -439,6 +524,7 @@ def _security_pragma(n: int) -> dict:
 # ── 7. automation-constraints ───────────────────────────────────────────────
 def _automation_constraints(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     c, fk, st = d["c"], d["fk"], d["st"]
     stub = (
         f"CREATE TABLE {c} (\n  id INTEGER PRIMARY KEY,\n  {fk} INTEGER,\n  qty INTEGER,\n  unit_cents INTEGER,\n"
@@ -495,11 +581,22 @@ def _automation_constraints(n: int) -> dict:
         ),
         symptom="Invalid rows and out-of-date totals keep appearing from application code.",
         hints=[
-            "Constraints on the table beat validation in every client.",
-            "CHECK (expr) rejects rows where expr is false.",
-            "CHECK (status IN ('a','b','c')) is an enum.",
-            "GENERATED ALWAYS AS (expr) STORED computes a column from others, automatically.",
-            "DEFAULT CURRENT_TIMESTAMP fills created_at.",
+            f"Zero quantities, negative prices, mistyped statuses and drifting totals: for a {cs}, each is a rule the {c} table itself can enforce. "
+            f"Change its CREATE TABLE instead of adding checks around it.",
+            f"{fk}, qty and unit_cents must be NOT NULL, with CHECK (qty > 0) and CHECK (unit_cents >= 0). A {cs} with qty 0 is one of the test inserts.",
+            f"status needs NOT NULL, a default of '{st[0]}' and a CHECK ... IN list of exactly {', '.join(st)}; 'bogus' is rejected while "
+            f"'{st[2]}' is accepted. created_at needs a default too.",
+            f"total_cents of a {cs} must be a generated column: a DEFAULT or a trigger would not follow UPDATE qty = 4 (250 each gives 1000) "
+            f"or stop someone writing 999 into it.",
+            f"In solution.sql define {c}(id INTEGER PRIMARY KEY, {fk} ... NOT NULL, qty ... CHECK (qty > 0), unit_cents ... CHECK "
+            f"(unit_cents >= 0), total_cents INTEGER GENERATED ALWAYS AS (qty * unit_cents) STORED, status ... DEFAULT '{st[0]}' CHECK "
+            f"(status IN (...)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP).",
+        ],
+        summary=f"Rebuild {c} so the database enforces quantities, prices, statuses and computes total_cents.",
+        learn=[
+            f"Stop invalid {c} with CHECK and NOT NULL constraints",
+            f"Limit status to {', '.join(st)}",
+            "Derive total_cents with a generated column so it cannot drift",
         ],
     )
 
@@ -507,6 +604,7 @@ def _automation_constraints(n: int) -> dict:
 # ── 8. observability-views ──────────────────────────────────────────────────
 def _observability_views(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, ps, c, fk, st = d["p"], d["ps"], d["c"], d["fk"], d["st"]
     live = _base_ddl(d) + _seed(d, 6, 40) + f"INSERT INTO {p}(name, email) VALUES ('idle', 'idle@example.test');\n"
     stub = live + "\n-- TODO: create the two reporting views described in the instructions.\n"
@@ -555,11 +653,21 @@ def _observability_views(n: int) -> dict:
         ),
         symptom="Dashboards recompute ad-hoc queries by hand and disagree with each other.",
         hints=[
-            "A VIEW is a saved SELECT: CREATE VIEW name AS SELECT ...",
-            "GROUP BY status gives one row per status; aggregate the rest.",
-            f"To keep {p} with no {c}, use LEFT JOIN from {p} to {c}.",
-            "COUNT(child.id) ignores NULLs from the join, so unmatched parents get 0.",
-            "COALESCE(SUM(x), 0) turns NULL into 0.",
+            f"Two saved queries over the same {c}: one row per status ('{st[0]}', '{st[1]}', '{st[2]}'), and one row per {ps}. "
+            f"They must be views, so a newly inserted {cs} shows up immediately.",
+            f"v_{c}_by_status is a GROUP BY status with columns status, n, total_amount, avg_amount, where each {cs} contributes its {_story(n)[1]} and the average is rounded to 2 decimals.",
+            f"v_{p}_activity has to start from {p}: the {ps} called 'idle' has no {c} and still needs a row, which an inner join would drop.",
+            f"For 'idle' the expected values are 0, 0 and NULL: COUNT({c}.id) rather than COUNT(*), COALESCE around the SUM, and "
+            f"MAX(created_at) left as it is. Group by {p}.id and name.",
+            f"In solution.sql: CREATE VIEW v_{c}_by_status AS SELECT status, COUNT(*) AS n, SUM(amount) AS total_amount, "
+            f"ROUND(AVG(amount), 2) AS avg_amount FROM {c} GROUP BY status; then v_{p}_activity(name, n_{c}, total_amount, "
+            f"last_created_at) FROM {p} LEFT JOIN {c} ON {c}.{fk} = {p}.id.",
+        ],
+        summary=f"Create live reporting views: {c} totals by status and activity per {ps}, including those with none.",
+        learn=[
+            f"Aggregate {c} by status in a view",
+            f"Keep a {ps} with no {c} in the report with LEFT JOIN",
+            "Get zeros instead of NULLs with COUNT(column) and COALESCE",
         ],
     )
 
@@ -567,6 +675,7 @@ def _observability_views(n: int) -> dict:
 # ── 9. backup-triggers ──────────────────────────────────────────────────────
 def _backup_triggers(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, c, fk, st = d["p"], d["c"], d["fk"], d["st"]
     live = (
         _base_ddl(d) + _seed(d, 3, 6)
@@ -629,11 +738,23 @@ def _backup_triggers(n: int) -> dict:
         ),
         symptom=f"Nobody can say who changed a {d['cs']}'s status, and deleted {c} are gone for good.",
         hints=[
-            "A trigger runs SQL automatically when a row is inserted, updated or deleted.",
-            "AFTER UPDATE OF status fires only when the status column is in the UPDATE.",
-            "OLD.col / NEW.col give the row before / after. WHEN OLD.status IS NOT NEW.status skips no-ops.",
-            "AFTER DELETE ... INSERT INTO archive VALUES (OLD.id, OLD.x, ...).",
-            "Use CURRENT_TIMESTAMP for the time columns.",
+            f"Two events on {c} need a permanent record: a {cs} changing status (into {c}_audit) and a {cs} being deleted (into "
+            f"{c}_archive). Both tables already exist; read their columns first.",
+            f"Use one AFTER UPDATE OF status trigger on {c}. Changing amount, or writing '{st[0]}' over '{st[0]}', must leave {c}_audit "
+            f"empty, so compare OLD and NEW in a WHEN clause.",
+            f"The audit row is ({cs}_id, old_status, new_status, changed_at) taken from OLD.id, OLD.status, NEW.status; changed_at is "
+            f"NOT NULL, so supply CURRENT_TIMESTAMP.",
+            f"The second trigger is AFTER DELETE ON {c} and copies the whole OLD row of the {cs}, {fk} included, plus deleted_at. It fires once per row, so deleting "
+            f"all {c} at once archives each of them.",
+            f"In solution.sql: CREATE TRIGGER ... AFTER UPDATE OF status ON {c} WHEN OLD.status IS NOT NEW.status BEGIN INSERT INTO "
+            f"{c}_audit(...) VALUES (...); END; and CREATE TRIGGER ... AFTER DELETE ON {c} BEGIN INSERT INTO {c}_archive(id, {fk}, "
+            f"amount, status, created_at, deleted_at) VALUES (OLD.id, OLD.{fk}, ..., CURRENT_TIMESTAMP); END;",
+        ],
+        summary=f"Add triggers that audit {cs} status changes and archive deleted {c}.",
+        learn=[
+            f"Record real status changes of a {cs} using OLD and NEW",
+            f"Skip no-op updates with a WHEN clause on {c}",
+            f"Archive every deleted {cs} before it is gone",
         ],
     )
 
@@ -641,6 +762,7 @@ def _backup_triggers(n: int) -> dict:
 # ── 10. integration-integrity ───────────────────────────────────────────────
 def _integration_integrity(n: int) -> dict:
     d = _d(n)
+    cs = d["cs"]
     p, ps, c, fk = d["p"], d["ps"], d["c"], d["fk"]
     live = (
         f"CREATE TABLE {p} (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n"
@@ -688,11 +810,20 @@ def _integration_integrity(n: int) -> dict:
         ),
         symptom=f"Reports show {c} belonging to {p} that do not exist.",
         hints=[
-            "PRAGMA foreign_key_check returns one row per violating row.",
-            f"Orphans are {c} whose {fk} has no matching {p}.id.",
-            f"DELETE FROM {c} WHERE {fk} NOT IN (SELECT id FROM {p}) removes just those.",
-            "Foreign keys are enforced only when PRAGMA foreign_keys = ON for the connection.",
-            "Re-run PRAGMA foreign_key_check — it must come back empty.",
+            f"{c} holds 15 rows but only 12 belong to one of the five {p}. PRAGMA foreign_key_check names each offending row of "
+            f"{c}, even while enforcement is off.",
+            f"The orphans are the rows whose {fk} has no matching {p}.id (the import used 77, 88 and 99). Inventing {p} to adopt them "
+            f"fails: the test expects exactly five.",
+            f"Delete only those, using a NOT IN (SELECT id FROM {p}) condition on {fk}, so the twelve real {c} and their amounts survive.",
+            f"Cleaning up does not stop the next import. Enforcement must be on afterwards: a new {cs} with {fk} = 555 is rejected, and so "
+            f"is deleting {ps} 1 while it still has {c}.",
+            f"Append to solution.sql: DELETE FROM {c} WHERE {fk} NOT IN (SELECT id FROM {p}); PRAGMA foreign_keys = ON;",
+        ],
+        summary=f"Remove the three orphaned {c} without losing valid rows and enforce the foreign key from now on.",
+        learn=[
+            f"Find orphan {c} with PRAGMA foreign_key_check",
+            f"Repair only the rows whose {fk} is invalid",
+            f"Enforce the {c} to {p} relationship for future writes",
         ],
     )
 
@@ -711,6 +842,17 @@ _BUILDERS = {
 }
 
 
+def _articles(text: str) -> str:
+    """'a invoice' -> 'an invoice' for the domain nouns that start with a vowel."""
+    return re.sub(r"\b([Aa]) (?=(?:agent|enrollment|invoice|order)\b)", r"\1n ", text)
+
+
 def catalog(topic: str, n: int) -> dict | None:
     fn = _BUILDERS.get(topic)
-    return fn(n) if fn else None
+    if not fn:
+        return None
+    spec = fn(n)
+    spec["hints"] = [_articles(h) for h in spec["hints"]]
+    spec["summary"] = _articles(spec["summary"])
+    spec["learn"] = [_articles(x) for x in spec["learn"]]
+    return spec

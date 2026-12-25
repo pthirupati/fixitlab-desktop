@@ -1,133 +1,409 @@
-is_active: false
-title: Optimize postgresql backups (lab 20)
+title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) / Finding
+  a customer''s refunds scans every JSON document'
 slug: postgresql-lab-20
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL backups: whether a recent, restorable backup exists. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on whether a recent, restorable
-  backup exists.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify whether a recent, restorable backup exists
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable backup exists.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
+
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
+  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The
+  SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds
+  count, and each should show how bad it got. solution.sql contains the starting point; the tests fail until you
+  finish it. B: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains the
+  starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about backups: whether a recent, restorable backup
-    exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Mark
+    the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER() OVER (PARTITION
+    BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run. Ticket B: EXPLAIN
+    QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what
+    could an ordinary column index sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find runs of consecutive samples above the threshold
+    with a gaps-and-islands query and report each incident''s start, end, length and worst lag. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: turn noisy samples into incidents with a gaps-and-islands query). Ticket B: Index a field inside a JSON
+    document column so the lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: index an extracted
+    value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
+    high samples shares the same (rn_all - rn_high) value. Group by replica and that value. Ticket B: EXPLAIN QUERY
+    PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could
+    an ordinary column index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\l"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: Because the ROW_NUMBER
+    over ALL samples is taken before filtering, a run of consecutive high samples shares the same (rn_all - rn_high)
+    value. Group by replica and that value.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+    CREATE VIEW lag_incidents AS
+    WITH numbered AS (
+      SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+    ),
+    high AS (
+      SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+    )
+    SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+    FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `psql -c "\l"`
-
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: optimize backups on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable backup exists.'
-estimated_minutes: 20
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query
+  and report each incident''s start, end, length and worst lag. B: Index a field inside a JSON document column so
+  the lookup stops scanning 30,000 rows.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Turn noisy samples into incidents with a gaps-and-islands query
+- Apply a minimum-duration rule with HAVING
+- 'Handle boundaries: strict threshold and an incident still open at the end'
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Optimize postgresql backups (lab 20)
-  description: Restore healthy behavior for Optimize postgresql backups (lab 20) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable backup
-    exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - psql -c "\l"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at whether a recent, restorable backup exists:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ls -l /var`
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  2. In the terminal, run `psql --version`
+  Reference solution (solution.sql):
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  3. In the terminal, run `psql -c "\l"`
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
+      INSERT INTO lag_samples VALUES
+       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
+       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
+       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
+       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the incidents found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: a single blip is not an incident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
+  - name: 'A: two samples are not enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
+  - name: 'A: an open incident ends at the last sample once it has three samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
+      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
+  - name: 'A: exactly 60 seconds is not above the threshold'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
+  - name: 'A: samples are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

@@ -12,7 +12,7 @@ The other half of the contract matters just as much: once the config IS fixed th
 lab must be solvable by every one of those verbs. A gate that fails closed on
 correct work is the BROKEN_FIX regression, not a fix.
 
-`nginx-broken-config` ships a `listn` typo in /etc/nginx/sites-enabled/default —
+`nginx-broken-config` ships a `listn` typo in /etc/nginx/conf.d/default.conf —
 these tests drive the real learner flow against it rather than hand-writing config.
 """
 from django.test import SimpleTestCase
@@ -20,8 +20,8 @@ from django.test import SimpleTestCase
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 
 SLUG = "nginx-broken-config"
-FIX = "sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default"
-BREAK = "sed -i 's/listen/listn/' /etc/nginx/sites-enabled/default"
+FIX = "sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf"
+BREAK = "sed -i 's/listen/listn/' /etc/nginx/conf.d/default.conf"
 
 ACTIVATING_VERBS = [
     "systemctl start nginx",

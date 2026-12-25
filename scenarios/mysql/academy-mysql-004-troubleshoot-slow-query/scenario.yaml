@@ -1,4 +1,5 @@
-title: Slow Queries — Troubleshoot Lab (set 1)
+title: Which slow statements need an index, and which are just waiting for a lock? / Which booking statement is
+  really costing the server time?
 slug: academy-mysql-004-troubleshoot-slow-query
 technology: mysql
 category: Fix
@@ -6,103 +7,428 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Slow Queries: the slow log settings and running statements. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which slow statements need an index, and which are just waiting for a lock?): Which slow statements need an index, and which are just waiting for a lock?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The slow log has thousands of lines. The team added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Which booking statement is really costing the server time?): bookings_digest holds per-statement totals. The team keeps tuning the slowest single call, which runs twice a day, while the server stays busy.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on the slow
-  log settings and running statements.
+  OBJECTIVE: A: Digest a slow query log into the statements that scan far more rows than they return, separating them from lock-bound ones.
+  Task: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
 
+  Create in solution.sql:
+    index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+        digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+    lock_bound(digest, lock_share)
+        digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the slow log settings and running statements
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at the slow log settings and running statements.
+  Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_top_bookings_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest to normalise statements. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: rank slow statements by selectivity (rows examined per row sent)'
+- Build a view that ranks booking statements by total time with their share of all time
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The slow log has thousands of lines. The team added an index for the statement at the top of
+  a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning. solution.sql contains the
+  starting point; the tests fail until you finish it. B: bookings_digest holds per-statement totals. The team keeps
+  tuning the slowest single call, which runs twice a day, while the server stays busy.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slow Queries: the slow log settings and running
-    statements.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Total
+    time alone mixes two diseases. In slow_log compare the stock UPDATE (lock_ms close to query_ms) with the orders
+    SELECT (480,000 rows examined to send about 10). Ticket B: Sort bookings_digest by total_ms, then by total_ms
+    / calls. They name different statements.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Digest a slow query log into the statements that scan
+    far more rows than they return, separating them from lock-bound ones. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: rank slow
+    statements by selectivity (rows examined per row sent)). Ticket B: Build a view that ranks booking statements
+    by total time with their share of all time (Build a view that ranks booking statements by total time with their
+    share of all time; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero,
+    silently dropping the digest. Use MAX(SUM(rows_sent), 1). Ticket B: Sort bookings_digest by total_ms, then by
+    total_ms / calls. They name different statements.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW PROCESSLIST;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Rank on the total; the share is total_ms divided by a scalar subquery
+    with SUM(total_ms). Multiply by 100.0 to avoid integer division. Ticket A: DELETE rows report rows_sent = 0,
+    and SQLite returns NULL for division by zero, silently dropping the digest. Use MAX(SUM(rows_sent), 1).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent) GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING COUNT(*) >= 3 AND share >= 0.5. Ticket B: CREATE VIEW v_top_bookings_digest AS SELECT name, total_ms, ROUND(1.0*total_ms/calls,1) AS avg_ms, ROUND(100.0*total_ms/(SELECT SUM(total_ms) FROM bookings_digest),1) AS pct FROM bookings_digest ORDER BY total_ms DESC LIMIT 3;
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
+    CREATE VIEW index_candidates AS
+    SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+           SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3
+       AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+       AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`
+    CREATE VIEW lock_bound AS
+    SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
 
-    3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Slow Queries (not scored): look at the slow log settings and running
-  statements.'
-estimated_minutes: 20
+    -- ===== Ticket B: Which booking statement is really costing the server time? =====
+    CREATE VIEW v_top_bookings_digest AS SELECT name, total_ms, ROUND(1.0 * total_ms / calls, 1) AS avg_ms,
+      ROUND(100.0 * total_ms / (SELECT SUM(total_ms) FROM bookings_digest), 1) AS pct FROM bookings_digest ORDER BY total_ms DESC LIMIT 3;
+summary: '2 tickets at once: A: Digest a slow query log into the statements that scan far more rows than they return,
+  separating them from lock-bound ones. B: Build a view that ranks booking statements by total time with their share
+  of all time'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- slow-query
+- slow-log
+- digest
+- indexing
+- locks
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Rank slow statements by selectivity (rows examined per row sent)
+- Separate scan-bound from lock-bound statements
+- Guard aggregates against division by zero
+- rank slow statements by total time, not by one call
+limitations:
+- slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest
+  to normalise statements.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Which slow statements need an index, and which are just waiting for a lock?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which booking statement is really costing the server time?
+  description: Build a view that ranks booking statements by total time with their share of all time
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build a view that ranks booking statements by total time with their share of all time
 solution:
-  summary: 'Practice walkthrough for Slow Queries (not scored): look at the slow log settings and running
-    statements.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'slow_query%';"
-  - mysql -e "SHOW VARIABLES LIKE 'long_query_time';"
-  - mysql -e "SHOW PROCESSLIST;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the slow log settings and running statements:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Build a view that ranks booking
+    statements by total time with their share of all time'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Which slow statements need an index, and which are just waiting for a lock?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
 
-  3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+  Reference solution (solution.sql):
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-  Write down your theory and the one output that supports it.'
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+
+  Ticket B (Which booking statement is really costing the server time?): Total time is what the server spends; a slow statement that runs twice matters less than a quick one that runs 90,000 times.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED slow query log rows (one row per logged execution), already normalised into digests.
+      CREATE TABLE slow_log (id INTEGER PRIMARY KEY, digest TEXT NOT NULL, user TEXT NOT NULL, query_ms INTEGER NOT NULL, lock_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL, rows_examined INTEGER NOT NULL);
+      INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1800, 0, 12, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2100, 0, 8, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1900, 0, 15, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2000, 0, 9, 480000),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 3000, 2900, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2500, 2400, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2800, 2700, 0, 1),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5000, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5200, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 4900, 0, 1, 2000000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 900, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 950, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 880, 0, 0, 60000),
+       ('SELECT id FROM users WHERE email = ?', 'app', 700, 0, 1, 30),
+       ('SELECT id FROM users WHERE email = ?', 'app', 650, 0, 1, 30),
+       ('SELECT * FROM report_big', 'report', 90000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 88000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 91000, 0, 500000, 500000);
+    readonly: true
+  - path: ticket_b_schema_plan_slow_digest_2.sql
+    content: |
+      CREATE TABLE bookings_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);
+      INSERT INTO bookings_digest (id, name, calls, total_ms, rows_sent) VALUES
+        (1, 'booking_cleanup', 2, 18000, 2),
+        (2, 'booking_ping', 70, 420, 70),
+        (3, 'booking_lookup', 300, 3600, 900),
+        (4, 'booking_report', 310, 2480, 310),
+        (5, 'booking_login', 90, 810, 270),
+        (6, 'booking_search', 90000, 3600000, 90000),
+        (7, 'booking_export', 100, 1200, 100),
+        (8, 'booking_sync', 370, 4810, 1110);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
+      -- Broken: every digest, ordered by nothing, and a division that blows up on zero rows sent.
+      CREATE VIEW index_candidates AS SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, AVG(query_ms) AS avg_ms,
+        SUM(rows_examined) * 1.0 / SUM(rows_sent) AS examined_per_sent FROM slow_log GROUP BY digest;
+      CREATE VIEW lock_bound AS SELECT digest, 0.0 AS lock_share FROM slow_log GROUP BY digest HAVING 0;
+
+
+      -- ===== Ticket B: Which booking statement is really costing the server time? =====
+      -- Which booking statement is really costing the server time?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: statements that scan much more than they return'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sorted(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      assert r == ['DELETE FROM sessions WHERE expires_at < ?', 'SELECT * FROM orders WHERE customer_id = ?', 'SELECT COUNT(*) FROM events WHERE kind = ?'], r
+  - name: 'A: the lock-bound statement is separated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT digest FROM lock_bound')] == ['UPDATE stock SET qty = qty - ? WHERE sku = ?']
+  - name: 'B: the top statement is the one with the most total time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO bookings_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'booking_cleanup', 2, 18000, 2),\n  (2, 'booking_ping', 70, 420, 70),\n  (3, 'booking_lookup', 300, 3600, 900),\n  (4, 'booking_report', 310, 2480, 310),\n  (5, 'booking_login', 90, 810, 270),\n  (6, 'booking_search', 90000, 3600000, 90000),\n  (7, 'booking_export', 100, 1200, 100),\n  (8, 'booking_sync', 370, 4810, 1110);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM v_top_bookings_digest LIMIT 1') == [('booking_search',)]
+  hidden_tests:
+  - name: 'A: zero rows sent is judged, not skipped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT digest, examined_per_sent FROM index_candidates'))
+      assert r['DELETE FROM sessions WHERE expires_at < ?'] == 180000.0, r
+  - name: 'A: statements that return what they read are not candidates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT digest FROM index_candidates')]
+      assert 'SELECT * FROM report_big' not in r and 'SELECT id FROM users WHERE email = ?' not in r, r
+  - name: 'A: calls, total and average are right'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT calls, total_ms, avg_ms FROM index_candidates WHERE digest = 'SELECT * FROM orders WHERE customer_id = ?'")
+      assert r == [(4, 7800, 1950.0)], r
+  - name: 'A: a digest with fewer than 3 calls is ignored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'A: a third call makes it a candidate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'A: the lists are disjoint and lock share is a fraction'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = set(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      b = dict(rows('SELECT digest, lock_share FROM lock_bound'))
+      assert not (a & set(b)) and all(0.5 <= v <= 1.0 for v in b.values()), (a, b)
+  - name: 'A: exactly half lock time counts as lock-bound'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000)")
+      assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'B: the three rows and their numbers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO bookings_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'booking_cleanup', 2, 18000, 2),\n  (2, 'booking_ping', 70, 420, 70),\n  (3, 'booking_lookup', 300, 3600, 900),\n  (4, 'booking_report', 310, 2480, 310),\n  (5, 'booking_login', 90, 810, 270),\n  (6, 'booking_search', 90000, 3600000, 90000),\n  (7, 'booking_export', 100, 1200, 100),\n  (8, 'booking_sync', 370, 4810, 1110);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      tot = scalar('SELECT SUM(total_ms) FROM bookings_digest')
+      want = [(n, tm, round(tm / c, 1), round(100 * tm / tot, 1)) for n, c, tm in orig().execute('SELECT name, calls, total_ms FROM bookings_digest ORDER BY total_ms DESC LIMIT 3')]
+      got = rows('SELECT name, total_ms, avg_ms, pct FROM v_top_bookings_digest')
+      assert got == want, got
+  - name: 'B: the view follows new traffic'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO bookings_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'booking_cleanup', 2, 18000, 2),\n  (2, 'booking_ping', 70, 420, 70),\n  (3, 'booking_lookup', 300, 3600, 900),\n  (4, 'booking_report', 310, 2480, 310),\n  (5, 'booking_login', 90, 810, 270),\n  (6, 'booking_search', 90000, 3600000, 90000),\n  (7, 'booking_export', 100, 1200, 100),\n  (8, 'booking_sync', 370, 4810, 1110);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_digest VALUES (99, 'burst', 10, 99000000, 10)")
+      assert rows('SELECT name FROM v_top_bookings_digest LIMIT 1') == [('burst',)]
+  timeout: 30
+  instructions: |-
+    Ticket A: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+    Create in solution.sql:
+      index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+          digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+      lock_bound(digest, lock_share)
+          digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+    Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_top_bookings_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.

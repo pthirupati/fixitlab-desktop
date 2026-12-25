@@ -1,22 +1,32 @@
-title: evaluation_interval mismatch
+title: 'Prometheus: etcd certificate name, recording rule losing the instance and memory alert on a missing metric'
 slug: prometheus-evaluation-interval-mismatch
 category: Fix
-description: 'CONTEXT: evaluation_interval mismatch. evaluation_interval disagrees with rule expectations.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — evaluation_interval disagrees with rule expectations; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The etcd target reports that its certificate is valid for a different name.
+
+  2. The per-instance request panel shows a single nameless line for billing.
+
+  3. mem-1 is out of memory and HighMemory never fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: etcd-1 is scraped with its certificate name verified; instance:http_requests:rate5m
+  has one series per billing instance; HighMemory fires for mem-1 and only when memory is low.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — evaluation_interval disagrees with rule expectations.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: evaluation_interval disagrees with rule expectations. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Verify a certificate under its real name
+- Aggregate without losing labels
+- Validate metric names in rules
+initial_state: '1. The etcd target reports that its certificate is valid for a different name.
+
+  2. The per-instance request panel shows a single nameless line for billing.
+
+  3. mem-1 is out of memory and HighMemory never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: evaluation_interval disagrees with rule expectations. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the error text of job etcd (2)
+    query instance:http_requests:rate5m (3) the HighMemory expression in alerts.yml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) the certificate is for etcd.internal but the target is addressed as etcd-1.
+    (2) sum() without by (instance) removes the label. (3) the expression uses a metric name no exporter exposes.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) The certificate is issued to etcd.internal: tell Prometheus to verify
+    that name. (2) Keep the instance label in the aggregation. (3) Query the metric name on its own and see what
+    exists.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — evaluation_interval disagrees with rule expectations; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) etcd-1 is scraped with its certificate name verified. (2) instance:http_requests:rate5m
+    has one series per billing instance. (3) HighMemory fires for mem-1 and only when memory is low.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Then: Diagnose the fault — evaluation_interval disagrees with rule expectations; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
 technology: prometheus
-summary: 'evaluation_interval mismatch (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — evaluation_interval
-  disagrees with rule expectations; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: etcd-1 is scraped with its certificate name verified; instance:http_requests:rate5m
+  has one series per billing instance; HighMemory fires for mem-1 and only when memory is low.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- server_name
+- by ()
+- an empty vector never alerts
 environment:
   nodes:
   - role: primary
@@ -94,36 +104,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'evaluation_interval mismatch (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — evaluation_interval
-    disagrees with rule expectations; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'evaluation_interval disagrees with rule expectations. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal
+  but the target is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
 
-  Walkthrough:
+  2. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
+  the label.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  Goals:
+  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: etcd certificate name, recording rule losing the instance and memory alert on a missing metric'
+  description: 'Resolve every reported problem: etcd-1 is scraped with its certificate name verified; instance:http_requests:rate5m
+    has one series per billing instance; HighMemory fires for mem-1 and only when memory is low.'
+  background: '1. The etcd target reports that its certificate is valid for a different name.
 
-  2. Diagnose the fault — evaluation_interval disagrees with rule expectations.
+    2. The per-instance request panel shows a single nameless line for billing.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. mem-1 is out of memory and HighMemory never fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

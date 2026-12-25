@@ -1,0 +1,209 @@
+title: Deploy Job Cannot Reach the Cluster and Staging Never Turns Ready
+slug: xt-docker-cicd-k8s-kubeconfig
+technology: devops
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- cicd
+- k8s
+summary: 'Deploy Job Cannot Reach the Cluster and Staging Never Turns Ready: The pipeline is green on the current
+  commit; Production runs that commit; The readiness probe checks /healthz; invoices has 2 ready replicas; registry.fixitlab.local/shop/invoices:2.0.1
+  is built correctly; registry.fixitlab.local/shop/invoices:2.0.1 is in the registry.'
+what_you_will_learn:
+- Fix both lines, rebuild with the exact tag, then docker push.
+- Fix the secret name in the deploy job.
+- Point the probe at the real health endpoint; removing the probe hides real failures.
+description: 'TICKET: The build half of the pipeline works; everything after it does not. The image build in /srv/invoices
+  fails. Fix the Dockerfile (the application listens on 8000), build it as registry.fixitlab.local/shop/invoices:2.0.1
+  and push it. Since a change to the pipeline, new commits on main no longer reach production. The pipeline must
+  build, push and deploy the current commit of main. The pods of invoices in namespace staging run but never become
+  Ready. The application''s health endpoint is /healthz.
+
+
+  TOOLS: the CI/CD console (repository and pipeline runs); kubectl in the lab terminal or the Kubernetes console;
+  the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) The image build in /srv/invoices fails. Fix the Dockerfile (the application listens on 8000),
+  build it as registry.fixitlab.local/shop/invoices:2.0.1 and push it. (2) Since a change to the pipeline, new commits
+  on main no longer reach production. The pipeline must build, push and deploy the current commit of main. (3) The
+  pods of invoices in namespace staging run but never become Ready. The application's health endpoint is /healthz.
+objectives:
+- The pipeline is green on the current commit
+- Production runs that commit
+- The readiness probe checks /healthz
+- invoices has 2 ready replicas
+- registry.fixitlab.local/shop/invoices:2.0.1 is built correctly
+- registry.fixitlab.local/shop/invoices:2.0.1 is in the registry
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over the CI/CD console (repository and pipeline runs) and kubectl
+    in the lab terminal or the Kubernetes console and the lab terminal (the server named in the ticket). Look before
+    changing anything. (1) `docker build -t registry.fixitlab.local/shop/invoices:2.0.1 /srv/invoices` and the Dockerfile
+    next to it. (2) CI/CD console: the Actions runs and .github/workflows/deploy.yml. (3) `kubectl describe pod`
+    in staging: read the probe events.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead
+    of 8000. (2) The deploy job reads secrets.KUBECONFIG_PROD, which does not exist; the secret is KUBE_CONFIG.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The readiness probe asks for /status, which the application answers with
+    404.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Fix both lines, rebuild with the exact tag, then docker push. (2) Fix the
+    secret name in the deploy job. (3) Point the probe at the real health endpoint; removing the probe hides real
+    failures.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8000/'' /srv/invoices/Dockerfile; docker
+    build -t registry.fixitlab.local/shop/invoices:2.0.1 /srv/invoices; docker push registry.fixitlab.local/shop/invoices:2.0.1
+
+    (2) in deploy.yml use ${{ secrets.KUBE_CONFIG }}
+
+    (3) kubectl patch deployment invoices -n staging -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "invoices", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}''
+
+    Expected afterwards:
+
+    (1) docker push registry.fixitlab.local/shop/invoices:2.0.1 -> `2.0.1: digest: sha256:...`
+
+    (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged
+    with the commit SHA
+
+    (3) kubectl get pods -n staging -> the invoices pods READY 1/1'
+consoles:
+- cicd
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: cicd:b2-run
+    command: '# task:cicd:b2-run'
+    next_on: task_check
+    title: The pipeline is green on the current commit
+    instruction: Edit the workflow and commit to main. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 2
+    task: cicd:b2-live
+    command: '# task:cicd:b2-live'
+    next_on: task_check
+    title: Production runs that commit
+    instruction: Check the cluster tab. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 3
+    task: k8s:b3-probe
+    command: '# task:k8s:b3-probe'
+    next_on: task_check
+    title: The readiness probe checks /healthz
+    instruction: kubectl patch deployment. Press Check this task when you are done.
+    expected_output: kubectl get pods -n staging -> the invoices pods READY 1/1
+  - step: 4
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: invoices has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n staging -> the invoices pods READY 1/1
+  - step: 5
+    task: linux:b1-build
+    command: '# task:linux:b1-build'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/invoices:2.0.1 is built correctly
+    instruction: docker build -t. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/invoices:2.0.1 -> `2.0.1: digest: sha256:...`'
+  - step: 6
+    task: linux:b1-push
+    command: '# task:linux:b1-push'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/invoices:2.0.1 is in the registry
+    instruction: docker push. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/invoices:2.0.1 -> `2.0.1: digest: sha256:...`'
+tasks:
+- id: task_1
+  title: Deploy Job Cannot Reach the Cluster and Staging Never Turns Ready
+  description: 'Deploy Job Cannot Reach the Cluster and Staging Never Turns Ready: The pipeline is green on the
+    current commit; Production runs that commit; The readiness probe checks /healthz; invoices has 2 ready replicas;
+    registry.fixitlab.local/shop/invoices:2.0.1 is built correctly; registry.fixitlab.local/shop/invoices:2.0.1
+    is in the registry.'
+  background: The build half of the pipeline works; everything after it does not. The image build in /srv/invoices
+    fails. Fix the Dockerfile (the application listens on 8000), build it as registry.fixitlab.local/shop/invoices:2.0.1
+    and push it. Since a change to the pipeline, new commits on main no longer reach production. The pipeline must
+    build, push and deploy the current commit of main. The pods of invoices in namespace staging run but never become
+    Ready. The application's health endpoint is /healthz.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8000/'' /srv/invoices/Dockerfile;
+    docker build -t registry.fixitlab.local/shop/invoices:2.0.1 /srv/invoices; docker push registry.fixitlab.local/shop/invoices:2.0.1
+
+    (2) in deploy.yml use ${{ secrets.KUBE_CONFIG }}
+
+    (3) kubectl patch deployment invoices -n staging -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "invoices", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}'''
+  files_changed: []
+  commands_run:
+  - sed -i 's/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8000/' /srv/invoices/Dockerfile; docker build
+    -t registry.fixitlab.local/shop/invoices:2.0.1 /srv/invoices; docker push registry.fixitlab.local/shop/invoices:2.0.1
+  - in deploy.yml use ${{ secrets.KUBE_CONFIG }}
+  - 'kubectl patch deployment invoices -n staging -p ''{"spec": {"template": {"spec": {"containers": [{"name": "invoices",
+    "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead of 8000. (2) The deploy
+  job reads secrets.KUBECONFIG_PROD, which does not exist; the secret is KUBE_CONFIG. (3) The readiness probe asks
+  for /status, which the application answers with 404.
+
+
+  Fix:
+
+  (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8000/'' /srv/invoices/Dockerfile; docker
+  build -t registry.fixitlab.local/shop/invoices:2.0.1 /srv/invoices; docker push registry.fixitlab.local/shop/invoices:2.0.1
+
+  (2) in deploy.yml use ${{ secrets.KUBE_CONFIG }}
+
+  (3) kubectl patch deployment invoices -n staging -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "invoices", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}''
+
+
+  Expected output:
+
+  (1) docker push registry.fixitlab.local/shop/invoices:2.0.1 -> `2.0.1: digest: sha256:...`
+
+  (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged with
+  the commit SHA
+
+  (3) kubectl get pods -n staging -> the invoices pods READY 1/1'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

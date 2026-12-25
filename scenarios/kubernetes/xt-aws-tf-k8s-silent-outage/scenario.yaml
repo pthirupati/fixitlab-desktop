@@ -1,0 +1,202 @@
+title: 'The Outage Nobody Saw: Alarm, Report Bucket and Readiness'
+slug: xt-aws-tf-k8s-silent-outage
+technology: kubernetes
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'The Outage Nobody Saw: Alarm, Report Bucket and Readiness: The readiness probe checks /healthz; gateway
+  has 2 ready replicas; The alarm fires above 80; The alarm notifies the on-call topic; acme-incident-reports-prod
+  exists and is in state; It is tagged Owner = platform.'
+what_you_will_learn:
+- 'Edit the existing alarm: threshold and notification action.'
+- Add the resource with exactly that name and tag, then apply.
+- Point the probe at the real health endpoint; removing the probe hides real failures.
+description: 'TICKET: Last night''s payment outage was found by a customer. The CloudWatch alarm payments-cpu-high
+  did not page during the last outage. It must fire above 80 CPUUtilization and notify arn:aws:sns:us-east-1:123456789012:oncall.
+  The S3 bucket acme-incident-reports-prod is missing. Add it as aws_s3_bucket.reports with the tag Owner = platform
+  and apply. The pods of gateway in namespace payments run but never become Ready. The application''s health endpoint
+  is /healthz.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) The CloudWatch alarm payments-cpu-high did not page during the last outage. It must fire above
+  80 CPUUtilization and notify arn:aws:sns:us-east-1:123456789012:oncall. (2) The S3 bucket acme-incident-reports-prod
+  is missing. Add it as aws_s3_bucket.reports with the tag Owner = platform and apply. (3) The pods of gateway in
+  namespace payments run but never become Ready. The application's health endpoint is /healthz.
+objectives:
+- The readiness probe checks /healthz
+- gateway has 2 ready replicas
+- The alarm fires above 80
+- The alarm notifies the on-call topic
+- acme-incident-reports-prod exists and is in state
+- It is tagged Owner = platform
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) CloudWatch > Alarms > payments-cpu-high.
+    (2) main.tf and `terraform state list`. (3) `kubectl describe pod` in payments: read the probe events.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The threshold is 99 and the alarm has no action. (2) Nothing in the configuration
+    creates acme-incident-reports-prod.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The readiness probe asks for /ready, which the application answers with
+    404.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Edit the existing alarm: threshold and notification action. (2) Add the
+    resource with exactly that name and tag, then apply. (3) Point the probe at the real health endpoint; removing
+    the probe hides real failures.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) CloudWatch > payments-cpu-high: threshold 80, action arn:aws:sns:us-east-1:123456789012:oncall
+
+    (2) add resource aws_s3_bucket.reports (bucket acme-incident-reports-prod, tags Owner=platform); terraform apply
+    -auto-approve
+
+    (3) kubectl patch deployment gateway -n payments -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "gateway", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}''
+
+    Expected afterwards:
+
+    (1) CloudWatch > Alarms > payments-cpu-high -> `CPUUtilization > 80` with one SNS action
+
+    (2) terraform state list -> a list that includes aws_s3_bucket.reports
+
+    (3) kubectl get pods -n payments -> the gateway pods READY 1/1'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-probe
+    command: '# task:k8s:b3-probe'
+    next_on: task_check
+    title: The readiness probe checks /healthz
+    instruction: kubectl patch deployment. Press Check this task when you are done.
+    expected_output: kubectl get pods -n payments -> the gateway pods READY 1/1
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: gateway has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n payments -> the gateway pods READY 1/1
+  - step: 3
+    task: aws:b1-threshold
+    command: '# task:aws:b1-threshold'
+    next_on: task_check
+    title: The alarm fires above 80
+    instruction: Edit the threshold. Press Check this task when you are done.
+    expected_output: CloudWatch > Alarms > payments-cpu-high -> `CPUUtilization > 80` with one SNS action
+  - step: 4
+    task: aws:b1-action
+    command: '# task:aws:b1-action'
+    next_on: task_check
+    title: The alarm notifies the on-call topic
+    instruction: Add the SNS action. Press Check this task when you are done.
+    expected_output: CloudWatch > Alarms > payments-cpu-high -> `CPUUtilization > 80` with one SNS action
+  - step: 5
+    task: terraform:b2-bucket
+    command: '# task:terraform:b2-bucket'
+    next_on: task_check
+    title: acme-incident-reports-prod exists and is in state
+    instruction: Add the resource, apply. Press Check this task when you are done.
+    expected_output: terraform state list -> a list that includes aws_s3_bucket.reports
+  - step: 6
+    task: terraform:b2-tag
+    command: '# task:terraform:b2-tag'
+    next_on: task_check
+    title: It is tagged Owner = platform
+    instruction: tags block. Press Check this task when you are done.
+    expected_output: terraform state list -> a list that includes aws_s3_bucket.reports
+tasks:
+- id: task_1
+  title: 'The Outage Nobody Saw: Alarm, Report Bucket and Readiness'
+  description: 'The Outage Nobody Saw: Alarm, Report Bucket and Readiness: The readiness probe checks /healthz;
+    gateway has 2 ready replicas; The alarm fires above 80; The alarm notifies the on-call topic; acme-incident-reports-prod
+    exists and is in state; It is tagged Owner = platform.'
+  background: Last night's payment outage was found by a customer. The CloudWatch alarm payments-cpu-high did not
+    page during the last outage. It must fire above 80 CPUUtilization and notify arn:aws:sns:us-east-1:123456789012:oncall.
+    The S3 bucket acme-incident-reports-prod is missing. Add it as aws_s3_bucket.reports with the tag Owner = platform
+    and apply. The pods of gateway in namespace payments run but never become Ready. The application's health endpoint
+    is /healthz.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) CloudWatch > payments-cpu-high: threshold 80, action arn:aws:sns:us-east-1:123456789012:oncall
+
+    (2) add resource aws_s3_bucket.reports (bucket acme-incident-reports-prod, tags Owner=platform); terraform apply
+    -auto-approve
+
+    (3) kubectl patch deployment gateway -n payments -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "gateway", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}'''
+  files_changed: []
+  commands_run:
+  - 'CloudWatch > payments-cpu-high: threshold 80, action arn:aws:sns:us-east-1:123456789012:oncall'
+  - add resource aws_s3_bucket.reports (bucket acme-incident-reports-prod, tags Owner=platform); terraform apply
+    -auto-approve
+  - 'kubectl patch deployment gateway -n payments -p ''{"spec": {"template": {"spec": {"containers": [{"name": "gateway",
+    "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The threshold is 99 and the alarm has no action. (2) Nothing in the configuration creates acme-incident-reports-prod.
+  (3) The readiness probe asks for /ready, which the application answers with 404.
+
+
+  Fix:
+
+  (1) CloudWatch > payments-cpu-high: threshold 80, action arn:aws:sns:us-east-1:123456789012:oncall
+
+  (2) add resource aws_s3_bucket.reports (bucket acme-incident-reports-prod, tags Owner=platform); terraform apply
+  -auto-approve
+
+  (3) kubectl patch deployment gateway -n payments -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "gateway", "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}}}]}}}}''
+
+
+  Expected output:
+
+  (1) CloudWatch > Alarms > payments-cpu-high -> `CPUUtilization > 80` with one SNS action
+
+  (2) terraform state list -> a list that includes aws_s3_bucket.reports
+
+  (3) kubectl get pods -n payments -> the gateway pods READY 1/1'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

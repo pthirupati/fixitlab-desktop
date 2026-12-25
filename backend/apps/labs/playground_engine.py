@@ -36,14 +36,18 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+from common import sql_guard
+
 # ── Tunables ─────────────────────────────────────────────────────────────────
 IDLE_TTL_SECONDS = 15 * 60          # evict a sandbox after 15 min of inactivity
 MAX_SESSIONS = 500                  # hard ceiling on concurrently-tracked sandboxes
+MAX_SQL_SESSIONS = 6                # they share one SQLite memory limit with the app's own database
 MAX_COMMAND_LEN = 4_000             # reject absurdly long command lines
 MAX_SQL_LEN = 8_000                 # reject absurdly long SQL
 MAX_OUTPUT_CHARS = 40_000           # truncate runaway output
 MAX_SQL_ROWS = 500                  # cap rows returned from a SELECT
 SQL_BUSY_TIMEOUT_S = 2.0            # sqlite lock wait
+SQL_STATEMENT_SECONDS = 5.0         # run time of one playground request
 
 # ── Playground catalogue ─────────────────────────────────────────────────────
 # slug -> definition. ``kind`` selects the engine; ``sim_type`` is the
@@ -165,7 +169,7 @@ _register(
     tagline="Practise Java in a guided, graded coding lab.",
     category="Programming",
     icon="coffee",
-    scenario_slug="academy-java-004-troubleshoot-junit",  # active, test-graded (sim-java-compile-error was retired: marker-graded)
+    scenario_slug="academy-java-004-troubleshoot-junit",  # active, test-graded
 )
 _register(
     "cpp", kind="lab_link", language="cpp",
@@ -227,6 +231,9 @@ def _evict_idle(now: float) -> None:
     for sid in dead:
         _close_session(_SESSIONS.pop(sid, None))
     # Enforce the ceiling by evicting the least-recently-touched sessions.
+    sql_ids = [sid for sid, s in _SESSIONS.items() if isinstance(s.engine, sqlite3.Connection)]
+    for sid in sql_ids[:max(0, len(sql_ids) - MAX_SQL_SESSIONS)]:
+        _close_session(_SESSIONS.pop(sid, None))
     while len(_SESSIONS) > MAX_SESSIONS:
         _, victim = _SESSIONS.popitem(last=False)
         _close_session(victim)
@@ -303,6 +310,25 @@ def _seed_sql(conn: sqlite3.Connection) -> None:
 
 
 def rest_http_api(
+    session_id: str,
+    method: str,
+    path: str,
+    body: dict | None = None,
+) -> tuple[int, Any]:
+    """REST-over-SQL on the SQL playground database, under the playground's time limit (triggers are learner SQL)."""
+    definition = get_definition("sql")
+    if not definition:
+        return 503, {"error": "SQL playground unavailable"}
+    conn = _get_or_create(str(session_id or "rest-anon"), definition).engine
+    try:
+        with sql_guard.time_limit(conn, SQL_STATEMENT_SECONDS):
+            return _rest_http_api(session_id, method, path, body)
+    except (sqlite3.Error, MemoryError) as exc:
+        conn.rollback()
+        return 400, {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _rest_http_api(
     session_id: str,
     method: str,
     path: str,
@@ -451,7 +477,7 @@ def _new_engine(definition: dict) -> Any:
         conn = sqlite3.connect(":memory:", check_same_thread=False)
         conn.execute(f"PRAGMA busy_timeout = {int(SQL_BUSY_TIMEOUT_S * 1000)}")
         _seed_sql(conn)
-        return conn
+        return sql_guard.confine(conn)
     return None
 
 
@@ -540,6 +566,10 @@ def _normalize(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "")
 
 
+# VACUUM with at most a schema name, after comments. "VACUUM INTO ..." does not match.
+_BARE_VACUUM = re.compile(r"(?is)(?:\s|--[^\n]*\n|/\*.*?\*/)*vacuum(?:\s+\w+)?[\s;]*")
+
+
 def run_sql(session_id: str, definition: dict, sql: str) -> dict:
     """Execute one or more SQL statements against the session's in-memory DB."""
     sql = (sql or "").strip()
@@ -567,19 +597,23 @@ def run_sql(session_id: str, definition: dict, sql: str) -> dict:
     truncated = False
     affected = 0
     try:
-        for stmt in statements:
-            cur.execute(stmt)
-            if cur.description:  # this statement returns rows
-                columns = [c[0] for c in cur.description]
-                fetched = cur.fetchmany(MAX_SQL_ROWS + 1)
-                truncated = len(fetched) > MAX_SQL_ROWS
-                rows = [list(r) for r in fetched[:MAX_SQL_ROWS]]
-            else:
-                columns, rows, truncated = [], [], False
-                if cur.rowcount and cur.rowcount > 0:
-                    affected = cur.rowcount
-        conn.commit()
-    except sqlite3.Error as exc:
+        with sql_guard.time_limit(conn, SQL_STATEMENT_SECONDS):
+            for stmt in statements:
+                if _BARE_VACUUM.fullmatch(stmt):
+                    sql_guard.vacuum(cur, stmt)
+                else:
+                    cur.execute(stmt)
+                if cur.description:  # this statement returns rows
+                    columns = [c[0] for c in cur.description]
+                    fetched = cur.fetchmany(MAX_SQL_ROWS + 1)
+                    truncated = len(fetched) > MAX_SQL_ROWS
+                    rows = [list(r) for r in fetched[:MAX_SQL_ROWS]]
+                else:
+                    columns, rows, truncated = [], [], False
+                    if cur.rowcount and cur.rowcount > 0:
+                        affected = cur.rowcount
+            conn.commit()
+    except (sqlite3.Error, MemoryError) as exc:
         try:
             conn.rollback()
         except Exception:
@@ -724,7 +758,7 @@ def _execute_snippet(code_exec, language: str, source: str):
             argv = [sys.executable, "-I", "-B", os.path.join(workdir, script_name)]
         else:  # javascript
             script_name = "main.js"
-            argv = ["node", os.path.join(workdir, script_name)]
+            argv = [code_exec._node_binary() or "node", os.path.join(workdir, script_name)]  # noqa: SLF001
         with open(os.path.join(workdir, script_name), "w", encoding="utf-8") as fh:
             fh.write(source)
         try:
@@ -738,7 +772,9 @@ def _execute_snippet(code_exec, language: str, source: str):
                 limit_address_space=(language != "javascript"),
             )
         except code_exec.InProcessExecutionForbidden:
-            return None, "", "Code execution is unavailable in this environment.", False
+            from common import learner_sandbox
+
+            return None, "", learner_sandbox.refusal() or "Code execution is unavailable in this environment.", False
     finally:
         import shutil
 

@@ -1,0 +1,167 @@
+title: 'Kubernetes: the basket Service forwards to the wrong port, loader asks for more CPU than any node has and
+  avatars pods never become ready'
+slug: k8s-deployment-imagepull
+difficulty: easy
+category: Fix
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; loader runs
+  2 ready replicas with a CPU request of 1 core or less; avatars runs 2 ready replicas and still has a readiness
+  probe.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+objectives:
+- Correct a Service target port
+- Make a workload schedulable
+- Repair a readiness probe
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 900
+max_score: 100
+is_free: true
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
+    -n cart (2) kubectl describe pod -n etl (3) kubectl describe pod -n profile (probe failures in Events)
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) Each pod
+    requests 16 CPUs; the nodes have 4. (3) The readiness probe requests /redy, which returns 404.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
+    (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) The application serves
+    /ready: correct the probe path.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
+    loader runs 2 ready replicas with a CPU request of 1 core or less. (3) avatars runs 2 ready replicas and still
+    has a readiness probe.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}''
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Medium
+technology: kubernetes
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; loader runs
+  2 ready replicas with a CPU request of 1 core or less; avatars runs 2 ready replicas and still has a readiness
+  probe.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- port versus targetPort
+- Requests drive scheduling
+- Readiness controls endpoints
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port":
+    8080, "targetPort": 8080}]}}''
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  files_changed: []
+  commands_run:
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while
+  the application listens on 8080.
+
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}''
+
+
+  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
+
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+
+  3. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
+
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the basket Service forwards to the wrong port, loader asks for more CPU than any node has
+    and avatars pods never become ready'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; loader
+    runs 2 ready replicas with a CPU request of 1 core or less; avatars runs 2 ready replicas and still has a readiness
+    probe.'
+  background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+    2. `loader` pods in namespace `etl` stay Pending.
+
+    3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

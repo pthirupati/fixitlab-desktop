@@ -1,0 +1,158 @@
+title: Cloud Database Access and a Service That Fails on Its Settings
+slug: xt-linux-aws-database-path
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- aws
+summary: 'Cloud Database Access and a Service That Fails on Its Settings: orders-app-01 reaches orders-db on 5432;
+  Only the application is allowed; DB_PORT is 5432; report-collector is running and enabled.'
+what_you_will_learn:
+- Add a rule whose source is the application security group, then delete the old CIDR rule.
+- Correct the environment file, then start and enable the unit. Leave the other settings alone.
+description: 'TICKET: The reporting stack cannot read the database. orders-app-01 times out talking to the RDS instance
+  orders-db. Allow PostgreSQL from the application''s security group only, and remove the rule left over from the
+  old VPC (10.0.9.0/24). The database stays private. report-collector on this server is in a failed state. It was
+  copied from a MySQL host. It must use DB_PORT=5432, run and be enabled.
+
+
+  TOOLS: the AWS console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) orders-app-01 times out talking to the RDS instance orders-db. Allow PostgreSQL from the application's
+  security group only, and remove the rule left over from the old VPC (10.0.9.0/24). The database stays private.
+  (2) report-collector on this server is in a failed state. It was copied from a MySQL host. It must use DB_PORT=5432,
+  run and be enabled.
+objectives:
+- orders-app-01 reaches orders-db on 5432
+- Only the application is allowed
+- DB_PORT is 5432
+- report-collector is running and enabled
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over the AWS console and the lab terminal (the server named in the
+    ticket). Look before changing anything. (1) EC2 > Security Groups > orders-db-sg, and RDS > orders-db > Connectivity.
+    (2) `systemctl status report-collector` and /etc/sysconfig/report-collector.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) orders-db-sg only allows the old application subnet 10.0.9.0/24.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) DB_PORT is 3306; it must be 5432.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Add a rule whose source is the application security group, then delete the
+    old CIDR rule. (2) Correct the environment file, then start and enable the unit. Leave the other settings alone.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) orders-db-sg: add TCP 5432 from sg-0bb00000000000045 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+    (2) sed -i ''s|^DB_PORT=.*|DB_PORT=5432|'' /etc/sysconfig/report-collector; systemctl enable --now report-collector
+
+    Expected afterwards:
+
+    (1) EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000045
+
+    (2) grep DB_PORT /etc/sysconfig/report-collector; systemctl is-active report-collector -> `DB_PORT=5432` then
+    `active`'
+consoles:
+- aws
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: aws:b1-connect
+    command: '# task:aws:b1-connect'
+    next_on: task_check
+    title: orders-app-01 reaches orders-db on 5432
+    instruction: Add the rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000045'
+  - step: 2
+    task: aws:b1-narrow
+    command: '# task:aws:b1-narrow'
+    next_on: task_check
+    title: Only the application is allowed
+    instruction: Delete the stale rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000045'
+  - step: 3
+    task: linux:b2-value
+    command: '# task:linux:b2-value'
+    next_on: task_check
+    title: DB_PORT is 5432
+    instruction: Edit /etc/sysconfig/report-collector. Press Check this task when you are done.
+    expected_output: grep DB_PORT /etc/sysconfig/report-collector; systemctl is-active report-collector -> `DB_PORT=5432`
+      then `active`
+  - step: 4
+    task: linux:b2-run
+    command: '# task:linux:b2-run'
+    next_on: task_check
+    title: report-collector is running and enabled
+    instruction: systemctl enable --now report-collector. Press Check this task when you are done.
+    expected_output: grep DB_PORT /etc/sysconfig/report-collector; systemctl is-active report-collector -> `DB_PORT=5432`
+      then `active`
+tasks:
+- id: task_1
+  title: Cloud Database Access and a Service That Fails on Its Settings
+  description: 'Cloud Database Access and a Service That Fails on Its Settings: orders-app-01 reaches orders-db
+    on 5432; Only the application is allowed; DB_PORT is 5432; report-collector is running and enabled.'
+  background: The reporting stack cannot read the database. orders-app-01 times out talking to the RDS instance
+    orders-db. Allow PostgreSQL from the application's security group only, and remove the rule left over from the
+    old VPC (10.0.9.0/24). The database stays private. report-collector on this server is in a failed state. It
+    was copied from a MySQL host. It must use DB_PORT=5432, run and be enabled.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) orders-db-sg: add TCP 5432 from sg-0bb00000000000045 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+    (2) sed -i ''s|^DB_PORT=.*|DB_PORT=5432|'' /etc/sysconfig/report-collector; systemctl enable --now report-collector'
+  files_changed: []
+  commands_run:
+  - 'orders-db-sg: add TCP 5432 from sg-0bb00000000000045 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24'
+  - sed -i 's|^DB_PORT=.*|DB_PORT=5432|' /etc/sysconfig/report-collector; systemctl enable --now report-collector
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) orders-db-sg only allows the old application subnet 10.0.9.0/24. (2) DB_PORT is 3306; it must be 5432.
+
+
+  Fix:
+
+  (1) orders-db-sg: add TCP 5432 from sg-0bb00000000000045 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+  (2) sed -i ''s|^DB_PORT=.*|DB_PORT=5432|'' /etc/sysconfig/report-collector; systemctl enable --now report-collector
+
+
+  Expected output:
+
+  (1) EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000045
+
+  (2) grep DB_PORT /etc/sysconfig/report-collector; systemctl is-active report-collector -> `DB_PORT=5432` then
+  `active`'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

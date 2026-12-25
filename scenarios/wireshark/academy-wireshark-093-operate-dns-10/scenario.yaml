@@ -1,103 +1,185 @@
-title: Dns — Operate Lab (set 10)
+title: Lookups for a name that does not exist, a receiver sending duplicate acknowledgements and a large upload
+  to an unknown internet host
 slug: academy-wireshark-093-operate-dns-10
 technology: wireshark
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Dns: queries and responses. Nothing is marked pass or fail,
-  so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) Egress volume jumped
+  and nobody knows which server received it. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on queries and responses.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Video served by media-srv (10.0.2.10) freezes
+  now and then. Egress volume jumped and nobody knows which server received it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify queries and responses
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at queries and responses.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
+  that conversation and record its address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. Video served by media-srv (10.0.2.10) freezes
+  now and then. Egress volume jumped and nobody knows which server received it.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dns: queries and responses.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
+    (3) Statistics > Conversations sorted by bytes shows the outlier.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `dns`. Read everything it shows.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) a receiver
+    sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) a large upload to an unknown internet
+    host: `tcp.len > 1000`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `udp.port==53`. Compare it with
-    what the first step showed.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: a
+    receiver sending duplicate acknowledgements, a large upload to an unknown internet host.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `cat /etc/resolv.conf`. Put the three results together.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) A segment from the server
+    was lost, so the receiver keeps asking for it. (3) An internal host pushes a large volume of data to an external
+    address.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `dns`
-
-    2. In the Wireshark console, apply the display filter `udp.port==53`
-
-    3. In the terminal, run `cat /etc/resolv.conf`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Dns (not scored): look at queries and responses.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `tcp.analysis.duplicate_ack
+    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
+    the display filter `ip.addr == 198.51.100.77` and record ''External address receiving the data'' = 198.51.100.77.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
+  that conversation and record its address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- dns
+- export
+- filters
+- observability
+- retransmits
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- Conversation statistics find volume anomalies that are invisible packet by packet.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Dns (not scored): look at queries and responses.'
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `tcp.analysis.duplicate_ack &&
+    ip.addr == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the
+    display filter `ip.addr == 198.51.100.77` and record 'External address receiving the data' = 198.51.100.77.
   files_changed: []
   commands_run:
-  - cat /etc/resolv.conf
-  console_steps:
-  - apply the display filter `dns`
-  - apply the display filter `udp.port==53`
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at queries and responses:
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  1. In the Wireshark console, apply the display filter `dns`
+  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
+  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
+  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  2. In the Wireshark console, apply the display filter `udp.port==53`
-
-  3. In the terminal, run `cat /etc/resolv.conf`
-
-  Write down which values you would watch.'
+  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
+  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+  the data'' = 198.51.100.77.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
+    next_on: task_check
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+  - step: 3
+    task: exfil
+    command: '# task:exfil'
+    next_on: task_check
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
+tasks:
+- id: task_1
+  title: Lookups for a name that does not exist, a receiver sending duplicate acknowledgements and a large upload
+    to an unknown internet host
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the duplicate
+    ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
+    that conversation and record its address.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Video
+    served by media-srv (10.0.2.10) freezes now and then. (3) Egress volume jumped and nobody knows which server
+    received it. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: lookups for a name that does not exist; a receiver sending duplicate acknowledgements;
+      a large upload to an unknown internet host.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

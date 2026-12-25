@@ -1,87 +1,264 @@
-is_active: false
-title: Configure ai-ml caching (lab 49)
+title: 'TF-IDF Term Scoring / Reproducibility: per-stream seeds that survive process restarts and neighbouring code'
 slug: ai-ml-lab-49
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning caching: memory available for cached predictions.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (TF-IDF Term Scoring): Ticket: TF-IDF Term Scoring.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Reproducibility: per-stream seeds that survive process restarts and neighbouring code): Reproducibility: per-stream seeds that survive process restarts and neighbouring code. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. The same seed gives different weights on every run and in every worker; adding a data-augmentation line shifts the weights of an unrelated experiment.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on memory available for
-  cached predictions.
+  OBJECTIVE: A: Complete the tf-idf term scoring ai ml lab and verify success with the checker B: Fix in solution.py:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A single-process stub: real GPU training also needs deterministic kernels and fixed data-loader worker seeds. numpy/torch generators follow the same pattern (Generator per stream) but are not available in this sandbox.
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify memory available for cached predictions
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at memory available for cached predictions.
+objectives:
+- Compute term frequency (TF) within a single document
+- Compute inverse document frequency (IDF) across the corpus with smoothing
+- Combine them into a per-term TF-IDF score for one document
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Bag-of-words counts treat every word equally, so common words like "the" drown out the ones that
+  actually distinguish a document. TF-IDF fixes that by weighting each term''s frequency in a document against how
+  rare it is across the whole corpus. Implement it from scratch with stdlib math so common terms get pushed toward
+  zero and distinctive terms float to the top. B: The same seed gives different weights on every run and in every
+  worker; adding a data-augmentation line shifts the weights of an unrelated experiment. solution.py is runnable;
+  the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (TF-IDF Term Scoring): TF is the count of a term in the document divided by the document's total token count. IDF uses the
+  smoothed form log((1 + N) / (1 + df)) + 1, where N is the number of documents and df is how many
+  documents contain the term — the +1 smoothing avoids division by zero and a log of zero, and the
+  trailing +1 keeps even ubiquitous terms slightly positive. tfidf multiplies TF by IDF for each term
+  in the chosen document. A term that appears in every document gets the smallest IDF, so common
+  words are down-weighted while rare, distinctive words score highest.
+
+  Reference solution (solution.py):
+
+  import math
+
+  def term_frequency(doc):
+      return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
+
+  def inverse_document_frequency(corpus):
+      n = len(corpus)
+      terms = {t for d in corpus for t in d}
+      return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
+
+  def tfidf(doc, corpus):
+      tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+      return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf}
+
+  Ticket B (Reproducibility: per-stream seeds that survive process restarts and neighbouring code): Seed everything is not a plan. hash() of strings changes with PYTHONHASHSEED, the global random module is shared by every library in the process, and a single shared stream couples unrelated code: one extra draw in an augmentation changes the weight initialisation. The robust pattern is a stable digest per named stream, one generator per consumer and no global state.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
+
+  Edit the functions in this section. Run trains twice and prints both results.
+  """
+  import hashlib
+  import random
+
+  STREAMS = ("init", "shuffle", "dropout", "augment")
+
+
+  def derive_seed(base_seed, name):
+      digest = hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+      return int.from_bytes(digest, "big")
+
+
+  def make_rngs(base_seed):
+      return {name: random.Random(derive_seed(base_seed, name)) for name in STREAMS}
+
+
+  def run_experiment(base_seed, data):
+      return train(make_rngs(base_seed), data)
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: memory available for cached predictions.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Each document is a list of tokens. Implement three functions (import math allowed):
+      term_frequency(doc) -> dict[str, float]: count(term) / len(doc) for each term. Empty doc -> {}.
+      inverse_document_frequency(corpus) -> dict[str, float]: for every term anywhere in the corpus,
+        idf = log((1 + N) / (1 + df)) + 1, where N = number of documents and df = number of documents
+        containing the ... Ticket B: ORIENT — Run it. The two 'identical' runs differ because make_rngs seeds and shares the global random module and derive_seed uses hash(), which Python randomises for strings in every process.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `free -h`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the tf-idf term scoring ai ml lab and verify
+    success with the checker (Compute term frequency (TF) within a single document; Compute inverse document frequency
+    (IDF) across the corpus with smoothing; Combine them into a per-term TF-IDF score for one document). Ticket
+    B: Replace the global random state and process-dependent hash() with named, independent random streams seeded
+    from a stable digest, so an experiment is reproducible alone and next to other code. (Reproduce the problem:
+    press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB WORLD
+    marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `du -sh /var/cache`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: `term_frequency` is a stub: write the body so the visible example gives what it
+    expects. One rule that is easy to miss: tfidf(doc, corpus) -> dict[str, float]: tf(term) * idf(term) for each
+    term in doc, where idf is taken from inverse_document_frequency(corpus). Hidden checks also cover: empty document
+    has no term frequencies, idf exact smoothed value, tfidf combines tf and idf. Ticket B: ORIENT — Run it. The
+    two ''identical'' runs differ because make_rngs seeds and shares the global random module and derive_seed uses
+    hash(), which Python randomises for strings in every process.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — derive_seed: hashlib.blake2b(f"{base_seed}:{name}".encode(),
+    digest_size=4).digest() converted with int.from_bytes(digest, "big"). blake2b is deterministic everywhere, unlike
+    hash(). Ticket A: `term_frequency` is a stub: write the body so the visible example gives what it expects. One
+    rule that is easy to miss: tfidf(doc, corpus) -> dict[str, float]: tf(term) * idf(term) for each term in doc,
+    where idf is taken from inverse_document_frequency(corpus). Hidden checks also cover: empty document has no
+    term frequencies, idf exact smoothed value, tfidf combines tf and idf.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `free -h`
+    import math
 
-    2. In the terminal, run `du -sh /var/cache`
+    def term_frequency(doc):
+        return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
 
-    3. In the terminal, run `df -h`
+    def inverse_document_frequency(corpus):
+        n = len(corpus)
+        terms = {t for d in corpus for t in d}
+        return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
 
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: configure caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at memory available for cached predictions.'
-estimated_minutes: 20
+    def tfidf(doc, corpus):
+        tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+        return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf} Ticket B: NEAR-SOLUTION — run_experiment just calls train(make_rngs(base_seed), data) once the generators are isolated; delete the random.seed(base_seed) line, which reseeds the global generator for every caller in the process.
+
+    Reference solution (solution.py):
+    # ===== Ticket A: TF-IDF Term Scoring =====
+
+    import math
+
+    def term_frequency(doc):
+        return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
+
+    def inverse_document_frequency(corpus):
+        n = len(corpus)
+        terms = {t for d in corpus for t in d}
+        return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
+
+    def tfidf(doc, corpus):
+        tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+        return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf}
+
+
+    # ===== Ticket B: Reproducibility: per-stream seeds that survive process restarts and neighbouring code =====
+    """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
+
+    Edit the functions in this section. Run trains twice and prints both results.
+    """
+    import hashlib
+    import random
+
+    STREAMS = ("init", "shuffle", "dropout", "augment")
+
+
+    def derive_seed(base_seed, name):
+        digest = hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+        return int.from_bytes(digest, "big")
+
+
+    def make_rngs(base_seed):
+        return {name: random.Random(derive_seed(base_seed, name)) for name in STREAMS}
+
+
+    def run_experiment(base_seed, data):
+        return train(make_rngs(base_seed), data)
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    def make_data():
+        g = LCG(3)
+        out = []
+        for _ in range(40):
+            x = round(g.rand() * 4 - 2, 4)
+            out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))
+        return out
+
+
+    def train(rngs, data, steps=30, lr=0.1):
+        """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""
+        w = rngs["init"].uniform(-1, 1)
+        b = rngs["init"].uniform(-1, 1)
+        for _ in range(steps):
+            order = list(range(len(data)))
+            rngs["shuffle"].shuffle(order)
+            for i in order[:8]:
+                if rngs["dropout"].random() < 0.1:
+                    continue
+                x, y = data[i]
+                err = w * x + b - y
+                w -= lr * err * x
+                b -= lr * err
+        return {"w": w, "b": b}
+
+
+    if __name__ == "__main__":
+        data = make_data()
+        a = run_experiment(7, data)
+        random.random()
+        b = run_experiment(7, data)
+        print("run 1:", {k: round(v, 6) for k, v in a.items()})
+        print("run 2:", {k: round(v, 6) for k, v in b.items()})
+        print("identical:", a == b)
+        print("derive_seed(7, 'init') =", derive_seed(7, "init"))
+summary: '2 tickets at once: A: Complete the tf-idf term scoring ai ml lab and verify success with the checker B:
+  Replace the global random state and process-dependent hash() with named, independent random streams seeded from
+  a stable digest, so an experiment is reproducible alone and next to other code.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute term frequency (TF) within a single document
+- Compute inverse document frequency (IDF) across the corpus with smoothing
+- Combine them into a per-term TF-IDF score for one document
+- Why hash() is not a stable seed
+- Independent named random streams
+- Keeping experiments isolated from global RNG state
+- Testing reproducibility, not just hoping for it
 environment:
   nodes:
   - role: primary
@@ -100,31 +277,295 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Configure ai-ml caching (lab 49)
-  description: Restore healthy behavior for Configure ai-ml caching (lab 49) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: TF-IDF Term Scoring
+  description: Restore healthy behavior for TF-IDF Term Scoring by investigating the failure, applying the smallest
+    safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: 'Reproducibility: per-stream seeds that survive process restarts and neighbouring code'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at memory available for cached predictions.'
-  files_changed: []
-  commands_run:
-  - free -h
-  - du -sh /var/cache
-  - df -h
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Seed everything is not a plan.
+    hash() of strings changes with PYTHONHASHSEED, the global random module is shared by every library in the process,
+    and a single shared stream couples unrelated code: one extra draw in an augmentation changes the weight initialisation.
+    The robust pattern is a stable digest per named stream, one generator per consumer and no global state. Fix
+    is in: derive_seed, make_rngs, run_experiment.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at memory available for cached predictions:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: TF-IDF Term Scoring =====
+      import math
 
-  1. In the terminal, run `free -h`
+      def term_frequency(doc):
+          # TODO: count(term) / len(doc) for each distinct term.
+          pass
 
-  2. In the terminal, run `du -sh /var/cache`
+      def inverse_document_frequency(corpus):
+          # TODO: log((1 + N) / (1 + df)) + 1 for each term seen in the corpus.
+          pass
 
-  3. In the terminal, run `df -h`
+      def tfidf(doc, corpus):
+          # TODO: tf(term) * idf(term) for each term in doc.
+          pass
 
-  Write down the pieces you would add.'
+
+      # ===== Ticket B: Reproducibility: per-stream seeds that survive process restarts and neighbouring code =====
+      """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
+
+      Edit the functions in this section. Run trains twice and prints both results.
+      """
+      import hashlib
+      import random
+
+      STREAMS = ("init", "shuffle", "dropout", "augment")
+
+
+      def derive_seed(base_seed, name):
+          """A stable 32-bit seed for stream `name`: int.from_bytes(blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest(), "big").
+          It must not depend on the process (Python's hash() of a str is randomised per process)."""
+          return hash((base_seed, name)) & 0xFFFFFFFF
+
+
+      def make_rngs(base_seed):
+          """One INDEPENDENT random.Random per name in STREAMS, each seeded with derive_seed(base_seed, name).
+          Consuming one stream must never change another, and nothing may touch the global random module."""
+          random.seed(base_seed)
+          return {name: random for name in STREAMS}
+
+
+      def run_experiment(base_seed, data):
+          """Train with make_rngs(base_seed) and return {"w": ..., "b": ...}. Must be reproducible and must not read or change
+          the global random state."""
+          return train(make_rngs(base_seed), data)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      def make_data():
+          g = LCG(3)
+          out = []
+          for _ in range(40):
+              x = round(g.rand() * 4 - 2, 4)
+              out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))
+          return out
+
+
+      def train(rngs, data, steps=30, lr=0.1):
+          """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""
+          w = rngs["init"].uniform(-1, 1)
+          b = rngs["init"].uniform(-1, 1)
+          for _ in range(steps):
+              order = list(range(len(data)))
+              rngs["shuffle"].shuffle(order)
+              for i in order[:8]:
+                  if rngs["dropout"].random() < 0.1:
+                      continue
+                  x, y = data[i]
+                  err = w * x + b - y
+                  w -= lr * err * x
+                  b -= lr * err
+          return {"w": w, "b": b}
+
+
+      if __name__ == "__main__":
+          data = make_data()
+          a = run_experiment(7, data)
+          random.random()
+          b = run_experiment(7, data)
+          print("run 1:", {k: round(v, 6) for k, v in a.items()})
+          print("run 2:", {k: round(v, 6) for k, v in b.items()})
+          print("identical:", a == b)
+          print("derive_seed(7, 'init') =", derive_seed(7, "init"))
+    readonly: false
+  visible_tests:
+  - name: 'A: term frequency normalizes by length'
+    code: |
+      import math
+      tf = term_frequency(["a", "a", "b", "c"])
+      assert math.isclose(tf["a"], 0.5, rel_tol=1e-9), tf
+      assert math.isclose(tf["b"], 0.25, rel_tol=1e-9), tf
+      assert math.isclose(tf["c"], 0.25, rel_tol=1e-9), tf
+  - name: 'A: common term has lower idf than rare term'
+    code: |
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      idf = inverse_document_frequency(corpus)
+      # 'a' is in every doc, 'b' in only one -> idf(a) < idf(b)
+      assert idf["a"] < idf["b"], idf
+  - name: 'B: derive_seed follows the documented digest'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n', W.__dict__)
+      import hashlib
+      want = int.from_bytes(hashlib.blake2b(b"7:init", digest_size=4).digest(), "big")
+      assert derive_seed(7, "init") == want, (derive_seed(7, "init"), want)
+  - name: 'B: two runs with the same seed give identical weights, even with global random use in between'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n', W.__dict__)
+      import random
+      a = run_experiment(7, W.make_data())
+      random.seed(99); random.random()
+      b = run_experiment(7, W.make_data())
+      assert a == b, (a, b)
+  hidden_tests:
+  - name: 'A: empty document has no term frequencies'
+    code: |
+      assert term_frequency([]) == {}, term_frequency([])
+  - name: 'A: idf exact smoothed value'
+    code: |
+      import math
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      idf = inverse_document_frequency(corpus)
+      # N=3. 'a' df=3 -> log(4/4)+1 = 1.0 ; 'b' df=1 -> log(4/2)+1
+      assert math.isclose(idf["a"], 1.0, rel_tol=1e-9), idf
+      assert math.isclose(idf["b"], math.log(4 / 2) + 1, rel_tol=1e-9), idf
+  - name: 'A: tfidf combines tf and idf'
+    code: |
+      import math
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      doc = ["a", "b"]
+      scores = tfidf(doc, corpus)
+      idf = inverse_document_frequency(corpus)
+      assert math.isclose(scores["a"], 0.5 * idf["a"], rel_tol=1e-9), scores
+      assert math.isclose(scores["b"], 0.5 * idf["b"], rel_tol=1e-9), scores
+  - name: 'A: distinctive term outranks common term in same doc'
+    code: |
+      corpus = [["the", "cat"], ["the", "dog"], ["the", "fish"]]
+      scores = tfidf(["the", "cat"], corpus)
+      assert scores["cat"] > scores["the"], scores
+  - name: 'A: idf covers every corpus term'
+    code: |
+      corpus = [["x"], ["y"], ["z"]]
+      idf = inverse_document_frequency(corpus)
+      assert set(idf.keys()) == {"x", "y", "z"}, idf
+  - name: 'A: repeated term in doc counts once per document for df'
+    code: |
+      import math
+      # 'a' appears twice in doc 0 but df should still be 1 (one document)
+      corpus = [["a", "a"], ["b"]]
+      idf = inverse_document_frequency(corpus)
+      assert math.isclose(idf["a"], math.log((1 + 2) / (1 + 1)) + 1, rel_tol=1e-9), idf
+  - name: 'B: different names and different base seeds give different seeds'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      seeds = {derive_seed(b, n) for b in (1, 2, 3) for n in STREAMS}
+      assert len(seeds) == 12
+      assert all(0 <= s < 2 ** 32 for s in seeds)
+      assert derive_seed(1, "init") == derive_seed(1, "init")
+  - name: 'B: make_rngs returns one independent random.Random per stream'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      import random
+      r = make_rngs(7)
+      assert set(r) == set(STREAMS)
+      assert all(isinstance(v, random.Random) for v in r.values())
+      assert len({id(v) for v in r.values()}) == len(STREAMS)
+      assert r["init"].random() == random.Random(derive_seed(7, "init")).random()
+  - name: 'B: consuming one stream does not shift another (adding code elsewhere must not change an experiment)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      a = make_rngs(11)
+      b = make_rngs(11)
+      for _ in range(1000):
+          a["shuffle"].random()
+          a["augment"].random()
+      assert a["init"].random() == b["init"].random()
+      assert a["dropout"].random() == b["dropout"].random()
+  - name: 'B: the experiment neither reads nor writes the global random state'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      import random
+      random.seed(5)
+      expected = random.random()
+      random.seed(5)
+      run_experiment(7, W.make_data())
+      assert random.random() == expected, "run_experiment consumed or reseeded the global generator"
+      random.seed(1); x = run_experiment(3, W.make_data())
+      random.seed(2); y = run_experiment(3, W.make_data())
+      assert x == y
+  - name: 'B: different base seeds really differ'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      data = W.make_data()
+      results = {round(run_experiment(s, data)["w"], 9) for s in range(1, 6)}
+      assert len(results) == 5, results
+  - name: 'B: run_experiment equals training with the named streams, and a derived stream order is stable'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      data = W.make_data()
+      assert run_experiment(21, data) == W.train(make_rngs(21), data)
+      assert run_experiment(21, data) == run_experiment(21, list(data))
+  - name: 'B: make_rngs called twice gives the same first draws, and the generators are fresh each call'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      a, b = make_rngs(4), make_rngs(4)
+      assert [a["init"].random() for _ in range(3)] == [b["init"].random() for _ in range(3)]
+      c = make_rngs(4)
+      assert c["init"].random() == make_rngs(4)["init"].random()
+  timeout: 20
+  instructions: |
+    Ticket A: Each document is a list of tokens. Implement three functions (import math allowed):
+      term_frequency(doc) -> dict[str, float]: count(term) / len(doc) for each term. Empty doc -> {}.
+      inverse_document_frequency(corpus) -> dict[str, float]: for every term anywhere in the corpus,
+        idf = log((1 + N) / (1 + df)) + 1, where N = number of documents and df = number of documents
+        containing the term. Use math.log (natural log).
+      tfidf(doc, corpus) -> dict[str, float]: tf(term) * idf(term) for each term in doc, where idf is
+        taken from inverse_document_frequency(corpus).
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: Fix in solution.py:
+      derive_seed(base_seed, name): blake2b(f'{base_seed}:{name}', digest_size=4) as a big-endian int (stable across processes).
+      make_rngs(base_seed): one independent random.Random per name in STREAMS, never the global module.
+      run_experiment(base_seed, data): reproducible and isolated from the global random state.
+    The training loop (train, in the lab world) only uses the generators it is given.
+    Click Run to try it, then Check Solution to grade.

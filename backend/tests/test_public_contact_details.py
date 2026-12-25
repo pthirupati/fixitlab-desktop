@@ -21,6 +21,7 @@ Two ways that goes wrong, and both have already happened here:
 
 import re
 from pathlib import Path
+from unittest import skipUnless
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -30,6 +31,11 @@ CONTACT_JS = REPO / "frontend" / "src" / "constants" / "contact.js"
 PRIVACY_JSX = REPO / "frontend" / "src" / "pages" / "Privacy.jsx"
 SECURITY_TXT = REPO / "frontend" / "public" / ".well-known" / "security.txt"
 SECURITY_MD = REPO / "SECURITY.md"
+
+
+def _server_only(path: Path):
+    """Skip a check of a page only the hosted site has; it runs again if the file returns."""
+    return skipUnless(path.exists(), f"server-only file {path.relative_to(REPO)} is not part of the desktop repository")
 
 
 def _js_const(name: str) -> str:
@@ -43,29 +49,24 @@ def _js_const(name: str) -> str:
 
 class TheGrievanceContactIsCorrectTests(SimpleTestCase):
     def test_the_spelling_is_the_literal_mailbox(self):
-        """'piracy', not 'privacy' — deliberate, confirmed, and load-bearing.
+        """The owner's decision: every contact but technical support is the admin mailbox."""
+        self.assertEqual(settings.PRIVACY_EMAIL, "fixitlab.admin@gmail.com")
 
-        If this fails because someone corrected the spelling: the mailbox really is
-        `piracy.fixitlab@gmail.com`. Change it only alongside an actual mailbox
-        change, or privacy complaints stop being delivered.
-        """
-        self.assertEqual(settings.PRIVACY_EMAIL, "piracy.fixitlab@gmail.com")
-
+    @_server_only(CONTACT_JS)
     def test_the_frontend_and_backend_agree(self):
         """Two hand-maintained copies of a published address drift; that is how the
         policy came to name a general support inbox."""
         self.assertEqual(_js_const("PRIVACY_EMAIL"), settings.PRIVACY_EMAIL)
 
-    def test_it_is_not_the_general_support_inbox(self):
-        """The specific prior bug. A grievance contact that is really the sales
-        inbox means complaints are triaged as sales mail."""
-        self.assertNotEqual(settings.PRIVACY_EMAIL, settings.SALES_INBOX)
+    def test_it_is_not_the_technical_support_inbox(self):
+        """The owner's decision: one admin mailbox for everything except technical support."""
         self.assertNotEqual(settings.PRIVACY_EMAIL, settings.SUPPORT_EMAIL)
 
     def test_it_looks_like_an_address(self):
         self.assertRegex(settings.PRIVACY_EMAIL, r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+@_server_only(PRIVACY_JSX)
 class ThePrivacyPagePublishesItTests(SimpleTestCase):
     """A constant nothing renders is not a published contact."""
 
@@ -133,9 +134,10 @@ class TheSecurityAddressIsConsistentTests(SimpleTestCase):
     def test_security_md_matches_the_setting(self):
         self.assertIn(settings.SECURITY_EMAIL, SECURITY_MD.read_text())
 
-    def test_the_security_and_privacy_channels_are_distinct(self):
-        """They have different response obligations and different readers."""
-        self.assertNotEqual(settings.SECURITY_EMAIL, settings.PRIVACY_EMAIL)
+    def test_security_reports_go_to_the_admin_mailbox(self):
+        """The owner's decision: security and privacy share the admin mailbox."""
+        self.assertEqual(settings.SECURITY_EMAIL, "fixitlab.admin@gmail.com")
+        self.assertNotEqual(settings.SECURITY_EMAIL, settings.SUPPORT_EMAIL)
 
 
 class TheLegalTemplatesHaveNoUnfilledContactPlaceholdersTests(SimpleTestCase):
@@ -178,6 +180,7 @@ class TheLegalTemplatesHaveNoUnfilledContactPlaceholdersTests(SimpleTestCase):
 class RefundAndAttributionSurfaceTests(SimpleTestCase):
     """Audit Z4-12 leftovers — linkable refund page + third-party attribution."""
 
+    @_server_only(REPO / "frontend" / "src" / "pages" / "RefundCancellation.jsx")
     def test_refund_page_exists_and_matches_measured_policy(self):
         path = REPO / "frontend" / "src" / "pages" / "RefundCancellation.jsx"
         self.assertTrue(path.exists(), "standalone /refunds page is missing")
@@ -187,6 +190,7 @@ class RefundAndAttributionSurfaceTests(SimpleTestCase):
         self.assertIn("period", source.lower())
         self.assertIn("full refund ends access", source.lower())
 
+    @_server_only(REPO / "frontend" / "src" / "pages" / "RefundCancellation.jsx")
     def test_refunds_route_is_declared(self):
         router = (REPO / "frontend" / "src" / "router" / "AppRouter.jsx").read_text()
         self.assertIn('path="/refunds"', router)
@@ -199,6 +203,7 @@ class RefundAndAttributionSurfaceTests(SimpleTestCase):
         self.assertIn("Backend (pip direct dependencies", text)
         self.assertIn("LICENSE", text)
 
+    @_server_only(REPO / "frontend" / "src" / "pages" / "AcceptableUse.jsx")
     def test_acceptable_use_page_exists(self):
         path = REPO / "frontend" / "src" / "pages" / "AcceptableUse.jsx"
         self.assertTrue(path.exists(), "standalone /acceptable-use page is missing")

@@ -1,4 +1,5 @@
-title: Remote Write — Security Lab (set 3)
+title: 'Prometheus: latency percentile without buckets, gateway alert without severity and alert summary without
+  a host'
 slug: academy-prometheus-026-security-remote-write-3
 technology: prometheus
 category: Harden
@@ -11,51 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Remote Write: where samples are forwarded. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on where samples are
-  forwarded.
+  SYMPTOM:
+
+  1. The recorded p95 latency of catalog returns nothing.
+
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify where samples are forwarded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at where samples are forwarded.
+  OBJECTIVE: Resolve every reported problem: job:request_seconds:p95 returns a real percentile; GatewaySaturated
+  is labelled severity=critical; The BrokerBusy summary names the broken instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Query percentiles from histograms
+- Label alerts for routing
+- Write useful alert annotations
+initial_state: '1. The recorded p95 latency of catalog returns nothing.
+
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Remote Write: where samples are forwarded.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the job:request_seconds:p95
+    rule (2) the labels of GatewaySaturated (3) the annotations of BrokerBusy
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the aggregation drops le. (2) the rule has no severity label, so no route
+    matches it. (3) the template refers to a label that does not exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u prometheus -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) histogram_quantile needs the le label. (2) Routing decides by labels;
+    give the rule a severity label. (3) Template with a label the series really has.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) job:request_seconds:p95 returns a real percentile. (2) GatewaySaturated
+    is labelled severity=critical. (3) The BrokerBusy summary names the broken instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+summary: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; GatewaySaturated is
+  labelled severity=critical; The BrokerBusy summary names the broken instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- histogram_quantile and le
+- alert labels
+- templating $labels
 environment:
   nodes:
   - role: primary
@@ -83,23 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+  summary: 'Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
-  - systemctl status prometheus
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at where samples are forwarded:
+solution_explanation: '1. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-  2. In the terminal, run `journalctl -u prometheus -n 20`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  Write down anything you would tighten.'
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+
+  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
+
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: latency percentile without buckets, gateway alert without severity and alert summary without
+    a host'
+  description: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; GatewaySaturated
+    is labelled severity=critical; The BrokerBusy summary names the broken instance.'
+  background: '1. The recorded p95 latency of catalog returns nothing.
+
+    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

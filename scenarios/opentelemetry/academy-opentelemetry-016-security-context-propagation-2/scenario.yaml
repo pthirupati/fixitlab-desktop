@@ -1,4 +1,5 @@
-title: 'Opentelemetry: Context Propagation — Security Practice (set 2)'
+title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and a duration
+  without a unit crashes the Collector'
 slug: academy-opentelemetry-016-security-context-propagation-2
 technology: opentelemetry
 category: Security
@@ -11,71 +12,132 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Context Propagation: trace headers passed between services.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on trace headers passed
-  between services.
+  SYMPTOM:
+
+  1. No application logs have appeared in Loki.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify trace headers passed between services
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at trace headers passed between services.
+  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector
+  configuration validates and the pod stays Running.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Repair a log exporter
+- Check what a filter discards
+- Validate a configuration before applying it
+initial_state: '1. No application logs have appeared in Loki.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Context Propagation: trace headers passed
-    between services.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
+    refused) (2) the filter processors in the traces pipeline (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl cat otelcol`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) filter/noise drops every span with
+    error status. (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -sI http://localhost`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Look at what filter/noise matches.
+    (3) Run otelcol validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `env`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Spans of failed requests reach Tempo.
+    (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    2. In the terminal, run `curl -sI http://localhost`
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    3. In the terminal, run `env`
+    In collector.yaml set processors.batch.timeout to 2s.
 
-    Write down anything you would tighten.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Context Propagation (not scored): look at trace headers passed between
-    services.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+    In collector.yaml remove filter/noise from the traces pipeline.
+
+    In collector.yaml set processors.batch.timeout to 2s.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl cat otelcol
-  - curl -sI http://localhost
-  - env
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at trace headers passed between services:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  1. In the terminal, run `systemctl cat otelcol`
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-  2. In the terminal, run `curl -sI http://localhost`
 
-  3. In the terminal, run `env`
+  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
 
-  Write down anything you would tighten.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Context Propagation (not scored): look at trace headers passed between
-  services.'
+  In collector.yaml remove filter/noise from the traces pipeline.
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- The otlphttp exporter
+- filter processor conditions
+- otelcol validate
+summary: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector configuration
+  validates and the pod stays Running.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and a duration
+    without a unit crashes the Collector'
+  description: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector
+    configuration validates and the pod stays Running.'
+  background: '1. No application logs have appeared in Loki.
+
+    2. Users report failed checkouts, but Tempo never shows an error span.
+
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

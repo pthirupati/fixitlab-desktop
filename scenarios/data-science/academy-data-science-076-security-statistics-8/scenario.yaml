@@ -1,4 +1,4 @@
-title: Spot anomalies in the transactions
+title: Spot card fraud in the transactions
 slug: academy-data-science-076-security-statistics-8
 technology: data-science
 category: Harden
@@ -11,43 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Spot anomalies in the transactions. A data team relies on this code in production
-  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: The anomaly
-  alert fires on constant data (ZeroDivisionError) and misses real spikes.\n\nOBJECTIVE: Security wants
-  to flag suspicious amount values in the transactions. Use the standard\nlibrary (`statistics`) — no
-  numpy.\n\n  describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the non-None values\n     -
-  stdev is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the 90th percentile with linear
-  interpolation (position (n-1)*0.9 in sorted data)\n     - everything rounded to 4 decimals; no data
-  -> n 0 and all None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL list, None positions
-  count) of values whose\n     |value - mean| / stdev > k, using the sample stdev of the non-None values;\n
-  \    fewer than 2 values or a zero stdev -> []\n\nVERIFY: Check Solution passes every visible and hidden
-  test. Any correct implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Spot card fraud in the transactions. A data team relies on this code in production
+  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Stolen cards are drained with rapid small payments, and deposits are split
+  to stay under the reporting limit.
+
+
+  OBJECTIVE: txns are {''account'', ''ts'' (epoch seconds), ''amount''}, in any order.
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: The anomaly alert fires on constant data (ZeroDivisionError) and misses real spikes. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Stolen cards are drained with rapid small payments, and deposits are split to stay under
+  the reporting limit. solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — Filter out None first; most edge cases come from short or constant data.
+  content: ORIENT — Single transactions look innocent; the pattern over time is what gives fraud away.
+    Think per account.
 - order: 2
   cost: 10
-  content: APPROACH — statistics.stdev is the sample stdev (n-1); statistics.pstdev is the population
-    one.
+  content: 'APPROACH — For bursts, sort each account''s timestamps: more than max_count in a window means
+    some timestamp and the one max_count places later are close enough.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — Percentile with interpolation: pos = (n-1)*p; blend sorted[floor] and sorted[floor+1].'
+  content: WHICH TOOL — setdefault groups by account; any(ts[i + max_count] - ts[i] <= window_seconds
+    for i in range(len(ts) - max_count)) is the whole sliding window.
 - order: 4
   cost: 40
-  content: NARROW DOWN — Guard stdev == 0 before dividing.
+  content: NARROW DOWN — For structuring, collect amounts in [floor, limit) per account and keep only
+    lists of at least min_count.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — enumerate the ORIGINAL list so returned indexes still line up with it.
-summary: Complete the statistics — security lab data science lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.py: floor = limit * (1 - margin_pct / 100); if floor <= t[''amount'']
+    < limit: found.setdefault(account, []).append(amount).'
+summary: 'Spot card fraud in the transactions: implement bursts, structuring in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -75,7 +85,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Spot anomalies in the transactions
+  title: Spot card fraud in the transactions
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -93,72 +103,67 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "Security wants to flag suspicious amount values in the transactions. Use the standard\nlibrary
-    (`statistics`) — no numpy.\n\n  describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the
-    non-None values\n     - stdev is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the
-    90th percentile with linear interpolation (position (n-1)*0.9 in sorted data)\n     - everything rounded
-    to 4 decimals; no data -> n 0 and all None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL
-    list, None positions count) of values whose\n     |value - mean| / stdev > k, using the sample stdev
-    of the non-None values;\n     fewer than 2 values or a zero stdev -> []\n\nClick Run to try it, then
-    Check Solution to grade.\n"
+  instructions: "txns are {'account', 'ts' (epoch seconds), 'amount'}, in any order.\n\n  bursts(txns,\
+    \ max_count, window_seconds) -> sorted account list\n     - an account is flagged when it has MORE\
+    \ than max_count transactions whose timestamps lie within a\n       window of window_seconds (first\
+    \ and last differ by at most window_seconds)\n\n  structuring(txns, limit, margin_pct=5, min_count=3)\
+    \ -> {account: (count, total)}\n     - 'just under' means limit * (1 - margin_pct/100) <= amount <\
+    \ limit\n     - include accounts with at least min_count such transactions; total rounded to 2 decimals\n\
+    \n  max_count < 1 or window_seconds < 0 raises ValueError.\n\nClick Run to try it, then Check Solution\
+    \ to grade.\n"
   files:
   - path: solution.py
-    content: "def describe(values):\n    \"\"\"Descriptive statistics of the non-None values.\"\"\"\n
-      \   raise NotImplementedError('implement describe')\n\ndef outliers(values, k=3.0):\n    \"\"\"Indexes
-      of values more than k sample-stdevs from the mean.\"\"\"\n    raise NotImplementedError('implement
-      outliers')\n"
+    content: "def bursts(txns, max_count, window_seconds):\n    \"\"\"Accounts transacting too often in\
+      \ a short window.\"\"\"\n    raise NotImplementedError('implement bursts')\n\n\ndef structuring(txns,\
+      \ limit, margin_pct=5, min_count=3):\n    \"\"\"Accounts repeatedly staying just under the limit.\"\
+      \"\"\n    raise NotImplementedError('implement structuring')\n"
     readonly: false
   visible_tests:
-  - name: 'describe: n, mean, median, stdev, p90'
-    code: 'r = describe([1, 2, 3, 4, 5])
+  - name: four in a minute
+    code: 't = [{''account'': ''c1'', ''ts'': s, ''amount'': 1} for s in (50, 0, 20, 40)]
 
-      assert r == {''n'': 5, ''mean'': 3.0, ''median'': 3, ''stdev'': 1.5811, ''p90'': 4.6}, r'
-  - name: outliers returns the index of the spike
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=2.0) == [8]
+      assert bursts(t, 3, 60) == [''c1'']'
+  - name: split deposits
+    code: 't = [{''account'': ''a'', ''ts'': i, ''amount'': v} for i, v in enumerate([9900, 9600, 9999,
+      100])]
+
+      assert structuring(t, 10000) == {''a'': (3, 29499)}'
   hidden_tests:
-  - name: None values are skipped by describe
-    code: 'r = describe([None, 2, 4, None])
+  - name: exactly max_count is allowed
+    code: 't = [{''account'': ''c'', ''ts'': s, ''amount'': 1} for s in (0, 1, 2)]
 
-      assert r[''n''] == 2 and r[''mean''] == 3.0 and r[''median''] == 3.0, r'
-  - name: a single value has no stdev
-    code: 'r = describe([7])
+      assert bursts(t, 3, 60) == []'
+  - name: the window edge is inclusive and sliding
+    code: 't = [{''account'': ''c'', ''ts'': s, ''amount'': 1} for s in (0, 100, 130, 160)]
 
-      assert r[''n''] == 1 and r[''stdev''] is None and r[''p90''] == 7, r'
-  - name: empty input is all None with n == 0
-    code: 'assert describe([]) == {''n'': 0, ''mean'': None, ''median'': None, ''stdev'': None, ''p90'':
-      None}'
-  - name: p90 interpolates linearly between ranks
-    code: assert describe([10, 20])['p90'] == 19.0 and describe(list(range(1, 11)))['p90'] == 9.1
-  - name: stdev is the SAMPLE stdev (n-1)
-    code: assert describe([2, 4, 4, 4, 5, 5, 7, 9])['stdev'] == 2.1381
-  - name: outlier indexes count None positions too
-    code: 'v = [None] + [10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12]
+      assert bursts(t, 2, 60) == [''c''] and bursts(t, 2, 59) == []'
+  - name: accounts are separate
+    code: 't = [{''account'': a, ''ts'': 0, ''amount'': 1} for a in (''x'', ''y'', ''z'')]
 
-      assert outliers(v, k=2.0) == [9], outliers(v, k=2.0)'
-  - name: a constant series has no outliers and no crash
-    code: assert outliers([5, 5, 5, 5]) == []
-  - name: too little data has no outliers
-    code: assert outliers([]) == [] and outliers([1]) == [] and outliers([None, 3]) == []
-  - name: the threshold is respected
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=4.0) == []
+      assert bursts(t, 1, 10) == []'
+  - name: limit itself is not just under
+    code: 't = [{''account'': ''a'', ''ts'': i, ''amount'': 10000} for i in range(3)] + [{''account'':
+      ''b'', ''ts'': i, ''amount'': 9500} for i in range(3)]
+
+      assert structuring(t, 10000) == {''b'': (3, 28500)} and structuring(t, 10000, margin_pct=1) == {}'
+  - name: bad arguments
+    code: "for call in (lambda: bursts([], 0, 1), lambda: bursts([], 1, -1)):\n    try:\n        call()\n\
+      \        raise SystemExit('accepted')\n    except ValueError:\n        pass"
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport
-  statistics\n\n\ndef describe(values):\n    vals = [v for v in values if v is not None]\n    n = len(vals)\n
-  \   if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\": None, \"stdev\": None, \"p90\":
-  None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n    hi = min(lo + 1, n -
-  1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\": n,\n        \"mean\":
-  round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals), 4),\n        \"stdev\":
-  round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90, 4),\n    }\n\n\ndef
-  outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if len(vals) < 2:\n        return
-  []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n    if sd == 0:\n        return
-  []\n    return [i for i, v in enumerate(values) if v is not None and abs(v - mean) / sd > k]\n\nReference
-  solution (solution.py):\nimport statistics\n\n\ndef describe(values):\n    vals = [v for v in values
-  if v is not None]\n    n = len(vals)\n    if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\":
-  None, \"stdev\": None, \"p90\": None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n
-  \   hi = min(lo + 1, n - 1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\":
-  n,\n        \"mean\": round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals),
-  4),\n        \"stdev\": round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90,
-  4),\n    }\n\n\ndef outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if
-  len(vals) < 2:\n        return []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n
-  \   if sd == 0:\n        return []\n    return [i for i, v in enumerate(values) if v is not None and
-  abs(v - mean) / sd > k]"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\ndef bursts(txns,\
+  \ max_count, window_seconds):\n    if max_count < 1 or window_seconds < 0:\n        raise ValueError(\"\
+  bad window\")\n    times = {}\n    for t in txns:\n        times.setdefault(t[\"account\"], []).append(t[\"\
+  ts\"])\n    flagged = []\n    for account, ts in times.items():\n        ts.sort()\n        if any(ts[i\
+  \ + max_count] - ts[i] <= window_seconds for i in range(len(ts) - max_count)):\n            flagged.append(account)\n\
+  \    return sorted(flagged)\n\n\ndef structuring(txns, limit, margin_pct=5, min_count=3):\n    floor\
+  \ = limit * (1 - margin_pct / 100)\n    found = {}\n    for t in txns:\n        if floor <= t[\"amount\"\
+  ] < limit:\n            found.setdefault(t[\"account\"], []).append(t[\"amount\"])\n    return {a: (len(v),\
+  \ round(sum(v), 2)) for a, v in found.items() if len(v) >= min_count}\n\nReference solution (solution.py):\n\
+  def bursts(txns, max_count, window_seconds):\n    if max_count < 1 or window_seconds < 0:\n        raise\
+  \ ValueError(\"bad window\")\n    times = {}\n    for t in txns:\n        times.setdefault(t[\"account\"\
+  ], []).append(t[\"ts\"])\n    flagged = []\n    for account, ts in times.items():\n        ts.sort()\n\
+  \        if any(ts[i + max_count] - ts[i] <= window_seconds for i in range(len(ts) - max_count)):\n\
+  \            flagged.append(account)\n    return sorted(flagged)\n\n\ndef structuring(txns, limit, margin_pct=5,\
+  \ min_count=3):\n    floor = limit * (1 - margin_pct / 100)\n    found = {}\n    for t in txns:\n  \
+  \      if floor <= t[\"amount\"] < limit:\n            found.setdefault(t[\"account\"], []).append(t[\"\
+  amount\"])\n    return {a: (len(v), round(sum(v), 2)) for a, v in found.items() if len(v) >= min_count}"

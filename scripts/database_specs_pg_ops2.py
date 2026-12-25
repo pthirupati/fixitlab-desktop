@@ -35,15 +35,15 @@ INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) VALUES 
 INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) """ + seq(6) + """ SELECT 'relation', 'orders', 89 + n, 'AccessShareLock', 0 FROM seq;
 CREATE TEMP TRIGGER root_blocker_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 77
 BEGIN
-  DELETE FROM pg_catalog.pg_locks;
-  UPDATE pg_catalog.pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 81;
-  UPDATE main.migration_log SET state = 'applied';
+  DELETE FROM pg_locks;
+  UPDATE pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 81;
+  UPDATE migration_log SET state = 'applied';
 END;
 CREATE TEMP TRIGGER ddl_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 81
 BEGIN
-  DELETE FROM pg_catalog.pg_locks WHERE pid = 81 OR (pid >= 90 AND pid <= 95);
-  UPDATE pg_catalog.pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 90 AND pid <= 95;
-  UPDATE main.migration_log SET state = 'cancelled';
+  DELETE FROM pg_locks WHERE pid = 81 OR (pid >= 90 AND pid <= 95);
+  UPDATE pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 90 AND pid <= 95;
+  UPDATE migration_log SET state = 'cancelled';
 END;
 """
 add(

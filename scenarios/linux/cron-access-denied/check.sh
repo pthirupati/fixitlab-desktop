@@ -1,4 +1,4 @@
-#!/bin/bash
-! grep -q '^appuser$' /etc/cron.deny 2>/dev/null && echo PASS && exit 0
-echo FAIL: remove appuser from /etc/cron.deny or add to /etc/cron.allow
-exit 1
+#!/usr/bin/env bash
+# cron-access-denied: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

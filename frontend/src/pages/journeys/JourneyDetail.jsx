@@ -124,7 +124,7 @@ function StepRow({ step, index, isLast }) {
           )}
         </div>
 
-        <h3 className="font-display font-semibold text-white leading-snug">{step.title}</h3>
+        <h2 className="font-display font-semibold text-white leading-snug">{step.title}</h2>
         {step.description && (
           <p className="text-sm text-surface-400 leading-relaxed mt-1">{step.description}</p>
         )}
@@ -185,7 +185,7 @@ export default function JourneyDetail() {
     return (
       <>
         <div className="max-w-xl mx-auto px-4 py-24 text-center">
-          <p className="text-surface-400 mb-4">Learning journey not found.</p>
+          <h1 className="text-surface-400 text-base font-normal mb-4">Learning journey not found.</h1>
           <Link to="/journeys" className="btn-secondary text-sm">All journeys</Link>
         </div>
       </>

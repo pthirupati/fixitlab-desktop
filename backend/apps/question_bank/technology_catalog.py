@@ -12,6 +12,9 @@ from pathlib import Path
 
 import yaml
 
+# libyaml: the same safe subset, about ten times faster over the ~8,000 lab files read here.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 CATEGORY_ORDER = {
     "Core Skills": 0,
     "Build Lab": 1,
@@ -184,7 +187,7 @@ def _read_scenario_meta(scenario_dir: Path) -> dict | None:
         return None
     try:
         with open(yaml_path, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
+            data = yaml.load(fh, Loader=_YAML_LOADER) or {}
     except (OSError, yaml.YAMLError):
         return None
     slug = data.get("slug") or scenario_dir.name

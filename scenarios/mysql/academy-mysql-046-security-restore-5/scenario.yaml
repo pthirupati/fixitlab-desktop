@@ -1,106 +1,289 @@
-title: State Restore — Security Lab (set 5)
 slug: academy-mysql-046-security-restore-5
-technology: mysql
+title: The ticket replica drifted from its source / Reading tables still use MyISAM and break after crashes
+summary: '2 tickets at once: A: Make tickets_copy identical to tickets_source by repairing only the rows that differ,
+  then keep it read-only B: Convert the tables that need transactions to InnoDB, and only those'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Harden
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL State Restore: backup files and how they are loaded. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The ticket replica drifted from its source): Checksums of tickets_source and tickets_copy differ: someone wrote on the replica and one replicated row never arrived.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Reading tables still use MyISAM and break after crashes): readings_engines lists tables with engine, transactional requirement (needs_tx) and size. MyISAM has no transactions or row locks.
 
+  OBJECTIVE: A: Change tickets_copy until it holds exactly the rows of tickets_source: remove errant rows, add missing ones, correct changed ones. Do not modify tickets_source. Afterwards block further writes on tickets_copy with triggers for INSERT, UPDATE and DELETE. B: UPDATE readings_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in readings_engines_log.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on backup files and how
-  they are loaded.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and how they are loaded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at backup files and how they are loaded.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Make tickets_copy identical to tickets_source by repairing only the rows that differ, then keep it read-only
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Convert the tables that need transactions to InnoDB, and only those
+initial_state: 'A: Checksums of tickets_source and tickets_copy differ: someone wrote on the replica and one replicated
+  row never arrived. B: readings_engines lists tables with engine, transactional requirement (needs_tx) and size.
+  MyISAM has no transactions or row locks.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and how they
-    are loaded.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM tickets_copy EXCEPT SELECT * FROM tickets_source; then the other way round. Ticket B: SELECT engine,
+    needs_tx, name FROM readings_engines.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make tickets_copy identical to tickets_source by repairing
+    only the rows that differ, then keep it read-only (Make tickets_copy identical to tickets_source by repairing
+    only the rows that differ, then keep it read-only; Pass Check Solution: hidden tests cover rows and cases you
+    have not seen). Ticket B: Convert the tables that need transactions to InnoDB, and only those (Convert the tables
+    that need transactions to InnoDB, and only those; Pass Check Solution: hidden tests cover rows and cases you
+    have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Delete ids the source does not have, then copy the source rows that are missing
+    or different. Add the read-only triggers last. Ticket B: SELECT engine, needs_tx, name FROM readings_engines.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status mysqld`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Record the candidates before changing their engine, then update
+    using that list. Ticket A: Delete ids the source does not have, then copy the source rows that are missing or
+    different. Add the read-only triggers last.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM tickets_copy WHERE id NOT IN (SELECT id FROM tickets_source); INSERT OR REPLACE INTO tickets_copy SELECT * FROM tickets_source; then three BEFORE triggers with RAISE(ABORT, 'replica is read-only'). Ticket B: INSERT INTO readings_engines_log SELECT name FROM readings_engines WHERE engine = 'MyISAM' AND needs_tx = 1; UPDATE readings_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM readings_engines_log);
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The ticket replica drifted from its source =====
+    DELETE FROM tickets_copy WHERE id NOT IN (SELECT id FROM tickets_source);
+    INSERT OR REPLACE INTO tickets_copy SELECT * FROM tickets_source s WHERE NOT EXISTS (SELECT 1 FROM tickets_copy d WHERE d.id = s.id AND d.ref = s.ref AND d.amount = s.amount);
+    CREATE TRIGGER tickets_copy_ro_insert BEFORE INSERT ON tickets_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER tickets_copy_ro_update BEFORE UPDATE ON tickets_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER tickets_copy_ro_delete BEFORE DELETE ON tickets_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `systemctl status mysqld`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are loaded.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Reading tables still use MyISAM and break after crashes =====
+    INSERT INTO readings_engines_log SELECT name FROM readings_engines WHERE engine = 'MyISAM' AND needs_tx = 1;
+    UPDATE readings_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM readings_engines_log);
+what_you_will_learn:
+- reconcile a drifted replica and stop it from drifting again
+- decide which tables need InnoDB
 prerequisites:
-- Basic mysql literacy
+- Basic SQL
+solution:
+  summary: 'A: Make tickets_copy identical to tickets_source by repairing only the rows that differ, then keep it
+    read-only B: Convert the tables that need transactions to InnoDB, and only those'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The ticket replica drifted from its source): The source is the truth; fixing only the difference and then refusing writes restores and protects the copy.
+
+  Ticket B (Reading tables still use MyISAM and break after crashes): Transactions and crash recovery come from the storage engine.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The ticket replica drifted from its source
+  description: Make tickets_copy identical to tickets_source by repairing only the rows that differ, then keep it
+    read-only
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make tickets_copy identical to tickets_source by repairing only the rows that differ, then keep
+      it read-only
+- id: task_2
+  title: Reading tables still use MyISAM and break after crashes
+  description: Convert the tables that need transactions to InnoDB, and only those
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Convert the tables that need transactions to InnoDB, and only those
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_repl_errant_3.sql
+    content: |
+      CREATE TABLE tickets_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_source (id, ref, amount) VALUES
+        (1, 'ticket-1', 601),
+        (2, 'ticket-2', 18),
+        (3, 'ticket-3', 15),
+        (4, 'ticket-4', 388),
+        (5, 'ticket-5', 248),
+        (6, 'ticket-6', 256),
+        (7, 'ticket-7', 721),
+        (8, 'ticket-8', 744);
+      CREATE TABLE tickets_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_copy (id, ref, amount) VALUES
+        (1, 'ticket-1', 601),
+        (3, 'ticket-3', 15),
+        (4, 'ticket-4', 395),
+        (5, 'ticket-5', 248),
+        (6, 'ticket-6', 256),
+        (7, 'ticket-7', 721),
+        (8, 'ticket-8', 744),
+        (50, 'ticket-manual', 1),
+        (51, 'ticket-test', 2);
+    readonly: true
+  - path: ticket_b_schema_innodb_engine_4.sql
+    content: |
+      CREATE TABLE readings_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);
+      INSERT INTO readings_engines (name, engine, needs_tx, mb) VALUES
+        ('reading_main', 'MyISAM', 1, 59),
+        ('reading_lines', 'InnoDB', 1, 571),
+        ('reading_log', 'MyISAM', 0, 317),
+        ('reading_ref', 'MyISAM', 1, 169),
+        ('reading_tmp', 'MEMORY', 1, 579);
+      CREATE TABLE readings_engines_log (name TEXT PRIMARY KEY);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The ticket replica drifted from its source =====
+      -- The ticket replica drifted from its source
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Reading tables still use MyISAM and break after crashes =====
+      -- Reading tables still use MyISAM and break after crashes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: source and replica match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_source (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (2, 'ticket-2', 18),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 388),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744);\nCREATE TABLE tickets_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_copy (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 395),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744),\n  (50, 'ticket-manual', 1),\n  (51, 'ticket-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM tickets_copy ORDER BY id') == rows('SELECT * FROM tickets_source ORDER BY id')
+  - name: 'B: no transactional table is left on MyISAM'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO readings_engines (name, engine, needs_tx, mb) VALUES\n  ('reading_main', 'MyISAM', 1, 59),\n  ('reading_lines', 'InnoDB', 1, 571),\n  ('reading_log', 'MyISAM', 0, 317),\n  ('reading_ref', 'MyISAM', 1, 169),\n  ('reading_tmp', 'MEMORY', 1, 579);\nCREATE TABLE readings_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT name FROM readings_engines WHERE engine = 'MyISAM' AND needs_tx = 1") == []
+  hidden_tests:
+  - name: 'A: the source was not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_source (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (2, 'ticket-2', 18),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 388),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744);\nCREATE TABLE tickets_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_copy (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 395),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744),\n  (50, 'ticket-manual', 1),\n  (51, 'ticket-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM tickets_source ORDER BY id') == orig().execute('SELECT * FROM tickets_source ORDER BY id').fetchall()
+  - name: 'A: the replica refuses writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_source (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (2, 'ticket-2', 18),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 388),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744);\nCREATE TABLE tickets_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_copy (id, ref, amount) VALUES\n  (1, 'ticket-1', 601),\n  (3, 'ticket-3', 15),\n  (4, 'ticket-4', 395),\n  (5, 'ticket-5', 248),\n  (6, 'ticket-6', 256),\n  (7, 'ticket-7', 721),\n  (8, 'ticket-8', 744),\n  (50, 'ticket-manual', 1),\n  (51, 'ticket-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for s in ("INSERT INTO tickets_copy VALUES (99, 'x', 1)", "UPDATE tickets_copy SET amount = 0 WHERE id = 1", "DELETE FROM tickets_copy WHERE id = 1"):
+          assert raises(s), s
+  - name: 'B: only the required tables changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO readings_engines (name, engine, needs_tx, mb) VALUES\n  ('reading_main', 'MyISAM', 1, 59),\n  ('reading_lines', 'InnoDB', 1, 571),\n  ('reading_log', 'MyISAM', 0, 317),\n  ('reading_ref', 'MyISAM', 1, 169),\n  ('reading_tmp', 'MEMORY', 1, 579);\nCREATE TABLE readings_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = dict(rows('SELECT name, engine FROM readings_engines'))
+      assert got['reading_log'] == 'MyISAM' and got['reading_tmp'] == 'MEMORY', got
+  - name: 'B: the conversions are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO readings_engines (name, engine, needs_tx, mb) VALUES\n  ('reading_main', 'MyISAM', 1, 59),\n  ('reading_lines', 'InnoDB', 1, 571),\n  ('reading_log', 'MyISAM', 0, 317),\n  ('reading_ref', 'MyISAM', 1, 169),\n  ('reading_tmp', 'MEMORY', 1, 579);\nCREATE TABLE readings_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name FROM readings_engines_log')) == [('reading_main',), ('reading_ref',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Change tickets_copy until it holds exactly the rows of tickets_source: remove errant rows, add missing ones, correct changed ones. Do not modify tickets_source. Afterwards block further writes on tickets_copy with triggers for INSERT, UPDATE and DELETE.
+    Ticket B: UPDATE readings_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in readings_engines_log.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are
-    loaded.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql -e "SHOW DATABASES;"
-  - systemctl status mysqld
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and how they are loaded:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `systemctl status mysqld`
-
-  Write down anything you would tighten.'

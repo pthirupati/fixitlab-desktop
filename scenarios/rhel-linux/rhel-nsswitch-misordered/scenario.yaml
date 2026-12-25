@@ -3,110 +3,143 @@ slug: rhel-nsswitch-misordered
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL Name Resolution Order Wrong. A RHEL host with a misordered nsswitch.conf.
+description: 'CONTEXT: rhel-50 was handed over with open items: (1) Logins and lookups are slow: hosts are looked
+  up in a dead LDAP server before files and DNS. (2) sssd ignores the snippet /etc/sssd/conf.d/10-delta.conf because
+  of its permissions.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-50). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Wrong source answers lookups; Apply the documented fix in /etc/nsswitch.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: Logins and lookups are slow: hosts are looked up in a dead LDAP server before files and DNS. sssd ignores
+  the snippet /etc/sssd/conf.d/10-delta.conf because of its permissions.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host with a misordered nsswitch.conf.
-objectives: &id001
-- 'Confirm the issue: Wrong source answers lookups'
-- Apply the documented fix in /etc/nsswitch.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Correct the hosts lookup order. Protect the sssd snippet.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Correct the hosts lookup order
+- Protect the sssd snippet
+- Verify the result on the live host before closing the ticket
+initial_state: 'Logins and lookups are slow: hosts are looked up in a dead LDAP server before files and DNS. sssd
+  ignores the snippet /etc/sssd/conf.d/10-delta.conf because of its permissions.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host with a misordered nsswitch.conf. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `grep hosts /etc/nsswitch.conf`.
+    (2) `ls -l /etc/sssd/conf.d/10-delta.conf`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/nsswitch.conf`. In the terminal, run `getent
-    passwd`.
+  content: (1) Each unreachable source adds a timeout before the next one is tried. (2) SSSD requires root-owned
+    0600 configuration.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Wrong source answers lookups.'
+  content: 'Commands to work with: (1) edit the hosts: line (2) chmod 600 FILE'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/nsswitch.conf; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/nsswitch.conf`
-
-    2. In the terminal, run `getent passwd`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Put this in /etc/nsswitch.conf:
-
-    hosts: files dns'
-summary: 'RHEL Name Resolution Order Wrong (practice, not scored): Confirm the issue: Wrong source answers
-  lookups; Apply the documented fix in /etc/nsswitch.conf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; chmod 600
+    /etc/sssd/conf.d/10-delta.conf'
+summary: Correct the hosts lookup order. Protect the sssd snippet.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- nsswitch
+- sssd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Correct the hosts lookup order
+- Protect the sssd snippet
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-50
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL Name Resolution Order Wrong
+  description: Correct the hosts lookup order. Protect the sssd snippet.
+  background: 'Logins and lookups are slow: hosts are looked up in a dead LDAP server before files and DNS. sssd
+    ignores the snippet /etc/sssd/conf.d/10-delta.conf because of its permissions.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL Name Resolution Order Wrong (practice, not scored): Confirm the issue: Wrong source answers
-    lookups; Apply the documented fix in /etc/nsswitch.conf; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/nsswitch.conf
+  summary: '(1) Each unreachable source adds a timeout before the next one is tried. (2) SSSD requires root-owned
+    0600 configuration. Commands: sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; chmod
+    600 /etc/sssd/conf.d/10-delta.conf'
+  files_changed: []
   commands_run:
-  - cat /etc/nsswitch.conf
-  - getent passwd
-  - journalctl -n 30
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about network; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host with a misordered nsswitch.conf.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/nsswitch.conf`
-
-  2. In the terminal, run `getent passwd`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Put this in /etc/nsswitch.conf:
-
-  hosts: files dns'
+  - '(1) Each unreachable source adds a timeout before the next one is tried. (2) SSSD requires root-owned 0600
+    configuration. Commands: sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; chmod
+    600 /etc/sssd/conf.d/10-delta.conf'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Host lookups try /etc/hosts first, then DNS
+    instruction: Host lookups try /etc/hosts first, then DNS. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Host lookups try /etc/hosts first, then DNS
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The dead ldap source is no longer consulted for hosts
+    instruction: The dead ldap source is no longer consulted for hosts. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The dead ldap source is no longer consulted for hosts
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/sssd/conf.d/10-delta.conf is mode 600 and owned by root
+    instruction: /etc/sssd/conf.d/10-delta.conf is mode 600 and owned by root. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /etc/sssd/conf.d/10-delta.conf is mode 600 and owned by root
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Each unreachable source adds a timeout before the next one is tried. (2) SSSD requires
+  root-owned 0600 configuration. Commands: sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf;
+  chmod 600 /etc/sssd/conf.d/10-delta.conf'

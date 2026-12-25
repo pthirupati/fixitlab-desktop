@@ -1,4 +1,5 @@
-title: 'Opentelemetry: Sampling — Production Readiness (set 8)'
+title: 'OpenTelemetry: traces are sent to the wrong Tempo port, Prometheus scrapes a port nothing serves and a pipeline
+  names a processor that is not defined'
 slug: academy-opentelemetry-075-production-sampling-8
 technology: opentelemetry
 category: Production
@@ -11,70 +12,138 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Sampling: sampling rules and their effect on volume.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on sampling rules and their effect on
-  volume.
+  SYMPTOM:
+
+  1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. The Prometheus target for the Collector is down.
+
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify sampling rules and their effect on volume
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at sampling rules and their effect on volume.
+  OBJECTIVE: Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Prometheus can
+  scrape the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Read an exporter error and correct the backend address
+- Align the scrape port
+- Fix a component reference
+initial_state: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. The Prometheus target for the Collector is down.
+
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sampling: sampling rules and their effect
-    on volume.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl logs` of the Collector
+    (export errors) and environment.txt (2) exporters.prometheus and environment.txt (3) `otelcol validate --config
+    collector.yaml`
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl cat otelcol`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The gRPC exporter points at Tempo''s HTTP port. (2) The exporter listens
+    on 9999 while Prometheus scrapes 8889. (3) The traces pipeline references attributes/cleanup, which does not
+    exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u otelcol -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Tempo''s OTLP gRPC port is 4317 (see environment.txt). (2) environment.txt
+    names the scraped address: otel-collector:8889. (3) Remove the reference to the missing processor, or define
+    it.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status otelcol`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Traces reach Tempo through the otlp/tempo exporter. (2) Prometheus
+    can scrape the Collector''s metrics. (3) Every component used by a pipeline is defined and the Collector runs.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    3. In the terminal, run `systemctl status otelcol`
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
-    Write down what is missing before you would sign off.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Sampling (not scored): look at sampling rules and their effect on
-    volume.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl cat otelcol
-  - journalctl -u otelcol -n 20
-  - systemctl status otelcol
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at sampling rules and their effect on volume:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at
+  Tempo''s HTTP port.
 
-  1. In the terminal, run `systemctl cat otelcol`
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-  2. In the terminal, run `journalctl -u otelcol -n 20`
 
-  3. In the terminal, run `systemctl status otelcol`
+  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
+  8889.
 
-  Write down what is missing before you would sign off.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Sampling (not scored): look at sampling rules and their effect on volume.'
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- OTLP gRPC and HTTP ports
+- Pull-based metric export
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Prometheus can scrape
+  the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: traces are sent to the wrong Tempo port, Prometheus scrapes a port nothing serves and a
+    pipeline names a processor that is not defined'
+  description: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Prometheus can
+    scrape the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+    2. The Prometheus target for the Collector is down.
+
+    3. The Collector will not start since someone edited the traces pipeline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

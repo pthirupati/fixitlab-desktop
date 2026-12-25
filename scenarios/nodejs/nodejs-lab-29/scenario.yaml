@@ -1,86 +1,141 @@
-is_active: false
-title: Scale nodejs permissions (lab 29)
+title: 'Node: check POSIX file permission bits'
 slug: nodejs-lab-29
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Practice on Node.js permissions: which user runs the service and what it can read.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: Ticket: Node: check POSIX file permission bits.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on which user runs the service
-  and what it can read.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `canAccess` that gives wrong results or
+  misses cases. It must make `[canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, ''r''), canAccess({mode:0o1...`
+  give `[true, false]`, among the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+
+  stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
+  is a string made of ''r'', ''w'', ''x''.
+
+  Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is in
+  user.gids, else other bits.
+
+  Every requested permission must be present in that class. uid 0 may always read and write, and may execute
+  only if at least one of
+
+  the three execute bits is set.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify which user runs the service and what it can read
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at which user runs the service and what it can
-  read.
+objectives:
+- Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: solution.js has a first version of `canAccess` that gives wrong results or misses cases.
+  It must make `[canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, 'r'), canAccess({mode:0o1...`
+  give `[true, false]`, among the other checks.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: which user runs the service
-    and what it can read.'
+  content: 'Read the task closely:
+
+    Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+
+    stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
+    is a string made of ''r'', ''w'', ''x''.
+
+    Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is
+    in user.gids, else other bits.
+
+    Every requested permission must be ...'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    [canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, ''r''), canAccess({mode:0o100640,uid:10,gid:20},
+    {uid:11,gids:[20]}, ''rw'')]
+
+    should give [true, false]'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: '`canAccess` already runs but is wrong: find what disagrees with the task and fix it. One rule
+    that is easy to miss: uid 0 may always read and write, and may execute only if at least one of the
+    three execute bits is set.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -l /opt`. Put the three results together.'
+  content: 'One line of a working answer:
+
+    const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid) ? 3 : 0;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the terminal, run `ps aux`
-
-    3. In the terminal, run `ls -l /opt`
-
-    Write down which values you would watch.'
+  content: "Reference solution (solution.js):\nfunction canAccess(stat, user, want) {\n  const need =\
+    \ [...want].reduce((n, c) => n | { r: 4, w: 2, x: 1 }[c], 0);\n  if (user.uid === 0) return !(need\
+    \ & 1) || (stat.mode & 0o111) !== 0;\n  const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid)\
+    \ ? 3 : 0;\n  return ((stat.mode >> shift) & need) === need;\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: 'Hands-on nodejs scenario: scale permissions on this host.'
+  instructions: 'Fix canAccess(stat, user, want) to predict whether a process may access a file before
+    trying.
+
+    stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
+    is a string made of ''r'', ''w'', ''x''.
+
+    Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is
+    in user.gids, else other bits.
+
+    Every requested permission must be present in that class. uid 0 may always read and write, and may
+    execute only if at least one of
+
+    the three execute bits is set.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function canAccess(stat, user, want) {\n  if (user.uid === 0) return true;\n  const bits\
+      \ = (stat.mode >> 6) | (stat.mode >> 3) | stat.mode;\n  return want.includes('r') ? !!(bits & 4)\
+      \ : !!(bits & 2);\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=([canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, 'r'), canAccess({mode:0o100640,uid:10,gid:20},
+      {uid:11,gids:[20]}, 'rw')]); assert(__eq(__got, ([true, false])), 'got ' + JSON.stringify(__got));
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=(canAccess({mode:0o100044,uid:10,gid:20}, {uid:10,gids:[20]}, 'r')); assert(__eq(__got,
+      (false)), 'got ' + JSON.stringify(__got));
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=(canAccess({mode:0o100604,uid:10,gid:20}, {uid:11,gids:[20]}, 'r')); assert(__eq(__got,
+      (false)), 'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=([canAccess({mode:0o100600,uid:1,gid:1}, {uid:0,gids:[0]}, 'rw'), canAccess({mode:0o100600,uid:1,gid:1},
+      {uid:0,gids:[0]}, 'x'), canAccess({mode:0o100601,uid:1,gid:1}, {uid:0,gids:[0]}, 'x')]); assert(__eq(__got,
+      ([true, false, true])), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=([canAccess({mode:0o100751,uid:1,gid:2}, {uid:9,gids:[]}, 'x'), canAccess({mode:0o100751,uid:1,gid:2},
+      {uid:9,gids:[3,2]}, 'rx'), canAccess({mode:0o100751,uid:1,gid:2}, {uid:9,gids:[]}, 'r')]); assert(__eq(__got,
+      ([true, true, false])), 'got ' + JSON.stringify(__got));
   timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at which user runs the service and what
-  it can read.'
+summary: 'Node: check POSIX file permission bits: write canAccess so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,7 +145,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -109,32 +167,20 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Scale nodejs permissions (lab 29)
-  description: Restore healthy behavior for Scale nodejs permissions (lab 29) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: check POSIX file permission bits'
+  description: Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at which user runs the service and
-    what it can read.'
-  files_changed: []
-  commands_run:
-  - id
-  - ps aux
-  - ls -l /opt
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
+  commands_run: []
   reference_docs: nodejs-fundamentals
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'Work through these, looking at which user runs the service and what it can read:
-
-  1. In the terminal, run `id`
-
-  2. In the terminal, run `ps aux`
-
-  3. In the terminal, run `ls -l /opt`
-
-  Write down which values you would watch.'
+solution_explanation: "Reference solution (solution.js):\nfunction canAccess(stat, user, want) {\n  const\
+  \ need = [...want].reduce((n, c) => n | { r: 4, w: 2, x: 1 }[c], 0);\n  if (user.uid === 0) return !(need\
+  \ & 1) || (stat.mode & 0o111) !== 0;\n  const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid)\
+  \ ? 3 : 0;\n  return ((stat.mode >> shift) & need) === need;\n}"

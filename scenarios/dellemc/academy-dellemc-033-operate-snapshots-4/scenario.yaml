@@ -1,80 +1,149 @@
-title: 'Dell EMC Unisphere / PowerMax: Snapshots — Daily Operations (set 4)'
+title: Old Snapshots Are Eating the Pool and Will Not Go / SG_snap_d needs a SnapVX snapshot before the change
 slug: academy-dellemc-033-operate-snapshots-4
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Operations
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2700
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Dell EMC PowerMax Snapshots: SnapVX snapshots per storage group. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4
+  and 3. B: SG_snap_d has a snapshot pre_schema with a 24-hour lifetime.'
+estimated_minutes: 45
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- capacity
+- cleanup
+- dellemc
+- powermax
+- snapvx
+- fix
+- snapshots
+what_you_will_learn:
+- Linked snapshots
+- Reclaiming snapshot space
+- Choosing what to keep
+- A TTL keeps pre-change snapshots from accumulating
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Old Snapshots Are Eating the Pool and Will Not Go): Ticket STG-5320: SRP_1 is above 85%. Six nightly generations hold most of the growth and the oldest one is linked to an old clone (SG_old_clone); terminating it is refused. The pool is heading for the 90% alarm. SRP_1 is above 85% used. Six nightly snapshot generations hold most of the growth, and terminating the oldest is refused.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (SG_snap_d needs a SnapVX snapshot before the change): The change on SG_snap_d starts tonight. Take a SnapVX snapshot pre_schema that expires after 24 hours.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage. The training Dell EMC estate (PowerMax array, DR array, PowerStore, Data Domain). Work in the Unisphere console.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on SnapVX snapshots per storage
-  group.
+  OBJECTIVE: A: SRP_1 is at most 80% used and the two newest nightly snapshots remain. B: SG_snap_d has a snapshot pre_schema with a 24-hour lifetime.
 
+  RULES: A: Keep the two newest nightly generations and all db_daily snapshots. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify SnapVX snapshots per storage group
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at SnapVX snapshots per storage group.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled. A training model of Dell EMC management consoles (PowerMax, PowerStore, Data Domain), not Dell software: nothing was compared with a live array.
+initial_state: 'A: SRP_1 is above 85% used. Six nightly snapshot generations hold most of the growth, and terminating
+  the oldest is refused. B: The change on SG_snap_d starts tonight. Take a SnapVX snapshot pre_schema that expires
+  after 24 hours.'
+objectives:
+- No snapshot of SG_db_prod is linked any more
+- The newest two nightly snapshots are kept and SRP_1 is at most 80% used
+- SG_snap_d has snapshot pre_schema expiring after 24 h
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Snapshots: SnapVX snapshots per storage group.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Snapshots and read the ''Linked to'' column and the allocated size of each nightly generation. A snapshot with
+    a linked target cannot be terminated; unlink the target first. Ticket B: List the snapshots of SG_snap_d.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open Data protection > Snapshots (SnapVX). Read
-    everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Unlink nightly gen 5 from SG_old_clone, then terminate
+    nightly generations 5, 4 and 3. (No snapshot of SG_db_prod is linked any more; The newest two nightly snapshots
+    are kept and SRP_1 is at most 80% used). Ticket B: SG_snap_d has a snapshot pre_schema with a 24-hour lifetime.
+    (SG_snap_d has snapshot pre_schema expiring after 24 h).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Space comes back when old generations are terminated, not when a link is removed.
+    Unlink nightly generation 5 from SG_old_clone, then terminate generations 5, 4 and 3. Ticket B: List the snapshots
+    of SG_snap_d.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Storage > Volumes. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Create the snapshot with the lifetime, so it is cleaned up by itself.
+    Ticket A: Space comes back when old generations are terminated, not when a link is removed. Unlink nightly generation
+    5 from SG_old_clone, then terminate generations 5, 4 and 3.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open Data protection > Snapshots (SnapVX)
-
-    2. In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes
-
-    3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-    Write down which values you would watch.'
+  content: 'Near-solution. Ticket A: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations
+    5, 4 and 3. Check Arrays & SRP: the pool must be at or below 80% with nightly generations 0 and 1 still present.
+    Ticket B: Data Protection -> SnapVX -> Create pre_schema on SG_snap_d, time to live 24 hours.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: No snapshot of SG_db_prod is linked any more
+  description: Unlink the old clone from its snapshot
+  background: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: No snapshot of SG_db_prod is linked any more.'
+- id: task_2
+  title: The newest two nightly snapshots are kept and SRP_1 is at most 80% used
+  description: Terminate old nightly generations until the pool is back under 80%
+  background: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: The newest two nightly snapshots are kept and SRP_1 is at most 80% used.'
+- id: task_3
+  title: SG_snap_d has snapshot pre_schema expiring after 24 h
+  description: Create pre_schema to close this ticket
+  background: A TTL keeps pre-change snapshots from accumulating
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Create pre_schema to close this ticket
 solution:
-  summary: 'Practice walkthrough for Snapshots (not scored): look at SnapVX snapshots per storage group.'
+  summary: 'A: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3. B: Data Protection
+    -> SnapVX -> Create pre_schema on SG_snap_d, time to live 24 hours.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Data protection > Snapshots (SnapVX)
-  - open Storage > Storage groups and read their sizes
-  - open Storage > Volumes
+  commands_run:
+  - Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3.
+  - Data Protection -> SnapVX -> Create pre_schema on SG_snap_d, time to live 24 hours.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at SnapVX snapshots per storage group:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (Old Snapshots Are Eating the Pool and Will Not Go): Reference solution: Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3.
 
-  1. In the Dell EMC PowerMax console, open Data protection > Snapshots (SnapVX)
+  Commands:
+  1. Unlink nightly gen 5 from SG_old_clone, then terminate nightly generations 5, 4 and 3.
 
-  2. In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes
-
-  3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Snapshots (not scored): look at SnapVX snapshots per storage group.'
+  Ticket B (SG_snap_d needs a SnapVX snapshot before the change): Create the snapshot with the lifetime, so it is cleaned up by itself. Data Protection -> SnapVX -> Create pre_schema on SG_snap_d, time to live 24 hours.
+graded_family: practice_composite

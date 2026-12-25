@@ -22,11 +22,12 @@ const faq = (stats) => ({
   'Getting Started': [
     ['What is FixItLab?', 'A desktop application for practising technology skills: troubleshooting scenarios, tutorials, guided projects and mock interviews, all running on your own computer.'],
     ['Is it free? Do I need an account?', 'It is free, with everything unlocked. There is no account, sign-up or login.'],
-    ['What technologies are available?', stats ? `${num(stats.scenarios)} labs across ${num(stats.technologies)} technologies: ${num(stats.scored)} are auto-scored and ${num(stats.practice)} are practice labs that run but are not scored. There are also ${num(stats.tutorials)} tutorials.` : 'Linux, Kubernetes, Docker, cloud, networking, databases, security and many more.'],
+    ['What technologies are available?', stats ? `In version ${stats.app_version}: ${num(stats.scenarios)} labs across ${num(stats.technologies)} technologies. ${stats.practice ? `${num(stats.scored)} are auto-scored and ${num(stats.practice)} are practice labs that run but are not scored.` : 'Every lab is auto-scored.'} On Windows, JavaScript, HTML, Python and shell code labs do not run yet. There are also ${num(stats.tutorials)} tutorials.` : 'Linux, Kubernetes, Docker, cloud, networking, databases, security and many more.'],
     ['Do I need an internet connection?', 'To download the app, updates and the interview voices. Once those are installed it works offline; scenarios and tutorials ship inside the app.'],
   ],
   'Download & Install': [
     ['Which systems are supported?', 'macOS 13 or newer (Apple Silicon and Intel), Windows 10 and 11 (64-bit), and 64-bit Linux (AppImage). 4 GB RAM minimum, 8 GB recommended.'],
+    ['Do all labs run on every system?', 'Code labs run only inside an operating-system sandbox. macOS has one built in. On Linux install bubblewrap (your package manager, package name "bubblewrap"). On Windows, JavaScript, HTML, Python and shell code labs do not run yet; SQL labs and all other labs do.', 'windows linux bubblewrap sandbox python javascript'],
     ['Why does my system warn me on first launch?', <>The installers are not code-signed. See {to('/download#install', 'first launch help')}.</>, 'signed gatekeeper smartscreen damaged install'],
     ['How do updates work?', 'From version 0.1.5 the app downloads the new version and checks it against the signed update list. On macOS and Linux (AppImage) it then replaces itself and restarts, and puts the previous version back if the new one does not start; a copy run from the disk image, or from a folder it cannot write to, opens the installer instead. On Windows it opens the installer for you to finish. Your progress is kept.', 'upgrade new version signed restart'],
     ['How do I move from 0.1.4 to 0.1.5?', <>This one step is manual: {to('/download', 'download the installer')} and install it over the old version. Your progress is kept.</>, 'update upgrade 0.1.4 0.1.5 manual install'],
@@ -39,7 +40,7 @@ const faq = (stats) => ({
     ['A lab will not start. What should I do?', <>Reset or reload the lab and make sure you are on the {to('/download', 'latest version')}. If it still fails, {to('/contact', 'report it')} with the scenario name and the exact error.</>, 'error broken provisioning reset reload'],
   ],
   'AI Interview Studio': [
-    ['What is AI Interview Studio?', 'Multi-round interview practice in the app: technical, behavioural, system design and hands-on rounds with feedback. From version 0.1.5 it is spoken: you listen to the interviewer and answer out loud, with no typing.'],
+    ['What is AI Interview Studio?', 'Multi-round interview practice in the app: Technical, Techno-Manager, HR, Deep Dive and Leadership rounds with feedback. From version 0.1.5 it is spoken: you listen to the interviewer and answer out loud.'],
     ['Which languages can I use?', 'English, Hindi and Telugu, from version 0.1.5. The interviewer\u2019s voice is computer-generated.', 'hindi telugu english voice language'],
     ['What do I need to download for the voices?', 'Voices and speech models are downloaded once and then work offline: English about 400 MB, Hindi about 537 MB (it shares its voice with English), Telugu about 265 MB, about 800 MB for all three. Without the download, English uses your computer\u2019s system voice; Hindi and Telugu need it. The models have their own licences, shown before you download.', 'size download voice pack'],
     ['Does it need the internet or a paid AI service?', 'No. The built-in interview engine works offline. Setup can optionally install Ollama and a model for more natural wording; the model runs on your computer.'],
@@ -51,7 +52,7 @@ const faq = (stats) => ({
   ],
   'Privacy, Data & Support': [
     ['Where is my data stored?', 'In your user folder: ~/Library/Application Support/FixItLab (macOS), %APPDATA%\\FixItLab (Windows), ~/.config/FixItLab (Linux). Deleting it resets the app.'],
-    ['Does it collect analytics?', <>The app has none. This website only counts downloads by country, without IP addresses or cookies. See the {to('/privacy', 'privacy page')}. Privacy questions: {mail(PRIVACY_EMAIL)}.</>, 'telemetry tracking privacy'],
+    ['Does it collect analytics?', <>No. The app has none, and this website sets no cookies, runs no analytics and does not count downloads. See the {to('/privacy', 'privacy page')}. Privacy questions: {mail(PRIVACY_EMAIL)}.</>, 'telemetry tracking privacy'],
     ['How do I get technical support?', <>Email {mail(SUPPORT_EMAIL)} or use the {to('/contact', 'support page')}.</>, `email support help ${SUPPORT_EMAIL}`],
   ],
 })

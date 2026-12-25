@@ -1,5 +1,4 @@
-#!/bin/bash
-PERM=$(stat -c %a /usr/local/bin/reads-shadow)
-[[ "$PERM" == *4* ]] || stat -c %A /usr/local/bin/reads-shadow | grep -q s && echo PASS && exit 0
-echo "FAIL: chmod u+s /usr/local/bin/reads-shadow (SUID bit)"
-exit 1
+#!/usr/bin/env bash
+# suid-binary-broken: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

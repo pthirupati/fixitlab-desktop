@@ -1,115 +1,174 @@
 slug: ssl-cert-expired
-title: SSL Certificate Expired — Replace nginx TLS Certificate
+title: Router LAN interface shut down, switch port left shut down and PC with the wrong subnet mask
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-time_limit: 900
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: Critical
 is_free: false
-description: 'CONTEXT: SSL Certificate Expired — Replace nginx TLS Certificate. Linux server running nginx
-  with an expired (or about-to-expire) TLS certificate at /etc/nginx/ssl/cert.pem, causing HTTPS validation
-  failures.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Nothing on the 10.13.0.0/24
+  LAN (PC-ID) can reach the rest of the network. (2) The new desk PC-SH on switch ACC-B has no link at all. (3)
+  PC-MASK (address 10.2.0.60) cannot reach anything off its own segment. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm the current certificate''s expiry; Generate/install a new valid certificate and key;
-  Reload nginx and verify HTTPS serves a non-expired certificate.
+  SYMPTOM: Nothing on the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the network. The new desk PC-SH on switch
+  ACC-B has no link at all. PC-MASK (address 10.2.0.60) cannot reach anything off its own segment.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the current certificate's expiry
-- Generate/install a new valid certificate and key
-- Reload nginx and verify HTTPS serves a non-expired certificate
-initial_state: Linux server running nginx with an expired (or about-to-expire) TLS certificate at /etc/nginx/ssl/cert.pem,
-  causing HTTPS validation failures.
+  OBJECTIVE: R1''s interface for 10.13.0.0/24 is up and PC-ID reaches SRV1. PC-SH has a working link and reaches
+  SRV1. PC-MASK reaches SRV1 with the /24 mask of its LAN.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1.
+- PC-SH has a working link and reaches SRV1.
+- PC-MASK reaches SRV1 with the /24 mask of its LAN.
+- Leave everything that already works exactly as it was.
+initial_state: Nothing on the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the network. The new desk PC-SH on
+  switch ACC-B has no link at all. PC-MASK (address 10.2.0.60) cannot reach anything off its own segment.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server running nginx with an expired (or about-to-expire) TLS certificate at
-    /etc/nginx/ssl/cert.pem, causing HTTPS validation failures. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ip interface brief` on R1 lists every interface
+    with its status. (2) On ACC-B look at `show interfaces status` or `show ip interface brief`. (3) On PC-MASK
+    read `ip addr` and work out which addresses that prefix length puts on-link.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ss -tlnp`. In the terminal, run `curl -sI http://localhost`.
+  content: 'What shows each one: (1) router LAN interface shut down: `show ip interface brief`. (2) switch port
+    left shut down: `show ip interface brief`. (3) PC with the wrong subnet mask: `ip addr`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the current certificate''s expiry.'
+  content: 'Cause of fault 1: R1 Gi0/13 is administratively down. Still to find after that: switch port left shut
+    down, PC with the wrong subnet mask.'
 - order: 4
   cost: 40
-  content: 'Then: Generate/install a new valid certificate and key; Reload nginx and verify HTTPS serves
-    a non-expired certificate.'
+  content: 'All the causes: (1) R1 Gi0/13 is administratively down. (2) Port Gi0/2 is administratively down. (3)
+    PC-MASK is /28, so its gateway 10.2.0.1 is outside its subnet; the LAN is a /24.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `curl -sI http://localhost`
-
-    Then: Generate/install a new valid certificate and key; Reload nginx and verify HTTPS serves a non-expired
-    certificate.'
-summary: 'SSL Certificate Expired — Replace nginx TLS Certificate (practice, not scored): Confirm the
-  current certificate''s expiry; Generate/install a new valid certificate and key; Reload nginx and verify
-  HTTPS serves a non-expired certificate.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On R1: configure terminal; interface gi0/13; no shutdown; end. (2) On ACC-B: configure
+    terminal; interface gi0/2; no shutdown; end. (3) On PC-MASK: ip addr del 10.2.0.60/28 dev eth0; ip addr add
+    10.2.0.60/24 dev eth0; ip route add default via 10.2.0.1.'
+summary: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1. PC-SH has a working link and reaches SRV1.
+  PC-MASK reaches SRV1 with the /24 mask of its LAN.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- arp
+- interface
 - networking
+- routing
+- switching
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A shut router interface removes the connected route for the whole subnet.
+- '`administratively down` means somebody configured the port off; only `no shutdown` brings it back.'
+- The mask decides what a host treats as local; a mask that is too long puts the gateway out of reach.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'SSL Certificate Expired — Replace nginx TLS Certificate (practice, not scored): Confirm the
-    current certificate''s expiry; Generate/install a new valid certificate and key; Reload nginx and
-    verify HTTPS serves a non-expired certificate.'
+  summary: 'On R1: configure terminal; interface gi0/13; no shutdown; end. On ACC-B: configure terminal; interface
+    gi0/2; no shutdown; end. On PC-MASK: ip addr del 10.2.0.60/28 dev eth0; ip addr add 10.2.0.60/24 dev eth0; ip
+    route add default via 10.2.0.1.'
   files_changed: []
   commands_run:
-  - ss -tlnp
-  - curl -sI http://localhost
+  - R1 | configure terminal
+  - R1 | interface gi0/13
+  - R1 | no shutdown
+  - R1 | end
+  - ACC-B | configure terminal
+  - ACC-B | interface gi0/2
+  - ACC-B | no shutdown
+  - ACC-B | end
+  - PC-MASK | ip addr del 10.2.0.60/28 dev eth0
+  - PC-MASK | ip addr add 10.2.0.60/24 dev eth0
+  - PC-MASK | ip route add default via 10.2.0.1
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Linux server running nginx with an expired (or about-to-expire) TLS certificate
-  at /etc/nginx/ssl/cert.pem, causing HTTPS validation failures.
+solution_explanation: '1. Router LAN interface shut down: A shut router interface removes the connected route for
+  the whole subnet. On R1: configure terminal; interface gi0/13; no shutdown; end.
 
+  2. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
+  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `curl -sI http://localhost`
-
-
-  Goals:
-
-  1. Confirm the current certificate''s expiry
-
-  2. Generate/install a new valid certificate and key
-
-  3. Reload nginx and verify HTTPS serves a non-expired certificate'
+  3. PC with the wrong subnet mask: The mask decides what a host treats as local; a mask that is too long puts the
+  gateway out of reach. On PC-MASK: ip addr del 10.2.0.60/28 dev eth0; ip addr add 10.2.0.60/24 dev eth0; ip route
+  add default via 10.2.0.1.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Router LAN interface shut down, switch port left shut down and PC with the wrong subnet mask
+  description: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1. PC-SH has a working link and reaches
+    SRV1. PC-MASK reaches SRV1 with the /24 mask of its LAN.
+  background: 3 problems have been reported. (1) Nothing on the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the
+    network. (2) The new desk PC-SH on switch ACC-B has no link at all. (3) PC-MASK (address 10.2.0.60) cannot reach
+    anything off its own segment. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: router LAN interface shut down; switch port left shut down; PC with the wrong
+      subnet mask.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: router-if-down
+    command: '# task:router-if-down'
+    next_on: task_check
+    title: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1
+    instruction: '`show ip interface brief` on R1 lists every interface with its status. Press Check this task when
+      you are done; the check reads the live state.'
+    expected_output: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1
+  - step: 2
+    task: port-shut
+    command: '# task:port-shut'
+    next_on: task_check
+    title: PC-SH has a working link and reaches SRV1
+    instruction: On ACC-B look at `show interfaces status` or `show ip interface brief`. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-SH has a working link and reaches SRV1
+  - step: 3
+    task: netmask
+    command: '# task:netmask'
+    next_on: task_check
+    title: PC-MASK reaches SRV1 with the /24 mask of its LAN
+    instruction: On PC-MASK read `ip addr` and work out which addresses that prefix length puts on-link. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-MASK reaches SRV1 with the /24 mask of its LAN

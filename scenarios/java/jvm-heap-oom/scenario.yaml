@@ -6,66 +6,66 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: Critical
 is_free: false
-description: 'CONTEXT: OutOfMemoryError: Java Heap Space Under Load. JVM flags at /app/jvm.options set
-  -Xmx256m with no heap-dump-on-OOM; the app retains request objects in an unbounded list and OOMs under
-  load.
+description: 'CONTEXT: OutOfMemoryError: Java Heap Space Under Load.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Reproduce the OOM and capture a heap dump on OutOfMemoryError; Identify the dominant retained
-  object set (the leak); Bound the leaking collection / cache so it cannot grow without limit; Set an
-  appropriate -Xmx and confirm the service is stable under load.
+  TICKET: The API runs out of heap under load. The container has 4 GB. Give the heap 1 to 3 GB, write a heap dump
+  to /var/dumps on the next OutOfMemoryError, and stop the request history growing without limit (the newest 1000
+  entries are enough).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Reproduce the OOM and capture a heap dump on OutOfMemoryError
-- Identify the dominant retained object set (the leak)
-- Bound the leaking collection / cache so it cannot grow without limit
-- Set an appropriate -Xmx and confirm the service is stable under load
-initial_state: 'JVM flags at /app/jvm.options set -Xmx256m with no heap-dump-on-OOM; the app retains request
-  objects in an unbounded list and OOMs under load.
+  OBJECTIVE: The maximum heap is between 1 and 3 GB; A heap dump is written to /var/dumps on OutOfMemoryError; The
+  request history is bounded.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The maximum heap is between 1 and 3 GB
+- A heap dump is written to /var/dumps on OutOfMemoryError
+- The request history is bounded
+initial_state: The API runs out of heap under load. The container has 4 GB. Give the heap 1 to 3 GB, write a heap
+  dump to /var/dumps on the next OutOfMemoryError, and stop the request history growing without limit (the newest
+  1000 entries are enough).
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: JVM flags at /app/jvm.options set -Xmx256m with no heap-dump-on-OOM; the app retains
-    request objects in an unbounded list and OOMs under load. Look before changing anything.'
+  content: 'OutOfMemoryError: Java Heap Space Under Load: 3 requirements, listed in README.md; the first is "The
+    maximum heap is between 1 and 3 GB". The evidence in logs/app.log includes: java.lang.OutOfMemoryError: Java
+    heap space Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: Where to look. In jvm.options, check -Xmx against the container size. In jvm.options, check the two HeapDump
+    options. In src/main/java/com/example/web/RequestHistory.java, check what record() adds and what it never removes.
 - order: 3
-  cost: 25
-  content: 'First goal: Reproduce the OOM and capture a heap dump on OutOfMemoryError.'
+  cost: 20
+  content: Background. A bigger heap only delays a leak. Bound the collection, and keep the dump option so the next
+    problem can be diagnosed.
 - order: 4
-  cost: 40
-  content: 'Then: Identify the dominant retained object set (the leak); Bound the leaking collection /
-    cache so it cannot grow without limit; Set an appropriate -Xmx and confirm the service is stable under
-    load.'
+  cost: 35
+  content: 'Start with jvm.options: set -Xmx2g. Then apply the same care to: A heap dump is written to /var/dumps
+    on OutOfMemoryError; The request history is bounded.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Identify the dominant retained object set (the leak); Bound the leaking collection / cache so
-    it cannot grow without limit; Set an appropriate -Xmx and confirm the service is stable under load.'
-summary: 'OutOfMemoryError: Java Heap Space Under Load (practice, not scored): Reproduce the OOM and capture
-  a heap dump on OutOfMemoryError; Identify the dominant retained object set (the leak); Bound the leaking
-  collection / cache so it cannot grow without limit; Set an appropriate -Xmx and confirm the service
-  is stable under load.'
+  cost: 50
+  content: "Full solution. (1) jvm.options: set -Xmx2g. (2) jvm.options: add -XX:+HeapDumpOnOutOfMemoryError and
+    -XX:HeapDumpPath=/var/dumps. (3) src/main/java/com/example/web/RequestHistory.java: after history.addLast(request),
+    add: while (history.size() > LIMIT) { history.removeFirst(); }.\n\nComplete corrected jvm.options:\n-Xmx2g\n-XX:+HeapDumpOnOutOfMemoryError\n-XX:HeapDumpPath=/var/dumps\n-XX:+UseG1GC\n\nComplete
+    corrected src/main/java/com/example/web/RequestHistory.java:\npackage com.example.web;\n\nimport java.util.ArrayDeque;\nimport
+    java.util.Deque;\n\npublic class RequestHistory {\n    private static final int LIMIT = 1000;\n    private final
+    Deque<Request> history = new ArrayDeque<>();\n\n    public synchronized void record(Request request) {\n        history.addLast(request);\n
+    \       while (history.size() > LIMIT) {\n            history.removeFirst();\n        }\n    }\n\n    public
+    synchronized Request latest() {\n        return history.peekLast();\n    }\n}\n\nRun `review` until every line
+    passes, then press Check."
+summary: The maximum heap is between 1 and 3 GB; A heap dump is written to /var/dumps on OutOfMemoryError; The request
+  history is bounded.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -75,58 +75,80 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A bigger heap only delays a leak. Bound the collection, and keep the dump option so the next problem can be diagnosed.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'OutOfMemoryError: Java Heap Space Under Load (practice, not scored): Reproduce the OOM and
-    capture a heap dump on OutOfMemoryError; Identify the dominant retained object set (the leak); Bound
-    the leaking collection / cache so it cannot grow without limit; Set an appropriate -Xmx and confirm
-    the service is stable under load.'
-  files_changed: []
+  summary: 'jvm.options: set -Xmx2g. jvm.options: add -XX:+HeapDumpOnOutOfMemoryError and -XX:HeapDumpPath=/var/dumps.
+    src/main/java/com/example/web/RequestHistory.java: after history.addLast(request), add: while (history.size()
+    > LIMIT) { history.removeFirst(); }.'
+  files_changed:
+  - jvm.options
+  - src/main/java/com/example/web/RequestHistory.java
   commands_run:
-  - ps aux
-  - free -h
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'JVM flags at /app/jvm.options set -Xmx256m with no heap-dump-on-OOM; the app retains
-  request objects in an unbounded list and OOMs under load.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. jvm.options: set -Xmx2g.
+
+  2. jvm.options: add -XX:+HeapDumpOnOutOfMemoryError and -XX:HeapDumpPath=/var/dumps.
+
+  3. src/main/java/com/example/web/RequestHistory.java: after history.addLast(request), add: while (history.size()
+  > LIMIT) { history.removeFirst(); }.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Reproduce the OOM and capture a heap dump on OutOfMemoryError
-
-  2. Identify the dominant retained object set (the leak)
-
-  3. Bound the leaking collection / cache so it cannot grow without limit
-
-  4. Set an appropriate -Xmx and confirm the service is stable under load'
+  Why: A bigger heap only delays a leak. Bound the collection, and keep the dump option so the next problem can
+  be diagnosed.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The maximum heap is between 1 and 3 GB
+    instruction: 'Edit jvm.options: -Xmx against the container size. Press Check this task when you are done.'
+    expected_output: The maximum heap is between 1 and 3 GB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A heap dump is written to /var/dumps on OutOfMemoryError
+    instruction: 'Edit jvm.options: the two HeapDump options. Press Check this task when you are done.'
+    expected_output: A heap dump is written to /var/dumps on OutOfMemoryError
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The request history is bounded
+    instruction: 'Edit src/main/java/com/example/web/RequestHistory.java: what record() adds and what it never removes.
+      Press Check this task when you are done.'
+    expected_output: The request history is bounded
+tasks:
+- id: task_1
+  title: 'OutOfMemoryError: Java Heap Space Under Load'
+  description: The maximum heap is between 1 and 3 GB; A heap dump is written to /var/dumps on OutOfMemoryError;
+    The request history is bounded.
+  background: The API runs out of heap under load. The container has 4 GB. Give the heap 1 to 3 GB, write a heap
+    dump to /var/dumps on the next OutOfMemoryError, and stop the request history growing without limit (the newest
+    1000 entries are enough).
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

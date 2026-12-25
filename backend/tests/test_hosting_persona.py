@@ -8,6 +8,7 @@ from apps.labs.provisioner.simulation.hosting_persona import (
 )
 from apps.labs.provisioner.simulation.sim_types import infer_sim_type, lab_server_banner
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
+from tests.engine_fixture import use_engine_preset
 
 
 class HostingPersonaTests(SimpleTestCase):
@@ -52,6 +53,7 @@ class HostingPersonaTests(SimpleTestCase):
         self.assertEqual(platform, "linux")
 
     def test_disk_full_shows_pressure(self):
+        use_engine_preset(self, "disk-full")
         engine = UnifiedSimulationEngine(scenario_slug="disk-full", simulation_type="generic")
         df = engine.shell.run("df -h")
         self.assertIn("98%", df)

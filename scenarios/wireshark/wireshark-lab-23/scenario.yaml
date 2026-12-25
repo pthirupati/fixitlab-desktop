@@ -1,108 +1,186 @@
-title: Patch wireshark connectivity (lab 23)
+title: A receiver that advertises a zero window, a download cut off by a reset and a large upload to an unknown
+  internet host
 slug: wireshark-lab-23
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark connectivity: whether packets leave and replies come back.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
+  pause for seconds with no packet loss. (2) Exports from export-srv (10.0.6.10) end half-finished. (3) Egress volume
+  jumped and nobody knows which server received it. Fix all of them without breaking or loosening anything that
+  works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on whether packets leave
-  and replies come back.
+  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Exports from export-srv (10.0.6.10)
+  end half-finished. Egress volume jumped and nobody knows which server received it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+  the reset that kills the export and record which host sent it. Find the external host receiving the bulk upload,
+  isolate that conversation and record its address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify whether packets leave and replies come back
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at whether packets leave and replies come back.
+objectives:
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the reset that kills the export and record which host sent it.
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Exports from export-srv (10.0.6.10)
+  end half-finished. Egress volume jumped and nobody knows which server received it.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: whether packets leave and replies
-    come back.'
+  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
+    Expert analysis flags it. (2) Follow the export conversation to its last frame. (3) Statistics > Conversations
+    sorted by bytes shows the outlier.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ping -c 2 127.0.0.1`. Read everything it shows.'
+  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) a
+    download cut off by a reset: `tcp.flags.reset == 1`. (3) a large upload to an unknown internet host: `tcp.len
+    > 1000`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `icmp`. Compare it with what the
-    first step showed.'
+  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
+    to find after that: a download cut off by a reset, a large upload to an unknown internet host.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ip route`. Put the three results together.'
+  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
+    (2) The server aborted an established connection with a reset in the middle of the transfer. (3) An internal
+    host pushes a large volume of data to an external address.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ping -c 2 127.0.0.1`
-
-    2. In the Wireshark console, apply the display filter `icmp`
-
-    3. In the terminal, run `ip route`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for connectivity (not scored): look at whether packets leave and replies
-  come back.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
+    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `tcp.flags.reset
+    == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent the reset'' = 10.0.6.10. (3) Apply
+    the display filter `ip.addr == 198.51.100.77` and record ''External address receiving the data'' = 198.51.100.77.'
+summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
+  reset that kills the export and record which host sent it. Find the external host receiving the bulk upload, isolate
+  that conversation and record its address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- export
+- latency
+- observability
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A zero window is flow control from the receiver, not a network fault.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- Conversation statistics find volume anomalies that are invisible packet by packet.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at whether packets leave and replies
-    come back.'
+  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
+    host advertising the zero window' = 10.0.3.10. Apply the display filter `tcp.flags.reset == 1 && ip.addr ==
+    10.0.6.10` and record 'Address of the host that sent the reset' = 10.0.6.10. Apply the display filter `ip.addr
+    == 198.51.100.77` and record 'External address receiving the data' = 198.51.100.77.
   files_changed: []
   commands_run:
-  - ping -c 2 127.0.0.1
-  - ip route
-  console_steps:
-  - apply the display filter `icmp`
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether packets leave and replies come back:
+solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
+  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
+  of the host advertising the zero window'' = 10.0.3.10.
 
-  1. In the terminal, run `ping -c 2 127.0.0.1`
+  2. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.
 
-  2. In the Wireshark console, apply the display filter `icmp`
-
-  3. In the terminal, run `ip route`
-
-  Write down anything you would tighten.'
+  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
+  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+  the data'' = 198.51.100.77.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
+    next_on: task_check
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+  - step: 2
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+  - step: 3
+    task: exfil
+    command: '# task:exfil'
+    next_on: task_check
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
+tasks:
+- id: task_1
+  title: A receiver that advertises a zero window, a download cut off by a reset and a large upload to an unknown
+    internet host
+  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+    the reset that kills the export and record which host sent it. Find the external host receiving the bulk upload,
+    isolate that conversation and record its address.
+  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
+    loss. (2) Exports from export-srv (10.0.6.10) end half-finished. (3) Egress volume jumped and nobody knows which
+    server received it. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a receiver that advertises a zero window; a download cut off by a reset; a large
+      upload to an unknown internet host.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

@@ -19,7 +19,7 @@ import random
 from . import gcp_model as gm
 from . import graded_labs
 
-LABS = graded_labs.LabSet("gcp", families=("gcp_labs_net", "gcp_labs_svc"))
+LABS = graded_labs.LabSet("gcp", families=("gcp_labs_net", "gcp_labs_svc", "gcp_labs_practice"))
 
 PROJECT = "fixitlab-prod-247319"
 APP_SA = f"app-runner@{PROJECT}.iam.gserviceaccount.com"

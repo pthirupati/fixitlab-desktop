@@ -1,89 +1,346 @@
-is_active: false
-title: Monitor ai-ml logging (lab 42)
+title: 'One Gradient-Descent Step by Hand / Model versions: sticky canary routing, an automatic decision and rollback'
 slug: ai-ml-lab-42
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning logging: where training and serving write their
-  output. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (One Gradient-Descent Step by Hand): Ticket: One Gradient-Descent Step by Hand.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Model versions: sticky canary routing, an automatic decision and rollback): Model versions: sticky canary routing, an automatic decision and rollback. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Model v7 was switched to 100% on a Friday; its error rate tripled and there was no safe way back except a redeploy.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on where training and serving write their
-  output.
+  OBJECTIVE: A: Complete the one gradient-descent step by hand ai ml lab and verify success with the checker B: Implement ModelRouter in solution.py (the docstring lists exact rules): sticky blake2b-bucket routing, per-version statistics reset on start_canary, nearest-rank p95, decide() with hold/rollback/promote, promote(), rollback() and rollback_to_previous(). Invalid operations raise ValueError.
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
-scenario_type: fix
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: An in-memory router; real rollouts also use shadow traffic and statistical tests rather than fixed deltas. Latencies and error counts are fed by the grader, no real model is served.
+difficulty: hard
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify where training and serving write their output
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at where training and serving write their output.
+objectives:
+- Implement a numerically stable sigmoid
+- Predict with a linear combination plus bias, then apply the sigmoid
+- Apply one full-batch gradient-descent update to the weights and bias
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Every neural network ultimately reduces to this single move — predict, measure the error, nudge
+  the weights downhill. Implement the logistic prediction (sigmoid of a linear combination), the binary cross-entropy
+  loss, and a single gradient-descent weight update over a tiny fixed dataset, all in stdlib math. One honest step
+  is the whole of training in miniature. B: Model v7 was switched to 100% on a Friday; its error rate tripled and
+  there was no safe way back except a redeploy. solution.py is runnable; the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (One Gradient-Descent Step by Hand): sigmoid(z) = 1 / (1 + e^-z), guarded for large-magnitude z so it never overflows. predict computes
+  the dot product of weights and features plus the bias, then squashes it through the sigmoid.
+  gradient_step runs one full-batch update: for each example the error is (prediction - label); the
+  gradient for weight j is the mean over the batch of error * feature_j, and the bias gradient is the
+  mean error. Each parameter moves against its gradient scaled by the learning rate
+  (w_j -= lr * grad_j). Because the data, weights, and learning rate are fixed, the updated
+  parameters are fully deterministic, and the loss after the step is lower than before.
+
+  Reference solution (solution.py):
+
+  import math
+
+  def sigmoid(z):
+      if z >= 0:
+          return 1.0 / (1.0 + math.exp(-z))
+      e = math.exp(z)
+      return e / (1.0 + e)
+
+  def predict(weights, bias, features):
+      return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
+
+  def gradient_step(weights, bias, data, lr):
+      n = len(data)
+      gw, gb = [0.0] * len(weights), 0.0
+      for feats, label in data:
+          err = predict(weights, bias, feats) - label
+          for j, x in enumerate(feats):
+              gw[j] += err * x / n
+          gb += err / n
+      return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb)
+
+  Ticket B (Model versions: sticky canary routing, an automatic decision and rollback): Safe model rollout means exposing a small, stable slice of traffic to the new version, comparing it with the incumbent on the metrics users feel (errors, tail latency) and acting automatically on the comparison. Determinism matters: a hash bucket keeps a user on one version and makes widening the canary monotonic. The gate must wait for enough data on BOTH versions and must always have a one-step way back.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+  automatic rollback decision instead.
+
+  Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+  """
+  import hashlib
+  import math
+
+
+  class ModelRouter:
+      def __init__(self, stable):
+          self.stable = stable
+          self.canary = None
+          self.canary_pct = 0
+          self.previous = None
+          self.stats = {}
+
+      def start_canary(self, version, pct):
+          if not 0 <= pct <= 100:
+              raise ValueError("pct must be between 0 and 100")
+          self.canary, self.canary_pct = version, pct
+          self.stats[version] = []
+
+      def route(self, request_id):
+          bucket = int.from_bytes(hashlib.blake2b(request_id.encode(), digest_size=4).digest(), "big") % 100
+          if self.canary is not None and bucket < self.canary_pct:
+              return self.canary
+          return self.stable
+
+      def record(self, version, ok, latency_ms):
+          self.stats.setdefault(version, []).append((ok, latency_ms))
+
+      def p95(self, version):
+          lat = sorted(l for _, l in self.stats.get(version, []))
+          return lat[math.ceil(0.95 * len(lat)) - 1] if lat else 0
+
+      def _error_rate(self, version):
+          rows = self.stats.get(version, [])
+          return sum(1 for ok, _ in rows if not ok) / len(rows) if rows else 0.0
+
+      def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+          if self.canary is None:
+              raise ValueError("no canary running")
+          if len(self.stats.get(self.canary, [])) < min_requests or len(self.stats.get(self.stable, [])) < min_requests:
+              return "hold"
+          if self._error_rate(self.canary) > self._error_rate(self.stable) + max_error_delta:
+              return "rollback"
+          if self.p95(self.canary) > max_latency_ratio * self.p95(self.stable):
+              return "rollback"
+          return "promote"
+
+      def promote(self):
+          if self.canary is None:
+              raise ValueError("no canary to promote")
+          self.previous, self.stable = self.stable, self.canary
+          self.canary, self.canary_pct = None, 0
+
+      def rollback(self):
+          if self.canary is None:
+              raise ValueError("no canary to roll back")
+          self.canary, self.canary_pct = None, 0
+
+      def rollback_to_previous(self):
+          if self.previous is None:
+              raise ValueError("no previous version")
+          self.stable, self.previous = self.previous, None
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: where training and serving write
-    their output.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement a single logistic-regression training step (import math allowed):
+      sigmoid(z) -> float: 1 / (1 + e^-z), numerically stable for large |z|.
+      predict(weights, bias, features) -> float: sigmoid(dot(weights, features) + bias).
+      gradient_step(weights, bias, data, lr) -> (new_weights, new_bias):
+        data is a list of (features, label) with label in {0, 1}. Do ONE full-batch ... Ticket B: ORIENT — Run it. route() ignores the percentage, decide() always says promote and the statistics are never compared. Start with routing: it must be deterministic per request id.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `journalctl -n 30`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the one gradient-descent step by hand ai ml
+    lab and verify success with the checker (Implement a numerically stable sigmoid; Predict with a linear combination
+    plus bias, then apply the sigmoid; Apply one full-batch gradient-descent update to the weights and bias). Ticket
+    B: Build a router with deterministic hash-bucket canary traffic, a promote/rollback/hold gate on error-rate
+    and latency, and a one-step rollback to the previous version. (Reproduce the problem: press Run and read what
+    the code or the prompt produces; Change the part of solution.py above the LAB WORLD marker until the output
+    is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ls /var/log`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: `sigmoid` is a stub: write the body so the visible example gives what it expects.
+    One rule that is easy to miss: Do not mutate the input weights list. Hidden checks also cover: sigmoid is stable
+    for large magnitudes, sigmoid is symmetric, one gradient step is deterministic and exact. Ticket B: ORIENT —
+    Run it. route() ignores the percentage, decide() always says promote and the statistics are never compared.
+    Start with routing: it must be deterministic per request id.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `tail -n 20 /var/log/messages`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — route: bucket = int.from_bytes(hashlib.blake2b(request_id.encode(),
+    digest_size=4).digest(), ''big'') % 100; return self.canary when a canary exists and bucket < self.canary_pct,
+    else self.stable. start_canary validates 0 <= pct <= 100 and resets self.stats[version]. Ticket A: `sigmoid`
+    is a stub: write the body so the visible example gives what it expects. One rule that is easy to miss: Do not
+    mutate the input weights list. Hidden checks also cover: sigmoid is stable for large magnitudes, sigmoid is
+    symmetric, one gradient step is deterministic and exact.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `journalctl -n 30`
+    import math
 
-    2. In the terminal, run `ls /var/log`
+    def sigmoid(z):
+        if z >= 0:
+            return 1.0 / (1.0 + math.exp(-z))
+        e = math.exp(z)
+        return e / (1.0 + e)
 
-    3. In the terminal, run `tail -n 20 /var/log/messages`
+    def predict(weights, bias, features):
+        return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
 
-    Write down the signal and threshold you would use.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: monitor logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at where training and serving write their
-  output.'
-estimated_minutes: 20
+    def gradient_step(weights, bias, data, lr):
+        n = len(data)
+        gw, gb = [0.0] * len(weights), 0.0
+        for feats, label in data:
+            err = predict(weights, bias, feats) - label
+            for j, x in enumerate(feats):
+                gw[j] += err * x / n
+            gb += err / n
+        return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb) Ticket B: NEAR-SOLUTION — promote: self.previous, self.stable = self.stable, self.canary, then clear canary and canary_pct. rollback drops only the canary; rollback_to_previous swaps stable back to self.previous and clears it. Each raises ValueError when there is nothing to act on.
+
+    Reference solution (solution.py):
+    # ===== Ticket A: One Gradient-Descent Step by Hand =====
+
+    import math
+
+    def sigmoid(z):
+        if z >= 0:
+            return 1.0 / (1.0 + math.exp(-z))
+        e = math.exp(z)
+        return e / (1.0 + e)
+
+    def predict(weights, bias, features):
+        return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
+
+    def gradient_step(weights, bias, data, lr):
+        n = len(data)
+        gw, gb = [0.0] * len(weights), 0.0
+        for feats, label in data:
+            err = predict(weights, bias, feats) - label
+            for j, x in enumerate(feats):
+                gw[j] += err * x / n
+            gb += err / n
+        return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb)
+
+
+    # ===== Ticket B: Model versions: sticky canary routing, an automatic decision and rollback =====
+    """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+    automatic rollback decision instead.
+
+    Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+    """
+    import hashlib
+    import math
+
+
+    class ModelRouter:
+        def __init__(self, stable):
+            self.stable = stable
+            self.canary = None
+            self.canary_pct = 0
+            self.previous = None
+            self.stats = {}
+
+        def start_canary(self, version, pct):
+            if not 0 <= pct <= 100:
+                raise ValueError("pct must be between 0 and 100")
+            self.canary, self.canary_pct = version, pct
+            self.stats[version] = []
+
+        def route(self, request_id):
+            bucket = int.from_bytes(hashlib.blake2b(request_id.encode(), digest_size=4).digest(), "big") % 100
+            if self.canary is not None and bucket < self.canary_pct:
+                return self.canary
+            return self.stable
+
+        def record(self, version, ok, latency_ms):
+            self.stats.setdefault(version, []).append((ok, latency_ms))
+
+        def p95(self, version):
+            lat = sorted(l for _, l in self.stats.get(version, []))
+            return lat[math.ceil(0.95 * len(lat)) - 1] if lat else 0
+
+        def _error_rate(self, version):
+            rows = self.stats.get(version, [])
+            return sum(1 for ok, _ in rows if not ok) / len(rows) if rows else 0.0
+
+        def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+            if self.canary is None:
+                raise ValueError("no canary running")
+            if len(self.stats.get(self.canary, [])) < min_requests or len(self.stats.get(self.stable, [])) < min_requests:
+                return "hold"
+            if self._error_rate(self.canary) > self._error_rate(self.stable) + max_error_delta:
+                return "rollback"
+            if self.p95(self.canary) > max_latency_ratio * self.p95(self.stable):
+                return "rollback"
+            return "promote"
+
+        def promote(self):
+            if self.canary is None:
+                raise ValueError("no canary to promote")
+            self.previous, self.stable = self.stable, self.canary
+            self.canary, self.canary_pct = None, 0
+
+        def rollback(self):
+            if self.canary is None:
+                raise ValueError("no canary to roll back")
+            self.canary, self.canary_pct = None, 0
+
+        def rollback_to_previous(self):
+            if self.previous is None:
+                raise ValueError("no previous version")
+            self.stable, self.previous = self.previous, None
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    def request_ids(n=10000):
+        return ["req-%05d" % i for i in range(n)]
+
+
+    def feed(router, version, n, errors, latency_ms):
+        """Record n outcomes for `version`: the first `errors` of them fail."""
+        for i in range(n):
+            router.record(version, i >= errors, latency_ms + (i % 5))
+
+
+    if __name__ == "__main__":
+        r = ModelRouter("v6")
+        r.start_canary("v7", 10)
+        ids = ["req-%05d" % i for i in range(2000)]
+        share = sum(1 for i in ids if r.route(i) == "v7") / len(ids)
+        print("canary share of 2000 requests: %.3f (asked for 0.10)" % share)
+        print("sticky:", all(r.route(i) == r.route(i) for i in ids[:50]))
+        for i in range(60):
+            r.record("v6", i >= 1, 40 + i % 5)
+            r.record("v7", i >= 9, 45 + i % 5)
+        print("decide ->", r.decide())
+summary: '2 tickets at once: A: Complete the one gradient-descent step by hand ai ml lab and verify success with
+  the checker B: Build a router with deterministic hash-bucket canary traffic, a promote/rollback/hold gate on error-rate
+  and latency, and a one-step rollback to the previous version.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Implement a numerically stable sigmoid
+- Predict with a linear combination plus bias, then apply the sigmoid
+- Apply one full-batch gradient-descent update to the weights and bias
+- Hash-bucket canary routing that is sticky and monotonic
+- A promote / rollback / hold gate on errors and tail latency
+- Why the gate needs a minimum sample on both arms
+- Keeping the previous version for one-step rollback
 environment:
   nodes:
   - role: primary
@@ -102,32 +359,350 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Monitor ai-ml logging (lab 42)
-  description: Restore healthy behavior for Monitor ai-ml logging (lab 42) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: One Gradient-Descent Step by Hand
+  description: Restore healthy behavior for One Gradient-Descent Step by Hand by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: 'Model versions: sticky canary routing, an automatic decision and rollback'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at where training and serving write their
-    output.'
-  files_changed: []
-  commands_run:
-  - journalctl -n 30
-  - ls /var/log
-  - tail -n 20 /var/log/messages
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Safe model rollout means exposing
+    a small, stable slice of traffic to the new version, comparing it with the incumbent on the metrics users feel
+    (errors, tail latency) and acting automatically on the comparison. Determinism matters: a hash bucket keeps
+    a user on one version and makes widening the canary monotonic. The gate must wait for enough data on BOTH versions
+    and must always have a one-step way back. Fix is in: start_canary, route, record, p95, _error_rate, decide,
+    promote, rollback, rollback_to_previous.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at where training and serving write their output:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: One Gradient-Descent Step by Hand =====
+      import math
 
-  1. In the terminal, run `journalctl -n 30`
+      def sigmoid(z):
+          # TODO: 1 / (1 + e^-z), stable for large |z|.
+          pass
 
-  2. In the terminal, run `ls /var/log`
+      def predict(weights, bias, features):
+          # TODO: sigmoid(dot(weights, features) + bias).
+          pass
 
-  3. In the terminal, run `tail -n 20 /var/log/messages`
+      def gradient_step(weights, bias, data, lr):
+          # TODO: one full-batch gradient-descent update; return (new_weights, new_bias).
+          pass
 
-  Write down the signal and threshold you would use.'
+
+      # ===== Ticket B: Model versions: sticky canary routing, an automatic decision and rollback =====
+      """Model v7 went to 100% of traffic on a Friday and its error rate tripled before anyone noticed. Ship through a canary with an
+      automatic rollback decision instead.
+
+      Edit the class in this section. Run exercises the router with a healthy and an unhealthy canary.
+      """
+      import hashlib
+      import math
+
+
+      class ModelRouter:
+          """Routes requests between a stable model version and an optional canary.
+
+          route(request_id): the same id always goes to the same version. bucket = int.from_bytes(blake2b(id.encode(), digest_size=4).digest(), "big") % 100;
+              canary when bucket < canary_pct, else stable.
+          start_canary(version, pct): set the canary and clear its statistics (0 <= pct <= 100, else ValueError).
+          record(version, ok, latency_ms): remember one outcome for that version.
+          p95(version): nearest-rank 95th percentile latency (sorted[ceil(0.95 * n) - 1]).
+          decide(min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5): "hold" until the canary has min_requests outcomes;
+              "rollback" if canary_error_rate > stable_error_rate + max_error_delta OR canary p95 > max_latency_ratio * stable p95;
+              otherwise "promote". The stable version needs min_requests outcomes too, else "hold".
+          promote(): the canary becomes stable (old stable kept as `previous`), canary cleared, pct 0. ValueError without a canary.
+          rollback(): drop the canary and send all traffic to stable. ValueError without a canary.
+          rollback_to_previous(): after a promotion, make `previous` stable again (ValueError when there is none).
+          """
+
+          def __init__(self, stable):
+              self.stable = stable
+              self.canary = None
+              self.canary_pct = 0
+              self.previous = None
+              self.stats = {}
+
+          def start_canary(self, version, pct):
+              self.canary, self.canary_pct = version, pct
+
+          def route(self, request_id):
+              return self.canary if self.canary else self.stable
+
+          def record(self, version, ok, latency_ms):
+              self.stats.setdefault(version, []).append((ok, latency_ms))
+
+          def p95(self, version):
+              return 0
+
+          def decide(self, min_requests=50, max_error_delta=0.02, max_latency_ratio=1.5):
+              return "promote"
+
+          def promote(self):
+              self.stable = self.canary
+
+          def rollback(self):
+              self.canary_pct = 0
+
+          def rollback_to_previous(self):
+              self.stable = self.previous
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      def request_ids(n=10000):
+          return ["req-%05d" % i for i in range(n)]
+
+
+      def feed(router, version, n, errors, latency_ms):
+          """Record n outcomes for `version`: the first `errors` of them fail."""
+          for i in range(n):
+              router.record(version, i >= errors, latency_ms + (i % 5))
+
+
+      if __name__ == "__main__":
+          r = ModelRouter("v6")
+          r.start_canary("v7", 10)
+          ids = ["req-%05d" % i for i in range(2000)]
+          share = sum(1 for i in ids if r.route(i) == "v7") / len(ids)
+          print("canary share of 2000 requests: %.3f (asked for 0.10)" % share)
+          print("sticky:", all(r.route(i) == r.route(i) for i in ids[:50]))
+          for i in range(60):
+              r.record("v6", i >= 1, 40 + i % 5)
+              r.record("v7", i >= 9, 45 + i % 5)
+          print("decide ->", r.decide())
+    readonly: false
+  visible_tests:
+  - name: 'A: sigmoid at zero is 0.5'
+    code: |
+      import math
+      assert math.isclose(sigmoid(0), 0.5, rel_tol=1e-9), sigmoid(0)
+  - name: 'A: prediction uses weights and bias'
+    code: |
+      import math
+      # weights=[2], bias=0, x=[1] -> sigmoid(2)
+      assert math.isclose(predict([2.0], 0.0, [1.0]), 1 / (1 + math.exp(-2)), rel_tol=1e-9), predict([2.0], 0.0, [1.0])
+  - name: 'B: routing is sticky and follows the requested percentage'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n', W.__dict__)
+      r = ModelRouter("v6")
+      r.start_canary("v7", 10)
+      ids = W.request_ids(5000)
+      first = [r.route(i) for i in ids]
+      assert first == [r.route(i) for i in ids]
+      share = first.count("v7") / len(ids)
+      assert 0.08 < share < 0.12, share
+  - name: 'B: an unhealthy canary is rolled back, a healthy one promoted'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 1, 40); W.feed(r, "v7", 100, 20, 40)
+      assert r.decide() == "rollback"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 1, 40); W.feed(r2, "v7", 100, 2, 41)
+      assert r2.decide() == "promote"
+  hidden_tests:
+  - name: 'A: sigmoid is stable for large magnitudes'
+    code: |
+      import math
+      assert math.isclose(sigmoid(1000), 1.0, abs_tol=1e-9), sigmoid(1000)
+      assert math.isclose(sigmoid(-1000), 0.0, abs_tol=1e-9), sigmoid(-1000)
+  - name: 'A: sigmoid is symmetric'
+    code: |
+      import math
+      assert math.isclose(sigmoid(3) + sigmoid(-3), 1.0, rel_tol=1e-9), (sigmoid(3), sigmoid(-3))
+  - name: 'A: one gradient step is deterministic and exact'
+    code: |
+      import math
+      # Start at all zeros: every prediction is 0.5, so error = 0.5 - label.
+      data = [([1.0, 0.0], 1), ([0.0, 1.0], 0)]
+      w, b = gradient_step([0.0, 0.0], 0.0, data, lr=1.0)
+      # errors: ex0 = 0.5-1 = -0.5 ; ex1 = 0.5-0 = 0.5
+      # grad_w0 = mean(-0.5*1, 0.5*0) = -0.25 ; grad_w1 = mean(-0.5*0, 0.5*1) = 0.25
+      # grad_b  = mean(-0.5, 0.5) = 0.0
+      assert math.isclose(w[0], 0.25, rel_tol=1e-9), w
+      assert math.isclose(w[1], -0.25, rel_tol=1e-9), w
+      assert math.isclose(b, 0.0, abs_tol=1e-9), b
+  - name: 'A: a step lowers the loss on a separable point'
+    code: |
+      def bce(weights, bias, data):
+          import math
+          eps = 1e-12
+          total = 0.0
+          for feats, label in data:
+              p = predict(weights, bias, feats)
+              p = min(max(p, eps), 1 - eps)
+              total += -(label * math.log(p) + (1 - label) * math.log(1 - p))
+          return total / len(data)
+      data = [([2.0], 1), ([-2.0], 0)]
+      w0, b0 = [0.0], 0.0
+      before = bce(w0, b0, data)
+      w1, b1 = gradient_step(w0, b0, data, lr=0.5)
+      after = bce(w1, b1, data)
+      assert after < before, (before, after)
+  - name: 'A: does not mutate the input weights'
+    code: |
+      original = [0.0, 0.0]
+      gradient_step(original, 0.0, [([1.0, 1.0], 1)], lr=0.3)
+      assert original == [0.0, 0.0], original
+  - name: 'A: returns a list of weights and a scalar bias'
+    code: |
+      w, b = gradient_step([0.1, -0.2], 0.05, [([1.0, 2.0], 1)], lr=0.1)
+      assert isinstance(w, list) and len(w) == 2, w
+      assert isinstance(b, float), b
+  - name: 'B: 0% sends everything to stable and 100% everything to the canary'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 0)
+      assert {r.route(i) for i in W.request_ids(500)} == {"v6"}
+      r.start_canary("v7", 100)
+      assert {r.route(i) for i in W.request_ids(500)} == {"v7"}
+  - name: 'B: the bucket is the documented blake2b digest, so routing is the same in every process'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      import hashlib
+      r = ModelRouter("a"); r.start_canary("b", 30)
+      for i in W.request_ids(300):
+          bucket = int.from_bytes(hashlib.blake2b(i.encode(), digest_size=4).digest(), "big") % 100
+          assert r.route(i) == ("b" if bucket < 30 else "a"), i
+  - name: 'B: widening the canary only ADDS requests to it (nobody flips back to stable)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("a"); r.start_canary("b", 10)
+      small = {i for i in W.request_ids(2000) if r.route(i) == "b"}
+      r.start_canary("b", 40)
+      big = {i for i in W.request_ids(2000) if r.route(i) == "b"}
+      assert small < big
+  - name: 'B: decide holds until both versions have enough traffic'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 0, 40); W.feed(r, "v7", 49, 0, 40)
+      assert r.decide() == "hold"
+      W.feed(r, "v7", 1, 0, 40)
+      assert r.decide() == "promote"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v7", 100, 0, 40); W.feed(r2, "v6", 10, 0, 40)
+      assert r2.decide() == "hold"
+  - name: 'B: a latency regression alone triggers rollback, with the 1.5x ratio exact'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 0, 100); W.feed(r, "v7", 100, 0, 148)
+      assert r.p95("v6") == 104 and r.p95("v7") == 152
+      assert r.decide() == "promote"
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 0, 100); W.feed(r2, "v7", 100, 0, 160)
+      assert r2.decide() == "rollback"
+  - name: 'B: the error-rate gate is relative to stable and exactly max_error_delta wide'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 10)
+      W.feed(r, "v6", 100, 10, 40); W.feed(r, "v7", 100, 12, 40)
+      assert r.decide() == "promote"
+      W.feed(r, "v7", 0, 0, 40)
+      r2 = ModelRouter("v6"); r2.start_canary("v7", 10)
+      W.feed(r2, "v6", 100, 10, 40); W.feed(r2, "v7", 100, 13, 40)
+      assert r2.decide() == "rollback"
+      assert r2.decide(max_error_delta=0.05) == "promote"
+  - name: 'B: p95 is the nearest-rank value'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("a")
+      for ms in range(1, 11):
+          r.record("a", True, ms)
+      assert r.p95("a") == 10
+      for ms in range(11, 21):
+          r.record("a", True, ms)
+      assert r.p95("a") == 19 and r.p95("never-seen") == 0
+  - name: 'B: rollback() returns all traffic to stable; promote() makes the canary stable and keeps the old one'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6"); r.start_canary("v7", 50)
+      r.rollback()
+      assert r.canary is None and r.canary_pct == 0 and {r.route(i) for i in W.request_ids(200)} == {"v6"}
+      r.start_canary("v7", 50)
+      r.promote()
+      assert (r.stable, r.previous, r.canary, r.canary_pct) == ("v7", "v6", None, 0)
+      assert {r.route(i) for i in W.request_ids(200)} == {"v7"}
+      r.rollback_to_previous()
+      assert r.stable == "v6" and r.previous is None
+  - name: 'B: start_canary resets that version''s statistics and operations without a canary raise ValueError'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def request_ids(n=10000):\n    return ["req-%05d" % i for i in range(n)]\n\n\ndef feed(router, version, n, errors, latency_ms):\n    """Record n outcomes for `version`: the first `errors` of them fail."""\n    for i in range(n):\n        router.record(version, i >= errors, latency_ms + (i % 5))\n\n', W.__dict__)
+      r = ModelRouter("v6")
+      for op in (r.promote, r.rollback, r.rollback_to_previous, r.decide):
+          try:
+              op()
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError from %s" % op.__name__)
+      r.start_canary("v7", 5)
+      W.feed(r, "v7", 100, 90, 40)
+      r.start_canary("v7", 5)
+      assert r.stats["v7"] == []
+      try:
+          r.start_canary("v8", 101)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("pct 101 must raise ValueError")
+  timeout: 20
+  instructions: |
+    Ticket A: Implement a single logistic-regression training step (import math allowed):
+      sigmoid(z) -> float: 1 / (1 + e^-z), numerically stable for large |z|.
+      predict(weights, bias, features) -> float: sigmoid(dot(weights, features) + bias).
+      gradient_step(weights, bias, data, lr) -> (new_weights, new_bias):
+        data is a list of (features, label) with label in {0, 1}. Do ONE full-batch gradient-descent
+        update. For each example error = predict(...) - label. The gradient for weight j is the mean
+        of error * features[j] over the batch; the bias gradient is the mean error. Update with
+        w_j := w_j - lr * grad_j and b := b - lr * grad_b. Return the new weights as a list and the
+        new bias. Do not mutate the input weights list.
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: Implement ModelRouter in solution.py (the docstring lists exact rules): sticky blake2b-bucket routing, per-version statistics reset on start_canary, nearest-rank p95, decide() with hold/rollback/promote, promote(), rollback() and rollback_to_previous(). Invalid operations raise ValueError.
+    Click Run to try it, then Check Solution to grade.

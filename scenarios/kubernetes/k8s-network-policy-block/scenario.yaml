@@ -1,0 +1,164 @@
+title: 'Kubernetes: the query Service has no endpoints, parser may run as root and tokens is missing its Secret'
+slug: k8s-network-policy-block
+category: Fix
+difficulty: hard
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+
+  OBJECTIVE: Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; parser enforces
+  a non-root user and runs 2 ready replicas; Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 900
+max_score: 100
+is_free: false
+objectives:
+- Match a Service selector to pod labels
+- Enforce a non-root security context
+- Create the Secret a workload depends on
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get endpoints query
+    -n search; kubectl get pods -n search --show-labels (2) kubectl get deploy parser -n intake -o yaml (3) kubectl
+    describe pod -n auth
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) The Service selects app=querry, a label no pod carries. (2) No securityContext
+    is set. (3) Secret token-keys was never created.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) Make the Service selector match the pod label app=query. (2) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template. (3) kubectl create secret generic token-keys
+    -n auth --from-literal=signing-key=<value>'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) http://query.search:8080/ answers from inside the cluster.
+    (2) parser enforces a non-root user and runs 2 ready replicas. (3) Secret token-keys (key signing-key) exists
+    and tokens runs 2 ready replicas.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+initial_state: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.'
+technology: kubernetes
+summary: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; parser enforces
+  a non-root user and runs 2 ready replicas; Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How Services find pods
+- runAsNonRoot
+- secretKeyRef
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+  files_changed: []
+  commands_run:
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects
+  app=querry, a label no pod carries.
+
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+
+
+  2. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
+
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+
+  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the query Service has no endpoints, parser may run as root and tokens is missing its Secret'
+  description: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; parser
+    enforces a non-root user and runs 2 ready replicas; Secret token-keys (key signing-key) exists and tokens runs
+    2 ready replicas.'
+  background: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+    2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.
+
+    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

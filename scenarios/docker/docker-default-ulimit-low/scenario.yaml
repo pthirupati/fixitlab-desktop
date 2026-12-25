@@ -1,4 +1,5 @@
-title: Containers Hit Low File Descriptor Limit
+title: 'Docker: the worker image defaults to root, finished CI containers pile up and mailer will not come back
+  after a reboot'
 slug: docker-default-ulimit-low
 technology: docker
 category: Build
@@ -10,54 +11,90 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Containers Hit Low File Descriptor Limit. A host with low default container ulimits.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Containers hit nofile limit; Apply the documented fix in /etc/docker/daemon.json;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host with low default container ulimits.
-objectives: &id001
-- 'Confirm the issue: Containers hit nofile limit'
-- Apply the documented fix in /etc/docker/daemon.json
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: acme/worker:1.1 declares a non-root default user; All stopped containers
+  labelled purpose=ci-job are removed; the audit container stays; `mailer` restarts by itself after a crash or host
+  reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+  operator remembers --user.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
+objectives:
+- Set a safe default user in the image
+- Prune by label without collateral damage
+- Give a long-running service a restart policy
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host with low default container ulimits. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.User}}'
+    acme/worker:1.0 (2) docker ps -a --filter label=purpose=ci-job (3) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -u docker -n 20`. In the terminal, run `docker
-    info`.
+  content: 'What is wrong underneath: (1) The Dockerfile has no USER instruction. (2) CI jobs were run without --rm.
+    (3) `mailer` was started without any restart policy.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Containers hit nofile limit.'
+  content: 'How to approach each repair: (1) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
+    (2) docker container prune -f --filter label=purpose=ci-job (3) Restart policy is a runtime setting you can
+    change in place: docker update --restart unless-stopped mailer.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) acme/worker:1.1 declares a non-root default user. (2) All stopped
+    containers labelled purpose=ci-job are removed; the audit container stays. (3) `mailer` restarts by itself after
+    a crash or host reboot.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `journalctl -u docker -n 20`
+    Edit Dockerfile so that it reads:
 
-    2. In the terminal, run `docker info`
+    FROM python:3.12-slim
 
-    3. In the terminal, run `systemctl status docker`
+    WORKDIR /srv
 
-    4. In the terminal, run `docker stats --no-stream`
+    COPY worker.py ./
 
-    Put this in /etc/docker/daemon.json:
+    USER 10001
 
-    "default-ulimits": {"nofile": {"Name": "nofile", "Soft": 65535, "Hard": 65535}}'
-summary: 'Containers Hit Low File Descriptor Limit (practice, not scored): Confirm the issue: Containers
-  hit nofile limit; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker update --restart unless-stopped mailer'
+summary: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; All stopped containers
+  labelled purpose=ci-job are removed; the audit container stays; `mailer` restarts by itself after a crash or host
+  reboot.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -67,7 +104,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The USER instruction
+- Filtered prune
+- How Docker restart policies behave
 environment:
   nodes:
   - role: primary
@@ -84,35 +124,77 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Containers Hit Low File Descriptor Limit (practice, not scored): Confirm the issue: Containers
-    hit nofile limit; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is
-    corrected.'
+  summary: 'Edit Dockerfile so that it reads:
+
+    FROM python:3.12-slim
+
+    WORKDIR /srv
+
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker update --restart unless-stopped mailer'
   files_changed:
-  - /etc/docker/daemon.json
+  - Dockerfile
   commands_run:
-  - journalctl -u docker -n 20
-  - docker info
-  - systemctl status docker
-  - docker stats --no-stream
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/docker/daemon.json (no
-  container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host with low default container ulimits.
+  - docker build -t acme/worker:1.1 .
+  - docker container prune -f --filter label=purpose=ci-job
+  - docker update --restart unless-stopped mailer
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM python:3.12-slim
+
+  WORKDIR /srv
+
+  COPY worker.py ./
+
+  USER 10001
+
+  CMD ["python", "worker.py"]
+
+  docker build -t acme/worker:1.1 .
 
 
-  Walkthrough:
+  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
 
-  1. In the terminal, run `journalctl -u docker -n 20`
-
-  2. In the terminal, run `docker info`
-
-  3. In the terminal, run `systemctl status docker`
-
-  4. In the terminal, run `docker stats --no-stream`
+  docker container prune -f --filter label=purpose=ci-job
 
 
-  Put this in /etc/docker/daemon.json:
+  3. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
 
-  "default-ulimits": {"nofile": {"Name": "nofile", "Soft": 65535, "Hard": 65535}}'
+  docker update --restart unless-stopped mailer'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the worker image defaults to root, finished CI containers pile up and mailer will not come back
+    after a reboot'
+  description: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; All stopped containers
+    labelled purpose=ci-job are removed; the audit container stays; `mailer` restarts by itself after a crash or
+    host reboot.'
+  background: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+    operator remembers --user.
+
+    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.
+
+    3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

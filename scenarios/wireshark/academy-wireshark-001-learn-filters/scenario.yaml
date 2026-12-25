@@ -1,110 +1,188 @@
-title: Capture/Display Filters — Learn Lab (set 1)
+title: Lookups for a name that does not exist, a second machine claiming the gateway address and a transfer that
+  keeps retransmitting
 slug: academy-wireshark-001-learn-filters
 technology: wireshark
-category: Learn
+category: Fix
 difficulty: easy
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 900
+time_limit: 1440
 max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Wireshark Capture/Display Filters: the difference between capture and
-  display filters. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) Downloads from backup-srv
+  (10.0.1.10) stall for seconds. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on the difference between capture
-  and display filters.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Traffic from the 10.0.15.0/24 segment is being
+  intercepted. Downloads from backup-srv (10.0.1.10) stall for seconds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the difference between capture and display filters
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at the difference between capture and display
-  filters.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the conflicting
+  ARP replies and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10
+  and record how many there are.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
+- Leave everything that already works exactly as it was.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. Traffic from the 10.0.15.0/24 segment is being
+  intercepted. Downloads from backup-srv (10.0.1.10) stall for seconds.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Capture/Display Filters: the difference between
-    capture and display filters.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Wireshark detects two MAC addresses claiming one IP. (3) TCP analysis flags retransmissions.
+    Narrow the view to 10.0.1.10.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, set the capture filter to `tcp port 443` and start a capture.
-    Read everything it shows.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) a second
+    machine claiming the gateway address: `arp.duplicate-address-detected`. (3) a transfer that keeps retransmitting:
+    `tcp.analysis.retransmission`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `dns`. Compare it with what the
-    first step showed.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: a
+    second machine claiming the gateway address, a transfer that keeps retransmitting.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Put the three results together.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) A host answers ARP for
+    10.0.15.1 with its own MAC. (3) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, set the capture filter to `tcp port 443` and start a capture
-
-    2. In the Wireshark console, apply the display filter `dns`
-
-    3. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Capture/Display Filters (not scored): look at the difference between
-  capture and display filters.'
-estimated_minutes: 15
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (3) Apply
+    the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record ''Number of retransmitted
+    segments from 10.0.1.10'' = 3.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the conflicting
+  ARP replies and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10
+  and record how many there are.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- capture
+- dhcp
+- dns
+- filters
+- latency
+- retransmits
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Capture/Display Filters (not scored): look at the difference between
-    capture and display filters.'
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the
+    display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of retransmitted segments
+    from 10.0.1.10' = 3.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - set the capture filter to `tcp port 443` and start a capture
-  - apply the display filter `dns`
-  - open the interface list and see which interfaces can be captured on
+  commands_run:
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the difference between capture and display filters:
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  1. In the Wireshark console, set the capture filter to `tcp port 443` and start a capture
+  2. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
 
-  2. In the Wireshark console, apply the display filter `dns`
-
-  3. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  Write down what normal looks like.'
+  3. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps mean segments or their
+  ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission &&
+  ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
+    task: arp-spoof
+    command: '# task:arp-spoof'
+    next_on: task_check
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
+  - step: 3
+    task: tcp-rto
+    command: '# task:tcp-rto'
+    next_on: task_check
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+tasks:
+- id: task_1
+  title: Lookups for a name that does not exist, a second machine claiming the gateway address and a transfer that
+    keeps retransmitting
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the conflicting
+    ARP replies and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10
+    and record how many there are.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Traffic
+    from the 10.0.15.0/24 segment is being intercepted. (3) Downloads from backup-srv (10.0.1.10) stall for seconds.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: lookups for a name that does not exist; a second machine claiming the gateway
+      address; a transfer that keeps retransmitting.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

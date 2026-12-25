@@ -1,4 +1,4 @@
-title: Fix timestamps in the hospital visits feed
+title: Fix overnight waits in the hospital visits feed
 slug: academy-data-science-044-troubleshoot-datetime-5
 technology: data-science
 category: Fix
@@ -11,45 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Fix timestamps in the hospital visits feed. A data team relies on this code in
-  production and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: Events near
-  midnight land on the wrong day and some rows crash the importer.\n\nOBJECTIVE: The hospital visits feed
-  mixes timestamp styles and per-day counts are wrong around midnight.\nImplement two functions:\n\n  to_utc_iso(value)
-  -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601 with an offset (+05:30, -05:00) or Z: convert
-  to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS' with no zone: assume UTC\n     - epoch
-  seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n     - anything else, or an impossible
-  date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD': count} by UTC date, keys sorted,
-  skipping unparseable values\n\nVERIFY: Check Solution passes every visible and hidden test. Any correct
-  implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Fix overnight waits in the hospital visits feed. A data team relies on this code
+  in production and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Patients arriving before midnight show waits of -1400 minutes, and night-shift
+  totals are split over two dates.
+
+
+  OBJECTIVE: The hospital visits feed is in ward local time (no zones).
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: Events near midnight land on the wrong day and some rows crash the importer. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Patients arriving before midnight show waits of -1400 minutes, and night-shift totals are
+  split over two dates. solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — Reproduce with a timestamp near midnight and a non-UTC offset: which day does it
-    belong to in UTC?'
+  content: 'ORIENT — A clock has no date: 00:20 after 23:50 is 30 minutes later, not 23.5 hours earlier.
+    Work out what the raw subtraction gives and how to wrap it.'
 - order: 2
   cost: 10
-  content: APPROACH — datetime.fromisoformat handles offsets; astimezone(timezone.utc) converts.
+  content: 'APPROACH — Modular arithmetic handles the wrap: a day has 1440 minutes. For shifts, decide
+    the shift from the hour, then decide which date owns it.'
 - order: 3
   cost: 25
-  content: WHICH TOOL — Naive datetimes have no tzinfo — decide on UTC explicitly with .replace(tzinfo=timezone.utc).
+  content: WHICH TOOL — datetime.strptime(x, '%H:%M') validates the input for you and raises ValueError
+    on rubbish; timedelta(days=1) steps back across month ends.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — Epoch seconds: datetime.fromtimestamp(x, tz=timezone.utc). Day-first needs strptime(''%d/%m/%Y
-    %H:%M'').'
+  content: NARROW DOWN — wait = difference_in_minutes % 1440. Day is 8 <= hour < 20; otherwise night,
+    and when hour < 8 subtract one day before formatting.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Wrap parsing in try/except ValueError and return None; bool is an int in Python,
-    so exclude it.
-summary: Complete the datetime handling — troubleshoot lab data science lab and verify success with the
-  checker
+  content: 'NEAR-SOLUTION — In solution.py: return int((s - a).total_seconds() // 60) % 1440  and, in
+    shift_of: if dt.hour < 8: dt -= timedelta(days=1).'
+summary: 'Fix overnight waits in the hospital visits feed: implement wait_minutes, shift_of in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -77,7 +85,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Fix timestamps in the hospital visits feed
+  title: Fix overnight waits in the hospital visits feed
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -95,71 +103,52 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "The hospital visits feed mixes timestamp styles and per-day counts are wrong around midnight.\nImplement
-    two functions:\n\n  to_utc_iso(value) -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601
-    with an offset (+05:30, -05:00) or Z: convert to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS'
-    with no zone: assume UTC\n     - epoch seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n
-    \    - anything else, or an impossible date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD':
-    count} by UTC date, keys sorted, skipping unparseable values\n\nClick Run to try it, then Check Solution
-    to grade.\n"
+  instructions: "The hospital visits feed is in ward local time (no zones).\n\n  wait_minutes(arrived,\
+    \ seen) -> int\n     - both are 'HH:MM' (24h). If seen is earlier on the clock than arrived, it is\
+    \ the NEXT day\n     - equal times are 0; anything that is not a valid 'HH:MM' raises ValueError\n\
+    \n  shift_of(stamp) -> (date, shift)\n     - stamp is 'YYYY-MM-DD HH:MM'\n     - 'day' shift is 08:00\
+    \ up to but not including 20:00\n     - 'night' is 20:00 up to 08:00 and is dated by the day it STARTED\
+    \ (03:00 on the 11th -> night of the 10th)\n\nClick Run to try it, then Check Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def to_utc_iso(value):\n    \"\"\"Normalise one timestamp to UTC ISO-8601.\"\"\"\n    raise
-      NotImplementedError('implement to_utc_iso')\n\ndef daily_counts(values):\n    \"\"\"Count timestamps
-      per UTC calendar day.\"\"\"\n    raise NotImplementedError('implement daily_counts')\n"
+    content: "def wait_minutes(arrived, seen):\n    \"\"\"Minutes from arrival to being seen, across midnight.\"\
+      \"\"\n    raise NotImplementedError('implement wait_minutes')\n\n\ndef shift_of(stamp):\n    \"\"\
+      \"Which shift (date, 'day'|'night') a local timestamp belongs to.\"\"\"\n    raise NotImplementedError('implement\
+      \ shift_of')\n"
     readonly: false
   visible_tests:
-  - name: offsets are converted to UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00+05:30') == '2024-03-10T03:00:00Z'
-  - name: naive timestamps are treated as UTC
-    code: assert to_utc_iso('2024-03-10 08:30:00') == '2024-03-10T08:30:00Z'
+  - name: wait across midnight
+    code: assert wait_minutes('23:50', '00:20') == 30
+  - name: small hours belong to yesterday's night
+    code: assert shift_of('2024-03-11 03:00') == ('2024-03-10', 'night')
   hidden_tests:
-  - name: a negative offset can roll the UTC date forward
-    code: assert to_utc_iso('2024-03-10T23:30:00-05:00') == '2024-03-11T04:30:00Z'
-  - name: a positive offset can roll the UTC date back
-    code: assert to_utc_iso('2024-03-10T01:00:00+05:30') == '2024-03-09T19:30:00Z'
-  - name: Z suffix means UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00Z') == '2024-03-10T08:30:00Z'
-  - name: epoch seconds (int and float)
-    code: 'assert to_utc_iso(0) == ''1970-01-01T00:00:00Z''
+  - name: same-day wait and zero
+    code: assert wait_minutes('09:15', '10:45') == 90 and wait_minutes('07:00', '07:00') == 0
+  - name: invalid clock values are errors
+    code: "for bad in (('25:00', '10:00'), ('10:00', 'soon'), ('', '10:00')):\n    try:\n        wait_minutes(*bad)\n\
+      \        raise SystemExit('accepted')\n    except ValueError:\n        pass"
+  - name: shift boundaries
+    code: 'assert shift_of(''2024-03-10 08:00'') == (''2024-03-10'', ''day'')
 
-      assert to_utc_iso(1710000000) == ''2024-03-09T16:00:00Z''
+      assert shift_of(''2024-03-10 19:59'') == (''2024-03-10'', ''day'')
 
-      assert to_utc_iso(1710000000.9) == ''2024-03-09T16:00:00Z'''
-  - name: day-first dates (DD/MM/YYYY HH:MM) are parsed day-first
-    code: assert to_utc_iso('03/04/2024 09:15') == '2024-04-03T09:15:00Z'
-  - name: garbage and impossible dates return None
-    code: "for bad in (None, '', 'yesterday', '2024-02-30 10:00:00', '31/02/2024 10:00', True):\n    assert
-      to_utc_iso(bad) is None, bad"
-  - name: daily_counts buckets by the UTC date, sorted
-    code: 'r = daily_counts([''2024-03-10T23:30:00-05:00'', ''2024-03-11 01:00:00'', ''2024-03-10 12:00:00'',
-      ''junk''])
+      assert shift_of(''2024-03-10 20:00'') == (''2024-03-10'', ''night'')
 
-      assert r == {''2024-03-10'': 1, ''2024-03-11'': 2}, r
+      assert shift_of(''2024-03-10 07:59'') == (''2024-03-09'', ''night'')'
+  - name: month and leap-year rollback
+    code: 'assert shift_of(''2024-03-01 00:30'') == (''2024-02-29'', ''night'')
 
-      assert list(r) == sorted(r)'
-  - name: daily_counts of nothing is empty
-    code: assert daily_counts([]) == {} and daily_counts([None, 'x']) == {}
+      assert shift_of(''2024-01-01 01:00'') == (''2023-12-31'', ''night'')'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime
-  import datetime, timezone\n\n\ndef to_utc_iso(value):\n    try:\n        if isinstance(value, bool)
-  or value is None:\n            return None\n        if isinstance(value, (int, float)):\n            dt
-  = datetime.fromtimestamp(value, tz=timezone.utc)\n        else:\n            s = str(value).strip()\n
-  \           if \"/\" in s:\n                dt = datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n
-  \           else:\n                if s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s
-  = s[:-1] + \"+00:00\"\n                dt = datetime.fromisoformat(s)\n                if dt.tzinfo
-  is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n        return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n
-  \   except (ValueError, OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n
-  \   counts = {}\n    for v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n
-  \       day = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k
-  in sorted(counts)}\n\nReference solution (solution.py):\nfrom datetime import datetime, timezone\n\n\ndef
-  to_utc_iso(value):\n    try:\n        if isinstance(value, bool) or value is None:\n            return
-  None\n        if isinstance(value, (int, float)):\n            dt = datetime.fromtimestamp(value, tz=timezone.utc)\n
-  \       else:\n            s = str(value).strip()\n            if \"/\" in s:\n                dt =
-  datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n            else:\n                if
-  s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s = s[:-1] + \"+00:00\"\n                dt
-  = datetime.fromisoformat(s)\n                if dt.tzinfo is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n
-  \       return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n    except (ValueError,
-  OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n    counts = {}\n    for
-  v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n        day
-  = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k in sorted(counts)}"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime\
+  \ import datetime, timedelta\n\n\ndef wait_minutes(arrived, seen):\n    a = datetime.strptime(arrived,\
+  \ \"%H:%M\")\n    s = datetime.strptime(seen, \"%H:%M\")\n    return int((s - a).total_seconds() //\
+  \ 60) % 1440\n\n\ndef shift_of(stamp):\n    dt = datetime.strptime(stamp, \"%Y-%m-%d %H:%M\")\n    if\
+  \ 8 <= dt.hour < 20:\n        return (dt.strftime(\"%Y-%m-%d\"), \"day\")\n    if dt.hour < 8:\n   \
+  \     dt -= timedelta(days=1)\n    return (dt.strftime(\"%Y-%m-%d\"), \"night\")\n\nReference solution\
+  \ (solution.py):\nfrom datetime import datetime, timedelta\n\n\ndef wait_minutes(arrived, seen):\n \
+  \   a = datetime.strptime(arrived, \"%H:%M\")\n    s = datetime.strptime(seen, \"%H:%M\")\n    return\
+  \ int((s - a).total_seconds() // 60) % 1440\n\n\ndef shift_of(stamp):\n    dt = datetime.strptime(stamp,\
+  \ \"%Y-%m-%d %H:%M\")\n    if 8 <= dt.hour < 20:\n        return (dt.strftime(\"%Y-%m-%d\"), \"day\"\
+  )\n    if dt.hour < 8:\n        dt -= timedelta(days=1)\n    return (dt.strftime(\"%Y-%m-%d\"), \"night\"\
+  )"

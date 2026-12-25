@@ -1,6 +1,6 @@
 # FixItLab Desktop
 
-Hands-on DevOps, Linux and cloud troubleshooting labs, 2,200+ graded scenarios, tutorials and
+Hands-on DevOps, Linux and cloud troubleshooting labs, 8,000+ auto-scored labs, tutorials and
 AI mock interviews that run **entirely on the user's computer**. Free, no account, offline-first.
 
 This is the desktop edition of the FixItLab platform. The server code is the same; a settings
@@ -55,6 +55,24 @@ the data folder). Progress is untouched. A copy run from the disk image or from 
 installer instead. On Windows the app downloads and verifies the installer and opens it for you to run (an unattended
 install has not been proven against SmartScreen on a real machine). Scenario packs also update in place. Moving from 0.1.4 to 0.1.5 is still a manual install.
 
+## Which labs run where
+
+The app runs learner programs only inside an operating-system sandbox (details in [SECURITY.md](SECURITY.md)).
+
+| Labs | macOS | Linux with bubblewrap | Windows, or Linux without it |
+|---|---|---|---|
+| SQL (189) and the SQL playground | yes | yes | yes |
+| JavaScript (460), HTML (148), Python (366 and 8 project labs), shell scripts (30), secure coding (22); code playgrounds | yes | yes | no, the app says why |
+
+**Linux: install bubblewrap** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
+The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; if the
+app still refuses after installing, allow them for `bwrap` alone, then restart the app:
+
+```
+printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
 ## Website and downloads (Vercel)
 
 1. Create the GitHub repo `pthirupati/fixitlab-desktop` (edit `site/config.js` if the name differs).
@@ -62,8 +80,11 @@ install has not been proven against SmartScreen on a real machine). Scenario pac
 3. The default manifest URL baked into the app is `https://fixitlab-desktop.vercel.app/manifest.json`
    (`UPDATE_MANIFEST_URL` in `settings_desktop.py`). If your Vercel domain differs, change it and rebuild,
    or set `FIXITLAB_UPDATE_URL`.
-4. Download counts: GitHub shows per-asset counts on each Release and the site displays them. The app sends
-   no telemetry.
+4. The website does not count or show downloads, and the app sends no telemetry.
+5. Website data comes from the shipped catalog. At each release rebuild it and both page sets:
+   `backend/.venv/bin/python tools/build_catalog_db.py`, `python3 tools/build_site_data.py`,
+   `node site-src/build.mjs`, `python3 tools/build_site_pages.py`, `node --test site-src/api.test.mjs`.
+   Deploy the site with the release it describes.
 
 ## Publishing updates
 

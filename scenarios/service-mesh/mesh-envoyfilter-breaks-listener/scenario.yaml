@@ -1,4 +1,5 @@
-title: A Bad EnvoyFilter Breaks the Listener
+title: 'Service mesh: anyone can modify audit records, the shop site returns 404 at the gateway and statements times
+  out'
 slug: mesh-envoyfilter-breaks-listener
 technology: service-mesh
 category: Fix
@@ -11,57 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A Bad EnvoyFilter Breaks the Listener. After applying a custom EnvoyFilter, the
-  ingressgateway stops serving traffic and istiod logs `Envoy NACK`. The filter patches a listener with
-  a wrong `applyTo`/match, so Envoy rejects the config and keeps the last-good but degraded state.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: The ingressgateway serves traffic again (no Envoy NACK); The malformed EnvoyFilter patch
-  is confirmed as root cause; istiod pushes an accepted config after the filter is fixed.
+  SYMPTOM:
+
+  1. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+
+  2. http://shop.example.com/ returns 404 (namespace `retail`).
+
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The ingressgateway serves traffic again (no Envoy NACK)
-- The malformed EnvoyFilter patch is confirmed as root cause
-- istiod pushes an accepted config after the filter is fixed
-initial_state: After applying a custom EnvoyFilter, the ingressgateway stops serving traffic and istiod
-  logs `Envoy NACK`. The filter patches a listener with a wrong `applyTo`/match, so Envoy rejects the
-  config and keeps the last-good but degraded state.
+  OBJECTIVE: Resolve every reported problem: audit accepts GET only; POST and DELETE get 403; http://shop.example.com/
+  answers through the ingress gateway; Requests to statements succeed (it needs about 2 seconds).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Write a least-privilege policy
+- Expose a host through a Gateway
+- Set a timeout that fits the backend
+initial_state: '1. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE
+  succeed.
+
+  2. http://shop.example.com/ returns 404 (namespace `retail`).
+
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: After applying a custom EnvoyFilter, the ingressgateway stops serving traffic and
-    istiod logs `Envoy NACK`. The filter patches a listener with a wrong `applyTo`/match, so Envoy rejects
-    the config and keeps the last-good but degraded state. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get authorizationpolicy
+    -n records (2) kubectl get gateway,virtualservice -n retail -o yaml (3) kubectl get virtualservice -n banking
+    -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) No authorization policy exists. (2) The Gateway serves shop.example.org,
+    not shop.example.com. (3) The route timeout is 0.5s.'
 - order: 3
   cost: 25
-  content: 'First goal: The ingressgateway serves traffic again (no Envoy NACK).'
+  content: 'How to approach each repair: (1) Add an ALLOW AuthorizationPolicy selecting app=audit whose only operation
+    is GET (write it in records.yaml). (2) The Gateway server must list the host the VirtualService uses. (3) Raise
+    the route timeout above the backend''s latency, for example 5s.'
 - order: 4
   cost: 40
-  content: 'Then: The malformed EnvoyFilter patch is confirmed as root cause; istiod pushes an accepted
-    config after the filter is fixed.'
+  content: 'What has to be true when you finish: (1) audit accepts GET only; POST and DELETE get 403. (2) http://shop.example.com/
+    answers through the ingress gateway. (3) Requests to statements succeed (it needs about 2 seconds).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The malformed EnvoyFilter patch is confirmed as root cause; istiod pushes an accepted config
-    after the filter is fixed.'
-summary: 'A Bad EnvoyFilter Breaks the Listener (practice, not scored): The ingressgateway serves traffic
-  again (no Envoy NACK); The malformed EnvoyFilter patch is confirmed as root cause; istiod pushes an
-  accepted config after the filter is fixed.'
+  content: "Full solution:\nEdit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n\
+    \  action: ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\
+    Edit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n\
+    \  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
+    \      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
+    \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply\
+    \ -f retail.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml"
+summary: 'Resolve every reported problem: audit accepts GET only; POST and DELETE get 403; http://shop.example.com/
+  answers through the ingress gateway; Requests to statements succeed (it needs about 2 seconds).'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -72,7 +91,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- An ALLOW policy denies everything it does not list
+- Gateway server hosts
+- Route timeouts
 environment:
   nodes:
   - role: primary
@@ -90,33 +112,57 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A Bad EnvoyFilter Breaks the Listener (practice, not scored): The ingressgateway serves traffic
-    again (no Envoy NACK); The malformed EnvoyFilter patch is confirmed as root cause; istiod pushes an
-    accepted config after the filter is fixed.'
-  files_changed: []
+  summary: "Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
+    \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\
+    Edit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n\
+    \  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
+    \      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
+    \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply\
+    \ -f retail.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml"
+  files_changed:
+  - records.yaml
+  - retail.yaml
+  - banking.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'After applying a custom EnvoyFilter, the ingressgateway stops serving traffic and
-  istiod logs `Envoy NACK`. The filter patches a listener with a wrong `applyTo`/match, so Envoy rejects
-  the config and keeps the last-good but degraded state.
+  - kubectl apply -f records.yaml
+  - kubectl apply -f retail.yaml
+  - kubectl apply -f banking.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. audit accepts GET only; POST and DELETE get 403. Cause: No authorization policy exists.\n\
+  Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+  \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
+  \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\
+  \n2. http://shop.example.com/ answers through the ingress gateway. Cause: The Gateway serves shop.example.org,\
+  \ not shop.example.com.\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+  metadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n \
+  \ - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+  spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n   \
+  \     host: storefront\nkubectl apply -f retail.yaml\n\n3. Requests to statements succeed (it needs about 2 seconds).\
+  \ Cause: The route timeout is 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n \
+  \ http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: anyone can modify audit records, the shop site returns 404 at the gateway and statements
+    times out'
+  description: 'Resolve every reported problem: audit accepts GET only; POST and DELETE get 403; http://shop.example.com/
+    answers through the ingress gateway; Requests to statements succeed (it needs about 2 seconds).'
+  background: '1. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
+    2. http://shop.example.com/ returns 404 (namespace `retail`).
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. The ingressgateway serves traffic again (no Envoy NACK)
-
-  2. The malformed EnvoyFilter patch is confirmed as root cause
-
-  3. istiod pushes an accepted config after the filter is fixed'
+    3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

@@ -1,10 +1,12 @@
 'use strict'
-const { app, BrowserWindow, Menu, dialog, shell, session, systemPreferences } = require('electron')
+const { app, BrowserWindow, Menu, dialog, screen, shell, session, systemPreferences } = require('electron')
 const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
 const { menuTemplate, navigateScript } = require('./menu')
 const { ensureMediaAccess } = require('./media')
+const windowState = require('./windowState')
+const { createLog } = require('./shellLog')
 
 const SMOKE = process.env.FIXITLAB_SMOKE_TEST === '1'
 const gotLock = app.requestSingleInstanceLock()
@@ -12,6 +14,12 @@ const repoRoot = path.resolve(__dirname, '..', '..')
 let backend = null
 let win = null
 let quitting = false
+let pendingRoute = null // a menu choice made before the app's page was ready
+const launchedAt = Date.now()
+const dataDir = () => process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data')
+const stateFile = () => path.join(app.getPath('userData'), 'window-state.json')
+let writeLog = null
+const log = (level, message) => (writeLog ||= createLog(dataDir()))(level, message)
 
 if (!gotLock) {
   app.quit() // a second launch just focuses the first window
@@ -26,10 +34,18 @@ function splashHtml(message) {
 <div>${message}</div><style>@keyframes s{to{transform:rotate(360deg)}}</style></body>`)
 }
 
-// Only once the app itself is showing: the splash screen has no routes.
+const appUrl = () => `http://127.0.0.1:${backend.port}/`
+const showingApp = () => !!win && !!backend?.port && isAppOrigin(win.webContents.getURL(), backend.port)
+
+// The Help menu stays usable with the window closed (macOS) and during the splash screen.
 function goTo(route) {
-  if (!win || !backend?.port || !isAppOrigin(win.webContents.getURL(), backend.port)) return
-  win.webContents.executeJavaScript(navigateScript(route))
+  if (showingApp()) {
+    win.webContents.executeJavaScript(navigateScript(route)).catch((e) => log('ERROR', `menu navigation: ${e.message}`))
+    win.show()
+    return
+  }
+  pendingRoute = route
+  if (!win && backend?.port) openApp()
 }
 
 function buildMenu() {
@@ -93,35 +109,105 @@ function lockDownWindow(w, port) {
 }
 
 async function createWindow() {
+  const saved = windowState.restoreBounds(windowState.load(stateFile()), screen.getAllDisplays().map((d) => d.workArea))
+  const { maximized, fullscreen, ...bounds } = saved
   win = new BrowserWindow({
-    width: 1360, height: 860, minWidth: 980, minHeight: 640,
+    ...bounds, minWidth: windowState.MIN.width, minHeight: windowState.MIN.height,
     show: !SMOKE, backgroundColor: '#080a16', title: 'FixItLab',
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
+    // The interview times the end of an answer with a timer, which a hidden window would slow to once a second.
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false, backgroundThrottling: false },
   })
+  if (!SMOKE) {
+    if (maximized) win.maximize()
+    if (fullscreen) win.setFullScreen(true)
+    windowState.track(stateFile(), win)
+  }
   win.on('closed', () => { win = null })
+  win.on('unresponsive', () => onUnresponsive(win))
   await win.loadURL(splashHtml('Starting FixItLab…'))
+}
+
+async function loadApp() {
+  lockDownWindow(win, backend.port)
+  await win.loadURL(appUrl())
+  if (pendingRoute) {
+    const route = pendingRoute
+    pendingRoute = null
+    goTo(route)
+  }
+}
+
+let opening = null
+/** A new window on the running app (dock click or menu choice after the window was closed). */
+function openApp() {
+  opening ||= createWindow().then(loadApp).catch((e) => log('ERROR', `could not reopen the window: ${e.message}`))
+    .finally(() => { opening = null })
+  return opening
+}
+
+async function onUnresponsive(target) {
+  log('ERROR', 'window stopped responding')
+  if (!target || target.isDestroyed()) return
+  const { response } = await dialog.showMessageBox(target, {
+    type: 'warning', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0,
+    message: 'FixItLab is not responding.', detail: 'Wait for it to finish, or reload the window. Saved progress is kept.',
+  })
+  if (response === 1 && !target.isDestroyed()) target.webContents.forcefullyCrashRenderer()
+}
+
+function watchForCrashes() {
+  app.on('render-process-gone', async (_e, contents, details) => {
+    if (details.reason === 'clean-exit' || quitting) return
+    log('ERROR', `window crashed (${details.reason}, exit ${details.exitCode})`)
+    const owner = BrowserWindow.fromWebContents(contents)
+    if (!owner || owner.isDestroyed()) return
+    const { response } = await dialog.showMessageBox(owner, {
+      type: 'error', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 1,
+      message: 'This window stopped working.', detail: 'Reload to carry on. Saved progress is kept.',
+    })
+    if (response === 1) app.quit()
+    else if (!owner.isDestroyed()) contents.reload()
+  })
+  app.on('child-process-gone', (_e, details) => {
+    if (details.reason !== 'clean-exit') log('ERROR', `${details.type} process gone (${details.reason})`)
+  })
+  process.on('uncaughtException', (err) => {
+    log('ERROR', `uncaught exception: ${err.stack || err.message}`)
+    dialog.showErrorBox('FixItLab hit a problem', `${err.message}\n\nRestart the app if something stops working.`)
+  })
+  process.on('unhandledRejection', (reason) => log('ERROR', `unhandled rejection: ${reason?.stack || reason}`))
+}
+
+/** Launch time and memory, so a slower or heavier release shows up in the log. */
+function logStartup(engineMs) {
+  const memoryMb = Math.round(app.getAppMetrics().reduce((sum, p) => sum + p.memory.workingSetSize, 0) / 1024)
+  log('INFO', `startup: ready in ${Date.now() - launchedAt} ms (engine ${engineMs} ms), app processes ${memoryMb} MB, version ${app.getVersion()}`)
 }
 
 async function start() {
   if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
+  watchForCrashes()
   buildMenu()
   await createWindow()
   backend = new Backend({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     repoRoot,
-    env: { FIXITLAB_DATA_DIR: process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data'),
+    env: { FIXITLAB_DATA_DIR: dataDir(),
            FIXITLAB_APP_VERSION: app.getVersion(),
            // Lets JavaScript labs run on machines without Node installed.
            FIXITLAB_NODE: process.execPath,
            FIXITLAB_LAUNCH_TOKEN: launchToken,
+           // The engine leaves by itself if this process dies without stopping it.
+           FIXITLAB_PARENT_PID: String(process.pid),
            ...updateEnv({ isPackaged: app.isPackaged, execPath: process.execPath, pid: process.pid, args: process.argv.slice(1) }) },
   })
   let started = false
-  backend.onQuitForUpdate = () => shutdown(0) // the update helper swaps the files and starts the app again
+  backend.onQuitForUpdate = () => shutdown(0, { forUpdate: true }) // the update helper swaps the files and starts the app again
   backend.onExit = async (info) => {
-    if (quitting || !win || !started) return
-    const { response } = await dialog.showMessageBox(win, {
+    if (quitting || !started) return
+    log('ERROR', `engine stopped unexpectedly (code ${info.code ?? info.signal})`)
+    const { response } = await dialog.showMessageBox({
       type: 'error', buttons: ['Restart', 'Quit'], defaultId: 0, cancelId: 1,
       message: 'FixItLab stopped unexpectedly.',
       detail: `${(backend.logTail || []).slice(-6).join('\n')}\n\nThe full log is in the data folder under logs/fixitlab.log.`,
@@ -129,12 +215,16 @@ async function start() {
     if (response === 0) { app.relaunch(); app.exit(0) } else app.quit()
   }
   try {
+    const engineStarted = Date.now()
     const port = await backend.start()
     started = true
-    lockDownWindow(win, port)
-    await win.loadURL(`http://127.0.0.1:${port}/`)
+    const engineMs = Date.now() - engineStarted
+    if (!win) await createWindow() // closed during the splash screen
+    await loadApp()
+    logStartup(engineMs)
     if (SMOKE) await smoke(port)
   } catch (err) {
+    log('ERROR', `could not start: ${err.message}`)
     if (SMOKE) { console.log('SMOKE_RESULT ' + JSON.stringify({ ok: false, error: String(err.message || err) })); return shutdown(1) }
     await dialog.showMessageBox({ type: 'error', message: 'FixItLab could not start.',
       detail: `${err.message}\n\n${(backend?.logTail || []).slice(-8).join('\n')}` })
@@ -150,14 +240,19 @@ async function smoke(port) {
   shutdown(0)
 }
 
-async function shutdown(code = 0) {
+async function shutdown(code = 0, { forUpdate = false } = {}) {
   if (quitting) return
   quitting = true
-  try { await backend?.stop() } finally { app.exit(code) }
+  try {
+    await backend?.cleanup() // lab containers must not outlive the app
+    await backend?.stop(6000, { keepChildren: forUpdate })
+  } finally { app.exit(code) }
 }
 
 app.on('before-quit', (e) => { if (!quitting) { e.preventDefault(); shutdown(0) } })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' || SMOKE) shutdown(0) })
-app.on('activate', () => { if (!win && backend?.port) { createWindow().then(() => { lockDownWindow(win, backend.port); return win.loadURL(`http://127.0.0.1:${backend.port}/`) }) } })
+app.on('activate', () => { if (!win && backend?.port) openApp() })
+// Ctrl+C or a logout: stop labs the same way as Quit.
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0))
 
 if (gotLock) app.whenReady().then(start)

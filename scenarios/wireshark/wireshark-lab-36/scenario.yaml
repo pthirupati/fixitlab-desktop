@@ -1,106 +1,184 @@
-title: Secure wireshark permissions (lab 36)
+title: Connections refused by a server, a port scan against a database server and one page that takes seconds to
+  answer
 slug: wireshark-lab-36
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark permissions: who is allowed to capture. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A client of app-04 (10.0.4.10)
+  reports ''connection refused''. (2) The IDS raised an alert about hr-db (10.0.17.10). (3) Users of 10.0.11.10
+  say ''the site is slow''. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on who is allowed to
-  capture.
+  SYMPTOM: A client of app-04 (10.0.4.10) reports ''connection refused''. The IDS raised an alert about hr-db (10.0.17.10).
+  Users of 10.0.11.10 say ''the site is slow''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the probes
+  against 10.0.17.10 and record the scanning host. Isolate the slow response and record the request path that is
+  slow.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify who is allowed to capture
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at who is allowed to capture.
+objectives:
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
+- Isolate the slow response and record the request path that is slow.
+- Leave everything that already works exactly as it was.
+initial_state: A client of app-04 (10.0.4.10) reports 'connection refused'. The IDS raised an alert about hr-db
+  (10.0.17.10). Users of 10.0.11.10 say 'the site is slow'.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: who is allowed to capture.'
+  content: 'Several separate faults are present. Start here: (1) A refused connection is a SYN answered by a reset.
+    Filter on the reset flag. (2) Many SYNs from one source to many ports in a fraction of a second. (3) Wireshark
+    measures the time from each request to its response (http.time).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What shows each one: (1) connections refused by a server: `tcp.flags.reset == 1`. (2) a port scan against
+    a database server: `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`. (3) one page that takes seconds to answer:
+    `http.time > 1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: Nothing is listening on the port the client uses. Still to find after that: a port
+    scan against a database server, one page that takes seconds to answer.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, check which account the capture runs as in the capture summary.
-    Put the three results together.'
+  content: 'All the causes: (1) Nothing is listening on the port the client uses. (2) One host walks the common
+    ports of hr-db. (3) Only one request is slow; the network and the other pages are fine.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP
+    port that refuses the connection'' = 8443. (2) Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`
+    and record ''Address of the scanning host'' = 10.0.0.99. (3) Apply the display filter `http.time > 1 && ip.addr
+    == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.'
+summary: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the probes
+  against 10.0.17.10 and record the scanning host. Isolate the slow response and record the request path that is
+  slow.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- build
+- capture
+- filters
+- http
+- latency
+- observability
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- 'One source, many destination ports, no data: reconnaissance.'
+- http.time separates a slow application from a slow network.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses
+    the connection' = 8443. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record 'Address
+    of the scanning host' = 10.0.0.99. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record
+    'Request path with the slow response' = /reports/yearly.
   files_changed: []
   commands_run:
-  - id
-  console_steps:
-  - open the interface list and see which interfaces can be captured on
-  - check which account the capture runs as in the capture summary
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
+  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
+  - record finding http-slow = /reports/yearly
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at who is allowed to capture:
+solution_explanation: '1. Connections refused by a server: A RST in reply to a SYN proves the host is reachable
+  but the service is not listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
+  ''TCP port that refuses the connection'' = 8443.
 
-  1. In the terminal, run `id`
+  2. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.
 
-  2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-  Write down anything you would tighten.'
+  3. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
+  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-refused
+    command: '# task:tcp-refused'
+    next_on: task_check
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+  - step: 2
+    task: port-scan
+    command: '# task:port-scan'
+    next_on: task_check
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
+  - step: 3
+    task: http-slow
+    command: '# task:http-slow'
+    next_on: task_check
+    title: Isolate the slow response and record the request path that is slow
+    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the slow response and record the request path that is slow
+tasks:
+- id: task_1
+  title: Connections refused by a server, a port scan against a database server and one page that takes seconds
+    to answer
+  description: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the probes
+    against 10.0.17.10 and record the scanning host. Isolate the slow response and record the request path that
+    is slow.
+  background: 3 problems have been reported. (1) A client of app-04 (10.0.4.10) reports 'connection refused'. (2)
+    The IDS raised an alert about hr-db (10.0.17.10). (3) Users of 10.0.11.10 say 'the site is slow'. Fix all of
+    them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: connections refused by a server; a port scan against a database server; one page
+      that takes seconds to answer.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

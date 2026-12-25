@@ -1,4 +1,4 @@
-title: Deployment Pinned to Stale Image Digest
+title: 'Kubernetes: edge has no autoscaler, the nightly dump stopped running and products cannot pull its image'
 slug: k8s-deployment-image-digest-stale
 technology: kubernetes
 category: Fix
@@ -10,49 +10,77 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Deployment Pinned to Stale Image Digest. A Kubernetes Deployment pinned to a stale
-  image digest.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes Deployment pinned to a stale image digest.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; CronJob nightly-dump runs again on its original schedule; Deployment products in namespace catalog
+  runs 2 ready replicas from an image tag that exists.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+  targeting 70% CPU.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+objectives:
+- Add horizontal autoscaling
+- Resume a suspended CronJob
+- Diagnose an image pull failure
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes Deployment pinned to a stale image digest. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get hpa -n front (2)
+    kubectl get cronjob -n archive (3) kubectl describe pod -n catalog (Events section)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) No HorizontalPodAutoscaler was created. (2) The CronJob is suspended.
+    (3) The Deployment names tag 1.9, which was never pushed.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+    (2) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false. (3) The released tag is 1.1: kubectl
+    set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) A HorizontalPodAutoscaler scales deployment edge between 2
+    and 6 replicas at 70% CPU. (2) CronJob nightly-dump runs again on its original schedule. (3) Deployment products
+    in namespace catalog runs 2 ready replicas from an image tag that exists.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Deployment Pinned to Stale Image Digest (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+summary: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; CronJob nightly-dump runs again on its original schedule; Deployment products in namespace catalog
+  runs 2 ready replicas from an image tag that exists.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -62,7 +90,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- HorizontalPodAutoscaler
+- spec.suspend
+- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -80,32 +111,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Deployment Pinned to Stale Image Digest (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: 'kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes Deployment pinned to a stale image digest.
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU.
+  Cause: No HorizontalPodAutoscaler was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
 
-  Walkthrough:
+  2. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
 
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
 
-  Goals:
+  3. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
 
-  1. Confirm the workload is unhealthy
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: edge has no autoscaler, the nightly dump stopped running and products cannot pull its image'
+  description: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6
+    replicas at 70% CPU; CronJob nightly-dump runs again on its original schedule; Deployment products in namespace
+    catalog runs 2 ready replicas from an image tag that exists.'
+  background: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+    targeting 70% CPU.
 
-  2. Apply the documented fix and roll out
+    2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.
 
-  3. Verify all pods are Running'
+    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

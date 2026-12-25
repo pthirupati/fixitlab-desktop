@@ -15,9 +15,7 @@ function Nav({ navRef }) {
       <header ref={navRef} className="fx-marketing-nav">
         <div className="fx-marketing-nav-inner">
           <Link to="/" aria-label="FixItLab home" className="flex items-center gap-[11px] shrink-0 no-underline">
-            <span className="w-[38px] h-[38px] rounded-[11px] flex items-center justify-center bg-gradient-to-br from-[var(--fx-ac)] to-[var(--fx-ac2)] shadow-[0_6px_20px_rgba(109,120,255,.45)]">
-              <span aria-hidden="true" className="text-white font-extrabold leading-none" style={{ fontSize: 20 }}>F</span>
-            </span>
+            <img src="/favicon.svg" alt="" width="38" height="38" />
             <span className="font-display font-extrabold text-xl tracking-tight text-white hidden sm:inline">FixItLab</span>
           </Link>
           <nav className="fx-marketing-nav-links max-sm:!hidden" aria-label="Main navigation">
@@ -54,9 +52,7 @@ function Footer() {
       <div className="fx-marketing-footer-grid">
         <div>
           <Link to="/" className="flex items-center gap-[11px] no-underline mb-[18px] w-fit">
-            <span className="w-9 h-9 rounded-[10px] flex items-center justify-center bg-gradient-to-br from-[var(--fx-ac)] to-[var(--fx-ac2)]">
-              <span aria-hidden="true" className="text-white font-extrabold leading-none" style={{ fontSize: 19 }}>F</span>
-            </span>
+            <img src="/favicon.svg" alt="" width="36" height="36" />
             <span className="font-display font-extrabold text-[19px] text-white">FixItLab</span>
           </Link>
           <p className="text-sm leading-relaxed text-white/55 max-w-[280px] m-0">{nav.tagline}</p>

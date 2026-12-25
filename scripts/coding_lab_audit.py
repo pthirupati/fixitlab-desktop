@@ -127,6 +127,10 @@ def _load_refs() -> dict:
             refs[scn.slug] = {scn.entrypoint: scn.reference}
     except Exception as exc:  # pragma: no cover
         print("warning: generator banks not importable:", exc, file=sys.stderr)
+    import build_coding_labs as own  # the per-lab tables win over the generator banks
+    for tech in own.techs():
+        for lab in own.load(tech):
+            refs[lab["slug"]] = own.reference_files(tech, lab)
     _REFS = refs
     return refs
 

@@ -986,16 +986,16 @@ def _apply_simulation_fix(session) -> tuple[bool, str]:
             return True, "patching fixed"
 
         if "nginx" in slug and "root" in slug:
-            sites = state.read_file("/etc/nginx/sites-enabled/default") or ""
+            sites = state.read_file("/etc/nginx/conf.d/default.conf") or ""
             if "/var/www/wrong" in sites:
                 state._write_file(
-                    "/etc/nginx/sites-enabled/default",
+                    "/etc/nginx/conf.d/default.conf",
                     sites.replace("/var/www/wrong", "/var/www/html"),
                 )
             return True, "nginx root fixed"
 
         if "nginx" in slug:
-            shell.run("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default")
+            shell.run("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf")
             shell.run("systemctl start nginx")
             return True, "nginx fixed"
 

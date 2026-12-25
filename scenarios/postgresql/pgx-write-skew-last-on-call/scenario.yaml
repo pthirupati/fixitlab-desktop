@@ -44,24 +44,25 @@ initial_state: 'Alice and Bob each requested time off for night-1 within the sam
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Replay the incident: both requests count the other doctor as ''still on call'' because
-    neither has committed yet. The check and the write are not one atomic step.'
+  content: ORIENT - Alice and Bob each saw the other still on call and each updated only their own roster row, so
+    no row lock conflicted. Where would the rule have to be checked to see both changes?
 - order: 2
   cost: 10
-  content: APPROACH - When you cannot control how clients interleave, move the rule into the database
-    where it is evaluated at write time, against the rows as they are right then.
+  content: APPROACH - Check it in the database at write time, against the current rows of the same shift. A trigger
+    on roster runs inside the writing statement and cannot be skipped by any client.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A BEFORE UPDATE trigger can look at the other rows of the shift: SELECT COUNT(*)
-    FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id.'
+  content: 'WHICH TOOL - The question to ask: is there another row with shift = OLD.shift, on_call = 1 and id <>
+    OLD.id? If not, RAISE(ABORT, ...). Ask it only when the row being changed is on call now.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - The rule can also be broken by DELETE and by moving a doctor to another shift.
-    Guard those paths too, and only fire when the row being changed is currently on call.
+  content: 'NARROW DOWN - Three ways to empty a shift: set on_call = 0, move the doctor to another shift, delete
+    the row. The first two are one BEFORE UPDATE trigger; delete needs its own.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - SELECT RAISE(ABORT, '...') WHERE (count of the others) < 1;  inside a trigger
-    body aborts the statement.
+  content: 'NEAR-SOLUTION - In solution.sql: a BEFORE UPDATE ON roster trigger WHEN OLD.on_call = 1 AND (NEW.on_call
+    = 0 OR NEW.shift <> OLD.shift), and a BEFORE DELETE trigger WHEN OLD.on_call = 1, both raising when the COUNT(*)
+    of other on-call rows in OLD.shift is below 1.'
 summary: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot
   both break it.
 estimated_minutes: 30

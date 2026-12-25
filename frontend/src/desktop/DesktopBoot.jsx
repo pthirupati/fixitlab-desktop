@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { desktopApi } from './api'
 import SetupWizard from './SetupWizard'
+import { restoreUiState, startUiSync } from './uiState'
 import { Spinner } from './ui'
 
 const MAX_WAIT_MS = 90_000
@@ -18,6 +19,9 @@ export default function DesktopBoot({ children }) {
     while (!signal.aborted) {
       try {
         const st = await desktopApi.status()
+        // Preferences first: the window's storage is empty if the engine had to use another port.
+        if (await restoreUiState()) { window.location.reload(); return }
+        if (!signal.aborted) startUiSync(signal)
         if (!signal.aborted) setPhase(st.setup_complete ? 'ready' : 'wizard')
         return
       } catch {

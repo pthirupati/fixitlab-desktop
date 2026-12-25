@@ -1,0 +1,192 @@
+title: 'ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor'
+slug: xt-amd-driver-group-oom
+technology: gpu
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor: The memory limit fits the application
+  (320Mi to 1Gi); preprocessor has 2 ready replicas; The amdgpu driver is loaded; amdgpu is not blacklisted any
+  more; trainer is in the render group; trainer is in the video group.'
+what_you_will_learn:
+- Remove the blacklist line and load the module.
+- Add the two groups with usermod -aG, so the existing memberships are kept.
+- Raise the limit (and the request) on the Deployment; do not remove the limit.
+description: 'TICKET: Nothing on the AMD training platform works this morning. No GPU is visible on this MI300X
+  server: `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot. ROCm jobs
+  run by the account trainer fail with ''Permission denied'' on /dev/kfd while root works. Give the account the
+  access the ROCm documentation asks for, without running jobs as root. Pods of preprocessor in namespace research
+  restart over and over. The application needs about 320Mi; keep a memory limit of at most 1Gi.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) No GPU is visible on this MI300X server: `rocm-smi` reports that the driver is not initialized.
+  It must work now and after a reboot. (2) ROCm jobs run by the account trainer fail with ''Permission denied''
+  on /dev/kfd while root works. Give the account the access the ROCm documentation asks for, without running jobs
+  as root. (3) Pods of preprocessor in namespace research restart over and over. The application needs about 320Mi;
+  keep a memory limit of at most 1Gi.'
+objectives:
+- The memory limit fits the application (320Mi to 1Gi)
+- preprocessor has 2 ready replicas
+- The amdgpu driver is loaded
+- amdgpu is not blacklisted any more
+- trainer is in the render group
+- trainer is in the video group
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `rocm-smi`, `lsmod` and /etc/modprobe.d.
+    (2) `id trainer` and `ls -l /dev/kfd /dev/dri`. (3) `kubectl describe pod` in research: look at Last State.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded.
+    (2) trainer is in neither the render nor the video group.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The container is OOMKilled: its memory limit is 128Mi, below the 320Mi
+    it uses.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Remove the blacklist line and load the module. (2) Add the two groups with
+    usermod -aG, so the existing memberships are kept. (3) Raise the limit (and the request) on the Deployment;
+    do not remove the limit.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) usermod -aG render,video trainer
+
+    (3) kubectl set resources deployment/preprocessor -n research --limits=memory=512Mi --requests=memory=256Mi
+
+    Expected afterwards:
+
+    (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+    (2) id trainer -> groups including render, video and mlteam
+
+    (3) kubectl get pods -n research -> the preprocessor pods Running and READY 1/1 without new restarts'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-limit
+    command: '# task:k8s:b3-limit'
+    next_on: task_check
+    title: The memory limit fits the application (320Mi to 1Gi)
+    instruction: kubectl set resources. Press Check this task when you are done.
+    expected_output: kubectl get pods -n research -> the preprocessor pods Running and READY 1/1 without new restarts
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: preprocessor has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n research -> the preprocessor pods Running and READY 1/1 without new restarts
+  - step: 3
+    task: linux:b1-loaded
+    command: '# task:linux:b1-loaded'
+    next_on: task_check
+    title: The amdgpu driver is loaded
+    instruction: modprobe amdgpu. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+  - step: 4
+    task: linux:b1-persist
+    command: '# task:linux:b1-persist'
+    next_on: task_check
+    title: amdgpu is not blacklisted any more
+    instruction: Edit /etc/modprobe.d. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+  - step: 5
+    task: linux:b2-render
+    command: '# task:linux:b2-render'
+    next_on: task_check
+    title: trainer is in the render group
+    instruction: usermod -aG. Press Check this task when you are done.
+    expected_output: id trainer -> groups including render, video and mlteam
+  - step: 6
+    task: linux:b2-video
+    command: '# task:linux:b2-video'
+    next_on: task_check
+    title: trainer is in the video group
+    instruction: usermod -aG. Press Check this task when you are done.
+    expected_output: id trainer -> groups including render, video and mlteam
+tasks:
+- id: task_1
+  title: 'ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor'
+  description: 'ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor: The memory limit fits
+    the application (320Mi to 1Gi); preprocessor has 2 ready replicas; The amdgpu driver is loaded; amdgpu is not
+    blacklisted any more; trainer is in the render group; trainer is in the video group.'
+  background: 'Nothing on the AMD training platform works this morning. No GPU is visible on this MI300X server:
+    `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot. ROCm jobs run by
+    the account trainer fail with ''Permission denied'' on /dev/kfd while root works. Give the account the access
+    the ROCm documentation asks for, without running jobs as root. Pods of preprocessor in namespace research restart
+    over and over. The application needs about 320Mi; keep a memory limit of at most 1Gi.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) usermod -aG render,video trainer
+
+    (3) kubectl set resources deployment/preprocessor -n research --limits=memory=512Mi --requests=memory=256Mi'
+  files_changed: []
+  commands_run:
+  - sed -i '/^blacklist amdgpu/d' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+  - usermod -aG render,video trainer
+  - kubectl set resources deployment/preprocessor -n research --limits=memory=512Mi --requests=memory=256Mi
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded. (2) trainer is in neither
+  the render nor the video group. (3) The container is OOMKilled: its memory limit is 128Mi, below the 320Mi it
+  uses.
+
+
+  Fix:
+
+  (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+  (2) usermod -aG render,video trainer
+
+  (3) kubectl set resources deployment/preprocessor -n research --limits=memory=512Mi --requests=memory=256Mi
+
+
+  Expected output:
+
+  (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+  (2) id trainer -> groups including render, video and mlteam
+
+  (3) kubectl get pods -n research -> the preprocessor pods Running and READY 1/1 without new restarts'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

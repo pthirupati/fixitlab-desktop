@@ -32,21 +32,28 @@ initial_state: Nobody can say who changed a invoice's status, and deleted invoic
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — A trigger runs SQL automatically when a row is inserted, updated or deleted.
+  content: 'ORIENT — Two events on invoices need a permanent record: an invoice changing status (into invoices_audit)
+    and an invoice being deleted (into invoices_archive). Both tables already exist; read their columns first.'
 - order: 2
   cost: 10
-  content: APPROACH — AFTER UPDATE OF status fires only when the status column is in the UPDATE.
+  content: APPROACH — Use one AFTER UPDATE OF status trigger on invoices. Changing amount, or writing 'draft' over
+    'draft', must leave invoices_audit empty, so compare OLD and NEW in a WHEN clause.
 - order: 3
   cost: 25
-  content: WHICH TOOL — OLD.col / NEW.col give the row before / after. WHEN OLD.status IS NOT NEW.status
-    skips no-ops.
+  content: WHICH TOOL — The audit row is (invoice_id, old_status, new_status, changed_at) taken from OLD.id, OLD.status,
+    NEW.status; changed_at is NOT NULL, so supply CURRENT_TIMESTAMP.
 - order: 4
   cost: 40
-  content: NARROW DOWN — AFTER DELETE ... INSERT INTO archive VALUES (OLD.id, OLD.x, ...).
+  content: NARROW DOWN — The second trigger is AFTER DELETE ON invoices and copies the whole OLD row of the invoice,
+    client_id included, plus deleted_at. It fires once per row, so deleting all invoices at once archives each of
+    them.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Use CURRENT_TIMESTAMP for the time columns.
-summary: Complete the triggers — backup lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE TRIGGER ... AFTER UPDATE OF status ON invoices WHEN OLD.status
+    IS NOT NEW.status BEGIN INSERT INTO invoices_audit(...) VALUES (...); END; and CREATE TRIGGER ... AFTER DELETE
+    ON invoices BEGIN INSERT INTO invoices_archive(id, client_id, amount, status, created_at, deleted_at) VALUES
+    (OLD.id, OLD.client_id, ..., CURRENT_TIMESTAMP); END;'
+summary: Add triggers that audit invoice status changes and archive deleted invoices.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -57,9 +64,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Backup coverage for triggers is complete and restorable
-- Retention and encryption meet the stated policy
-- A restore drill proves data integrity
+- Record real status changes of an invoice using OLD and NEW
+- Skip no-op updates with a WHEN clause on invoices
+- Archive every deleted invoice before it is gone
 environment:
   nodes:
   - role: primary

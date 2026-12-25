@@ -73,11 +73,11 @@ add(
             "r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')\nassert len(r) == 3")),
     ],
     hints=[
-        "Read the plan: 'USING INDEX idx_pv_user' followed by lookups into the table. Which columns does the query actually return or filter on?",
-        "A covering index contains every column the query needs, so the table is never touched. Which three columns appear in the WHERE, ORDER BY and SELECT?",
-        "Order the columns: equality first (user_id), then the range/ordering column (viewed_at), then the extra columns that only need to be returned (duration_ms).",
-        "A covering index also makes idx_pv_user redundant: it starts with user_id, so it can answer the same lookups. You may drop the old one.",
-        "CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);  then DROP INDEX idx_pv_user;",
+        'EXPLAIN the tile query: idx_pv_user narrows by user_id, then each match is fetched from page_views with its long user_agent and referrer. Which columns does the query really need?',
+        'If an index holds every column a query mentions, the table is never visited: the plan says COVERING INDEX.',
+        'The query filters on user_id (equality) and viewed_at (range and ORDER BY) and returns viewed_at and duration_ms. Column order decides whether the range and the sort can use the index.',
+        'Equality first, then the range column, then the returned-only column. The new index starts with user_id, so idx_pv_user becomes redundant and keeps you within two indexes.',
+        'In solution.sql: CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms); DROP INDEX idx_pv_user;',
     ],
     solution="CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);\nDROP INDEX idx_pv_user;\n",
     shortcuts=[
@@ -189,11 +189,11 @@ add(
             "assert scalar('SELECT SUM(billed_cents) FROM order_balance') == scalar('SELECT SUM(qty * price_cents) FROM order_lines')")),
     ],
     hints=[
-        "Compute order 1 by hand: 2 lines and 2 payments. A join of both produces 2 x 2 = 4 rows, and SUM adds every line once per payment.",
-        "When two independent one-to-many relationships hang off the same parent, aggregate each side separately (per order) before combining them.",
-        "Scalar subqueries per order (SELECT SUM(...) FROM order_lines WHERE order_id = o.id) cannot multiply anything. Use COALESCE for orders with no rows.",
-        "Start FROM orders (or categories) and LEFT JOIN everything else so that rows with no children still appear.",
-        "For the category report only lines matter: drop the payments join entirely and COUNT(DISTINCT l.order_id).",
+        'Order 1 has two order_lines and two payments. How many rows does joining both to it produce, and what does SUM do with them?',
+        'Lines and payments are two independent one-to-many branches of an order. Aggregate each on its own before putting them side by side.',
+        'order_balance: start from orders and take billed and paid from two separate scalar subqueries, each wrapped in COALESCE(..., 0), so unpaid orders stay and nothing multiplies.',
+        'revenue_by_category does not involve payments at all. LEFT JOIN categories to products to order_lines so a category with no sales still appears with zero, and count orders with COUNT(DISTINCT order_id).',
+        'In solution.sql: order_balance selects o.id, billed, paid and billed - paid from orders o using SUM(qty * price_cents) and SUM(amount_cents) subqueries; revenue_by_category groups by c.id with COALESCE(SUM(l.qty * l.price_cents), 0), COUNT(DISTINCT l.order_id), COALESCE(SUM(l.qty), 0).',
     ],
     solution=_R2,
     shortcuts=[
@@ -275,11 +275,11 @@ add(
         ("money is reduced by exactly the duplicates", test(f"assert scalar('SELECT SUM(amount_cents) FROM payments') == {_TOT3 - _DUPSUM3}")),
     ],
     hints=[
-        "Find the duplicates first: SELECT idem_key, COUNT(*) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1.",
-        "To keep the earliest, keep MIN(id) per key and delete every other row whose key is not NULL.",
-        "A UNIQUE index treats each NULL as a different value, so any number of legacy NULL-key rows are allowed alongside it.",
-        "Do not group NULLs together: GROUP BY idem_key puts all 40 NULL rows in one group, and MIN(id) would delete 39 real payments.",
-        "Create the unique index after the delete, otherwise it fails on the existing duplicates.",
+        'SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group: are those 40 rows duplicates of each other?',
+        'Clean up and then prevent: delete the later copies of each non-NULL idem_key, keeping the smallest id, then let a UNIQUE index refuse new copies.',
+        "GROUP BY puts all NULL keys in one group, so a plain 'keep MIN(id) per key' would delete 39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL.",
+        'A UNIQUE index treats NULLs as distinct, so legacy and future keyless rows stay allowed. Building it before the delete fails on the existing duplicates.',
+        'In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);',
     ],
     solution=_R3,
     shortcuts=[
@@ -398,11 +398,11 @@ add(
             "assert expected_conflicts() == []")),
     ],
     hints=[
-        "Write the two transactions of a deadlock as sequences: T1 locks A then B, T2 locks B then A. Each holds one lock and waits for the other.",
-        "A pair conflicts only if BOTH transactions lock the same two resources and disagree on which comes first. Sharing one row is not enough.",
-        "Self-join txn_steps four times: two steps of txn A, and the steps of txn B that touch the same two resources. Compare the step numbers.",
-        "The standard cure is a global lock order. Number each transaction's locks by their rank among its own resources sorted by (tbl, row_id): a correlated COUNT of the smaller ones, plus 1.",
-        "Remember txn_a < txn_b so each pair is reported once, and build 'table:row_id' with ||.",
+        'In txn_steps compare transactions 1 and 2: in which order does each lock orders:10 and orders:20? Then check whether 1 and 5, which share both rows, can deadlock.',
+        'A deadlock needs opposite order on the same two resources. Sharing a row, or taking two rows in the same order, is harmless.',
+        "Self-join txn_steps four times: two steps of txn A (a1 before a2) and two steps of txn B > A that lock a2's resource before a1's.",
+        "For canonical_lock_order, each lock's new position is 1 + the number of locks in the same txn that sort before it by (tbl, row_id). One global order leaves no opposite pairs.",
+        "In solution.sql: lock_order_conflicts selects a1.txn, b1.txn, a1.tbl || ':' || a1.row_id, a2.tbl || ':' || a2.row_id with a2.step > a1.step, b2.step > b1.step, b1 matching a2, b2 matching a1; canonical_lock_order uses a correlated COUNT(*) + 1 as new_step.",
     ],
     solution=_R4,
     shortcuts=[
@@ -501,11 +501,11 @@ add(
             "assert scalar('SELECT COUNT(*) FROM clients') == 5")),
     ],
     hints=[
-        "Select from connection_privileges for app at 10.0.3.7. Which account row is it using, and what has that row been granted?",
-        "'app'@'10.0.%' is more specific than 'app'@'%', so MySQL uses only the first one. Grants on the second are invisible to that client.",
-        "Fix the account that is actually used: grant INSERT and UPDATE to 'app'@'10.0.%'.",
-        "'app'@'%' lets any host in the world connect with write privileges. Once the subnet account is right, remove the broad one entirely (its grants and the account).",
-        "The report user has the same shadowing problem in reverse: its subnet account only has analytics. Give the subnet account the shop SELECT it needs.",
+        "SELECT * FROM connection_privileges WHERE user = 'app'. Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?",
+        "MySQL authenticates a connection as exactly one user@host account, the most specific match, and ignores grants on every other. 'app'@'10.0.%' therefore hides 'app'@'%'.",
+        "Put the rights on the account that is actually used: add INSERT and UPDATE on shop to 'app'@'10.0.%' (GRANT is modelled as INSERT INTO db_grants).",
+        "'app'@'%' must disappear completely, both its db_grants rows and its accounts row. report has the same shadowing: 'report'@'10.0.5.%' has analytics but not shop.",
+        "In solution.sql: INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE'), ('report','10.0.5.%','shop','SELECT'); DELETE FROM db_grants WHERE user = 'app' AND host = '%'; DELETE FROM accounts WHERE user = 'app' AND host = '%';",
     ],
     solution=_R5,
     shortcuts=[
@@ -526,7 +526,7 @@ add(
 # ---------------------------------------------------------------------------------------------------------------------
 _CUST6 = [
     (1, "ann@shop.test"), (2, "Ann@Shop.test"), (3, "bob@shop.test"), (4, "BOB@shop.test"), (5, "cy@shop.test"), (6, "dee@shop.test"),
-    (7, "Dee@shop.test"), (8, "eli@shop.test"), (9, "fay@shop.test"), (10, "FAY@shop.test"), (11, "gus@shop.test"), (12, "hal@shop.test"),
+    (7, "Dee@shop.test"), (8, "eli@shop.test"), (9, "fay@shop.test"), (10, "FAY@shop.test"), (11, "gus@shop.test"), (12, "GUS@shop.test"),
 ]
 _ORD6 = [(i, 1 + (i * 5) % 12, 1000 + i * 111) for i in range(1, 21)]
 _DUMP6 = (
@@ -599,11 +599,11 @@ add(
             "assert raises(\"INSERT INTO customers(email) VALUES ('ann@shop.test')\")")),
     ],
     hints=[
-        "Compare the number of INSERT rows in the dump with SELECT COUNT(*) after running it. Which customer ids are missing?",
-        "INSERT OR IGNORE silently skips any row that would violate a constraint. Which constraint do the missing rows violate? Look at how email is declared.",
-        "COLLATE NOCASE makes 'ann@shop.test' equal to 'Ann@Shop.test' for UNIQUE. Production's index was case-sensitive, so restoring into a NOCASE column is not the same schema.",
-        "Restore into the schema the backup came from, and use plain INSERT so any future conflict stops the restore with an error instead of vanishing.",
-        "For the verification view, count the rows and add up the ids from the live tables in a UNION ALL subquery and join it to backup_manifest on the table name.",
+        'Run the script and count customers against the 12 rows in the dump. Which ids are missing, and what do their email values have in common with rows that did load?',
+        'Two things combine: the restored column compares emails ignoring case (COLLATE NOCASE), and INSERT OR IGNORE throws away any row that breaks UNIQUE without an error.',
+        "Restore production's schema, UNIQUE with the default case-sensitive comparison, and use plain INSERT for customers and orders so a future conflict stops the restore.",
+        "The check view must measure the tables now: COUNT(*) and SUM(id) from customers and from orders, not the manifest's own numbers repeated.",
+        "In solution.sql remove COLLATE NOCASE and both OR IGNOREs, then CREATE VIEW restore_check joining backup_manifest to (SELECT 'customers' AS t, COUNT(*), SUM(id) FROM customers UNION ALL the same for orders) with ok = 1 only when both count and sum match.",
     ],
     solution=_R6,
     shortcuts=[
@@ -695,11 +695,11 @@ add(
             "assert scalar(\"SELECT COUNT(*) FROM events WHERE ts_utc = '2026-03-28 23:30:00'\") == 1")),
     ],
     hints=[
-        "Take one event: '2026-03-28 23:30:00' UTC. In winter Berlin is UTC+1, so locally it is already 00:30 on March 29th. Which day should it count for?",
-        "SQLite's date(ts, '+60 minutes') shifts a timestamp before taking its date. The shift must come from the data.",
-        "Find the rule in force at that instant: the latest tz_rules row with valid_from_utc <= the event's ts_utc (ORDER BY valid_from_utc DESC LIMIT 1).",
-        "Use a correlated scalar subquery inside date(...) and build the modifier text with offset_minutes || ' minutes'.",
-        "Group by the computed local date. Check the two switchover seconds (00:59:59 and 01:00:00 UTC on March 29th) separately.",
+        "Take the event '2026-03-28 23:30:00' UTC. What date and time is that in Berlin, and which day does the current view count it on?",
+        'Convert first, group second: local time = ts_utc + the offset in force at that instant, and the calendar day is taken from the converted value.',
+        'The rule in force is the newest tz_rules row whose valid_from_utc <= ts_utc: ORDER BY valid_from_utc DESC LIMIT 1. Nothing about 60, 120 or the 2026 switch dates should appear in your view.',
+        "date(ts_utc, modifier) accepts text like '120 minutes', so the modifier can be built from a correlated subquery returning offset_minutes. Check 00:59:59 and 01:00:00 on 2026-03-29.",
+        "In solution.sql: CREATE VIEW daily_activity AS SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day, COUNT(*) AS events FROM events e GROUP BY local_day;",
     ],
     solution=_R7,
     shortcuts=[
@@ -814,11 +814,11 @@ add(
             "assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]")),
     ],
     hints=[
-        "Group the log by digest. Two numbers describe each group: how much it scans per returned row, and what share of its time is lock waiting.",
-        "rows_examined divided by rows_sent says how selective the statement is. 480,000 examined to return 12 is a missing index; 500,000 examined to return 500,000 is just a big result.",
-        "SUM(rows_sent) can be 0 (a DELETE). Dividing by zero returns NULL in SQLite and the digest would silently disappear: use MAX(SUM(rows_sent), 1).",
-        "A statement that spends most of its time waiting for locks will not get faster with an index; split on lock_ms / query_ms against 0.5 (>= for lock-bound).",
-        "Use HAVING for conditions on aggregates, and keep the threshold comparisons in both views complementary.",
+        'Total time alone mixes two diseases. In slow_log compare the stock UPDATE (lock_ms close to query_ms) with the orders SELECT (480,000 rows examined to send about 10).',
+        'Judge each digest, not each row: an index helps when it examines at least 100 rows per row sent and is not mostly waiting on locks. Both lists need at least 3 calls.',
+        'DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero, silently dropping the digest. Use MAX(SUM(rows_sent), 1).',
+        'Lock share is SUM(lock_ms) * 1.0 / SUM(query_ms): below 0.5 may be an index candidate, 0.5 or above is lock_bound. Conditions on sums go in HAVING.',
+        'In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent) GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING COUNT(*) >= 3 AND share >= 0.5.',
     ],
     solution=_R8,
     shortcuts=[
@@ -924,11 +924,11 @@ add(
         ("one row per channel", test("assert scalar('SELECT COUNT(*) FROM replica_health') == scalar('SELECT COUNT(*) FROM replica_status')")),
     ],
     hints=[
-        "Look at 'idle-caught': its last event is 100,000 seconds old, but the replica has applied every byte the source wrote. Is that lag?",
-        "Seconds_Behind_Source is meaningless when the SQL thread is stopped (MySQL reports NULL there). A NULL must become an explicit state, not a missing alert.",
-        "Order your CASE: errors and stopped threads first, then 'fully applied', and only then the timestamp arithmetic.",
-        "'Applied everything' is exec_pos >= source_pos. Compare positions, not clocks.",
-        "Write two CASE expressions over the same conditions: one returns the state text, the other the number or NULL.",
+        "Compare the channels 'idle-caught' and 'broken' in replica_status. One has old timestamps but nothing left to apply; the other has a dead SQL thread. What does the current view say about each?",
+        'Timestamps alone cannot describe health. Ask in order: are both threads running? has exec_pos reached source_pos? only then, how old is the last applied event?',
+        "A stopped thread means seconds_behind is NULL and the state says so: 'error' if last_error is set, otherwise 'stopped'. The alert should key on state, not on a number.",
+        "Caught up (exec_pos >= source_pos) is 'ok' with 0, whatever the age. Otherwise the lag is now_ts - last_event_ts and only more than 30 is 'lagging'.",
+        'In solution.sql create replica_health(channel, state, seconds_behind) with two CASE expressions that test the conditions in the same order: thread stopped, then exec_pos >= source_pos, then the time difference.',
     ],
     solution=_R9,
     shortcuts=[
@@ -1041,11 +1041,11 @@ add(
         ("the snapshot has its internal threads", test("assert scalar('SELECT COUNT(*) FROM processlist') >= 26")),
     ],
     hints=[
-        "Count what is on the box: 26 rows, but 3 of them (replication, system user, scheduler) are not clients and must not count against max_connections here.",
-        "A user's share is 100.0 * COUNT(*) / max_connections. Read max_connections from the variables table so the report follows configuration.",
-        "'Safe to kill' means: a client session (not a server thread), asleep, and idle longer than wait_timeout. The server would have closed it itself.",
-        "Equal to wait_timeout is not yet over the limit: use >.",
-        "Filter server threads by BOTH user and command, then GROUP BY user with HAVING on the percentage.",
+        "Not every processlist row is a client. Identify the replication dump thread, the replica's 'system user' thread and the event_scheduler daemon before counting anything.",
+        "A user's share is 100.0 * client connections / max_connections, with max_connections read from variables, and only shares of 20 or more are listed.",
+        "'Safe to kill' is narrower than 'Sleep': idle strictly longer than the wait_timeout variable, and not owned by system user, event_scheduler, repl or root.",
+        "Filter the server threads in WHERE (by command and user), count sleepers with SUM(CASE WHEN command = 'Sleep' ...), and test the percentage in HAVING.",
+        "In solution.sql: connection_share(user, total, sleeping, pct_of_max) grouped by user with WHERE command NOT IN ('Binlog Dump','Connect','Daemon') and HAVING pct >= 20; kill_candidates: command = 'Sleep' AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout') AND user NOT IN ('system user','event_scheduler','repl','root').",
     ],
     solution=_R10,
     shortcuts=[

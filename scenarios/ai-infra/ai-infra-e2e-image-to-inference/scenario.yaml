@@ -1,83 +1,123 @@
-title: 'E2E: Packer Image → MAAS Deploy → GPU Sanity → vLLM'
-slug: ai-infra-e2e-image-to-inference
-technology: ai-infra
-category: Production
-difficulty: hard
-scenario_type: do
 lab_mode: simulation
-simulation_type: baremetal
-time_limit: 2400
-max_score: 100
-is_free: false
+simulation_type: gpu
 infrastructure_type: docker
-jira_priority: Critical
-description: 'CONTEXT: End-to-end Bare Metal + ImageDev path owned by AI Infra Engineering. Build/publish
-  a GPU image (Packer), deploy via MAAS, pass ImageDev GPU sanity + cloud-init, then bring up vLLM inference.
-  This mirrors real BM/ImageDev handoffs — not the GPU app course.
-
-  ENVIRONMENT: Packer IDE, Bare Metal (MAAS), Lab Terminal, optional AWX/Datacenter companions. Lab chrome
-  (Hints/Check/+30m/Stop) must remain usable when companions open.
-
-  SYMPTOM: No custom image in MAAS; node not Deployed; sanity not run; vLLM down.
-
-  OBJECTIVE: Packer build → Publish to MAAS → Deploy → cloud-init/gpu-sanity PASS → vllm serve READY →
-  FIXED-OK.'
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: Image deployed but inference not serving
+summary: 'The pipeline stopped after deploy: the vLLM service points at the model path of the old image.'
+initial_state: 'The pipeline stopped after deploy: the vLLM service points at the model path of the old image.'
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (Image deployed but inference not\
+  \ serving): The pipeline stopped after deploy: the vLLM service points at the model path of the old image.\n\n\
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands)\
+  \ and a Files tab.\n\nOBJECTIVE: A: Resolved on the running system: Image deployed but inference not serving;\
+  \ Survives a restart: Image deployed but inference not serving; Confirmed with `systemctl status vllm-llama`:\
+  \ Image deployed but inference not serving.\n\nRULES: A: Change only what the fault needs and keep the rest of\
+  \ each configuration file. The check reads the live state.\n\nLIMITATIONS: A training model of a Linux server:\
+  \ only the commands and options the lab needs are implemented, and no hardware is touched."
 objectives:
-- Build and publish Packer GPU image to MAAS
-- Deploy node and pass cloud-init / GPU sanity
-- Start vLLM and confirm inference endpoint
-initial_state: Stock jammy only; no custom image; no inference service.
+- 'Resolved on the running system: Image deployed but inference not serving'
+- 'Survives a restart: Image deployed but inference not serving'
+- 'Confirmed with `systemctl status vllm-llama`: Image deployed but inference not serving'
+difficulty: hard
+time_limit: 900
+estimated_minutes: 10
 hints:
 - order: 1
   cost: 0
-  content: Open Packer, validate/build the GPU template, then Publish to MAAS so Images lists the custom
-    boot resource.
+  content: 'Read the whole symptom before changing anything. Where to look. Start with `journalctl -u vllm-llama;
+    cat /etc/vllm/llama.env` and check it against the symptom: The pipeline stopped after deploy: the vLLM service
+    points at the model path of the old image.'
 - order: 2
-  cost: 15
-  content: In Bare Metal Deploy a Ready node with that image; wait for cloud-init status done on the Lab
-    Terminal.
+  cost: 10
+  content: 'What has to be true when you are done. The pipeline stopped after deploy: the vLLM service points at
+    the model path of the old image. (Resolved on the running system: Image deployed but inference not serving;
+    Survives a restart: Image deployed but inference not serving; Confirmed with `systemctl status vllm-llama`:
+    Image deployed but inference not serving).'
 - order: 3
-  cost: 35
-  content: Run gpu-sanity and dcgmi diag -r 1; confirm ALL PASS before starting inference.
+  cost: 25
+  content: 'Approach. For ''The pipeline stopped after deploy: the vLLM service points at the model path of the
+    old image'': work on the `MODEL_PATH` entry in /etc/vllm/llama.env. Confirm with `systemctl status vllm-llama`.'
 - order: 4
-  cost: 55
-  content: Start vllm serve with tensor parallel; confirm READY on :8000, then leave FIXED-OK.
-consoles:
-- packer
-- baremetal
-- terminal
-- awx
-- lxd
-- datacenter
-- vyos
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: baremetal
-appears_in:
-- packer
-- baremetal
-- terminal
-- awx
-- lxd
-- datacenter
-- vyos
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
+  cost: 40
+  content: 'Approach, the other side. For ''The pipeline stopped after deploy: the vLLM service points at the model
+    path of the old image'': work on the `MODEL_PATH` entry in /etc/vllm/llama.env. Confirm with `systemctl status
+    vllm-llama`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Commands: sed -i ''s|^MODEL_PATH=/models/old/llama\-70b$|MODEL_PATH=/models/llama-3.1-70b|''
+    /etc/vllm/llama.env ; systemctl restart vllm-llama ; systemctl status vllm-llama'
+what_you_will_learn:
+- Image deployed but inference not serving
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for E2E: Packer Image → MAAS Deploy → GPU Sanity → vLLM; not scored.'
-  files_changed: []
-  commands_run: []
-solution_explanation: '1. Open Packer, validate/build the GPU template, then Publish to MAAS so Images
-  lists the custom boot resource.
-
-  2. In Bare Metal Deploy a Ready node with that image; wait for cloud-init status done on the Lab Terminal.
-
-  3. Run gpu-sanity and dcgmi diag -r 1; confirm ALL PASS before starting inference.
-
-  4. Start vllm serve with tensor parallel; confirm READY on :8000, then leave FIXED-OK.'
+  summary: sed -i 's|^MODEL_PATH=/models/old/llama\-70b$|MODEL_PATH=/models/llama-3.1-70b|' /etc/vllm/llama.env
+    ; systemctl restart vllm-llama ; systemctl status vllm-llama
+  files_changed:
+  - /etc/vllm/llama.env
+  commands_run:
+  - sed -i 's|^MODEL_PATH=/models/old/llama\-70b$|MODEL_PATH=/models/llama-3.1-70b|' /etc/vllm/llama.env
+  - systemctl restart vllm-llama
+  - systemctl status vllm-llama
+  reference_docs: ''
+solution_explanation: 'For ''The pipeline stopped after deploy: the vLLM service points at the model path of the
+  old image'': work on the `MODEL_PATH` entry in /etc/vllm/llama.env. Confirm with `systemctl status vllm-llama`.
+  Commands, in order: sed -i ''s|^MODEL_PATH=/models/old/llama\-70b$|MODEL_PATH=/models/llama-3.1-70b|'' /etc/vllm/llama.env
+  ; systemctl restart vllm-llama ; systemctl status vllm-llama'
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: Image deployed but inference not serving'
+  description: 'Start with: journalctl -u vllm-llama; cat /etc/vllm/llama.env'
+  background: Image deployed but inference not serving
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u vllm-llama; cat /etc/vllm/llama.env'
+- id: task_2
+  title: 'Survives a restart: Image deployed but inference not serving'
+  description: Put the correct value in the configuration file.
+  background: Image deployed but inference not serving
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `systemctl status vllm-llama`: Image deployed but inference not serving'
+  description: Run systemctl status vllm-llama after the change.
+  background: Image deployed but inference not serving
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status vllm-llama after the change.
+slug: ai-infra-e2e-image-to-inference
+technology: ai-infra
+category: Production
+scenario_type: fix
+is_free: false
+xp_reward: 220
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- ai-infra
+- infra-e2e-image-to-inference
+jira_priority: Critical
+graded_family: practice_composite

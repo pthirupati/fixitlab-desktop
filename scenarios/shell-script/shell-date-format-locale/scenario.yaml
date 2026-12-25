@@ -3,119 +3,181 @@ slug: shell-date-format-locale
 technology: shell-script
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Date Parsing Breaks by Locale. An ops script with locale-dependent date
-  handling.
+description: 'CONTEXT: The team script date_format_locale.sh has defects reported by its users. `stamp`: the job
+  swaps day and month. `report`: after one failure every later run says the job is locked. `release`: when the directory
+  is missing, the file in the current folder is removed.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Date parse fails on some hosts; Apply the documented fix in /opt/scripts/report-date.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `stamp`: the job swaps day and month. `report`: after one failure every later run says the job is locked.
+  `release`: when the directory is missing, the file in the current folder is removed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script with locale-dependent date handling.
-objectives: &id001
-- 'Confirm the issue: Date parse fails on some hosts'
-- Apply the documented fix in /opt/scripts/report-date.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `stamp`, `report`, `release` of date_format_locale.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'stamp: print the date as `YYYY-MM-DD`, without depending on the locale.'
+- 'report: refuse to run (exit 1) while job.lock exists; otherwise create it, print the line count of FILE, and
+  always remove it afterwards, even when FILE is unreadable.'
+- 'release: enter DIR and remove its file `stale.lock`, then print `released`; if DIR does not exist, change nothing
+  and exit non-zero.'
+initial_state: '`stamp`: the job swaps day and month. `report`: after one failure every later run says the job is
+  locked. `release`: when the directory is missing, the file in the current folder is removed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script with locale-dependent date handling. Look before changing anything.'
+  content: Read README.txt, then try `stamp`, `report`, `release` of date_format_locale.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/report-date.sh`. In the terminal, run
-    `bash -n /opt/scripts/report-date.sh`.
+  content: 'stamp: Split the known format yourself instead of trusting locale-dependent parsing. report: Release
+    a lock in an EXIT trap, and only the lock you created. release: An unchecked cd leaves you where you were, and
+    the next command acts there.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Date parse fails on some hosts.'
+  content: 'Constructs to use in date_format_locale.sh: stamp: IFS=/ read -r d m y <<< "$1"  report: [ -e job.lock
+    ] && exit 1; : > job.lock; trap ''rm -f job.lock'' EXIT  release: cd "$1" || return 1'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/report-date.sh; Verify the configuration is
-    corrected.'
+  content: "A correct version of the `stamp` part of date_format_locale.sh:\nstamp_cmd() {\n  local d m y\n  IFS=/\
+    \ read -r d m y <<< \"$1\"\n  echo \"$y-$m-$d\"\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/report-date.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/report-date.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/report-date.sh:
-
-    `LC_ALL=C date -u +%Y-%m-%dT%H:%M:%SZ`'
-summary: 'Script Date Parsing Breaks by Locale (practice, not scored): Confirm the issue: Date parse fails
-  on some hosts; Apply the documented fix in /opt/scripts/report-date.sh; Verify the configuration is
-  corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of date_format_locale.sh:\nreport_cmd() {\n  [ -e job.lock ] &&\
+    \ { echo locked >&2; exit 1; }\n  touch job.lock\n  trap 'rm -f job.lock' EXIT\n  wc -l < \"$1\" >/dev/null\
+    \ || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n\
+    \  echo released\n}"
+summary: Repair the subcommands `stamp`, `report`, `release` of date_format_locale.sh so each behaves as README.txt
+  says.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- stamp
+- report
+- release
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'locale independent dates: Split the known format yourself instead of trusting locale-dependent parsing.'
+- 'stale lock file: Release a lock in an EXIT trap, and only the lock you created.'
+- 'unchecked cd: An unchecked cd leaves you where you were, and the next command acts there.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Date Parsing Breaks by Locale
+  description: Repair the subcommands `stamp`, `report`, `release` of date_format_locale.sh so each behaves as README.txt
+    says.
+  background: '`stamp`: the job swaps day and month. `report`: after one failure every later run says the job is
+    locked. `release`: when the directory is missing, the file in the current folder is removed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Date Parsing Breaks by Locale (practice, not scored): Confirm the issue: Date parse
-    fails on some hosts; Apply the documented fix in /opt/scripts/report-date.sh; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /opt/scripts/report-date.sh
+  summary: "stamp: Split the known format yourself instead of trusting locale-dependent parsing. report: Release\
+    \ a lock in an EXIT trap, and only the lock you created. release: An unchecked cd leaves you where you were,\
+    \ and the next command acts there.\n\n#!/usr/bin/env bash\n# date_format_locale.sh SUBCOMMAND [ARGS...]   (the\
+    \ contract of each subcommand is in README.txt)\n\nstamp_cmd() {\n  local d m y\n  IFS=/ read -r d m y <<< \"\
+    $1\"\n  echo \"$y-$m-$d\"\n}\n\nreport_cmd() {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n\
+    \  trap 'rm -f job.lock' EXIT\n  wc -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\n\nrelease_cmd()\
+    \ {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $#\
+    \ -gt 0 ] && shift\n  case $cmd in\n    stamp) stamp_cmd \"$@\" ;;\n    report) report_cmd \"$@\" ;;\n    release)\
+    \ release_cmd \"$@\" ;;\n    *) echo \"usage: date_format_locale.sh {stamp|report|release} ...\" >&2; exit 64\
+    \ ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/report-date.sh
-  - bash -n /opt/scripts/report-date.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops script with locale-dependent date handling.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/report-date.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/report-date.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/report-date.sh:
-
-  `LC_ALL=C date -u +%Y-%m-%dT%H:%M:%SZ`'
+  - "stamp: Split the known format yourself instead of trusting locale-dependent parsing. report: Release a lock\
+    \ in an EXIT trap, and only the lock you created. release: An unchecked cd leaves you where you were, and the\
+    \ next command acts there.\n\n#!/usr/bin/env bash\n# date_format_locale.sh SUBCOMMAND [ARGS...]   (the contract\
+    \ of each subcommand is in README.txt)\n\nstamp_cmd() {\n  local d m y\n  IFS=/ read -r d m y <<< \"$1\"\n \
+    \ echo \"$y-$m-$d\"\n}\n\nreport_cmd() {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n\
+    \  trap 'rm -f job.lock' EXIT\n  wc -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\n\nrelease_cmd()\
+    \ {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $#\
+    \ -gt 0 ] && shift\n  case $cmd in\n    stamp) stamp_cmd \"$@\" ;;\n    report) report_cmd \"$@\" ;;\n    release)\
+    \ release_cmd \"$@\" ;;\n    *) echo \"usage: date_format_locale.sh {stamp|report|release} ...\" >&2; exit 64\
+    \ ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`stamp` behaves as described (locale independent dates)'
+    instruction: '`stamp` behaves as described (locale independent dates). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`stamp` behaves as described (locale independent dates)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`report` behaves as described (stale lock file)'
+    instruction: '`report` behaves as described (stale lock file). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`report` behaves as described (stale lock file)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`release` behaves as described (unchecked cd)'
+    instruction: '`release` behaves as described (unchecked cd). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`release` behaves as described (unchecked cd)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "stamp: Split the known format yourself instead of trusting locale-dependent parsing. report:\
+  \ Release a lock in an EXIT trap, and only the lock you created. release: An unchecked cd leaves you where you\
+  \ were, and the next command acts there.\n\n#!/usr/bin/env bash\n# date_format_locale.sh SUBCOMMAND [ARGS...]\
+  \   (the contract of each subcommand is in README.txt)\n\nstamp_cmd() {\n  local d m y\n  IFS=/ read -r d m y\
+  \ <<< \"$1\"\n  echo \"$y-$m-$d\"\n}\n\nreport_cmd() {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch\
+  \ job.lock\n  trap 'rm -f job.lock' EXIT\n  wc -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n\
+  }\n\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n\
+  \  [ $# -gt 0 ] && shift\n  case $cmd in\n    stamp) stamp_cmd \"$@\" ;;\n    report) report_cmd \"$@\" ;;\n \
+  \   release) release_cmd \"$@\" ;;\n    *) echo \"usage: date_format_locale.sh {stamp|report|release} ...\" >&2;\
+  \ exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

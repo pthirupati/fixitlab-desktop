@@ -1,125 +1,157 @@
-title: Perpetual OutOfSync From a Mutating Webhook
+title: An application that is always out of sync, a Flux layer applied before its dependencies and a Helm release
+  with no remediation
 slug: gitops-argocd-diff-ignores-managed-fields
 technology: gitops
 category: Fix
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: devops
+simulation_type: secops
 time_limit: 1800
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Perpetual OutOfSync From a Mutating Webhook. The `api-gateway` Application flips
-  to OutOfSync seconds after every sync. `argocd app diff` shows a `sidecar.istio.io/status` annotation
-  and an injected container that Git does not declare — a mutating webhook adds them at admission.
+description: 'CONTEXT: An application that is always out of sync, a Flux layer applied before its dependencies and
+  a Helm release with no remediation.
 
 
-  ENVIRONMENT: The GitOps practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
+  policy pass over the repository. Offline and synthetic.
 
 
-  OBJECTIVE: api-gateway stops flapping between Synced and OutOfSync; The mutating-webhook-injected fields
-  are identified as the drift source; ignoreDifferences is scoped to only the webhook-owned fields.
+  TICKET: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each other''s
+  replica count. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A new chart version appeared
+  on its own and left the release broken.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- api-gateway stops flapping between Synced and OutOfSync
-- The mutating-webhook-injected fields are identified as the drift source
-- ignoreDifferences is scoped to only the webhook-owned fields
-initial_state: The `api-gateway` Application flips to OutOfSync seconds after every sync. `argocd app
-  diff` shows a `sidecar.istio.io/status` annotation and an injected container that Git does not declare
-  — a mutating webhook adds them at admission.
+  OBJECTIVE: Repair an application that is always out of sync, a Flux layer applied before its dependencies and
+  a Helm release with no remediation in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The autoscaler owns the replica count without disabling self-healing
+- The apps layer waits for infrastructure, prunes and reconciles often
+- The chart is pinned and a failed upgrade is retried and rolled back
+initial_state: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each
+  other's replica count. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A new chart version
+  appeared on its own and left the release broken.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The `api-gateway` Application flips to OutOfSync seconds after every sync. `argocd
-    app diff` shows a `sidecar.istio.io/status` annotation and an injected container that Git does not
-    declare — a mutating webhook adds them at admission. Look before changing anything.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Argo CD and the autoscaler
+    keep resetting each other''s replica count. Flux reports a dependency cycle and the apps layer never applies.
+    A new chart version appeared on its own and left the release broken.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `argocd app list`. In the terminal, run `kubectl get
-    applications -n argocd`.
+  content: Where to look. In apps/hpa.yml, check ignoreDifferences and sync options. In flux/apps-kustomization.yml,
+    check dependsOn, interval, prune and wait. In flux/helmrelease.yml, check chart version and remediation settings.
 - order: 3
-  cost: 25
-  content: 'First goal: api-gateway stops flapping between Synced and OutOfSync.'
+  cost: 20
+  content: Background. Two controllers must not own the same field. A Kustomization cannot depend on itself. A wildcard
+    version upgrades without a commit.
 - order: 4
-  cost: 40
-  content: 'Then: The mutating-webhook-injected fields are identified as the drift source; ignoreDifferences
-    is scoped to only the webhook-owned fields.'
+  cost: 35
+  content: 'Start with apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+    Then flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. For
+    flux/helmrelease.yml, apply the same thinking to chart version and remediation settings.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `argocd app list`
-
-    2. In the terminal, run `kubectl get applications -n argocd`
-
-    Then: The mutating-webhook-injected fields are identified as the drift source; ignoreDifferences is
-    scoped to only the webhook-owned fields.'
-summary: 'Perpetual OutOfSync From a Mutating Webhook (practice, not scored): api-gateway stops flapping
-  between Synced and OutOfSync; The mutating-webhook-injected fields are identified as the drift source;
-  ignoreDifferences is scoped to only the webhook-owned fields.'
+  cost: 50
+  content: 'Full solution. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. flux/helmrelease.yml:
+    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Run `reconcile` until all three
+    pass, then press Check.'
+summary: Repair an application that is always out of sync, a Flux layer applied before its dependencies and a Helm
+  release with no remediation in the project files.
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
 - Basic Kubernetes and Git literacy
 tags:
 - gitops
-- fix
-- hands-on
-- simulation
+- ignore
+- fluxkust
+- helmrel
 linked_tutorial: argocd-gitops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Two controllers must not own the same field.
+- A Kustomization cannot depend on itself.
+- A wildcard version upgrades without a commit.
 environment:
   nodes:
   - role: primary
-    os: FixitLab GitOps practice cluster
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - kubectl
-  - argocd
-  - flux
-  - git
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Perpetual OutOfSync From a Mutating Webhook (practice, not scored): api-gateway stops flapping
-    between Synced and OutOfSync; The mutating-webhook-injected fields are identified as the drift source;
-    ignoreDifferences is scoped to only the webhook-owned fields.'
-  files_changed: []
+  summary: 'apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. flux/apps-kustomization.yml:
+    depend on infrastructure, set interval 10m, prune: true and wait: true. flux/helmrelease.yml: pin version 1.4.2,
+    give install and upgrade 3 retries and use strategy rollback.'
+  files_changed:
+  - apps/hpa.yml
+  - flux/apps-kustomization.yml
+  - flux/helmrelease.yml
   commands_run:
-  - argocd app list
-  - kubectl get applications -n argocd
-  reference_docs: gitops-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'The `api-gateway` Application flips to OutOfSync seconds after every sync. `argocd
-  app diff` shows a `sidecar.istio.io/status` annotation and an injected container that Git does not declare
-  — a mutating webhook adds them at admission.
+  - reconcile
+  reference_docs: argocd-gitops-zero-hero
+solution_explanation: '1. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+  Why: Two controllers must not own the same field.
 
+  2. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.
 
-  Walkthrough:
-
-  1. In the terminal, run `argocd app list`
-
-  2. In the terminal, run `kubectl get applications -n argocd`
-
-
-  Goals:
-
-  1. api-gateway stops flapping between Synced and OutOfSync
-
-  2. The mutating-webhook-injected fields are identified as the drift source
-
-  3. ignoreDifferences is scoped to only the webhook-owned fields'
+  3. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
+  A wildcard version upgrades without a commit.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The chart is pinned and a failed upgrade is retried and rolled back
+    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
+      you are done.'
+    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
+tasks:
+- id: task_1
+  title: An application that is always out of sync, a Flux layer applied before its dependencies and a Helm release
+    with no remediation
+  description: Repair an application that is always out of sync, a Flux layer applied before its dependencies and
+    a Helm release with no remediation in the project files.
+  background: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each other's
+    replica count. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A new chart version
+    appeared on its own and left the release broken.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

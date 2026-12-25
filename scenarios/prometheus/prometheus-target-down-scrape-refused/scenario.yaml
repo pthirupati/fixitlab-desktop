@@ -1,22 +1,33 @@
-title: Scrape target DOWN — connection refused
+title: 'Prometheus: security webhook pointing nowhere, error ratio that is always one and database exporters not
+  scraped'
 slug: prometheus-target-down-scrape-refused
 category: Build
-description: 'CONTEXT: Scrape target DOWN — connection refused. node-exporter target is DOWN (up==0);
-  the scrape config points at the wrong port. The Prometheus console renders the broken state; the configuration
-  file /etc/prometheus/prometheus.yml must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — node-exporter target is DOWN (up==0); the scrape config points at the wrong port;
-  Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-  to confirm the configuration is corrected.
+  SYMPTOM:
+
+  1. Security alerts are routed but the webhook never arrives.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: sec-webhook posts to the pager bridge; CheckoutErrors fires above 5
+  percent errors and is quiet on a healthy service; Both MySQL exporters are scraped by a job named mysql with env=prod.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,49 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: true
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — node-exporter target is DOWN (up==0); the scrape config points at the wrong port.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: node-exporter target is DOWN (up==0); the scrape config points at the wrong port. The Prometheus
-  console renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Fix a webhook receiver
+- Compute an error ratio
+- Add a scrape job
+initial_state: '1. Security alerts are routed but the webhook never arrives.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: node-exporter target is DOWN (up==0); the scrape config points at the wrong port.
-    The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-    must be corrected. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the sec-webhook receiver (2)
+    run both halves of the CheckoutErrors expression (3) the list of scrape jobs
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the webhook URL has the wrong port. (2) without sum() each 5xx series
+    is only divided by itself. (3) nobody added a job for them.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) The pager bridge listens at http://pager-bridge:9094/alert. (2) Aggregate
+    numerator and denominator before dividing. (3) Add a scrape_configs entry with static_configs and labels.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — node-exporter target is DOWN (up==0); the scrape config points
-    at the wrong port; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation;
-    Run Check Solution to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) sec-webhook posts to the pager bridge. (2) CheckoutErrors fires
+    above 5 percent errors and is quiet on a healthy service. (3) Both MySQL exporters are scraped by a job named
+    mysql with env=prod.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Then: Diagnose the fault — node-exporter target is DOWN (up==0); the scrape config points at the wrong
-    port; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run
-    Check Solution to confirm the configuration is corrected.'
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
 technology: prometheus
-summary: 'Scrape target DOWN — connection refused (practice, not scored): Open the Prometheus console
-  from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — node-exporter
-  target is DOWN (up==0); the scrape config points at the wrong port; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.'
+summary: 'Resolve every reported problem: sec-webhook posts to the pager bridge; CheckoutErrors fires above 5 percent
+  errors and is quiet on a healthy service; Both MySQL exporters are scraped by a job named mysql with env=prod.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -77,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- webhook_configs
+- vector matching and aggregation
+- static_configs and target labels
 environment:
   nodes:
   - role: primary
@@ -95,40 +105,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Scrape target DOWN — connection refused (practice, not scored): Open the Prometheus console
-    from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — node-exporter
-    target is DOWN (up==0); the scrape config points at the wrong port; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  summary: 'Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'node-exporter target is DOWN (up==0); the scrape config points at the wrong port.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+solution_explanation: '1. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
 
-  Walkthrough:
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
 
-  Goals:
+  3. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: security webhook pointing nowhere, error ratio that is always one and database exporters not
+    scraped'
+  description: 'Resolve every reported problem: sec-webhook posts to the pager bridge; CheckoutErrors fires above
+    5 percent errors and is quiet on a healthy service; Both MySQL exporters are scraped by a job named mysql with
+    env=prod.'
+  background: '1. Security alerts are routed but the webhook never arrives.
 
-  2. Diagnose the fault — node-exporter target is DOWN (up==0); the scrape config points at the wrong
-  port.
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

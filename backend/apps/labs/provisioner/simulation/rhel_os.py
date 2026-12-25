@@ -7,6 +7,8 @@ import random
 import time
 from dataclasses import dataclass, field
 
+from .shell_limits import MAX_FILE_CHARS, bounded
+
 
 @dataclass
 class SimUser:
@@ -1233,6 +1235,7 @@ class RHELOSState:
         existing = self.vfs.get(ap)
         if append and isinstance(existing, dict) and existing.get("type") == "file":
             content = existing.get("content", "") + content
+        bounded(content, MAX_FILE_CHARS, f"bash: {path}: File too large")
         # Writing to an existing file keeps its inode: mode (the executable bit), owner, group and SELinux label survive.
         keep = {}
         if isinstance(existing, dict) and existing.get("type") == "file":
@@ -1241,24 +1244,31 @@ class RHELOSState:
         if keep:
             self.vfs[ap].update(keep)
 
+    def nginx_site_files(self) -> list[tuple[str, str]]:
+        """(path, text) of the nginx vhost files: RHEL's conf.d/*.conf, plus sites-enabled if a session has one."""
+        out = [(p, self.read_file(p) or "") for p in sorted(self.vfs)
+               if p.startswith("/etc/nginx/conf.d/") and p.endswith(".conf")]
+        legacy = self.read_file("/etc/nginx/sites-enabled/default")
+        if legacy is not None:
+            out.append(("/etc/nginx/sites-enabled/default", legacy))
+        return [(p, t) for p, t in out if self.read_file(p) is not None]
+
+    def nginx_site_text(self) -> str:
+        return "\n".join(t for _p, t in self.nginx_site_files())
+
     def list_dir(self, path: str) -> list[str] | None:
         ap = self.resolve_path(path)
         node = self.vfs.get(ap)
-        if isinstance(node, dict) and node.get("type") == "dir":
-            entries = list(node.get("entries", {}).keys())
-            if ap == "/":
-                return sorted(set(entries + [k.split("/")[-1] for k in self.vfs if k.count("/") == 1 and k != "/"]))
-            return sorted(entries)
         if isinstance(node, dict) and node.get("type") == "file":
             return None
-        # implicit dirs from file paths
+        # A listing is every direct child in the VFS, plus implicit directories
+        # from deeper paths. Presets plant files with _write_file, so a cached
+        # per-directory entry table would miss them.
         prefix = ap.rstrip("/") + "/"
-        found = set()
-        for p in self.vfs:
-            if p.startswith(prefix):
-                rest = p[len(prefix):]
-                found.add(rest.split("/")[0])
-        return sorted(found) if found else None
+        found = {p[len(prefix):].split("/")[0] for p in self.vfs if p != ap and p.startswith(prefix)}
+        if found:
+            return sorted(found)
+        return [] if isinstance(node, dict) and node.get("type") == "dir" else None
 
     def file_exists(self, path: str) -> bool:
         ap = self.resolve_path(path)

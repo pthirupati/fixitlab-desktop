@@ -1,7 +1,8 @@
 """Compound shell syntax, input redirection, text filters, the Python project labs and the AWS CLI."""
-import sys
 
 from django.test import SimpleTestCase, override_settings
+
+from common import learner_sandbox
 
 from apps.labs.provisioner.simulation import py_labs
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
@@ -47,7 +48,7 @@ class ShellLanguageTests(SimpleTestCase):
 
     @override_settings(LEARNER_CODE_SANDBOX=True)
     def test_python_really_runs_and_reports_errors(self):
-        if sys.platform != "darwin":
+        if not learner_sandbox.available():
             self.assertIn("not available", self.out("python3 -c 'print(6*7)'"))
             return
         self.assertEqual(self.out("python3 -c 'print(6*7)'"), "42")

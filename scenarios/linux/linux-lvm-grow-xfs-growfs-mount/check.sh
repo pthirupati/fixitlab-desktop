@@ -1,5 +1,4 @@
-#!/bin/bash
-# Validate: LV grown past 20G and fstab marked fixed after xfs_growfs.
-lvextend -l +100%FREE /dev/vgdata/lvdata
-grep -q FIXED-OK /etc/fstab
+#!/usr/bin/env bash
+# linux-lvm-grow-xfs-growfs-mount: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

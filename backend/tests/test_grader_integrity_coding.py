@@ -17,7 +17,9 @@ the two false-positive traps found while building it:
 """
 import functools
 import importlib.util
+import tempfile
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -146,8 +148,17 @@ class PromptLabExclusionTests(SimpleTestCase):
         """An is_active:false lab cannot be started and cannot award XP, so counting
         it against the decorative ratchet would keep the gate permanently red for
         labs nobody can reach."""
-        slugs = {slug for slug, _tech, _spec in _catalogue()}
-        self.assertNotIn("ai-ml-lab-15", slugs)
+        with tempfile.TemporaryDirectory() as tmp:
+            for slug, active in (("published-lab", "true"), ("retired-lab", "false")):
+                lab = Path(tmp) / "python" / slug
+                lab.mkdir(parents=True)
+                (lab / "scenario.yaml").write_text(
+                    f"slug: {slug}\nis_active: {active}\ncoding_mode: true\ncoding_spec:\n  language: python\n",
+                    encoding="utf-8",
+                )
+            with mock.patch.object(_sgi, "scenarios_root", return_value=Path(tmp)):
+                slugs = {slug for slug, _tech, _spec in _sgi._iter_coding_from_fs()}
+        self.assertEqual(slugs, {"published-lab"})
 
 
 class RatchetTests(SimpleTestCase):

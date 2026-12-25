@@ -1,4 +1,4 @@
-title: Kdump — Security Lab (set 1)
+title: 'Crash capture: arm kdump, reserve crash kernel memory and audit /etc/fstab'
 slug: academy-rhel-linux-006-security-kdump
 technology: rhel-linux
 category: Harden
@@ -6,100 +6,165 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Kdump: crash kernel reservation and service state. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-19 was handed over with open items: (1) A kernel crash left no vmcore: kdump is not
+  running. (2) kdump cannot start: no memory is reserved; reserve 256M. (3) Changes to /etc/fstab are not audited
+  (key mounts required).
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-19). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on crash kernel reservation
-  and service state.
+  SYMPTOM: A kernel crash left no vmcore: kdump is not running. kdump cannot start: no memory is reserved; reserve
+  256M. Changes to /etc/fstab are not audited (key mounts required).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify crash kernel reservation and service state
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at crash kernel reservation and service state.
+  OBJECTIVE: Start and enable kdump. Reserve 256M for the capture kernel. Audit writes and attribute changes of
+  /etc/fstab persistently.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Start and enable kdump
+- Reserve 256M for the capture kernel
+- Audit writes and attribute changes of /etc/fstab persistently
+initial_state: 'A kernel crash left no vmcore: kdump is not running. kdump cannot start: no memory is reserved;
+  reserve 256M. Changes to /etc/fstab are not audited (key mounts required).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kdump: crash kernel reservation and service
-    state.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl status kdump`.
+    (2) `grubby --info=ALL`, `grep crashkernel /proc/cmdline`. (3) `auditctl -l`, `ls /etc/audit/rules.d`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status kdump`. Read everything it shows.'
+  content: (1) Without the kdump service no capture kernel is loaded. (2) kdump needs a crashkernel= reservation
+    made at boot. (3) Rules in rules.d survive reboots; augenrules --load compiles and loads them.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u kdump -n 20`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) systemctl enable --now kdump (2) grubby --update-kernel=ALL --args=crashkernel=SIZE
+    (3) write -w PATH -p PERMS -k KEY (or -a ... -S ...) into rules.d; augenrules --load'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `cat /proc/version`. Put the three results together.'
+  content: 'Exact commands for the first part: systemctl enable --now kdump; grubby --update-kernel=ALL --args=crashkernel=256M'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status kdump`
-
-    2. In the terminal, run `journalctl -u kdump -n 20`
-
-    3. In the terminal, run `cat /proc/version`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Kdump (not scored): look at crash kernel reservation and service state.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: systemctl enable --now kdump; grubby --update-kernel=ALL --args=crashkernel=256M; echo
+    ''-w /etc/fstab -p wa -k mounts'' > /etc/audit/rules.d/50-mounts.rules; augenrules --load'
+summary: Start and enable kdump. Reserve 256M for the capture kernel. Audit writes and attribute changes of /etc/fstab
+  persistently.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- auditd
+- grubby
+- kdump
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Start and enable kdump
+- Reserve 256M for the capture kernel
+- Audit writes and attribute changes of /etc/fstab persistently
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-19
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Crash capture: arm kdump, reserve crash kernel memory and audit /etc/fstab'
+  description: Start and enable kdump. Reserve 256M for the capture kernel. Audit writes and attribute changes of
+    /etc/fstab persistently.
+  background: 'A kernel crash left no vmcore: kdump is not running. kdump cannot start: no memory is reserved; reserve
+    256M. Changes to /etc/fstab are not audited (key mounts required).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Kdump (not scored): look at crash kernel reservation and service
-    state.'
+  summary: '(1) Without the kdump service no capture kernel is loaded. (2) kdump needs a crashkernel= reservation
+    made at boot. (3) Rules in rules.d survive reboots; augenrules --load compiles and loads them. Commands: systemctl
+    enable --now kdump; grubby --update-kernel=ALL --args=crashkernel=256M; echo ''-w /etc/fstab -p wa -k mounts''
+    > /etc/audit/rules.d/50-mounts.rules; augenrules --load'
   files_changed: []
   commands_run:
-  - systemctl status kdump
-  - journalctl -u kdump -n 20
-  - cat /proc/version
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about kdump; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at crash kernel reservation and service state:
-
-  1. In the terminal, run `systemctl status kdump`
-
-  2. In the terminal, run `journalctl -u kdump -n 20`
-
-  3. In the terminal, run `cat /proc/version`
-
-  Write down anything you would tighten.'
+  - '(1) Without the kdump service no capture kernel is loaded. (2) kdump needs a crashkernel= reservation made
+    at boot. (3) Rules in rules.d survive reboots; augenrules --load compiles and loads them. Commands: systemctl
+    enable --now kdump; grubby --update-kernel=ALL --args=crashkernel=256M; echo ''-w /etc/fstab -p wa -k mounts''
+    > /etc/audit/rules.d/50-mounts.rules; augenrules --load'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: kdump.service is active
+    instruction: kdump.service is active. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: kdump.service is active
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: kdump.service is enabled at boot
+    instruction: kdump.service is enabled at boot. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: kdump.service is enabled at boot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Every kernel reserves crashkernel=256M
+    instruction: Every kernel reserves crashkernel=256M. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: Every kernel reserves crashkernel=256M
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: A rules.d file watches writes and attribute changes of /etc/fstab with key moun…
+    instruction: A rules.d file watches writes and attribute changes of /etc/fstab with key mounts. Work in the
+      terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: A rules.d file watches writes and attribute changes of /etc/fstab with key mounts
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: The rule is loaded now
+    instruction: The rule is loaded now. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: The rule is loaded now
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Without the kdump service no capture kernel is loaded. (2) kdump needs a crashkernel=
+  reservation made at boot. (3) Rules in rules.d survive reboots; augenrules --load compiles and loads them. Commands:
+  systemctl enable --now kdump; grubby --update-kernel=ALL --args=crashkernel=256M; echo ''-w /etc/fstab -p wa -k
+  mounts'' > /etc/audit/rules.d/50-mounts.rules; augenrules --load'

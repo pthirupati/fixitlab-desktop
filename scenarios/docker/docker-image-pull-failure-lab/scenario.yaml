@@ -1,0 +1,157 @@
+category: Build
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM:
+
+  1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
+
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
+
+
+  OBJECTIVE: Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `portal`
+  reaches `ledger-cache` by name and answers on port 9390; `docker compose` serves the front service on port 9490.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+difficulty: medium
+dual_terminal: false
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker volume ls; docker run
+    --rm -v wiki-data:/data alpine ls /data (2) docker logs portal; docker network ls (3) docker compose ps; read
+    docker-compose.yml
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) No archive of the volume exists. (2) Both containers are on the default
+    bridge, which has no DNS for container names. (3) docker-compose.yml publishes 9491 instead of 9490.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
+    alpine tar czf /backup/wiki.tgz -C /data . (2) Create a user-defined network, connect ledger-cache to it, and
+    recreate portal with --network. (3) Change the published port in docker-compose.yml to 9490:80 and run docker
+    compose up -d.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.
+    (2) `portal` reaches `ledger-cache` by name and answers on port 9390. (3) `docker compose` serves the front
+    service on port 9490.'
+- order: 5
+  cost: 60
+  content: "Full solution:\ndocker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz\
+    \ -C /data .\ndocker network create finance\ndocker network connect finance ledger-cache\ndocker rm portal\n\
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0\nEdit docker-compose.yml so that\
+    \ it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n \
+    \     - \"9490:80\"\ndocker compose up -d"
+initial_state: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+  on the host.
+
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
+is_free: false
+jira_priority: Medium
+lab_mode: simulation
+max_score: 100
+objectives:
+- Back up a named volume from a helper container
+- Use a user-defined network for name resolution
+- Change a compose service and apply it
+requires_companion_hosts: false
+simulation_type: docker
+slug: docker-image-pull-failure-lab
+time_limit: 900
+title: 'Docker: the wiki volume has no backup, portal cannot resolve its cache and the compose front end is on the
+  wrong port'
+technology: docker
+summary: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `portal`
+  reaches `ledger-cache` by name and answers on port 9390; `docker compose` serves the front service on port 9490.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic docker literacy
+tags:
+- docker
+- fix
+- hands-on
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Archiving volumes with tar
+- Embedded DNS on user-defined networks
+- compose up recreates only what changed
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: "docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C\
+    \ /data .\ndocker network create finance\ndocker network connect finance ledger-cache\ndocker rm portal\ndocker\
+    \ run -d --name portal --network finance -p 9390:9390 acme/portal:1.0\nEdit docker-compose.yml so that it reads:\n\
+    services:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\
+    \ndocker compose up -d"
+  files_changed:
+  - docker-compose.yml
+  commands_run:
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+  - docker network create finance
+  - docker network connect finance ledger-cache
+  - docker rm portal
+  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  - docker compose up -d
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the\
+  \ volume exists.\ndocker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz\
+  \ -C /data .\n\n2. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are\
+  \ on the default bridge, which has no DNS for container names.\ndocker network create finance\ndocker network\
+  \ connect finance ledger-cache\ndocker rm portal\ndocker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0\n\
+  \n3. `docker compose` serves the front service on port 9490. Cause: docker-compose.yml publishes 9491 instead\
+  \ of 9490.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n\
+  \    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the wiki volume has no backup, portal cannot resolve its cache and the compose front end is on
+    the wrong port'
+  description: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data;
+    `portal` reaches `ledger-cache` by name and answers on port 9390; `docker compose` serves the front service
+    on port 9490.'
+  background: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.
+
+    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+    3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

@@ -1,9 +1,9 @@
-title: Container Logs — Automation Lab (set 3)
+title: 'Docker: finished CI containers pile up, ledger cannot write its volume and the compose services do not restart'
 slug: academy-docker-027-automation-logs-3
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +11,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Container Logs: what a container printed before it stopped.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on what a container printed before it
-  stopped.
+  SYMPTOM:
+
+  1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify what a container printed before it stopped
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at what a container printed before it stopped.
+  OBJECTIVE: Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays; `ledger` runs as its non-root user on volume ledger-data; Both compose services are running with
+  a restart policy, set in docker-compose.yml.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Prune by label without collateral damage
+- Fix volume ownership without running the service as root
+- Declare restart behaviour in the compose file
+initial_state: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
+  also stopped but must be kept as audit evidence.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Container Logs: what a container printed
-    before it stopped.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps -a --filter label=purpose=ci-job
+    (2) docker logs ledger; docker run --rm -v ledger-data:/data alpine ls -ln /data (3) docker compose ps; read
+    docker-compose.yml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker ps -a`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) CI jobs were run without --rm. (2) The files in the volume belong to root,
+    and the application user cannot write them. (3) The compose file sets no restart policy.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker logs $(docker ps -aq | head -1)`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) docker container prune -f --filter label=purpose=ci-job (2) Fix ownership
+    from a throw-away container: docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data, then docker
+    start ledger. (3) Add `restart: unless-stopped` under each service and run docker compose up -d.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker system df`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays. (2) `ledger` runs as its non-root user on volume ledger-data. (3) Both compose services
+    are running with a restart policy, set in docker-compose.yml.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker ps -a`
-
-    2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
-
-    3. In the terminal, run `docker system df`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-  it stopped.'
+  content: "Full solution:\ndocker container prune -f --filter label=purpose=ci-job\ndocker run --rm -v ledger-data:/data\
+    \ alpine chown -R 10002:10002 /data\ndocker start ledger\nEdit docker-compose.yml so that it reads:\nservices:\n\
+    \  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart:\
+    \ unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d"
+summary: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays; `ledger` runs as its non-root user on volume ledger-data; Both compose services are running with
+  a restart policy, set in docker-compose.yml.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +89,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Filtered prune
+- Volume files keep their numeric owner
+- Compose service options
 environment:
   nodes:
   - role: primary
@@ -83,24 +109,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-    it stopped.'
-  files_changed: []
+  summary: "docker container prune -f --filter label=purpose=ci-job\ndocker run --rm -v ledger-data:/data alpine\
+    \ chown -R 10002:10002 /data\ndocker start ledger\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
+    \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+    \    ports:\n      - \"9492:80\"\ndocker compose up -d"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker ps -a
-  - docker logs $(docker ps -aq | head -1)
-  - docker system df
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at what a container printed before it stopped:
+  - docker container prune -f --filter label=purpose=ci-job
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker compose up -d
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. All stopped containers labelled purpose=ci-job are removed; the audit container stays.\
+  \ Cause: CI jobs were run without --rm.\ndocker container prune -f --filter label=purpose=ci-job\n\n2. `ledger`\
+  \ runs as its non-root user on volume ledger-data. Cause: The files in the volume belong to root, and the application\
+  \ user cannot write them.\ndocker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data\ndocker start\
+  \ ledger\n\n3. Both compose services are running with a restart policy, set in docker-compose.yml. Cause: The\
+  \ compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image:\
+  \ redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: finished CI containers pile up, ledger cannot write its volume and the compose services do not
+    restart'
+  description: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the
+    audit container stays; `ledger` runs as its non-root user on volume ledger-data; Both compose services are running
+    with a restart policy, set in docker-compose.yml.'
+  background: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
+    also stopped but must be kept as audit evidence.
 
-  1. In the terminal, run `docker ps -a`
+    2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+    be kept.
 
-  2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
-
-  3. In the terminal, run `docker system df`
-
-  Write down the commands you would put in a script.'
+    3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

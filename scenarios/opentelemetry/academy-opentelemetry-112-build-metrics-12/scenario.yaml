@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Evaluation Metrics — Build From Scratch (set 12)'
+title: 'OpenTelemetry: health checks flood the traces, a duration without a unit crashes the Collector and payment
+  samples on its own'
 slug: academy-opentelemetry-112-build-metrics-12
 technology: opentelemetry
 category: Build Lab
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,69 +12,139 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on OpenTelemetry Evaluation Metrics: metrics the pipeline exposes. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on metrics the pipeline
-  exposes.
+  SYMPTOM:
+
+  1. Most traces in Tempo are /healthz probes.
+
+  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+  3. Traces often stop before `payment`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify metrics the pipeline exposes
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at metrics the pipeline exposes.
+  OBJECTIVE: Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
+  The Collector configuration validates and the pod stays Running; payment records spans whenever its caller does.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Drop noise before it is stored
+- Validate a configuration before applying it
+- Use consistent sampling decisions
+initial_state: '1. Most traces in Tempo are /healthz probes.
+
+  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+  3. Traces often stop before `payment`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Evaluation Metrics: metrics the pipeline
-    exposes.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend traces` (2) `otelcol
+    validate --config collector.yaml` (3) OTEL_TRACES_SAMPLER in services.yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:8888/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Nothing filters health check spans. (2) batch.timeout is a bare number.
+    (3) payment uses traceidratio 0.2 and ignores the caller''s decision.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status otelcol`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Add a filter processor with the condition attributes["http.route"]
+    == "/healthz" to the traces pipeline. (2) Run otelcol validate --config collector.yaml: durations need a unit.
+    (3) Use a parent based sampler, or remove the override.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Spans for /healthz are dropped while real requests are still
+    traced. (2) The Collector configuration validates and the pod stays Running. (3) payment records spans whenever
+    its caller does.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
 
-    2. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set processors.batch.timeout to 2s.
 
-    3. In the terminal, run `ss -tlnp`
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
-  files_changed: []
+  summary: 'In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to
+    the traces pipeline.
+
+    In collector.yaml set processors.batch.timeout to 2s.
+
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:8888/metrics
-  - systemctl status otelcol
-  - ss -tlnp
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at metrics the pipeline exposes:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters
+  health check spans.
 
-  1. In the terminal, run `curl -s http://localhost:8888/metrics`
+  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+  pipeline.
 
-  2. In the terminal, run `systemctl status otelcol`
 
-  3. In the terminal, run `ss -tlnp`
+  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
 
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
+  In collector.yaml set processors.batch.timeout to 2s.
+
+
+  3. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
+  decision.
+
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- The filter processor
+- otelcol validate
+- parentbased samplers
+summary: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced; The
+  Collector configuration validates and the pod stays Running; payment records spans whenever its caller does.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: health checks flood the traces, a duration without a unit crashes the Collector and payment
+    samples on its own'
+  description: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
+    The Collector configuration validates and the pod stays Running; payment records spans whenever its caller does.'
+  background: '1. Most traces in Tempo are /healthz probes.
+
+    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+    3. Traces often stop before `payment`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

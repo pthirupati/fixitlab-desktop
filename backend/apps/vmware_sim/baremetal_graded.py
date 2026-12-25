@@ -167,6 +167,7 @@ def deploy(state: dict, payload: dict) -> dict:
         _start_phase(state, m, "Deploying", plan)
         m["boot_resource"] = resource.get("name")
         m["pending_os"] = os_label
+        m["deploy_source"] = resource.get("source") or ""
         if P.power_check(state, m)[0]:
             m["power"] = "on"
         bm._log(m, f"Deployment started with {resource.get('name')} ({kernel})")

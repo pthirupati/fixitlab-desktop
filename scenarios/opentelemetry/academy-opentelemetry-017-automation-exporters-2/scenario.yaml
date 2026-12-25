@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Exporters — Automation Practice (set 2)'
+title: 'OpenTelemetry: traces are sent to the wrong Tempo port, payment reports no service name and the memory limiter
+  refuses everything'
 slug: academy-opentelemetry-017-automation-exporters-2
 technology: opentelemetry
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Exporters: where telemetry is sent. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on where telemetry is sent.
+  SYMPTOM:
+
+  1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. Tempo lists a service called unknown_service:java and none called payment.
+
+  3. The Collector is up but logs that data is refused due to high memory usage.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify where telemetry is sent
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at where telemetry is sent.
+  OBJECTIVE: Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; payment telemetry
+  arrives as service.name=payment; The Collector accepts data again while keeping a memory limiter.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Read an exporter error and correct the backend address
+- Name every service
+- Size the memory limiter
+initial_state: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. Tempo lists a service called unknown_service:java and none called payment.
+
+  3. The Collector is up but logs that data is refused due to high memory usage.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: where telemetry is sent.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl logs` of the Collector
+    (export errors) and environment.txt (2) services.yaml, the payment environment (3) processors.memory_limiter
+    and the container limit in environment.txt
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl cat otelcol`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The gRPC exporter points at Tempo''s HTTP port. (2) OTEL_SERVICE_NAME
+    is missing. (3) limit_mib is below what the Collector uses when idle.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u otelcol -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Tempo''s OTLP gRPC port is 4317 (see environment.txt). (2) Set OTEL_SERVICE_NAME
+    for payment. (3) The limit must leave headroom above the baseline: 400 MiB with a 100 MiB spike suits a 512
+    MiB container.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Traces reach Tempo through the otlp/tempo exporter. (2) payment
+    telemetry arrives as service.name=payment. (3) The Collector accepts data again while keeping a memory limiter.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    3. In the terminal, run `ss -tlnp`
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at where telemetry is sent.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl cat otelcol
-  - journalctl -u otelcol -n 20
-  - ss -tlnp
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at where telemetry is sent:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at
+  Tempo''s HTTP port.
 
-  1. In the terminal, run `systemctl cat otelcol`
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-  2. In the terminal, run `journalctl -u otelcol -n 20`
 
-  3. In the terminal, run `ss -tlnp`
+  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Exporters (not scored): look at where telemetry is sent.'
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+
+  3. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
+
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- OTLP gRPC and HTTP ports
+- OTEL_SERVICE_NAME
+- limit_mib and spike_limit_mib
+summary: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; payment telemetry
+  arrives as service.name=payment; The Collector accepts data again while keeping a memory limiter.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: traces are sent to the wrong Tempo port, payment reports no service name and the memory
+    limiter refuses everything'
+  description: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; payment telemetry
+    arrives as service.name=payment; The Collector accepts data again while keeping a memory limiter.'
+  background: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+    2. Tempo lists a service called unknown_service:java and none called payment.
+
+    3. The Collector is up but logs that data is refused due to high memory usage.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

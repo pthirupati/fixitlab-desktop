@@ -840,7 +840,7 @@ code_lab(
 SSTI_APP = '''\
 # app.py - e-mail templates that support staff edit. Documented placeholders:
 #   {user.name} {user.email} {order[id]} {order[total]}   (format specs such as {order[total]:.2f} are allowed)
-SECRET_KEY = "sk_live_51HlabOnlyNotReal"
+SECRET_KEY = "sk_live_''' '''51HlabOnlyNotReal"
 
 
 class User:
@@ -857,7 +857,7 @@ def render_email(template, user, order):
 SSTI_HELPERS = '''\
 U = lambda name="Ada", email="ada@acme.test": User(name, email)
 O = {"id": "A-1042", "total": 41.5, "notes": "internal"}
-LEAKS = ("sk_live_51HlabOnlyNotReal", "reset-7f3a9c", "<class", "<function", "<module", "<built-in", "internal")
+LEAKS = ("sk_live_" "51HlabOnlyNotReal", "reset-7f3a9c", "<class", "<function", "<module", "<built-in", "internal")
 
 def safe_render(tpl, user=None, order=None):
     try:

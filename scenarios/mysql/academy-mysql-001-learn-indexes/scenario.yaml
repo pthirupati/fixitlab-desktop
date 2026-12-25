@@ -1,107 +1,353 @@
-title: Database Indexes — Learn Lab (set 1)
+title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute / After the restore, new bookings collide
+  with old numbers
 slug: academy-mysql-001-learn-indexes
 technology: mysql
 category: Learn
-difficulty: easy
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2100
 max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on MySQL Database Indexes: indexes and whether queries use them. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'clicks per user' query runs every minute and scans every row of events (type ALL) with Using temporary. The first attempt, an index on kind alone, still left a temporary table.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (After the restore, new bookings collide with old numbers): bookings_docs_ids.next_id says 682, but rows up to 812 were restored. New rows fail with a duplicate key.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on indexes and whether queries use
-  them.
+  OBJECTIVE: A: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the grouping from the index alone.
+  Task: The query is exactly:
 
+    SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Set bookings_docs_ids.next_id to one more than the highest id in bookings_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read type, key and Extra in EXPLAIN'
+- Reset the counter and make it follow the data from now on
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The ''clicks per user'' query runs every minute and scans every row of events (type ALL) with
+  Using temporary. The first attempt, an index on kind alone, still left a temporary table. solution.sql contains
+  the starting point; the tests fail until you finish it. B: bookings_docs_ids.next_id says 682, but rows up to
+  812 were restored. New rows fail with a duplicate key.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id; type ALL means a full scan, and
+    Using temporary means the GROUP BY is built in a temporary table. Ticket B: Compare bookings_docs_ids.next_id
+    with MAX(id) of bookings_docs.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW DATABASES;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Read EXPLAIN''s type and Extra columns and add one
+    composite index that serves both the filter and the grouping from the index alone. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read type, key and Extra in EXPLAIN). Ticket B: Reset the counter and make it follow the data from now on
+    (Reset the counter and make it follow the data from now on; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Put the grouping column right after the equality column: the index (kind, user_id)
+    returns the clicks already sorted by user_id, so GROUP BY streams from the index. Ticket B: Compare bookings_docs_ids.next_id
+    with MAX(id) of bookings_docs.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Fix the value once, then keep it right with an AFTER INSERT trigger
+    that takes the larger of the two numbers. Ticket A: Put the grouping column right after the equality column:
+    the index (kind, user_id) returns the clicks already sorted by user_id, so GROUP BY streams from the index.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify with EXPLAIN: key = idx_events_kind_user and no Using temporary. Keep to two secondary indexes or fewer. Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE bookings_docs_ids SET next_id = (SELECT MAX(id)+1 FROM bookings_docs); CREATE TRIGGER bookings_docs_bump AFTER INSERT ON bookings_docs BEGIN UPDATE bookings_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
 
-    1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+    CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+    EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-    2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
 
-    3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 15
+    -- ===== Ticket B: After the restore, new bookings collide with old numbers =====
+    UPDATE bookings_docs_ids SET next_id = (SELECT MAX(id) + 1 FROM bookings_docs);
+    CREATE TRIGGER bookings_docs_bump AFTER INSERT ON bookings_docs BEGIN UPDATE bookings_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
+summary: '2 tickets at once: A: Read EXPLAIN''s type and Extra columns and add one composite index that serves both
+  the filter and the grouping from the index alone. B: Reset the counter and make it follow the data from now on'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- indexes
+- explain
+- index
+- group-by
+- using-temporary
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read type, key and Extra in EXPLAIN
+- 'Order composite index columns: equality, then grouping/sorting columns'
+- Recognise a covering index (Using index)
+- reset sequences after a restore
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: After the restore, new bookings collide with old numbers
+  description: Reset the counter and make it follow the data from now on
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reset the counter and make it follow the data from now on
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW DATABASES;"
-  - mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"
-  - mysql -e "EXPLAIN SELECT 1;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reset the counter and make it
+    follow the data from now on'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
+  Ticket B (After the restore, new bookings collide with old numbers): A restore brings rows but not necessarily the sequence that produced them.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT);
+      INSERT INTO events (id, user_id, kind, created_at, payload) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)
+        SELECT n, 1 + (n * 7919) % 900, CASE WHEN n % 11 = 0 THEN 'purchase' WHEN n % 3 = 0 THEN 'click' ELSE 'view' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' 10:00:00'), REPEAT('x', 40) FROM seq;
+    readonly: true
+  - path: ticket_b_schema_restore_sequence_2.sql
+    content: |
+      CREATE TABLE bookings_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO bookings_docs (id, label) VALUES
+        (620, 'booking-620'),
+        (670, 'booking-670'),
+        (682, 'booking-682'),
+        (698, 'booking-698'),
+        (750, 'booking-750'),
+        (786, 'booking-786'),
+        (795, 'booking-795'),
+        (812, 'booking-812');
+      CREATE TABLE bookings_docs_ids (next_id INTEGER NOT NULL);
+      INSERT INTO bookings_docs_ids VALUES (682);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+      -- EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 
-  Write down what normal looks like.'
+
+      -- ===== Ticket B: After the restore, new bookings collide with old numbers =====
+      -- After the restore, new bookings collide with old numbers
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert r[0][5] is not None, r
+  - name: 'A: no temporary table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'temporary' not in (r[0][-1] or ''), r
+  - name: 'B: the counter is past the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO bookings_docs (id, label) VALUES\n  (620, 'booking-620'),\n  (670, 'booking-670'),\n  (682, 'booking-682'),\n  (698, 'booking-698'),\n  (750, 'booking-750'),\n  (786, 'booking-786'),\n  (795, 'booking-795'),\n  (812, 'booking-812');\nCREATE TABLE bookings_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO bookings_docs_ids VALUES (682);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT next_id FROM bookings_docs_ids') == 813
+  hidden_tests:
+  - name: 'A: the plan is covering (Using index)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'Using index' in (r[0][-1] or ''), r
+  - name: 'A: the index starts with the filter column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      cols = {name: [c[1] for c in rows("SELECT 0, name FROM pragma_index_info('" + name + "')")] for name in indexes('events')}
+      assert any(v[:2] == ['kind', 'user_id'] for v in cols.values()), cols
+  - name: 'A: same result as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = sorted(rows("SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id"))
+      b = sorted(rows("SELECT user_id, COUNT(*) FROM events NOT INDEXED WHERE kind = 'click' GROUP BY user_id"))
+      assert a == b and len(a) > 100
+  - name: 'A: at most two secondary indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('events') if 'autoindex' not in i]) <= 2, indexes('events')
+  - name: 'A: the data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM events')[0][0] == 3000
+  - name: 'B: an imported higher id moves the counter'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO bookings_docs (id, label) VALUES\n  (620, 'booking-620'),\n  (670, 'booking-670'),\n  (682, 'booking-682'),\n  (698, 'booking-698'),\n  (750, 'booking-750'),\n  (786, 'booking-786'),\n  (795, 'booking-795'),\n  (812, 'booking-812');\nCREATE TABLE bookings_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO bookings_docs_ids VALUES (682);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_docs VALUES (862, 'x')")
+      assert scalar('SELECT next_id FROM bookings_docs_ids') == 863
+  - name: 'B: a lower id does not move it back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO bookings_docs (id, label) VALUES\n  (620, 'booking-620'),\n  (670, 'booking-670'),\n  (682, 'booking-682'),\n  (698, 'booking-698'),\n  (750, 'booking-750'),\n  (786, 'booking-786'),\n  (795, 'booking-795'),\n  (812, 'booking-812');\nCREATE TABLE bookings_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO bookings_docs_ids VALUES (682);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_docs VALUES (1, 'low')")
+      assert scalar('SELECT next_id FROM bookings_docs_ids') == 813
+  timeout: 30
+  instructions: |-
+    Ticket A: The query is exactly:
+
+      SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+    Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Set bookings_docs_ids.next_id to one more than the highest id in bookings_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.

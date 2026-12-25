@@ -1,134 +1,506 @@
-is_active: false
-title: Configure mysql caching (lab 50)
+title: Which slow statements need an index, and which are just waiting for a lock? / The order table bloats between
+  autovacuum runs
 slug: mysql-lab-50
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL caching: buffer pool and table cache. Nothing is marked pass
-  or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on buffer pool and table
-  cache.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2400
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify buffer pool and table cache
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at buffer pool and table cache.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Which slow statements need an index, and which are just waiting for a lock?): Which slow statements need an index, and which are just waiting for a lock?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The slow log has thousands of lines. The team added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning.
+
+  TICKET B (The order table bloats between autovacuum runs): The table has 20,000,000 live rows. autovacuum is off, and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.
+
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Digest a slow query log into the statements that scan far more rows than they return, separating them from lock-bound ones.
+  Task: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+  Create in solution.sql:
+    index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+        digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+    lock_bound(digest, lock_share)
+        digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+  Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit order_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest to normalise statements. The server is a model: the tests read your configuration file.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: rank slow statements by selectivity (rows examined per row sent)'
+- Turn autovacuum on and make it trigger early enough to control bloat
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The slow log has thousands of lines. The team added an index for the statement at the top of
+  a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning. solution.sql contains the
+  starting point; the tests fail until you finish it. B: The table has 20,000,000 live rows. autovacuum is off,
+  and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each
+  run crawl.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: buffer pool and table cache.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Total
+    time alone mixes two diseases. In slow_log compare the stock UPDATE (lock_ms close to query_ms) with the orders
+    SELECT (480,000 rows examined to send about 10). Ticket B: Autovacuum starts when dead rows > threshold + scale_factor
+    x live rows.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Digest a slow query log into the statements that scan
+    far more rows than they return, separating them from lock-bound ones. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: rank slow
+    statements by selectivity (rows examined per row sent)). Ticket B: Turn autovacuum on and make it trigger early
+    enough to control bloat (Turn autovacuum on and make it trigger early enough to control bloat; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero,
+    silently dropping the digest. Use MAX(SUM(rows_sent), 1). Ticket B: Autovacuum starts when dead rows > threshold
+    + scale_factor x live rows.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`.
-    Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Solve for the scale factor: 2,000,000 / 20,000,000 is the most it
+    may be. Ticket A: DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero, silently dropping
+    the digest. Use MAX(SUM(rows_sent), 1).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent) GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING COUNT(*) >= 3 AND share >= 0.5. Ticket B: In order_autovacuum.conf: autovacuum = on, autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_limit = 2000.
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (order_autovacuum.conf):
+    autovacuum = on
+    autovacuum_vacuum_scale_factor = 0.01
+    autovacuum_vacuum_threshold = 1000
+    autovacuum_vacuum_cost_limit = 2000
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
+    CREATE VIEW index_candidates AS
+    SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+           SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3
+       AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+       AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: configure caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at buffer pool and table cache.'
-estimated_minutes: 20
+    CREATE VIEW lock_bound AS
+    SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+
+
+    -- ===== Ticket B: The order table bloats between autovacuum runs =====
+    -- The order table bloats between autovacuum runs
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Digest a slow query log into the statements that scan far more rows than they return,
+  separating them from lock-bound ones. B: Turn autovacuum on and make it trigger early enough to control bloat'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- slow-log
+- digest
+- indexing
+- locks
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Rank slow statements by selectivity (rows examined per row sent)
+- Separate scan-bound from lock-bound statements
+- Guard aggregates against division by zero
+- tune the autovacuum trigger for large tables
+limitations:
+- slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest
+  to normalise statements.
+- 'The server is a model: the tests read your configuration file.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Configure mysql caching (lab 50)
-  description: Restore healthy behavior for Configure mysql caching (lab 50) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Which slow statements need an index, and which are just waiting for a lock?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The order table bloats between autovacuum runs
+  description: Turn autovacuum on and make it trigger early enough to control bloat
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Turn autovacuum on and make it trigger early enough to control bloat
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at buffer pool and table cache.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW VARIABLES LIKE 'table_open_cache';"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_read%';"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at buffer pool and table cache:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Turn autovacuum on and make it
+    trigger early enough to control bloat'
+  files_changed:
+  - solution.sql
+  - order_autovacuum.conf
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Which slow statements need an index, and which are just waiting for a lock?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`
+  Reference solution (solution.sql):
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
 
-  Write down the pieces you would add.'
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+
+  Ticket B (The order table bloats between autovacuum runs): A percentage trigger grows with the table, so big tables need a much smaller factor.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED slow query log rows (one row per logged execution), already normalised into digests.
+      CREATE TABLE slow_log (id INTEGER PRIMARY KEY, digest TEXT NOT NULL, user TEXT NOT NULL, query_ms INTEGER NOT NULL, lock_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL, rows_examined INTEGER NOT NULL);
+      INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1800, 0, 12, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2100, 0, 8, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1900, 0, 15, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2000, 0, 9, 480000),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 3000, 2900, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2500, 2400, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2800, 2700, 0, 1),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5000, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5200, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 4900, 0, 1, 2000000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 900, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 950, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 880, 0, 0, 60000),
+       ('SELECT id FROM users WHERE email = ?', 'app', 700, 0, 1, 30),
+       ('SELECT id FROM users WHERE email = ?', 'app', 650, 0, 1, 30),
+       ('SELECT * FROM report_big', 'report', 90000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 88000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 91000, 0, 500000, 500000);
+    readonly: true
+  - path: ticket_b_schema_vac_autovacuum_5.sql
+    content: |
+      CREATE TABLE orders_stats (live_rows INTEGER);
+      INSERT INTO orders_stats VALUES (20000000);
+    readonly: true
+  - path: order_autovacuum.conf
+    content: |
+      autovacuum = off
+      autovacuum_vacuum_scale_factor = 0.2
+      autovacuum_vacuum_threshold = 50
+      autovacuum_vacuum_cost_limit = 200
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
+      -- Broken: every digest, ordered by nothing, and a division that blows up on zero rows sent.
+      CREATE VIEW index_candidates AS SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, AVG(query_ms) AS avg_ms,
+        SUM(rows_examined) * 1.0 / SUM(rows_sent) AS examined_per_sent FROM slow_log GROUP BY digest;
+      CREATE VIEW lock_bound AS SELECT digest, 0.0 AS lock_share FROM slow_log GROUP BY digest HAVING 0;
+
+
+      -- ===== Ticket B: The order table bloats between autovacuum runs =====
+      -- The order table bloats between autovacuum runs
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: statements that scan much more than they return'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sorted(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      assert r == ['DELETE FROM sessions WHERE expires_at < ?', 'SELECT * FROM orders WHERE customer_id = ?', 'SELECT COUNT(*) FROM events WHERE kind = ?'], r
+  - name: 'A: the lock-bound statement is separated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT digest FROM lock_bound')] == ['UPDATE stock SET qty = qty - ? WHERE sku = ?']
+  - name: 'B: autovacuum is enabled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('autovacuum') == 'on'
+  hidden_tests:
+  - name: 'A: zero rows sent is judged, not skipped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT digest, examined_per_sent FROM index_candidates'))
+      assert r['DELETE FROM sessions WHERE expires_at < ?'] == 180000.0, r
+  - name: 'A: statements that return what they read are not candidates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT digest FROM index_candidates')]
+      assert 'SELECT * FROM report_big' not in r and 'SELECT id FROM users WHERE email = ?' not in r, r
+  - name: 'A: calls, total and average are right'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT calls, total_ms, avg_ms FROM index_candidates WHERE digest = 'SELECT * FROM orders WHERE customer_id = ?'")
+      assert r == [(4, 7800, 1950.0)], r
+  - name: 'A: a digest with fewer than 3 calls is ignored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'A: a third call makes it a candidate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'A: the lists are disjoint and lock share is a fraction'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = set(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      b = dict(rows('SELECT digest, lock_share FROM lock_bound'))
+      assert not (a & set(b)) and all(0.5 <= v <= 1.0 for v in b.values()), (a, b)
+  - name: 'A: exactly half lock time counts as lock-bound'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000)")
+      assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'B: it triggers before the limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr <= 2000000, thr
+  - name: 'B: it does not fire on every few rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr >= 1000, thr
+  - name: 'B: each run has enough budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('autovacuum_vacuum_cost_limit')) >= 1000
+  timeout: 30
+  dialect: postgresql
+  instructions: |-
+    Ticket A: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+    Create in solution.sql:
+      index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+          digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+      lock_bound(digest, lock_share)
+          digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+    Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Edit order_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.

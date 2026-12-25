@@ -5,12 +5,18 @@ pandas/numpy — so every lab is pure standard library (csv, json, datetime, sta
 hashlib). The skills are the real ones: cleaning, joins, group-by, timestamps, binning,
 descriptive statistics, notebook JSON, data-quality checks, exports, pipelines.
 
+Datasets 2-10 of the datetime, visualization, statistics and notebook topics each have their own task
+(data_science_academy_variants); hints are in data_science_academy_hints.
+
 `catalog(topic, n)` -> dict(title, fn, stub, reference, instructions, visible, hidden,
 symptom, hints). n (1..10) picks one of ten datasets so repeats are different data and
 field names. `tests/test_data_science_academy_labs.py` proves, for every (topic, n), that
 the stub FAILS and the reference PASSES all tests.
 """
 from __future__ import annotations
+
+from data_science_academy_hints import academy_hints
+from data_science_academy_variants import VARIANTS
 
 # name, id field, group field, value field, date field, three group values, unit
 DOMAINS = [
@@ -985,4 +991,11 @@ _BUILDERS = {
 
 def catalog(topic: str, n: int) -> dict | None:
     fn = _BUILDERS.get(topic)
-    return fn(n) if fn else None
+    if not fn:
+        return None
+    variant = VARIANTS.get((topic, n))
+    spec = dict(variant) if variant else fn(n)
+    hints = academy_hints(topic, n, _d(n))
+    if hints:
+        spec["hints"] = hints
+    return spec

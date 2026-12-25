@@ -1,4 +1,4 @@
-title: Low-Priority Pods Endlessly Preempted
+title: 'Kubernetes: a quota blocks the workers, tokens is missing its Secret and encoder matches no node'
 slug: k8s-priorityclass-preemption
 technology: kubernetes
 category: Fix
@@ -10,50 +10,79 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Low-Priority Pods Endlessly Preempted. A Kubernetes cluster where misassigned PriorityClasses
-  cause repeated preemption.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  3. `encoder` pods in namespace `media` are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes cluster where misassigned PriorityClasses cause repeated preemption.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to
+  10); Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media runs
+  2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+  at most 10 pods.
+
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  3. `encoder` pods in namespace `media` are Pending.'
+objectives:
+- Adjust a namespace quota
+- Create the Secret a workload depends on
+- Fix a node selector
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes cluster where misassigned PriorityClasses cause repeated preemption.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe quota -n team;
+    kubectl get events -n team (2) kubectl describe pod -n auth (3) kubectl describe pod -n media; kubectl get nodes
+    --show-labels
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get events -A`. In the terminal, run `kubectl
-    get nodes`.
+  content: 'What is wrong underneath: (1) ResourceQuota team-quota allows only 2 pods. (2) Secret token-keys was
+    never created. (3) The pods require the label accel=fast, which no node has.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) Raise the pods quota to 6, then restart the rollout so the missing
+    pods are created. (2) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value> (3)
+    No node is labelled accel=fast. Remove the nodeSelector (or label a worker).'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) workers runs 4 ready replicas and team-quota still limits pods
+    (4 to 10). (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3) encoder in namespace
+    media runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get events -A`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    2. In the terminal, run `kubectl get nodes`
+    kubectl rollout restart deployment/workers -n team
 
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Low-Priority Pods Endlessly Preempted (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+summary: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+  Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media runs 2
+  ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ResourceQuota
+- secretKeyRef
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -81,32 +113,57 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Low-Priority Pods Endlessly Preempted (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   files_changed: []
   commands_run:
-  - kubectl get events -A
-  - kubectl get nodes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes cluster where misassigned PriorityClasses cause repeated preemption.
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota
+  team-quota allows only 2 pods.
+
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team
 
 
-  Walkthrough:
+  2. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
 
-  1. In the terminal, run `kubectl get events -A`
-
-  2. In the terminal, run `kubectl get nodes`
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
 
-  Goals:
+  3. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
 
-  1. Confirm the workload is unhealthy
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: a quota blocks the workers, tokens is missing its Secret and encoder matches no node'
+  description: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4
+    to 10); Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media
+    runs 2 ready replicas.'
+  background: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+    at most 10 pods.
 
-  2. Apply the documented fix and roll out
+    2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.
 
-  3. Verify all pods are Running'
+    3. `encoder` pods in namespace `media` are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

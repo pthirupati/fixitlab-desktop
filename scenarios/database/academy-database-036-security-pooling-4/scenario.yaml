@@ -1,4 +1,5 @@
-title: Connection Pooling — Security Lab (set 4)
+title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client / How
+  big does the invoice pool really need to be?'
 slug: academy-database-036-security-pooling-4
 technology: database
 category: Harden
@@ -6,102 +7,353 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Connection Pooling: connection limits and who is connected.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): Four services, 21 instances, 200 connections: size every pool so the server never refuses a client. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections: clients get 'too many connections'. The platform team wants pool sizes derived from a budget.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (How big does the invoice pool really need to be?): invoices_requests logs when each request held a connection (start_s inclusive, end_s exclusive). The pool is 2 and requests time out waiting.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on connection limits
-  and who is connected.
+  OBJECTIVE: A: Compute a per-instance pool size from the server's connection budget, a headroom percentage, service weights and minimums, and prove the total fits.
+  Task: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+    - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+    - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+    - total_connections = instances * pool_per_instance.
+  Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_peak_invoices_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set invoices_requests_pool.size to that number.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify connection limits and who is connected
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at connection limits and who is connected.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: derive pool sizes from a connection budget with headroom'
+- Compute the peak concurrency and set the pool to it
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections:
+  clients get ''too many connections''. The platform team wants pool sizes derived from a budget. solution.sql contains
+  the starting point; the tests fail until you finish it. B: invoices_requests logs when each request held a connection
+  (start_s inclusive, end_s exclusive). The pool is 2 and requests time out waiting.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Connection Pooling: connection limits and
-    who is connected.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with the budget as a single number from the server row: (max_connections - reserved_superuser) * (100 - headroom_pct)
+    / 100, rounded down (integer arithmetic). Ticket B: Concurrency only rises when a request starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW max_connections;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a per-instance pool size from the server''s
+    connection budget, a headroom percentage, service weights and minimums, and prove the total fits. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: derive pool sizes from a connection budget with headroom). Ticket B: Compute the peak concurrency
+    and set the pool to it (Compute the peak concurrency and set the pool to it; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP
-    BY state;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the
+    scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance. Ticket B: Concurrency only
+    rises when a request starts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For each start time count the requests with start_s <= that time
+    and end_s > that time; take the maximum. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool)
+    (in SQLite use the scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Check SELECT SUM(total_connections) FROM pool_plan; <= 175 and that changing max_connections or instances in the tables changes the plan (the view must not hard-code numbers). Write the statements in solution.sql and use Run to check each one. Ticket B: SELECT MAX(n) FROM (SELECT (SELECT COUNT(*) FROM invoices_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM invoices_requests a);
 
-    1. In the terminal, run `psql -c "SHOW max_connections;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+    CREATE VIEW pool_plan AS
+    WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+    w AS (SELECT SUM(weight) AS total_weight FROM services)
+    SELECT s.name AS service, s.instances AS instances,
+           MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+           s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+    FROM services s, b, w;
 
-    2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
 
-    3. In the terminal, run `ss -tlnp`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-  is connected.'
-estimated_minutes: 20
+    -- ===== Ticket B: How big does the invoice pool really need to be? =====
+    CREATE VIEW v_peak_invoices_requests AS SELECT MAX(n) AS peak FROM (SELECT (SELECT COUNT(*) FROM invoices_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM invoices_requests a);
+    UPDATE invoices_requests_pool SET size = (SELECT peak FROM v_peak_invoices_requests);
+summary: '2 tickets at once: A: Compute a per-instance pool size from the server''s connection budget, a headroom
+  percentage, service weights and minimums, and prove the total fits. B: Compute the peak concurrency and set the
+  pool to it'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
 - fix
 - hands-on
+- pooling
+- connection-pooling
+- capacity
+- max_connections
+- budget
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Derive pool sizes from a connection budget with headroom
+- Allocate proportionally and round down so the total cannot exceed the budget
+- Keep minimums visible when the budget is impossible
+- size a pool from measured concurrency
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: How big does the invoice pool really need to be?
+  description: Compute the peak concurrency and set the pool to it
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute the peak concurrency and set the pool to it
 solution:
-  summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-    is connected.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW max_connections;"
-  - psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
-  - ss -tlnp
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at connection limits and who is connected:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Compute the peak concurrency
+    and set the pool to it'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW max_connections;"`
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
+  Reference solution (solution.sql):
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  3. In the terminal, run `ss -tlnp`
+  Ticket B (How big does the invoice pool really need to be?): The pool must cover the peak number of simultaneous holders, which is measured at request starts.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE servers (name TEXT PRIMARY KEY, max_connections INTEGER NOT NULL, reserved_superuser INTEGER NOT NULL, headroom_pct INTEGER NOT NULL);
+      INSERT INTO servers VALUES ('db-primary', 200, 5, 10);
+      CREATE TABLE services (name TEXT PRIMARY KEY, instances INTEGER NOT NULL, weight INTEGER NOT NULL, min_pool INTEGER NOT NULL);
+      INSERT INTO services VALUES ('orders-api', 12, 5, 2), ('billing', 4, 3, 2), ('reports', 2, 1, 1), ('admin-ui', 3, 1, 1);
+    readonly: true
+  - path: ticket_b_schema_pool_queue_1.sql
+    content: |
+      CREATE TABLE invoices_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);
+      INSERT INTO invoices_requests (id, start_s, end_s) VALUES
+        (1, 3, 13),
+        (2, 7, 19),
+        (3, 10, 24),
+        (4, 13, 21),
+        (5, 17, 22),
+        (6, 19, 30),
+        (7, 23, 33),
+        (8, 26, 34),
+        (9, 29, 38);
+      CREATE TABLE invoices_requests_pool (size INTEGER NOT NULL);
+      INSERT INTO invoices_requests_pool VALUES (1);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+      -- CREATE VIEW pool_plan AS ...   (use the servers and services tables: do not hard-code 175)
 
-  Write down anything you would tighten.'
+
+      -- ===== Ticket B: How big does the invoice pool really need to be? =====
+      -- How big does the invoice pool really need to be?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan fits the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175, rows('SELECT * FROM pool_plan')
+  - name: 'B: the pool matches the measured peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO invoices_requests (id, start_s, end_s) VALUES\n  (1, 3, 13),\n  (2, 7, 19),\n  (3, 10, 24),\n  (4, 13, 21),\n  (5, 17, 22),\n  (6, 19, 30),\n  (7, 23, 33),\n  (8, 26, 34),\n  (9, 29, 38);\nCREATE TABLE invoices_requests_pool (size INTEGER NOT NULL);\nINSERT INTO invoices_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT size FROM invoices_requests_pool') == 4
+  hidden_tests:
+  - name: 'A: per-instance pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert {r[0]: r[1] for r in rows('SELECT service, pool_per_instance FROM pool_plan')} == {'orders-api': 7, 'billing': 13, 'reports': 8, 'admin-ui': 5}
+  - name: 'A: proportional shares (by weight)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {s: t for s, t in rows('SELECT service, total_connections FROM pool_plan')}
+      assert r['orders-api'] >= r['billing'] >= r['reports'], r
+      assert r['orders-api'] <= 175 * 5 // 10 + 12, r
+  - name: 'A: minimum pools are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert all(p >= m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+  - name: 'A: it follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 100")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= int((100 - 5) * 90 / 100)
+  - name: 'A: adding an instance keeps the total inside the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE services SET instances = instances + 4 WHERE name = 'orders-api'")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175
+  - name: 'A: an impossible budget still returns the minimums'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 20")
+      assert all(p == m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+      assert rows('SELECT COUNT(*) FROM pool_plan')[0][0] == 4
+  - name: 'B: the view measures the peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO invoices_requests (id, start_s, end_s) VALUES\n  (1, 3, 13),\n  (2, 7, 19),\n  (3, 10, 24),\n  (4, 13, 21),\n  (5, 17, 22),\n  (6, 19, 30),\n  (7, 23, 33),\n  (8, 26, 34),\n  (9, 29, 38);\nCREATE TABLE invoices_requests_pool (size INTEGER NOT NULL);\nINSERT INTO invoices_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT peak FROM v_peak_invoices_requests') == 4
+  - name: 'B: back-to-back requests do not overlap'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO invoices_requests (id, start_s, end_s) VALUES\n  (1, 3, 13),\n  (2, 7, 19),\n  (3, 10, 24),\n  (4, 13, 21),\n  (5, 17, 22),\n  (6, 19, 30),\n  (7, 23, 33),\n  (8, 26, 34),\n  (9, 29, 38);\nCREATE TABLE invoices_requests_pool (size INTEGER NOT NULL);\nINSERT INTO invoices_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM invoices_requests')
+      db.execute('INSERT INTO invoices_requests VALUES (1, 0, 5), (2, 5, 9), (3, 9, 12)')
+      assert scalar('SELECT peak FROM v_peak_invoices_requests') == 1
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+      - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+      - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+      - total_connections = instances * pool_per_instance.
+    Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_peak_invoices_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set invoices_requests_pool.size to that number.

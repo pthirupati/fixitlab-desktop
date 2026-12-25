@@ -32,21 +32,28 @@ initial_state: Nobody can say who changed a order's status, and deleted orders a
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — A trigger runs SQL automatically when a row is inserted, updated or deleted.
+  content: 'ORIENT — Two events on orders need a permanent record: an order changing status (into orders_audit)
+    and an order being deleted (into orders_archive). Both tables already exist; read their columns first.'
 - order: 2
   cost: 10
-  content: APPROACH — AFTER UPDATE OF status fires only when the status column is in the UPDATE.
+  content: APPROACH — Use one AFTER UPDATE OF status trigger on orders. Changing amount, or writing 'new' over 'new',
+    must leave orders_audit empty, so compare OLD and NEW in a WHEN clause.
 - order: 3
   cost: 25
-  content: WHICH TOOL — OLD.col / NEW.col give the row before / after. WHEN OLD.status IS NOT NEW.status
-    skips no-ops.
+  content: WHICH TOOL — The audit row is (order_id, old_status, new_status, changed_at) taken from OLD.id, OLD.status,
+    NEW.status; changed_at is NOT NULL, so supply CURRENT_TIMESTAMP.
 - order: 4
   cost: 40
-  content: NARROW DOWN — AFTER DELETE ... INSERT INTO archive VALUES (OLD.id, OLD.x, ...).
+  content: NARROW DOWN — The second trigger is AFTER DELETE ON orders and copies the whole OLD row of the order,
+    customer_id included, plus deleted_at. It fires once per row, so deleting all orders at once archives each of
+    them.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Use CURRENT_TIMESTAMP for the time columns.
-summary: Complete the triggers — backup lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE TRIGGER ... AFTER UPDATE OF status ON orders WHEN OLD.status
+    IS NOT NEW.status BEGIN INSERT INTO orders_audit(...) VALUES (...); END; and CREATE TRIGGER ... AFTER DELETE
+    ON orders BEGIN INSERT INTO orders_archive(id, customer_id, amount, status, created_at, deleted_at) VALUES (OLD.id,
+    OLD.customer_id, ..., CURRENT_TIMESTAMP); END;'
+summary: Add triggers that audit order status changes and archive deleted orders.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -57,9 +64,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Backup coverage for triggers is complete and restorable
-- Retention and encryption meet the stated policy
-- A restore drill proves data integrity
+- Record real status changes of an order using OLD and NEW
+- Skip no-op updates with a WHEN clause on orders
+- Archive every deleted order before it is gone
 environment:
   nodes:
   - role: primary

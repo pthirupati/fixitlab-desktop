@@ -20,7 +20,7 @@
     return Promise.resolve(p) // Safari/Firefox cannot tell Intel from Apple Silicon: the user picks below
   }
   function mb(n) { return n ? (n / 1048576).toFixed(0) + ' MB' : '' }
-  // Installers are fetched through /api/download, which counts the country and redirects to GitHub.
+  // Installers are fetched through /api/download, which only redirects to GitHub.
   var INSTALLER = /^FixItLab-(\d+\.\d+\.\d+)-(mac-arm64\.dmg|mac-x64\.dmg|win-x64\.exe|linux-x64\.AppImage)$/
   function href(platform, asset) {
     var m = asset && INSTALLER.exec(asset.name)
@@ -91,7 +91,17 @@
     var published = (rels || []).filter(function (r) { return !r.draft })
     // Installers only: checksums, blockmaps and content packs are not app downloads.
     var live = published.filter(function (r) { return !r.prerelease && /^v\d/.test(r.tag_name || '') })[0]
-    return { by: live ? pick(live) : {}, version: live ? live.tag_name.replace(/^v/, '') : '' }
+    if (!live) return { by: {}, version: '', notes: '', date: '' }
+    return { by: pick(live), version: live.tag_name.replace(/^v/, ''), notes: live.body || '', date: (live.published_at || '').slice(0, 10) }
+  }
+
+  // Counts come from the next app version until it is published: say so rather than pass them off as current.
+  function countsNote() {
+    if (!document.querySelector('[data-counts-note]')) return
+    fetch('/data/stats.json').then(function (r) { return r.json() }).then(function (s) {
+      if (state.version.localeCompare(s.app_version, undefined, { numeric: true }) < 0)
+        all('[data-counts-note]', 'Lab and tutorial counts describe version ' + s.app_version + ', which is not published yet. The current download is ' + state.version + '.')
+    }).catch(function () {})
   }
 
   // Used by the React pages (site-src/), which render their own download UI.
@@ -111,6 +121,7 @@
     state.by = rel.by; state.version = rel.version
     all('[data-latest]', 'v' + state.version)
     all('[data-latest-label]', 'Latest version v' + state.version + '.')
+    countsNote()
     paint()
   }).catch(function () { /* no release yet or rate-limited: fallback links to the releases page still work */ })
 })()

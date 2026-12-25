@@ -20,7 +20,7 @@ from typing import Any
 from . import azure_ops as ops
 from . import graded_labs
 
-LABS = graded_labs.LabSet("azure", families=("azure_labs_net", "azure_labs_compute", "azure_labs_ident", "azure_labs_app", "azure_labs_more"))
+LABS = graded_labs.LabSet("azure", families=("azure_labs_net", "azure_labs_compute", "azure_labs_ident", "azure_labs_app", "azure_labs_more", "azure_labs_practice"))
 
 RG = "rg-fixitlab-prod"
 REGION = "eastus"

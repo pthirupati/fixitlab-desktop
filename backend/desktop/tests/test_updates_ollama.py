@@ -472,7 +472,10 @@ class OllamaTests(Base):
         z = make_zip({"../../escape": b"x"})
         srv = Server({"/o.zip": (200, z)})
         self.addCleanup(srv.close)
-        with mock.patch.object(ollama, "find_binary", return_value=None), mock.patch.object(ollama, "running", return_value=False):
+        home = Path(tempfile.mkdtemp(prefix="fxl-home-"))  # the installer creates ~/Applications first
+        self.addCleanup(shutil.rmtree, home, True)
+        with mock.patch.object(Path, "home", return_value=home), \
+                mock.patch.object(ollama, "find_binary", return_value=None), mock.patch.object(ollama, "running", return_value=False):
             with self.assertRaisesRegex(RuntimeError, "Unsafe"):
                 ollama.install_ollama(jobs.Job(id="i", kind="k"), url=srv.url + "/o.zip")
 

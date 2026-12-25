@@ -1,9 +1,10 @@
-title: 'Service Mesh: Mtls — Daily Operations (set 4)'
+title: 'Service mesh: a job outside the mesh cannot call keys, a DestinationRule switches TLS off for balance and
+  statements times out'
 slug: academy-service-mesh-033-operate-mtls-4
 technology: service-mesh
 category: Operations
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,128 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Mtls: whether traffic between sidecars is encrypted. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on whether traffic between
-  sidecars is encrypted.
+  SYMPTOM:
+
+  1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which enforces STRICT
+  mTLS. mTLS must not be relaxed.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether traffic between sidecars is encrypted
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at whether traffic between sidecars is encrypted.
+  OBJECTIVE: Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+  while keys stays STRICT; Calls to balance succeed with STRICT mTLS still enforced; Requests to statements succeed
+  (it needs about 2 seconds).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Bring a client into the mesh instead of weakening mTLS
+- Align client and server TLS settings
+- Set a timeout that fits the backend
+initial_state: '1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which
+  enforces STRICT mTLS. mTLS must not be relaxed.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Mtls: whether traffic between sidecars is
-    encrypted.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n vaultjobs
+    (READY column); kubectl get peerauthentication -n vault (2) kubectl get destinationrule,peerauthentication -n
+    wallet -o yaml (3) kubectl get virtualservice -n banking -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get peerauthentications -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The job runs without a sidecar, so it speaks plaintext to a STRICT server.
+    (2) The client is told to send plaintext to a STRICT server. (3) The route timeout is 0.5s.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -n istio-system`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) Enrol the job''s namespace in the mesh (istio-injection=enabled) and
+    restart the deployment so it gets a sidecar. (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax
+    the PeerAuthentication). (3) Raise the route timeout above the backend''s latency, for example 5s.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+    while keys stays STRICT. (2) Calls to balance succeed with STRICT mTLS still enforced. (3) Requests to statements
+    succeed (it needs about 2 seconds).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get peerauthentications -A`
-
-    2. In the terminal, run `kubectl get pods -n istio-system`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nkubectl label namespace vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator\
+    \ -n vaultjobs\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit banking.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n\
+    \  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\n\
+    kubectl apply -f banking.yaml"
 solution:
-  summary: 'Practice walkthrough for Mtls (not scored): look at whether traffic between sidecars is encrypted.'
-  files_changed: []
+  summary: "kubectl label namespace vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator\
+    \ -n vaultjobs\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit banking.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n\
+    \  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\n\
+    kubectl apply -f banking.yaml"
+  files_changed:
+  - wallet.yaml
+  - banking.yaml
   commands_run:
-  - kubectl get peerauthentications -A
-  - kubectl get pods -n istio-system
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at whether traffic between sidecars is encrypted:
+  - kubectl label namespace vaultjobs istio-injection=enabled
+  - kubectl rollout restart deployment/rotator -n vaultjobs
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f banking.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. The rotator job (namespace vaultjobs) reaches http://keys.vault/keys while keys stays\
+  \ STRICT. Cause: The job runs without a sidecar, so it speaks plaintext to a STRICT server.\nkubectl label namespace\
+  \ vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs\n\n2. Calls to balance\
+  \ succeed with STRICT mTLS still enforced. Cause: The client is told to send plaintext to a STRICT server.\nEdit\
+  \ wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name:\
+  \ default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind:\
+  \ DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+  \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. Requests to statements succeed (it needs\
+  \ about 2 seconds). Cause: The route timeout is 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n \
+  \ http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml"
+what_you_will_learn:
+- Sidecars are injected at pod creation
+- DestinationRule tls modes
+- Route timeouts
+summary: 'Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys while
+  keys stays STRICT; Calls to balance succeed with STRICT mTLS still enforced; Requests to statements succeed (it
+  needs about 2 seconds).'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: a job outside the mesh cannot call keys, a DestinationRule switches TLS off for balance
+    and statements times out'
+  description: 'Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+    while keys stays STRICT; Calls to balance succeed with STRICT mTLS still enforced; Requests to statements succeed
+    (it needs about 2 seconds).'
+  background: '1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which
+    enforces STRICT mTLS. mTLS must not be relaxed.
 
-  1. In the terminal, run `kubectl get peerauthentications -A`
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. In the terminal, run `kubectl get pods -n istio-system`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Mtls (not scored): look at whether traffic between sidecars is encrypted.'
+    3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

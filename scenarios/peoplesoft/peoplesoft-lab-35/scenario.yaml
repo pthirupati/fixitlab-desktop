@@ -1,105 +1,157 @@
-title: Secure peoplesoft permissions (lab 35)
+title: Too few application server processes, a paused FIN_Q queue and a full tablespace
 slug: peoplesoft-lab-35
 technology: peoplesoft
 category: Fix
-description: 'CONTEXT: Practice on PeopleSoft permissions: the account that owns the domains. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Users queue at peak: only 2
+  PSAPPSRV instances may start for 60 users. (2) Voucher data messages pile up: nothing leaves queue FIN_Q. (3)
+  Voucher posting fails with ORA-01653 on tablespace APLARGE. Fix all of them without breaking or loosening anything
+  that works today.
 
 
-  ENVIRONMENT: The PeopleSoft practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
+  Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on the account that owns
-  the domains.
+  SYMPTOM: Users queue at peak: only 2 PSAPPSRV instances may start for 60 users. Voucher data messages pile up:
+  nothing leaves queue FIN_Q. Voucher posting fails with ORA-01653 on tablespace APLARGE.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: The running application server allows at least 5 PSAPPSRV instances. Queue FIN_Q is running. APLARGE
+  can grow again: it has free space or autoextend on.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker,
+  security), not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and
+  the SQL console exposes simplified tables.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: peoplesoft
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify the account that owns the domains
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at the account that owns the domains.
+objectives:
+- The running application server allows at least 5 PSAPPSRV instances.
+- Queue FIN_Q is running.
+- 'APLARGE can grow again: it has free space or autoextend on.'
+- Leave everything that already works exactly as it was.
+initial_state: 'Users queue at peak: only 2 PSAPPSRV instances may start for 60 users. Voucher data messages pile
+  up: nothing leaves queue FIN_Q. Voucher posting fails with ORA-01653 on tablespace APLARGE.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: the account that owns the domains.'
+  content: 'Several separate faults are present. Start here: (1) Compare the user load with PSAPPSRV max instances.
+    (2) Look at the queue status in the Service Operations Monitor. (3) Check size, used space and autoextend of
+    APLARGE.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What shows each one: (1) too few application server processes: `PSADMIN > HCM92 configuration`. (2)
+    a paused FIN_Q queue: `Integration Broker > Queues`. (3) a full tablespace: `Database > Tablespaces`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: PSAPPSRV_MAX is 2. Still to find after that: a paused FIN_Q queue, a full tablespace.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -l /opt`. Put the three results together.'
+  content: 'All the causes: (1) PSAPPSRV_MAX is 2. (2) FIN_Q is paused. (3) APLARGE is full and autoextend is off.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the terminal, run `ps aux`
-
-    3. In the terminal, run `ls -l /opt`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for permissions (not scored): look at the account that owns the domains.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Set PSAPPSRV_MAX=10 and restart the application server domain. (2) Set queue FIN_Q to
+    Run. (3) Turn autoextend on for APLARGE and add a datafile (size_mb=2048).'
+summary: 'The running application server allows at least 5 PSAPPSRV instances. Queue FIN_Q is running. APLARGE can
+  grow again: it has free space or autoextend on.'
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic peoplesoft literacy
 tags:
-- fix
-- hands-on
+- app
+- application
+- broker
+- database
+- engine
+- integration
+- messaging
 - peoplesoft
+- performance
+- queue
+- server
+- table
+- tuxedo
 linked_tutorial: peoplesoft-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab PeopleSoft app server lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - peoplesoft
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- Requests wait in the APPQ queue when every server is busy.
+- A paused queue accepts messages and sends none.
+- Add space; never delete business rows to free it.
+environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
+  Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at the account that owns the domains.'
+  summary: Set PSAPPSRV_MAX=10 and restart the application server domain. Set queue FIN_Q to Run. Turn autoextend
+    on for APLARGE and add a datafile (size_mb=2048).
   files_changed: []
   commands_run:
-  - id
-  - ps aux
-  - ls -l /opt
+  - domain_configure domain=APPSRV, key=PSAPPSRV_MAX, value=10
+  - domain_admin domain=APPSRV, op=restart
+  - ib_set_queue queue=FIN_Q, status=run
+  - ts_autoextend tablespace=APLARGE, enabled=True
+  - ts_add_datafile tablespace=APLARGE, size_mb=2048
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (126 of 153 PeopleSoft
-  clones required rerunning GL_JOURNAL_POST instance 1009, 11 the HCCPPRM permission, 11 the PSFT_HR node);
-  replaced by the graded psft-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the account that owns the domains:
+solution_explanation: '1. Too few application server processes: Requests wait in the APPQ queue when every server
+  is busy. Set PSAPPSRV_MAX=10 and restart the application server domain.
 
-  1. In the terminal, run `id`
+  2. A paused FIN_Q queue: A paused queue accepts messages and sends none. Set queue FIN_Q to Run.
 
-  2. In the terminal, run `ps aux`
-
-  3. In the terminal, run `ls -l /opt`
-
-  Write down anything you would tighten.'
+  3. A full tablespace: Add space; never delete business rows to free it. Turn autoextend on for APLARGE and add
+  a datafile (size_mb=2048).'
+graded_family: peoplesoft_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: psappsrv
+    command: '# task:psappsrv'
+    next_on: task_check
+    title: The running application server allows at least 5 PSAPPSRV instances
+    instruction: Compare the user load with PSAPPSRV max instances. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: The running application server allows at least 5 PSAPPSRV instances
+  - step: 2
+    task: queue-fin
+    command: '# task:queue-fin'
+    next_on: task_check
+    title: Queue FIN_Q is running
+    instruction: Look at the queue status in the Service Operations Monitor. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Queue FIN_Q is running
+  - step: 3
+    task: tablespace
+    command: '# task:tablespace'
+    next_on: task_check
+    title: 'APLARGE can grow again: it has free space or autoextend on'
+    instruction: Check size, used space and autoextend of APLARGE. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: 'APLARGE can grow again: it has free space or autoextend on'
+tasks:
+- id: task_1
+  title: Too few application server processes, a paused FIN_Q queue and a full tablespace
+  description: 'The running application server allows at least 5 PSAPPSRV instances. Queue FIN_Q is running. APLARGE
+    can grow again: it has free space or autoextend on.'
+  background: '3 problems have been reported. (1) Users queue at peak: only 2 PSAPPSRV instances may start for 60
+    users. (2) Voucher data messages pile up: nothing leaves queue FIN_Q. (3) Voucher posting fails with ORA-01653
+    on tablespace APLARGE. Fix all of them without breaking or loosening anything that works today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: too few application server processes; a paused FIN_Q queue; a full tablespace.'
+limitations:
+- 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
+  not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console
+  exposes simplified tables.'
+lab_mode: simulation

@@ -1,0 +1,159 @@
+title: Repair a storage pool and give a guest a data disk
+slug: lx-virt-storage-pool-and-data-disk
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: The new array is mounted at /srv/vmstore. Someone defined pool ''vmstore'' for it but it
+  will not start. Create a 30 GiB qcow2 volume app01-data.qcow2 in it and attach it to app01 as vdb, without downtime.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh pool-start vmstore fails.
+
+
+  OBJECTIVE: Provide app01 with a persistent data disk from pool vmstore
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Provide app01 with a persistent data disk from pool vmstore
+- Define the pool on the right directory
+- Hot-attach the volume
+initial_state: virsh pool-start vmstore fails.
+hints:
+- order: 1
+  cost: 0
+  content: '`virsh pool-start vmstore` prints the directory it tried; `virsh pool-dumpxml vmstore` shows the definition.'
+- order: 2
+  cost: 10
+  content: 'The target has a typo. A pool''s target cannot be edited here: undefine it and define it again.'
+- order: 3
+  cost: 25
+  content: '`virsh pool-define-as vmstore dir --target /srv/vmstore`, then build, start, autostart.'
+- order: 4
+  cost: 40
+  content: '`virsh vol-create-as vmstore app01-data.qcow2 30G --format qcow2` (without --format you get raw).'
+- order: 5
+  cost: 60
+  content: '`virsh attach-disk app01 /srv/vmstore/app01-data.qcow2 vdb --subdriver qcow2 --persistent`.'
+summary: Provide app01 with a persistent data disk from pool vmstore
+estimated_minutes: 35
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- storage-pool
+- attach-disk
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- libvirt storage pools and volumes
+- --persistent and --subdriver
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Repair a storage pool and give a guest a data disk
+  description: Provide app01 with a persistent data disk from pool vmstore
+  background: virsh pool-start vmstore fails.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Redefine the pool on /srv/vmstore, create the qcow2 volume and attach it live and persistently with subdriver
+    qcow2.
+  files_changed: []
+  commands_run:
+  - virsh pool-undefine vmstore
+  - virsh pool-define-as vmstore dir --target /srv/vmstore
+  - virsh pool-build vmstore
+  - virsh pool-start vmstore
+  - virsh pool-autostart vmstore
+  - virsh vol-create-as vmstore app01-data.qcow2 30G --format qcow2
+  - virsh attach-disk app01 /srv/vmstore/app01-data.qcow2 vdb --subdriver qcow2 --persistent
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh vol-list vmstore\n Name               Path\n---------------------------------------------------\n\
+    \ app01-data.qcow2   /srv/vmstore/app01-data.qcow2\n# virsh domblklist app01\n Target   Source\n-----------------------------------------------\n\
+    \ vda      /var/lib/libvirt/images/app01.qcow2\n vdb      /srv/vmstore/app01-data.qcow2"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Pool vmstore targets /srv/vmstore, is active and autostarts
+    instruction: Pool vmstore targets /srv/vmstore, is active and autostarts. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: Pool vmstore targets /srv/vmstore, is active and autostarts
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The 30 GiB qcow2 volume exists
+    instruction: The 30 GiB qcow2 volume exists. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The 30 GiB qcow2 volume exists
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: app01 has the volume as vdb, now and after a power cycle
+    instruction: app01 has the volume as vdb, now and after a power cycle. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: "app01 has the volume as vdb, now and after a power cycle\n# virsh vol-list vmstore\n Name\
+      \               Path\n---------------------------------------------------\n app01-data.qcow2   /srv/vmstore/app01-data.qcow2\n\
+      # virsh domblklist app01\n Target   Source\n-----------------------------------------------\n vda      /var/lib/libvirt/images/app01.qcow2\n\
+      \ vdb      /srv/vmstore/app01-data.qcow2"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Redefine the pool on /srv/vmstore, create the qcow2 volume and attach it live and persistently\
+  \ with subdriver qcow2.\n\nCommands:\nvirsh pool-undefine vmstore\nvirsh pool-define-as vmstore dir --target /srv/vmstore\n\
+  virsh pool-build vmstore\nvirsh pool-start vmstore\nvirsh pool-autostart vmstore\nvirsh vol-create-as vmstore\
+  \ app01-data.qcow2 30G --format qcow2\nvirsh attach-disk app01 /srv/vmstore/app01-data.qcow2 vdb --subdriver qcow2\
+  \ --persistent\n\nExpected output afterwards:\n# virsh vol-list vmstore\n Name               Path\n---------------------------------------------------\n\
+  \ app01-data.qcow2   /srv/vmstore/app01-data.qcow2\n# virsh domblklist app01\n Target   Source\n-----------------------------------------------\n\
+  \ vda      /var/lib/libvirt/images/app01.qcow2\n vdb      /srv/vmstore/app01-data.qcow2"

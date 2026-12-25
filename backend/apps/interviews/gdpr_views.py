@@ -6,6 +6,8 @@ import json
 
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,8 +29,16 @@ class InterviewDeleteResumeView(APIView):
         return Response({"ok": True, "message": "Resume data removed from your profile."})
 
 
+class _IgnoreFormatParam(DefaultContentNegotiation):
+    """``?format=download`` is this view's own parameter; DRF would answer 404 looking for such a renderer."""
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        return renderers[0], renderers[0].media_type
+
+
 class InterviewExportTranscriptsView(APIView):
     permission_classes = [IsAuthenticated]
+    content_negotiation_class = _IgnoreFormatParam
 
     def get(self, request):
         fmt = request.query_params.get("format", "json")
@@ -38,7 +48,7 @@ class InterviewExportTranscriptsView(APIView):
 
         export = {
             "user_id": request.user.id,
-            "exported_at": __import__("django.utils.timezone", fromlist=["timezone"]).timezone.now().isoformat(),
+            "exported_at": timezone.now().isoformat(),
             "campaigns": [],
         }
         for c in campaigns:

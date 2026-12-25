@@ -278,8 +278,8 @@ LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" fai
 CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
 WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
 BEGIN
-  UPDATE pg_catalog.pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
-  UPDATE __lab.server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+  UPDATE pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+  UPDATE server_state SET v = '2000000000' WHERE k = 'wal_bytes';
 END;
 """
 add(
@@ -354,7 +354,7 @@ UPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';
 UPDATE pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';
 CREATE TEMP TRIGGER slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'
 BEGIN
-  UPDATE __lab.server_state SET v = '4000000000' WHERE k = 'wal_bytes';
+  UPDATE server_state SET v = '4000000000' WHERE k = 'wal_bytes';
 END;
 """
 add(

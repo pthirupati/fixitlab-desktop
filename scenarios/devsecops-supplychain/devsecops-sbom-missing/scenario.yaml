@@ -1,137 +1,157 @@
-title: Release Rejected for Missing/Invalid SBOM
+title: A key baked into an image layer, an SBOM that is stale and incomplete and internal packages that can come
+  from the public registry
 slug: devsecops-sbom-missing
 technology: devsecops-supplychain
 category: Harden
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Release Rejected for Missing/Invalid SBOM. The release admission policy rejects
-  `billing:2.1`: the attached SBOM is missing (no `sbom.spdx.json` attestation on the image) so the pipeline
-  cannot enumerate components for license and vulnerability policy. Downstream compliance checks have
-  nothing to read.
+description: 'CONTEXT: A key baked into an image layer, an SBOM that is stale and incomplete and internal packages
+  that can come from the public registry.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: A valid SBOM (SPDX/CycloneDX) is generated for billing:2.1; The SBOM is attached as an attestation
-  the admission policy can verify; The missing-SBOM root cause is fixed in the build, not stubbed with
-  an empty file.
+  TICKET: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) The SBOM lists none of the Java libraries and is three releases old. (3) A public package
+  with our internal name and a huge version was installed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- A valid SBOM (SPDX/CycloneDX) is generated for billing:2.1
-- The SBOM is attached as an attestation the admission policy can verify
-- The missing-SBOM root cause is fixed in the build, not stubbed with an empty file
-initial_state: 'The release admission policy rejects `billing:2.1`: the attached SBOM is missing (no `sbom.spdx.json`
-  attestation on the image) so the pipeline cannot enumerate components for license and vulnerability
-  policy. Downstream compliance checks have nothing to read.'
+  OBJECTIVE: Repair a key baked into an image layer, an SBOM that is stale and incomplete and internal packages
+  that can come from the public registry in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The build reads the deploy key from a secret mount and never stores it
+- A fresh SBOM of the built image is generated and attested to its digest
+- Python packages resolve only from the internal index with TLS and hashes
+initial_state: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) The SBOM lists none of the Java libraries and is three releases old. (3) A public package
+  with our internal name and a huge version was installed.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The release admission policy rejects `billing:2.1`: the attached SBOM is missing
-    (no `sbom.spdx.json` attestation on the image) so the pipeline cannot enumerate components for license
-    and vulnerability policy. Downstream compliance checks have nothing to read. Look before changing
-    anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: docker history shows the
+    deploy key can be recovered from the worker image. The SBOM lists none of the Java libraries and is three releases
+    old. A public package with our internal name and a huge version was installed.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images --digests`. In the terminal, run `git
-    log --oneline -5`.
+  content: Where to look. In build/Dockerfile.worker, check how the key enters the build. In ci/sbom.sh, check what
+    syft scans, its format and what happens to the result. In config/pip.conf, check which indexes pip consults.
 - order: 3
-  cost: 25
-  content: 'First goal: A valid SBOM (SPDX/CycloneDX) is generated for billing:2.1.'
+  cost: 20
+  content: Background. Every layer is kept; rm in a later layer hides nothing. An SBOM is only evidence for the
+    artifact it was made from. Two indexes means attackers can win by version number.
 - order: 4
-  cost: 40
-  content: 'Then: The SBOM is attached as an attestation the admission policy can verify; The missing-SBOM
-    root cause is fixed in the build, not stubbed with an empty file.'
+  cost: 35
+  content: 'Start with build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    Then ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}. For config/pip.conf,
+    apply the same thinking to which indexes pip consults.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images --digests`
-
-    2. In the terminal, run `git log --oneline -5`
-
-    3. In the terminal, run `docker images`
-
-    4. In the terminal, run `docker inspect nginx:1.25`
-
-    Then: The SBOM is attached as an attestation the admission policy can verify; The missing-SBOM root
-    cause is fixed in the build, not stubbed with an empty file.'
-summary: 'Release Rejected for Missing/Invalid SBOM (practice, not scored): A valid SBOM (SPDX/CycloneDX)
-  is generated for billing:2.1; The SBOM is attached as an attestation the admission policy can verify;
-  The missing-SBOM root cause is fixed in the build, not stubbed with an empty file.'
+  cost: 50
+  content: 'Full solution. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key
+    /src/fetch.sh. ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}.
+    config/pip.conf: set index-url to the internal index, drop extra-index-url and trusted-host, set require-hashes
+    = true. Run `ci` until all three pass, then press Check.'
+summary: Repair a key baked into an image layer, an SBOM that is stale and incomplete and internal packages that
+  can come from the public registry in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- harden
-- hands-on
-- simulation
+- layersecret
+- sbom
+- confusion
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every layer is kept; rm in a later layer hides nothing.
+- An SBOM is only evidence for the artifact it was made from.
+- Two indexes means attackers can win by version number.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Release Rejected for Missing/Invalid SBOM (practice, not scored): A valid SBOM (SPDX/CycloneDX)
-    is generated for billing:2.1; The SBOM is attached as an attestation the admission policy can verify;
-    The missing-SBOM root cause is fixed in the build, not stubbed with an empty file.'
-  files_changed: []
+  summary: 'build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}. config/pip.conf:
+    set index-url to the internal index, drop extra-index-url and trusted-host, set require-hashes = true.'
+  files_changed:
+  - build/Dockerfile.worker
+  - ci/sbom.sh
+  - config/pip.conf
   commands_run:
-  - docker images --digests
-  - git log --oneline -5
-  - docker images
-  - docker inspect nginx:1.25
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'The release admission policy rejects `billing:2.1`: the attached SBOM is missing
-  (no `sbom.spdx.json` attestation on the image) so the pipeline cannot enumerate components for license
-  and vulnerability policy. Downstream compliance checks have nothing to read.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+  Why: Every layer is kept; rm in a later layer hides nothing.
 
+  2. ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}. Why: An SBOM
+  is only evidence for the artifact it was made from.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images --digests`
-
-  2. In the terminal, run `git log --oneline -5`
-
-  3. In the terminal, run `docker images`
-
-  4. In the terminal, run `docker inspect nginx:1.25`
-
-
-  Goals:
-
-  1. A valid SBOM (SPDX/CycloneDX) is generated for billing:2.1
-
-  2. The SBOM is attached as an attestation the admission policy can verify
-
-  3. The missing-SBOM root cause is fixed in the build, not stubbed with an empty file'
+  3. config/pip.conf: set index-url to the internal index, drop extra-index-url and trusted-host, set require-hashes
+  = true. Why: Two indexes means attackers can win by version number.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The build reads the deploy key from a secret mount and never stores it
+    instruction: 'Edit build/Dockerfile.worker: how the key enters the build. Press Check this task when you are
+      done.'
+    expected_output: The build reads the deploy key from a secret mount and never stores it
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A fresh SBOM of the built image is generated and attested to its digest
+    instruction: 'Edit ci/sbom.sh: what syft scans, its format and what happens to the result. Press Check this
+      task when you are done.'
+    expected_output: A fresh SBOM of the built image is generated and attested to its digest
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Python packages resolve only from the internal index with TLS and hashes
+    instruction: 'Edit config/pip.conf: which indexes pip consults. Press Check this task when you are done.'
+    expected_output: Python packages resolve only from the internal index with TLS and hashes
+tasks:
+- id: task_1
+  title: A key baked into an image layer, an SBOM that is stale and incomplete and internal packages that can come
+    from the public registry
+  description: Repair a key baked into an image layer, an SBOM that is stale and incomplete and internal packages
+    that can come from the public registry in the project files.
+  background: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+    from the worker image. (2) The SBOM lists none of the Java libraries and is three releases old. (3) A public
+    package with our internal name and a huge version was installed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

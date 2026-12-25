@@ -1,80 +1,167 @@
-title: 'NetApp ONTAP Storage: Svm — Fundamentals Lab (set 2)'
+title: app01 Cannot Mount vol_db_data / svm-ci refuses nfs clients
 slug: academy-netapp-011-learn-svm-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Core Skills
-difficulty: easy
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 900
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on NetApp ONTAP Svm: storage virtual machines and their LIFs. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Find why app01 gets no response mounting an NFS volume and fix the SVM, then prove
+  the mount works. B: svm-ci allows nfs and keeps serving iscsi.'
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- fix
+- foundations
+- netapp
+- nfs
+- svm
+what_you_will_learn:
+- Reading SVM state and allowed protocols
+- Why a mount fails in a fixed order of blockers
+- Proving a fix from the client side
+- Protocols are enabled per storage VM
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (app01 Cannot Mount vol_db_data): The application team opened ticket STG-2041: app01, the application server in the 10.0.20.0/24 network, hangs when it tries to mount its NFS data volume vol_db_data from the production storage VM svm-prod. The application cannot start without its data volume. The storage team has been asked to restore access today. app01 hangs and then times out when it mounts vol_db_data. The cluster dashboard shows active alerts.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (svm-ci refuses nfs clients): A new application cannot use nfs against svm-ci. The SVM is running and vol_artifacts is online; only iscsi clients work today.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on storage virtual machines and their
-  LIFs.
+  OBJECTIVE: A: app01 mounts vol_db_data read-write. B: svm-ci allows nfs and keeps serving iscsi.
 
+  RULES: A: Change only what is needed for app01 to mount the volume. Do not recreate the volume or the export. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify storage virtual machines and their LIFs
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at storage virtual machines and their LIFs.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Real ONTAP creates an NFS server on the SVM (vserver nfs create); here that is reduced to allowing the protocol. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: app01 hangs and then times out when it mounts vol_db_data. The cluster dashboard shows active
+  alerts. B: A new application cannot use nfs against svm-ci. The SVM is running and vol_artifacts is online; only
+  iscsi clients work today.'
+objectives:
+- The first blocker preventing app01 from mounting vol_db_data has been identified with a mount test
+- Storage VM svm-prod is running
+- svm-prod allows the NFS protocol
+- app01 can mount vol_db_data read-write
+- svm-ci allows nfs
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Svm: storage virtual machines and their LIFs.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    a mount test first and read the exact error. It names the first blocker. Open SVMs. Compare svm-prod''s State
+    and Protocols columns. Ticket B: Read the allowed protocols of svm-ci under Storage VMs.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Storage VMs. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find why app01 gets no response mounting an NFS volume
+    and fix the SVM, then prove the mount works. (The first blocker preventing app01 from mounting vol_db_data has
+    been identified with a mount test; Storage VM svm-prod is running; svm-prod allows the NFS protocol; app01 can
+    mount vol_db_data read-write). Ticket B: svm-ci allows nfs and keeps serving iscsi. (svm-ci allows nfs).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Network > Overview (LIFs). Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: The blockers are checked in order: SVM running, NFS allowed, export rule. Fix whichever
+    the error names, then test again. Use the Start button on svm-prod, then ''Enable NFS''. CLI: vserver start
+    -vserver svm-prod; vserver nfs create -vserver svm-prod. Ticket B: Read the allowed protocols of svm-ci under
+    Storage VMs.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Cluster > Nodes & disks and check node health. Put
-    the three results together.'
+  content: 'Approach, the other side. Ticket B: The protocol has to be allowed on the SVM before any export, share
+    or LUN matters. Add nfs without removing iscsi. Ticket A: The blockers are checked in order: SVM running, NFS
+    allowed, export rule. Fix whichever the error names, then test again. Use the Start button on svm-prod, then
+    ''Enable NFS''. CLI: vserver start -vserver svm-prod; vserver nfs create -vserver svm-prod.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Storage VMs
-
-    2. In the NetApp ONTAP console, open Network > Overview (LIFs)
-
-    3. In the NetApp ONTAP console, open Cluster > Nodes & disks and check node health
-
-    Write down what normal looks like.'
+  content: 'Near-solution. Ticket A: SVMs -> svm-prod -> Start; Enable NFS; then Test mount app01 -> vol_db_data.
+    Finish with: mount-test -host app01 -volume vol_db_data (or the ''Test mount'' button on the Volumes page).
+    Ticket B: Storage VMs -> svm-ci -> Protocols -> enable nfs. CLI: vserver nfs create -vserver svm-ci.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The first blocker preventing app01 from mounting vol_db_data has been identified with a mount test
+  description: Run a mount test of vol_db_data from app01 and read which blocker it reports first
+  background: Find why app01 gets no response mounting an NFS volume and fix the SVM, then prove the mount works.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Start svm-prod, enable NFS, then run a successful mount test from app01.
+- id: task_2
+  title: Storage VM svm-prod is running
+  description: Start the storage VM svm-prod
+  background: Find why app01 gets no response mounting an NFS volume and fix the SVM, then prove the mount works.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Start svm-prod, enable NFS, then run a successful mount test from app01.
+- id: task_3
+  title: svm-prod allows the NFS protocol
+  description: Allow the NFS protocol on svm-prod
+  background: Find why app01 gets no response mounting an NFS volume and fix the SVM, then prove the mount works.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Start svm-prod, enable NFS, then run a successful mount test from app01.
+- id: task_4
+  title: app01 can mount vol_db_data read-write
+  description: 'Prove it: app01 mounts vol_db_data read-write'
+  background: Find why app01 gets no response mounting an NFS volume and fix the SVM, then prove the mount works.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Start svm-prod, enable NFS, then run a successful mount test from app01.
+- id: task_5
+  title: svm-ci allows nfs
+  description: Enable nfs on svm-ci to close this ticket
+  background: Protocols are enabled per storage VM
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable nfs on svm-ci to close this ticket
 solution:
-  summary: 'Practice walkthrough for Svm (not scored): look at storage virtual machines and their LIFs.'
+  summary: 'A: SVMs -> svm-prod -> Start; Enable NFS; then Test mount app01 -> vol_db_data. B: Storage VMs -> svm-ci
+    -> Protocols -> enable nfs. CLI: vserver nfs create -vserver svm-ci.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Storage VMs
-  - open Network > Overview (LIFs)
-  - open Cluster > Nodes & disks and check node health
+  commands_run:
+  - SVMs -> svm-prod -> Start; Enable NFS; then Test mount app01 -> vol_db_data.
+  - 'Storage VMs -> svm-ci -> Protocols -> enable nfs. CLI: vserver nfs create -vserver svm-ci.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at storage virtual machines and their LIFs:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Real ONTAP creates an NFS server on the SVM (vserver nfs create); here that is reduced to allowing the protocol.
+solution_explanation: |-
+  Ticket A (app01 Cannot Mount vol_db_data): Reference solution: SVMs -> svm-prod -> Start; Enable NFS; then Test mount app01 -> vol_db_data.
 
-  1. In the NetApp ONTAP console, open Storage > Storage VMs
+  Commands:
+  1. SVMs -> svm-prod -> Start; Enable NFS; then Test mount app01 -> vol_db_data.
 
-  2. In the NetApp ONTAP console, open Network > Overview (LIFs)
-
-  3. In the NetApp ONTAP console, open Cluster > Nodes & disks and check node health
-
-  Write down what normal looks like.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Svm (not scored): look at storage virtual machines and their LIFs.'
+  Ticket B (svm-ci refuses nfs clients): The protocol has to be allowed on the SVM before any export, share or LUN matters. Add nfs without removing iscsi. Storage VMs -> svm-ci -> Protocols -> enable nfs. CLI: vserver nfs create -vserver svm-ci.
+graded_family: practice_composite

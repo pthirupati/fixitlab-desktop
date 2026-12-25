@@ -1,0 +1,161 @@
+title: 'Ec2 sg too open: jump host SSH is open to the world, a database password has not rotated and a queue is
+  blocked by poison messages'
+slug: aws-ec2-sg-too-open
+difficulty: easy
+category: Fix
+scenario_type: fix
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
+
+
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
+
+
+  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. The audit found the billing database
+  secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+
+
+  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Rotate the secret billing/db-password. Purge
+  the queue invoice-mail without deleting it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: A scanner reports SSH on the jump host reachable from any address. The audit found the billing database
+  secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+objectives:
+- Restrict SSH on jumphost-sg to the office range only.
+- Rotate the secret billing/db-password.
+- Purge the queue invoice-mail without deleting it.
+lab_mode: simulation
+simulation_type: aws
+time_limit: 4320
+max_score: 100
+is_free: true
+hints:
+- order: 1
+  cost: 0
+  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) Secrets Manager > Secrets
+    > billing/db-password. (3) SQS > Queues > invoice-mail.
+- order: 2
+  cost: 10
+  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) Rotation is disabled and the secret
+    is still version 1. (3) invoice-mail holds 4182 messages that can never be processed.
+- order: 3
+  cost: 25
+  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Use Rotate
+    secret. (3) Purge the queue.
+- order: 4
+  cost: 40
+  content: Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) Rotation enabled
+    and a new secret version. (3) 0 available messages; the queue still exists.
+- order: 5
+  cost: 60
+  content: 'Full walkthrough:
+
+    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.
+
+    2. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.
+
+    3. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.'
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: High
+technology: aws
+summary: 'Fix 3 problems: jump host SSH is open to the world; a database password has not rotated; a queue is blocked
+  by poison messages.'
+estimated_minutes: 36
+xp_reward: 100
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- jumphost-sg allows TCP 22 from 0.0.0.0/0.
+- Rotation is disabled and the secret is still version 1.
+- invoice-mail holds 4182 messages that can never be processed.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+    is allowed from 198.51.100.0/24 and from nowhere wider. A database password has not rotated: Use Rotate secret.
+    Rotation enabled and a new secret version. A queue is blocked by poison messages: Purge the queue. 0 available
+    messages; the queue still exists.'
+  files_changed: []
+  commands_run:
+  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
+  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
+    to_port=22, source='198.51.100.0/24')
+  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
+  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
+  reference_docs: terraform-fundamentals
+solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
+  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
+
+  2. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled and a new secret
+  version.
+
+  3. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
+  still exists.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ssh_open
+    command: '# task:ssh_open'
+    next_on: task_check
+    title: Restrict SSH on jumphost-sg to the office range only.
+    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Restrict SSH on jumphost-sg to the office range only.
+  - step: 2
+    task: secret_rotate
+    command: '# task:secret_rotate'
+    next_on: task_check
+    title: Rotate the secret billing/db-password.
+    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
+    expected_output: Rotate the secret billing/db-password.
+  - step: 3
+    task: poison_queue
+    command: '# task:poison_queue'
+    next_on: task_check
+    title: Purge the queue invoice-mail without deleting it.
+    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
+    expected_output: Purge the queue invoice-mail without deleting it.
+tasks:
+- id: task_1
+  title: 'Ec2 sg too open: jump host SSH is open to the world, a database password has not rotated and a queue is
+    blocked by poison messages'
+  description: 'Fix 3 problems: jump host SSH is open to the world; a database password has not rotated; a queue
+    is blocked by poison messages.'
+  background: A scanner reports SSH on the jump host reachable from any address. The audit found the billing database
+    secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

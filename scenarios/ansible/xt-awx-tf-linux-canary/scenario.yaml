@@ -1,0 +1,194 @@
+title: 'Canary Release: Job Limit, Firewall Rules in Code and a Stopped Agent'
+slug: xt-awx-tf-linux-canary
+technology: ansible
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- awx
+- terraform
+summary: 'Canary Release: Job Limit, Firewall Rules in Code and a Stopped Agent: web01 and web02 run version 3.5.0;
+  The latest job is successful on the current project revision; No rule is open to 0.0.0.0/0; 9443/tcp is allowed
+  from 10.0.0.0/8; deploy-agent is running and enabled; 7070/tcp is open now and after a reload.'
+what_you_will_learn:
+- Clear the limit on the job template and launch again.
+- Change that ingress block in code and apply; editing the group in a console would be drift.
+- Enable and start the unit, then open the port in both the runtime and the permanent configuration.
+description: 'TICKET: The 3.5.0 canary cannot proceed. In AWX the job template ''Deploy release'' must put version
+  3.5.0 into /etc/webapp/app.conf on web01 and web02. In the Terraform code, aws_security_group.canary must no longer
+  allow SSH from the internet and must allow 9443/tcp from 10.0.0.0/8 only. Apply it. The deployment agent on this
+  server (deploy-agent, port 7070) must be running, start at boot and be reachable through firewalld both now and
+  after a reload.
+
+
+  TOOLS: the AWX console; the Terraform workspace; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) In AWX the job template 'Deploy release' must put version 3.5.0 into /etc/webapp/app.conf on
+  web01 and web02. (2) In the Terraform code, aws_security_group.canary must no longer allow SSH from the internet
+  and must allow 9443/tcp from 10.0.0.0/8 only. Apply it. (3) The deployment agent on this server (deploy-agent,
+  port 7070) must be running, start at boot and be reachable through firewalld both now and after a reload.
+objectives:
+- web01 and web02 run version 3.5.0
+- The latest job is successful on the current project revision
+- No rule is open to 0.0.0.0/0
+- 9443/tcp is allowed from 10.0.0.0/8
+- deploy-agent is running and enabled
+- 7070/tcp is open now and after a reload
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over the AWX console and the Terraform workspace and the lab terminal
+    (the server named in the ticket). Look before changing anything. (1) AWX: the job output, the job template,
+    the inventory hosts and deploy.yml in the project. (2) main.tf and `terraform plan`. (3) `systemctl status deploy-agent`
+    and `firewall-cmd --list-ports` on the server.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The job template carries the limit web01, so web02 is skipped on every run. (2) The
+    group has a 0.0.0.0/0 SSH rule and nothing for 9443.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) deploy-agent is stopped and disabled, and 7070/tcp is not open.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Clear the limit on the job template and launch again. (2) Change that ingress
+    block in code and apply; editing the group in a console would be drift. (3) Enable and start the unit, then
+    open the port in both the runtime and the permanent configuration.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) clear Limit on ''Deploy release'', launch
+
+    (2) replace the 22 / 0.0.0.0/0 ingress block with 9443 / 10.0.0.0/8; terraform apply -auto-approve
+
+    (3) systemctl enable --now deploy-agent; firewall-cmd --permanent --add-port=7070/tcp; firewall-cmd --reload
+
+    Expected afterwards:
+
+    (1) launch Deploy release and read the recap -> ok/changed for web01 and web02, failed=0, unreachable=0
+
+    (2) terraform plan -> `No changes. Your infrastructure matches the configuration.`
+
+    (3) systemctl is-active deploy-agent; firewall-cmd --list-ports -> `active`, and a list containing 7070/tcp'
+consoles:
+- awx
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: awx:b1-released
+    command: '# task:awx:b1-released'
+    next_on: task_check
+    title: web01 and web02 run version 3.5.0
+    instruction: Launch the template after the fix. Press Check this task when you are done.
+    expected_output: launch Deploy release and read the recap -> ok/changed for web01 and web02, failed=0, unreachable=0
+  - step: 2
+    task: awx:b1-job
+    command: '# task:awx:b1-job'
+    next_on: task_check
+    title: The latest job is successful on the current project revision
+    instruction: Sync then launch. Press Check this task when you are done.
+    expected_output: launch Deploy release and read the recap -> ok/changed for web01 and web02, failed=0, unreachable=0
+  - step: 3
+    task: terraform:b2-closed
+    command: '# task:terraform:b2-closed'
+    next_on: task_check
+    title: No rule is open to 0.0.0.0/0
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes. Your infrastructure matches the configuration.`
+  - step: 4
+    task: terraform:b2-port
+    command: '# task:terraform:b2-port'
+    next_on: task_check
+    title: 9443/tcp is allowed from 10.0.0.0/8
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes. Your infrastructure matches the configuration.`
+  - step: 5
+    task: linux:b3-run
+    command: '# task:linux:b3-run'
+    next_on: task_check
+    title: deploy-agent is running and enabled
+    instruction: systemctl enable --now deploy-agent. Press Check this task when you are done.
+    expected_output: systemctl is-active deploy-agent; firewall-cmd --list-ports -> `active`, and a list containing
+      7070/tcp
+  - step: 6
+    task: linux:b3-port
+    command: '# task:linux:b3-port'
+    next_on: task_check
+    title: 7070/tcp is open now and after a reload
+    instruction: firewall-cmd, runtime and --permanent. Press Check this task when you are done.
+    expected_output: systemctl is-active deploy-agent; firewall-cmd --list-ports -> `active`, and a list containing
+      7070/tcp
+tasks:
+- id: task_1
+  title: 'Canary Release: Job Limit, Firewall Rules in Code and a Stopped Agent'
+  description: 'Canary Release: Job Limit, Firewall Rules in Code and a Stopped Agent: web01 and web02 run version
+    3.5.0; The latest job is successful on the current project revision; No rule is open to 0.0.0.0/0; 9443/tcp
+    is allowed from 10.0.0.0/8; deploy-agent is running and enabled; 7070/tcp is open now and after a reload.'
+  background: The 3.5.0 canary cannot proceed. In AWX the job template 'Deploy release' must put version 3.5.0 into
+    /etc/webapp/app.conf on web01 and web02. In the Terraform code, aws_security_group.canary must no longer allow
+    SSH from the internet and must allow 9443/tcp from 10.0.0.0/8 only. Apply it. The deployment agent on this server
+    (deploy-agent, port 7070) must be running, start at boot and be reachable through firewalld both now and after
+    a reload.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) clear Limit on ''Deploy release'', launch
+
+    (2) replace the 22 / 0.0.0.0/0 ingress block with 9443 / 10.0.0.0/8; terraform apply -auto-approve
+
+    (3) systemctl enable --now deploy-agent; firewall-cmd --permanent --add-port=7070/tcp; firewall-cmd --reload'
+  files_changed: []
+  commands_run:
+  - clear Limit on 'Deploy release', launch
+  - replace the 22 / 0.0.0.0/0 ingress block with 9443 / 10.0.0.0/8; terraform apply -auto-approve
+  - systemctl enable --now deploy-agent; firewall-cmd --permanent --add-port=7070/tcp; firewall-cmd --reload
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The job template carries the limit web01, so web02 is skipped on every run. (2) The group has a 0.0.0.0/0
+  SSH rule and nothing for 9443. (3) deploy-agent is stopped and disabled, and 7070/tcp is not open.
+
+
+  Fix:
+
+  (1) clear Limit on ''Deploy release'', launch
+
+  (2) replace the 22 / 0.0.0.0/0 ingress block with 9443 / 10.0.0.0/8; terraform apply -auto-approve
+
+  (3) systemctl enable --now deploy-agent; firewall-cmd --permanent --add-port=7070/tcp; firewall-cmd --reload
+
+
+  Expected output:
+
+  (1) launch Deploy release and read the recap -> ok/changed for web01 and web02, failed=0, unreachable=0
+
+  (2) terraform plan -> `No changes. Your infrastructure matches the configuration.`
+
+  (3) systemctl is-active deploy-agent; firewall-cmd --list-ports -> `active`, and a list containing 7070/tcp'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

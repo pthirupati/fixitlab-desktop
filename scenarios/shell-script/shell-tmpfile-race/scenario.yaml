@@ -3,116 +3,186 @@ slug: shell-tmpfile-race
 technology: shell-script
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Has Insecure Temp File. An ops script creating temp files insecurely.
+description: 'CONTEXT: The team script tmpfile_race.sh has defects reported by its users. `scratch`: a predictable
+  name overwrites someone else''s file. `clean-build`: an empty argument makes it delete the wrong `build` folder.
+  `discard`: files are deleted for good.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Predictable /tmp file name; Apply the documented fix in /opt/scripts/tmpwork.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `scratch`: a predictable name overwrites someone else''s file. `clean-build`: an empty argument makes
+  it delete the wrong `build` folder. `discard`: files are deleted for good.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script creating temp files insecurely.
-objectives: &id001
-- 'Confirm the issue: Predictable /tmp file name'
-- Apply the documented fix in /opt/scripts/tmpwork.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `scratch`, `clean-build`, `discard` of tmpfile_race.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'scratch: write WORD to a new unique temporary file under $TMPDIR, print the word read back, and remove only that
+  file.'
+- 'clean-build: remove the folder ROOT/build. Refuse (non-zero exit, nothing removed) when ROOT is empty or not
+  a directory.'
+- 'discard: move every named file into the folder .trash (never overwrite an earlier one with the same name: append
+  .1, .2 ...).'
+initial_state: '`scratch`: a predictable name overwrites someone else''s file. `clean-build`: an empty argument
+  makes it delete the wrong `build` folder. `discard`: files are deleted for good.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script creating temp files insecurely. Look before changing anything.'
+  content: Read README.txt, then try `scratch`, `clean-build`, `discard` of tmpfile_race.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/tmpwork.sh`. In the terminal, run `bash
-    -n /opt/scripts/tmpwork.sh`.
+  content: 'scratch: Predictable temp names can be hijacked; mktemp creates a unique one. clean-build: Validate
+    the variable before it reaches rm -rf. discard: mv into a trash folder, checking for an existing name first.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Predictable /tmp file name.'
+  content: 'Constructs to use in tmpfile_race.sh: scratch: t=$(mktemp "${TMPDIR:-/tmp}/s.XXXXXX")  clean-build:
+    [ -n "$1" ] && [ -d "$1" ] || return 1  discard: while [ -e ".trash/$name" ]; do ... done; mv -- "$f" ".trash/$name"'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/tmpwork.sh; Verify the configuration is corrected.'
+  content: "A correct version of the `scratch` part of tmpfile_race.sh:\nscratch_cmd() {\n  local t\n  t=$(mktemp\
+    \ \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\" > \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n\
+    }"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/tmpwork.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/tmpwork.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/tmpwork.sh:
-
-    `tmp=$(mktemp)`'
-summary: 'Script Has Insecure Temp File (practice, not scored): Confirm the issue: Predictable /tmp file
-  name; Apply the documented fix in /opt/scripts/tmpwork.sh; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of tmpfile_race.sh:\nclean_build_cmd() {\n  [ -n \"${1:-}\" ] &&\
+    \ [ -d \"./$1\" ] || { echo \"refusing\" >&2; return 1; }\n  rm -rf -- \"./$1/build\"\n}\ndiscard_cmd() {\n\
+    \  mkdir -p .trash\n  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n\
+    \    while [ -e \".trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\
+    \n  done\n}"
+summary: Repair the subcommands `scratch`, `clean-build`, `discard` of tmpfile_race.sh so each behaves as README.txt
+  says.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- scratch
+- clean-build
+- discard
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'secure temporary file: Predictable temp names can be hijacked; mktemp creates a unique one.'
+- 'guarding rm -rf: Validate the variable before it reaches rm -rf.'
+- 'move to trash: mv into a trash folder, checking for an existing name first.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Has Insecure Temp File
+  description: Repair the subcommands `scratch`, `clean-build`, `discard` of tmpfile_race.sh so each behaves as
+    README.txt says.
+  background: '`scratch`: a predictable name overwrites someone else''s file. `clean-build`: an empty argument makes
+    it delete the wrong `build` folder. `discard`: files are deleted for good.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Has Insecure Temp File (practice, not scored): Confirm the issue: Predictable /tmp
-    file name; Apply the documented fix in /opt/scripts/tmpwork.sh; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/scripts/tmpwork.sh
+  summary: "scratch: Predictable temp names can be hijacked; mktemp creates a unique one. clean-build: Validate\
+    \ the variable before it reaches rm -rf. discard: mv into a trash folder, checking for an existing name first.\n\
+    \n#!/usr/bin/env bash\n# tmpfile_race.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\
+    \nscratch_cmd() {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\"\
+    \ > \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n}\n\nclean_build_cmd() {\n  [ -n \"${1:-}\" ] && [ -d \"./$1\" ] ||\
+    \ { echo \"refusing\" >&2; return 1; }\n  rm -rf -- \"./$1/build\"\n}\n\ndiscard_cmd() {\n  mkdir -p .trash\n\
+    \  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n    while [ -e \"\
+    .trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\n  done\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    scratch) scratch_cmd \"$@\" ;;\n    clean-build)\
+    \ clean_build_cmd \"$@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    *) echo \"usage: tmpfile_race.sh {scratch|clean-build|discard}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/tmpwork.sh
-  - bash -n /opt/scripts/tmpwork.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about Script Has Insecure Temp File; it
-  cannot tell whether the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see
-  docs/implementation-progress.md).
-solution_explanation: 'An ops script creating temp files insecurely.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/tmpwork.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/tmpwork.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/tmpwork.sh:
-
-  `tmp=$(mktemp)`'
+  - "scratch: Predictable temp names can be hijacked; mktemp creates a unique one. clean-build: Validate the variable\
+    \ before it reaches rm -rf. discard: mv into a trash folder, checking for an existing name first.\n\n#!/usr/bin/env\
+    \ bash\n# tmpfile_race.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nscratch_cmd()\
+    \ {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\" > \"$t\"\n \
+    \ cat \"$t\"\n  rm -f \"$t\"\n}\n\nclean_build_cmd() {\n  [ -n \"${1:-}\" ] && [ -d \"./$1\" ] || { echo \"\
+    refusing\" >&2; return 1; }\n  rm -rf -- \"./$1/build\"\n}\n\ndiscard_cmd() {\n  mkdir -p .trash\n  local f\
+    \ base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n    while [ -e \".trash/$name\"\
+    \ ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\n  done\n}\n\nmain() {\n  local\
+    \ cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    scratch) scratch_cmd \"$@\" ;;\n    clean-build)\
+    \ clean_build_cmd \"$@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    *) echo \"usage: tmpfile_race.sh {scratch|clean-build|discard}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`scratch` behaves as described (secure temporary file)'
+    instruction: '`scratch` behaves as described (secure temporary file). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`scratch` behaves as described (secure temporary file)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`clean-build` behaves as described (guarding rm -rf)'
+    instruction: '`clean-build` behaves as described (guarding rm -rf). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`clean-build` behaves as described (guarding rm -rf)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`discard` behaves as described (move to trash)'
+    instruction: '`discard` behaves as described (move to trash). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`discard` behaves as described (move to trash)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "scratch: Predictable temp names can be hijacked; mktemp creates a unique one. clean-build:\
+  \ Validate the variable before it reaches rm -rf. discard: mv into a trash folder, checking for an existing name\
+  \ first.\n\n#!/usr/bin/env bash\n# tmpfile_race.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is\
+  \ in README.txt)\n\nscratch_cmd() {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf\
+  \ '%s\\n' \"$1\" > \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n}\n\nclean_build_cmd() {\n  [ -n \"${1:-}\" ] && [ -d\
+  \ \"./$1\" ] || { echo \"refusing\" >&2; return 1; }\n  rm -rf -- \"./$1/build\"\n}\n\ndiscard_cmd() {\n  mkdir\
+  \ -p .trash\n  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n    while\
+  \ [ -e \".trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\n  done\n\
+  }\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    scratch) scratch_cmd \"$@\" ;;\n\
+  \    clean-build) clean_build_cmd \"$@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    *) echo \"usage: tmpfile_race.sh\
+  \ {scratch|clean-build|discard} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

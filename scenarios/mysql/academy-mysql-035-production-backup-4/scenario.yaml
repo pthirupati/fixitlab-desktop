@@ -1,105 +1,494 @@
-title: Backup Workflows — Production Lab (set 4)
+title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? / The ticket
+  backup reports success: prove it'
 slug: academy-mysql-035-production-backup-4
 technology: mysql
 category: Fix
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Backup Workflows: whether a recent, restorable dump exists. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days, including the month-end ones.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket backup reports success: prove it): tickets_src_copy was produced by last night's job, which exited 0. Nobody compared it with tickets_src.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on whether a recent, restorable dump exists.
+  OBJECTIVE: A: Compute a grandfather-father-son retention set with window functions and delete exactly the backups outside it.
+  Task: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+    - daily: the newest `daily` backups;
+    - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+    - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+  Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_diff_tickets_src(id, problem) listing every id of tickets_src that is absent from tickets_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair tickets_src_copy so that the view is empty.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether a recent, restorable dump exists
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable dump exists.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: express a grandfather-father-son retention policy in SQL'
+- Write a verification view that lists every missing or altered row
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily
+  backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the
+  last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days,
+  including the month-end ones. solution.sql contains the starting point; the tests fail until you finish it. B:
+  tickets_src_copy was produced by last night''s job, which exited 0. Nobody compared it with tickets_src.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Backup Workflows: whether a recent, restorable
-    dump exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Three
+    independent rules, then a union. Start with daily: SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT
+    v FROM retention_policy WHERE k = ''daily''); the limit can be a scalar subquery. To UNION it with the other
+    rules wrap it in a subquery: SELECT id FROM (SELECT id ... LIMIT ...). Ticket B: Count and SUM(amount) of tickets_src
+    and tickets_src_copy.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a grandfather-father-son retention set with
+    window functions and delete exactly the backups outside it. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: express a grandfather-father-son
+    retention policy in SQL). Ticket B: Write a verification view that lists every missing or altered row (Write
+    a verification view that lists every missing or altered row; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Monthly is the same with substr(taken_on, 1, 7) as the partition; keep the latest
+    backup of each of the newest 6 months. Ticket B: Count and SUM(amount) of tickets_src and tickets_src_copy.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A LEFT JOIN from the source finds both missing rows (NULL on the
+    right) and rows whose columns differ. Ticket A: Monthly is the same with substr(taken_on, 1, 7) as the partition;
+    keep the latest backup of each of the newest 6 months.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set); Because keep_set is a view over backups, compute the set before deleting (materialise it into a temp table or delete using the view in a single statement): check the three month ends survive. Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE VIEW v_diff_tickets_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem FROM tickets_src s LEFT JOIN tickets_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount; then INSERT OR REPLACE the listed rows.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+    CREATE VIEW keep_set AS
+    WITH w AS (
+      SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+    ),
+    wk AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+    ),
+    mo AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+    )
+    SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+    UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+    UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-    2. In the terminal, run `mysql --version`
+    CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+    DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-    3. In the terminal, run `df -h`
 
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-  dump exists.'
-estimated_minutes: 20
+    -- ===== Ticket B: The ticket backup reports success: prove it =====
+    CREATE VIEW v_diff_tickets_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem
+    FROM tickets_src s LEFT JOIN tickets_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount;
+    INSERT OR REPLACE INTO tickets_src_copy SELECT * FROM tickets_src WHERE id IN (SELECT id FROM v_diff_tickets_src);
+summary: '2 tickets at once: A: Compute a grandfather-father-son retention set with window functions and delete
+  exactly the backups outside it. B: Write a verification view that lists every missing or altered row'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- backup
+- database
+- retention
+- gfs
+- window-functions
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Express a grandfather-father-son retention policy in SQL
+- Rank weeks and months with DENSE_RANK and pick the latest backup in each
+- Materialise a keep-set before deleting from the table it is derived from
+- verify a backup by comparing content, not exit codes
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'The ticket backup reports success: prove it'
+  description: Write a verification view that lists every missing or altered row
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Write a verification view that lists every missing or altered row
 solution:
-  summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-    dump exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql --version
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at whether a recent, restorable dump exists:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Write a verification view that
+    lists every missing or altered row'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ls -l /var`
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  2. In the terminal, run `mysql --version`
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-  3. In the terminal, run `df -h`
+  Reference solution (solution.sql):
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  Write down what is missing before you would sign off.'
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
+
+  Ticket B (The ticket backup reports success: prove it): An exit code proves the job ran, not that the rows are right.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT NOT NULL UNIQUE, size_gb INTEGER NOT NULL);
+      INSERT INTO backups (taken_on, size_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120) SELECT date('2026-06-28', '+' || n || ' days'), 40 + n % 7 FROM seq;
+      CREATE TABLE retention_policy (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+      INSERT INTO retention_policy VALUES ('daily', 7), ('weekly', 4), ('monthly', 6);
+      CREATE TABLE today (d TEXT NOT NULL);
+      INSERT INTO today VALUES ('2026-10-26');
+    readonly: true
+  - path: ticket_b_schema_backup_verify_3.sql
+    content: |
+      CREATE TABLE tickets_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_src (id, area, amount) VALUES
+        (1, 'network', 498),
+        (2, 'network', 123),
+        (3, 'network', 282),
+        (4, 'login', 297),
+        (5, 'storage', 460),
+        (6, 'billing', 395),
+        (7, 'billing', 77),
+        (8, 'storage', 93),
+        (9, 'network', 6),
+        (10, 'login', 82),
+        (11, 'storage', 83),
+        (12, 'login', 466),
+        (13, 'storage', 142),
+        (14, 'billing', 493),
+        (15, 'billing', 405),
+        (16, 'network', 423),
+        (17, 'login', 24),
+        (18, 'login', 5),
+        (19, 'login', 418),
+        (20, 'login', 369),
+        (21, 'billing', 67),
+        (22, 'login', 255),
+        (23, 'network', 244),
+        (24, 'storage', 13),
+        (25, 'login', 118),
+        (26, 'network', 127),
+        (27, 'login', 172),
+        (28, 'billing', 297),
+        (29, 'storage', 53),
+        (30, 'storage', 246),
+        (31, 'storage', 82),
+        (32, 'storage', 490),
+        (33, 'network', 367),
+        (34, 'login', 141),
+        (35, 'storage', 399),
+        (36, 'billing', 88),
+        (37, 'login', 419),
+        (38, 'storage', 404),
+        (39, 'login', 59),
+        (40, 'storage', 72),
+        (41, 'network', 180),
+        (42, 'billing', 305),
+        (43, 'network', 265);
+      CREATE TABLE tickets_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_src_copy (id, area, amount) VALUES
+        (1, 'network', 498),
+        (2, 'network', 123),
+        (3, 'network', 282),
+        (5, 'storage', 460),
+        (6, 'billing', 395),
+        (7, 'billing', 77),
+        (8, 'storage', 93),
+        (9, 'network', 6),
+        (10, 'login', 82),
+        (11, 'storage', 83),
+        (12, 'login', 466),
+        (13, 'storage', 142),
+        (14, 'billing', 493),
+        (15, 'billing', 405),
+        (16, 'network', 423),
+        (17, 'login', 24),
+        (18, 'login', 5),
+        (19, 'login', 418),
+        (20, 'login', 369),
+        (21, 'billing', 67),
+        (22, 'login', 255),
+        (23, 'network', 245),
+        (24, 'storage', 13),
+        (25, 'login', 118),
+        (26, 'network', 127),
+        (27, 'login', 172),
+        (28, 'billing', 297),
+        (29, 'storage', 53),
+        (30, 'storage', 246),
+        (32, 'storage', 490),
+        (33, 'network', 367),
+        (34, 'login', 141),
+        (35, 'storage', 399),
+        (36, 'billing', 88),
+        (37, 'login', 419),
+        (38, 'storage', 404),
+        (39, 'login', 59),
+        (41, 'network', 180),
+        (42, 'billing', 305),
+        (43, 'network', 265);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+      -- CREATE VIEW keep_set AS ...   (window functions: ROW_NUMBER OVER (PARTITION BY week / month ORDER BY taken_on DESC))
+      -- DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+
+
+      -- ===== Ticket B: The ticket backup reports success: prove it =====
+      -- The ticket backup reports success: prove it
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the newest 7 backups are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = {r[0] for r in rows('SELECT id FROM backups ORDER BY taken_on DESC LIMIT 7')}
+      assert ids <= {r[0] for r in rows('SELECT id FROM backups')} and len(ids) == 7
+  - name: 'A: old, non-boundary backups are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') < 30
+  - name: 'B: the copy now equals the source'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (4, 'login', 297),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 244),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (31, 'storage', 82),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (40, 'storage', 72),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\nCREATE TABLE tickets_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src_copy (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 245),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM tickets_src_copy ORDER BY id') == orig().execute('SELECT * FROM tickets_src ORDER BY id').fetchall()
+  - name: 'B: the view is empty afterwards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (4, 'login', 297),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 244),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (31, 'storage', 82),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (40, 'storage', 72),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\nCREATE TABLE tickets_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src_copy (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 245),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM v_diff_tickets_src') == []
+  hidden_tests:
+  - name: 'A: the remaining set is exactly the policy'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript('CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT);')
+      for n in range(1, 121):
+          c.execute("INSERT INTO backups (taken_on) VALUES (date('2026-06-28', ?))", ('+' + str(n) + ' days',))
+      days = [r[0] for r in c.execute('SELECT taken_on FROM backups ORDER BY taken_on')]
+      import datetime
+      keep = set(days[-7:])
+      weeks = {}
+      for d in days:
+          dt = datetime.date.fromisoformat(d)
+          weeks[dt - datetime.timedelta(days=dt.weekday())] = d
+      keep |= {weeks[k] for k in sorted(weeks)[-4:]}
+      months = {}
+      for d in days:
+          months[d[:7]] = d
+      keep |= {months[k] for k in sorted(months)[-6:]}
+      assert sorted(r[0] for r in rows('SELECT taken_on FROM backups')) == sorted(keep)
+  - name: 'A: month ends survive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM backups WHERE taken_on IN ('2026-07-31', '2026-08-31', '2026-09-30')")[0][0] == 3
+  - name: 'A: keep_set matches the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(r[0] for r in rows('SELECT backup_id FROM keep_set')) == sorted(r[0] for r in rows('SELECT id FROM backups'))
+  - name: 'A: keep_set follows the policy table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE retention_policy SET v = 14 WHERE k = 'daily'")
+      assert rows('SELECT COUNT(*) FROM keep_set')[0][0] > rows('SELECT COUNT(*) FROM backups')[0][0] - 1
+  - name: 'A: each backup is listed once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM keep_set') == scalar('SELECT COUNT(DISTINCT backup_id) FROM keep_set')
+  - name: 'B: the view detects new damage'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (4, 'login', 297),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 244),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (31, 'storage', 82),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (40, 'storage', 72),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\nCREATE TABLE tickets_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src_copy (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 245),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM tickets_src_copy WHERE id = 2')
+      db.execute('UPDATE tickets_src_copy SET amount = amount + 5 WHERE id = 3')
+      assert sorted(rows('SELECT id, problem FROM v_diff_tickets_src')) == [(2, 'missing'), (3, 'different')]
+  - name: 'B: the source is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (4, 'login', 297),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 244),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (31, 'storage', 82),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (40, 'storage', 72),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\nCREATE TABLE tickets_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_src_copy (id, area, amount) VALUES\n  (1, 'network', 498),\n  (2, 'network', 123),\n  (3, 'network', 282),\n  (5, 'storage', 460),\n  (6, 'billing', 395),\n  (7, 'billing', 77),\n  (8, 'storage', 93),\n  (9, 'network', 6),\n  (10, 'login', 82),\n  (11, 'storage', 83),\n  (12, 'login', 466),\n  (13, 'storage', 142),\n  (14, 'billing', 493),\n  (15, 'billing', 405),\n  (16, 'network', 423),\n  (17, 'login', 24),\n  (18, 'login', 5),\n  (19, 'login', 418),\n  (20, 'login', 369),\n  (21, 'billing', 67),\n  (22, 'login', 255),\n  (23, 'network', 245),\n  (24, 'storage', 13),\n  (25, 'login', 118),\n  (26, 'network', 127),\n  (27, 'login', 172),\n  (28, 'billing', 297),\n  (29, 'storage', 53),\n  (30, 'storage', 246),\n  (32, 'storage', 490),\n  (33, 'network', 367),\n  (34, 'login', 141),\n  (35, 'storage', 399),\n  (36, 'billing', 88),\n  (37, 'login', 419),\n  (38, 'storage', 404),\n  (39, 'login', 59),\n  (41, 'network', 180),\n  (42, 'billing', 305),\n  (43, 'network', 265);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM tickets_src ORDER BY id') == orig().execute('SELECT * FROM tickets_src ORDER BY id').fetchall()
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+      - daily: the newest `daily` backups;
+      - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+      - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+    Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_diff_tickets_src(id, problem) listing every id of tickets_src that is absent from tickets_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair tickets_src_copy so that the view is empty.

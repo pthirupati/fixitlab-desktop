@@ -1,108 +1,188 @@
-title: Optimize wireshark backups (lab 15)
+title: A second machine claiming the gateway address, an endpoint returning server errors and a transfer that keeps
+  retransmitting
 slug: wireshark-lab-15
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark backups: saving a capture and reading it back. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Traffic from the 10.0.15.0/24
+  segment is being intercepted. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) Downloads from backup-srv
+  (10.0.1.10) stall for seconds. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on saving a capture and reading
-  it back.
+  SYMPTOM: Traffic from the 10.0.15.0/24 segment is being intercepted. Customers cannot pay; the shop API is 10.0.9.10.
+  Downloads from backup-srv (10.0.1.10) stall for seconds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the server
+  errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted segments from 10.0.1.10 and
+  record how many there are.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify saving a capture and reading it back
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at saving a capture and reading it back.
+objectives:
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
+- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
+- Leave everything that already works exactly as it was.
+initial_state: Traffic from the 10.0.15.0/24 segment is being intercepted. Customers cannot pay; the shop API is
+  10.0.9.10. Downloads from backup-srv (10.0.1.10) stall for seconds.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about backups: saving a capture and reading it
-    back.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark detects two MAC addresses claiming one
+    IP. (2) Filter on the HTTP status code range. (3) TCP analysis flags retransmissions. Narrow the view to 10.0.1.10.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as keep.pcap.
-    Read everything it shows.'
+  content: 'What shows each one: (1) a second machine claiming the gateway address: `arp.duplicate-address-detected`.
+    (2) an endpoint returning server errors: `http.response.code >= 500`. (3) a transfer that keeps retransmitting:
+    `tcp.analysis.retransmission`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, note the file name and packet count of the saved capture.
-    Compare it with what the first step showed.'
+  content: 'Cause of fault 1: A host answers ARP for 10.0.15.1 with its own MAC. Still to find after that: an endpoint
+    returning server errors, a transfer that keeps retransmitting.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, open the saved capture and read the packet list. Put the
-    three results together.'
+  content: 'All the causes: (1) A host answers ARP for 10.0.15.1 with its own MAC. (2) One endpoint answers 503
+    while the rest of the site works. (3) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as keep.pcap
-
-    2. In the Wireshark console, note the file name and packet count of the saved capture
-
-    3. In the Wireshark console, open the saved capture and read the packet list
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for backups (not scored): look at saving a capture and reading it back.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1`
+    and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (2) Apply the display filter `http.response.code
+    >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter
+    `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10''
+    = 3.'
+summary: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the server
+  errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted segments from 10.0.1.10 and
+  record how many there are.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- dhcp
+- http
+- latency
+- production
+- retransmits
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ARP has no authentication, so the last reply wins and traffic is redirected.
+- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for backups (not scored): look at saving a capture and reading it back.'
+  summary: Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
+    'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `http.response.code >= 500 && ip.addr
+    == 10.0.9.10` and record 'Request path that fails' = /api/pay. Apply the display filter `tcp.analysis.retransmission
+    && ip.addr == 10.0.1.10` and record 'Number of retransmitted segments from 10.0.1.10' = 3.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - capture a few packets and save the capture as keep.pcap
-  - note the file name and packet count of the saved capture
-  - open the saved capture and read the packet list
+  commands_run:
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
+  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
+  - record finding http-5xx = /api/pay
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at saving a capture and reading it back:
+solution_explanation: '1. A second machine claiming the gateway address: ARP has no authentication, so the last
+  reply wins and traffic is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+  == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
 
-  1. In the Wireshark console, capture a few packets and save the capture as keep.pcap
+  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
+  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
+  ''Request path that fails'' = /api/pay.
 
-  2. In the Wireshark console, note the file name and packet count of the saved capture
-
-  3. In the Wireshark console, open the saved capture and read the packet list
-
-  Write down which values you would watch.'
+  3. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps mean segments or their
+  ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission &&
+  ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: arp-spoof
+    command: '# task:arp-spoof'
+    next_on: task_check
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
+  - step: 2
+    task: http-5xx
+    command: '# task:http-5xx'
+    next_on: task_check
+    title: Isolate the server errors from 10.0.9.10 and record the failing request path
+    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+  - step: 3
+    task: tcp-rto
+    command: '# task:tcp-rto'
+    next_on: task_check
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+tasks:
+- id: task_1
+  title: A second machine claiming the gateway address, an endpoint returning server errors and a transfer that
+    keeps retransmitting
+  description: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the
+    server errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted segments from 10.0.1.10
+    and record how many there are.
+  background: 3 problems have been reported. (1) Traffic from the 10.0.15.0/24 segment is being intercepted. (2)
+    Customers cannot pay; the shop API is 10.0.9.10. (3) Downloads from backup-srv (10.0.1.10) stall for seconds.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a second machine claiming the gateway address; an endpoint returning server errors;
+      a transfer that keeps retransmitting.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

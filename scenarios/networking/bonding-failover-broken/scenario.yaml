@@ -1,128 +1,188 @@
 slug: bonding-failover-broken
-title: Network Bonding Failover Broken — Fix Active-Backup Config
+title: Native VLAN mismatch on a trunk, DHCP requests not relayed to the server and access switch acting as spanning-tree
+  root
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: hard
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Network Bonding Failover Broken — Fix Active-Backup Config. Ubuntu 22.04. Bond
-  interface bond0 in mode=active-backup. miimon=0 (disabled). eth0 is active slave, eth1 is backup. Bringing
-  down eth0 leaves bond0 unreachable instead of failing over to eth1.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach
+  the server and the switches report a native VLAN mismatch. (2) PC-DH on LAN 10.30.0.0/24 never gets an address;
+  the DHCP server is 10.0.0.10. (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN
+  100. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Identify that miimon=0 is disabling link monitoring; Set miimon to 100ms for reliable failover
-  detection; Verify that bringing down eth0 causes traffic to shift to eth1; Confirm bond0 remains reachable
-  during the failover test.
+  SYMPTOM: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-DH on LAN
+  10.30.0.0/24 never gets an address; the DHCP server is 10.0.0.10. Monitoring shows the access switch EDGE-S is
+  the spanning-tree root for VLAN 100.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify that miimon=0 is disabling link monitoring
-- Set miimon to 100ms for reliable failover detection
-- Verify that bringing down eth0 causes traffic to shift to eth1
-- Confirm bond0 remains reachable during the failover test
-initial_state: 'Ubuntu 22.04. Bond interface bond0 in mode=active-backup. miimon=0 (disabled).
+  OBJECTIVE: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 relays DHCP for
+  that LAN and PC-DH obtains a lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
 
-  eth0 is active slave, eth1 is backup. Bringing down eth0 leaves bond0 unreachable
 
-  instead of failing over to eth1.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  '
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
+- R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1.
+- CORE-S is the spanning-tree root bridge for VLAN 100.
+- Leave everything that already works exactly as it was.
+initial_state: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-DH
+  on LAN 10.30.0.0/24 never gets an address; the DHCP server is 10.0.0.10. Monitoring shows the access switch EDGE-S
+  is the spanning-tree root for VLAN 100.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu 22.04. Bond interface bond0 in mode=active-backup. miimon=0 (disabled). eth0
-    is active slave, eth1 is backup. Bringing down eth0 leaves bond0 unreachable instead of failing over
-    to eth1. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show interfaces trunk` on both switches prints
+    the native VLAN of each end. (2) Run `dhclient -v eth0` on PC-DH and read what comes back. (3) `show spanning-tree
+    vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ip -d link show`. In the terminal, run `ip neigh show`.
+  content: 'What shows each one: (1) native VLAN mismatch on a trunk: `show interfaces trunk`. (2) DHCP requests
+    not relayed to the server: `dhclient -v eth0`. (3) access switch acting as spanning-tree root: `show spanning-tree
+    vlan 100`.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify that miimon=0 is disabling link monitoring.'
+  content: 'Cause of fault 1: DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN
+    99. Still to find after that: DHCP requests not relayed to the server, access switch acting as spanning-tree
+    root.'
 - order: 4
   cost: 40
-  content: 'Then: Set miimon to 100ms for reliable failover detection; Verify that bringing down eth0
-    causes traffic to shift to eth1; Confirm bond0 remains reachable during the failover test.'
+  content: 'All the causes: (1) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as
+    VLAN 99. (2) R1 Gi0/30 has no `ip helper-address`, and routers do not forward broadcasts. (3) EDGE-S was given
+    priority 4096; CORE-S needs a better (lower) priority for VLAN 100.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip -d link show`
-
-    2. In the terminal, run `ip neigh show`
-
-    Then: Set miimon to 100ms for reliable failover detection; Verify that bringing down eth0 causes traffic
-    to shift to eth1; Confirm bond0 remains reachable during the failover test.'
-summary: 'Network Bonding Failover Broken — Fix Active-Backup Config (practice, not scored): Identify
-  that miimon=0 is disabling link monitoring; Set miimon to 100ms for reliable failover detection; Verify
-  that bringing down eth0 causes traffic to shift to eth1; Confirm bond0 remains reachable during the
-  failover test.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
+    (2) On R1: configure terminal; interface gi0/30; ip helper-address 10.0.0.10; end. On PC-DH: dhclient -v eth0.
+    (3) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+summary: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 relays DHCP for that
+  LAN and PC-DH obtains a lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- automation
+- bonding
+- build
+- dhcp
+- dns
+- harden
 - networking
+- switching
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
+- A DHCP discover is a broadcast; the gateway must relay it as unicast to the server.
+- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Network Bonding Failover Broken — Fix Active-Backup Config (practice, not scored): Identify
-    that miimon=0 is disabling link monitoring; Set miimon to 100ms for reliable failover detection; Verify
-    that bringing down eth0 causes traffic to shift to eth1; Confirm bond0 remains reachable during the
-    failover test.'
+  summary: 'On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On R1: configure
+    terminal; interface gi0/30; ip helper-address 10.0.0.10; end. On PC-DH: dhclient -v eth0. On CORE-S: configure
+    terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
-  - ip -d link show
-  - ip neigh show
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
+  - R1 | configure terminal
+  - R1 | interface gi0/30
+  - R1 | ip helper-address 10.0.0.10
+  - R1 | end
+  - PC-DH | dhclient -v eth0
+  - CORE-S | configure terminal
+  - CORE-S | spanning-tree vlan 100 priority 0
+  - CORE-S | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Ubuntu 22.04. Bond interface bond0 in mode=active-backup. miimon=0 (disabled).
-  eth0 is active slave, eth1 is backup. Bringing down eth0 leaves bond0 unreachable instead of failing
-  over to eth1.
+solution_explanation: '1. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls
+  native, so the two ends must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan
+  99; end.
 
+  2. DHCP requests not relayed to the server: A DHCP discover is a broadcast; the gateway must relay it as unicast
+  to the server. On R1: configure terminal; interface gi0/30; ip helper-address 10.0.0.10; end. On PC-DH: dhclient
+  -v eth0.
 
-  Walkthrough:
-
-  1. In the terminal, run `ip -d link show`
-
-  2. In the terminal, run `ip neigh show`
-
-
-  Goals:
-
-  1. Identify that miimon=0 is disabling link monitoring
-
-  2. Set miimon to 100ms for reliable failover detection
-
-  3. Verify that bringing down eth0 causes traffic to shift to eth1
-
-  4. Confirm bond0 remains reachable during the failover test'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Native VLAN mismatch on a trunk, DHCP requests not relayed to the server and access switch acting as spanning-tree
+    root
+  description: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 relays DHCP
+    for that LAN and PC-DH obtains a lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach the server and the switches report
+    a native VLAN mismatch. (2) PC-DH on LAN 10.30.0.0/24 never gets an address; the DHCP server is 10.0.0.10. (3)
+    Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking
+    or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: native VLAN mismatch on a trunk; DHCP requests not relayed to the server; access
+      switch acting as spanning-tree root.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: trunk-native
+    command: '# task:trunk-native'
+    next_on: task_check
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+  - step: 2
+    task: dhcp-relay
+    command: '# task:dhcp-relay'
+    next_on: task_check
+    title: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1
+    instruction: Run `dhclient -v eth0` on PC-DH and read what comes back. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1
+  - step: 3
+    task: stp-root
+    command: '# task:stp-root'
+    next_on: task_check
+    title: CORE-S is the spanning-tree root bridge for VLAN 100
+    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100

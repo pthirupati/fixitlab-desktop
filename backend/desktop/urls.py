@@ -20,4 +20,10 @@ urlpatterns = [
     path("diagnostics/", views.DiagnosticsView.as_view(), name="desktop-diagnostics"),
     path("backup/", views.BackupView.as_view(), name="desktop-backup"),
     path("catalog/", views.CatalogRefreshView.as_view(), name="desktop-catalog"),
+    path("shutdown/", views.ShutdownView.as_view(), name="desktop-shutdown"),
+    path("ui-state/", views.UiStateView.as_view(), name="desktop-ui-state"),
+    path("workspaces/", views.WorkspacesView.as_view(), name="desktop-workspaces"),
+    path("workspaces/<str:ws_id>/", views.WorkspaceView.as_view(), name="desktop-workspace"),
+    path("workspaces/<str:ws_id>/open/", views.WorkspaceOpenView.as_view(), name="desktop-workspace-open"),
+    path("workspaces/<str:ws_id>/export-lab/", views.WorkspaceExportView.as_view(), name="desktop-workspace-export"),
 ]

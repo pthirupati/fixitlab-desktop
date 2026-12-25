@@ -1,106 +1,188 @@
-title: Repair wireshark permissions (lab 12)
+title: A handshake rejected for an old TLS version, someone guessing passwords against a web page and connection
+  attempts that are never answered
 slug: wireshark-lab-12
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark permissions: who is allowed to capture. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
+  on 10.0.13.10 fails at connect time. (2) The admin page on 10.0.10.10 logs many failed logins. (3) The reporting
+  job cannot connect to its database and times out. Fix all of them without breaking or loosening anything that
+  works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on who is
-  allowed to capture.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. The admin page on 10.0.10.10 logs
+  many failed logins. The reporting job cannot connect to its database and times out.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the rejected requests and
+  record the address that is guessing. Isolate the unanswered connection attempts and record the address of the
+  server that never replies.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify who is allowed to capture
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at who is allowed to capture.
+objectives:
+- Isolate the TLS alert from 10.0.13.10 and record its alert number.
+- Isolate the rejected requests and record the address that is guessing.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Leave everything that already works exactly as it was.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. The admin page on 10.0.10.10 logs
+  many failed logins. The reporting job cannot connect to its database and times out.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: who is allowed to capture.'
+  content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
+    number says why. (2) Status 401 marks each rejected attempt. (3) Look for repeated SYN packets with no SYN-ACK.
+    Statistics > Conversations helps.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) someone
+    guessing passwords against a web page: `http.response.code == 401`. (3) connection attempts that are never answered:
+    `tcp.flags.syn == 1 && tcp.flags.ack == 0`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
+    Still to find after that: someone guessing passwords against a web page, connection attempts that are never
+    answered.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, check which account the capture runs as in the capture summary.
-    Put the three results together.'
+  content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
+    (2) One client hammers the admin page with rejected logins. (3) The SYNs are silently dropped: a filter or a
+    dead host, not a closed port.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
+    description number'' = 70. (2) Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10`
+    and record ''Address guessing passwords'' = 10.0.0.66. (3) Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the rejected requests and record
+  the address that is guessing. Isolate the unanswered connection attempts and record the address of the server
+  that never replies.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- backup
+- filters
+- http
+- security
+- tcp
+- tls
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
+- A burst of 401 responses to one client is the signature of password guessing.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
+  summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
+    = 70. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record 'Address guessing
+    passwords' = 10.0.0.66. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record 'Address
+    of the server that never answers' = 10.0.5.10.
   files_changed: []
   commands_run:
-  - id
-  console_steps:
-  - open the interface list and see which interfaces can be captured on
-  - check which account the capture runs as in the capture summary
+  - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
+  - record finding tls-version = 70
+  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
+  - record finding http-brute = 10.0.0.66
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at who is allowed to capture:
+solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
+  the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
+  == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  1. In the terminal, run `id`
+  2. Someone guessing passwords against a web page: A burst of 401 responses to one client is the signature of password
+  guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record ''Address guessing
+  passwords'' = 10.0.0.66.
 
-  2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-  Write down your theory and the one output that supports it.'
+  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tls-version
+    command: '# task:tls-version'
+    next_on: task_check
+    title: Isolate the TLS alert from 10.0.13.10 and record its alert number
+    instruction: A failed handshake ends in a TLS alert; its description number says why. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
+  - step: 2
+    task: http-brute
+    command: '# task:http-brute'
+    next_on: task_check
+    title: Isolate the rejected requests and record the address that is guessing
+    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the rejected requests and record the address that is guessing
+  - step: 3
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
+    next_on: task_check
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
+tasks:
+- id: task_1
+  title: A handshake rejected for an old TLS version, someone guessing passwords against a web page and connection
+    attempts that are never answered
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the rejected requests
+    and record the address that is guessing. Isolate the unanswered connection attempts and record the address of
+    the server that never replies.
+  background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
+    (2) The admin page on 10.0.10.10 logs many failed logins. (3) The reporting job cannot connect to its database
+    and times out. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; someone guessing passwords against
+      a web page; connection attempts that are never answered.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

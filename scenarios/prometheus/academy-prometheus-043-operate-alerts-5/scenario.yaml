@@ -1,9 +1,10 @@
-title: Alert Rules — Operate Lab (set 5)
+title: 'Prometheus: network alerts merged into one page, security webhook pointing nowhere and overload alert waiting
+  for hours'
 slug: academy-prometheus-043-operate-alerts-5
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,52 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alert Rules: loaded rules and which are firing. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on loaded rules and which are
-  firing.
+  SYMPTOM:
+
+  1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify loaded rules and which are firing
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at loaded rules and which are firing.
+  OBJECTIVE: Resolve every reported problem: The net route groups notifications by alertname and instance; sec-webhook
+  posts to the pager bridge; WorkerOverloaded fires after between 1 and 15 minutes.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Group notifications sensibly
+- Fix a webhook receiver
+- Tune the pending period
+initial_state: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alert Rules: loaded rules and which are firing.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) group_by of the team="net"
+    route (2) the sec-webhook receiver (3) the Alerts page: WorkerOverloaded'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) everything with the same env is grouped together. (2) the webhook URL
+    has the wrong port. (3) for: is six hours.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) group_by decides which alerts share a notification. (2) The pager bridge
+    listens at http://pager-bridge:9094/alert. (3) Look at the for: duration of the rule.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) The net route groups notifications by alertname and instance.
+    (2) sec-webhook posts to the pager bridge. (3) WorkerOverloaded fires after between 1 and 15 minutes.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
+summary: 'Resolve every reported problem: The net route groups notifications by alertname and instance; sec-webhook
+  posts to the pager bridge; WorkerOverloaded fires after between 1 and 15 minutes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- group_by
+- webhook_configs
+- 'for:'
 environment:
   nodes:
   - role: primary
@@ -84,23 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+  summary: 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Set `for: 5m` on WorkerOverloaded, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at loaded rules and which are firing:
+solution_explanation: '1. The net route groups notifications by alertname and instance. Cause: everything with the
+  same env is grouped together.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
 
-  Write down which values you would watch.'
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+
+  3. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
+
+  Set `for: 5m` on WorkerOverloaded, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: network alerts merged into one page, security webhook pointing nowhere and overload alert
+    waiting for hours'
+  description: 'Resolve every reported problem: The net route groups notifications by alertname and instance; sec-webhook
+    posts to the pager bridge; WorkerOverloaded fires after between 1 and 15 minutes.'
+  background: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+    2. Security alerts are routed but the webhook never arrives.
+
+    3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

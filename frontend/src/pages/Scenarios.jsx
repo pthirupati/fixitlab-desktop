@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import InterestsStrip from '../desktop/InterestsStrip'
 import { Link, useSearchParams } from 'react-router-dom'
 import { scenarioApi } from '../api/scenarios'
 import { useAuthStore } from '../store/authStore'
@@ -394,12 +395,16 @@ export default function Scenarios() {
   const { hidden: toolbarHidden, toolbarRef, anchorRef } = useScrollHideToolbar(64)
 
   return (
-    <div className="max-w-6xl mx-auto animate-fade-in">
+    <div className="scenarios-page max-w-6xl mx-auto animate-fade-in">
       <PageHeader
         eyebrow="Training"
         title="Scenarios"
         subtitle={loading ? 'Loading…' : `${totalCount} lab${totalCount !== 1 ? 's' : ''}`}
       />
+
+      <div className="mb-3 empty:hidden">
+        <InterestsStrip to={(slug) => `/scenarios?technology=${slug}`} />
+      </div>
 
       <div className="flex items-center gap-2 flex-wrap mb-2" role="group" aria-label="Scoring">
         {[

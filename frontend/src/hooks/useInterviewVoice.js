@@ -19,12 +19,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChunkPlayer } from './interview/chunkQueue'
 import { createSegmentQueue, mergeSegments } from './interview/segmentedStt'
 import { createInterimStore } from './interview/interimStore'
+import { splitSentences } from './interview/sentences'
+import { genderOfCode, pickInterviewerVoice } from './interview/voicePick'
 import { toWav16k } from './interview/wav'
 import {
   computeSilenceWindow, createPauseTracker,
 } from './interview/silencePolicy'
 import { createTurnDetector, levelDb, FRAME_MS } from './interview/vad'
 import { interviewsApi } from '../api/interviews'
+import { refreshSession } from '../api/client'
+import { ensureDesktopSession } from '../desktop/api'
 import { IS_DESKTOP } from '../desktop/env'
 
 // ---------------------------------------------------------------------------
@@ -130,10 +134,19 @@ function rankVoicesByNaturalness(voices, locale) {
     .map((x) => x.v)
 }
 
-function pickBrowserVoice(hint, locale, preferredURI) {
+function pickBrowserVoice(hint, locale, preferredURI, gender) {
   if (!window.speechSynthesis) return null
   const voices = window.speechSynthesis.getVoices()
   if (!voices.length) return null
+  // The desktop app and Indian personas choose by gender and accent, never by the OS's order.
+  if (IS_DESKTOP || /-IN$/i.test(locale || '')) {
+    if (!IS_DESKTOP && preferredURI) {
+      const chosen = voices.find(v => v.voiceURI === preferredURI)
+      if (chosen) return chosen
+    }
+    const picked = pickInterviewerVoice(voices, { language: (locale || 'en').slice(0, 2), gender })
+    if (picked) return picked.voice
+  }
   // An explicit in-room user choice always wins — the candidate is in control.
   if (preferredURI) {
     const chosen = voices.find(v => v.voiceURI === preferredURI)
@@ -171,11 +184,9 @@ function pickBrowserVoice(hint, locale, preferredURI) {
 function segmentForSpeech(text) {
   const clean = (text || '').replace(/\s+/g, ' ').trim()
   if (!clean) return []
-  // Split on sentence terminators while KEEPING the punctuation, then also
-  // break very long comma-spliced clauses so we still get a breath.
-  const rough = clean.match(/[^.!?।]+[.!?।]+(?:["')\]]+)?|\S[^.!?।]*$/g) || [clean]
+  // One sentence at a time, then also break very long comma-spliced clauses so we still get a breath.
   const out = []
-  for (const seg of rough) {
+  for (const seg of splitSentences(clean)) {
     const s = seg.trim()
     if (!s) continue
     if (s.length <= 140) {
@@ -647,15 +658,51 @@ function speakBrowserUtterance(seg, { voice, locale, rate, pitch, onStart }) {
 // Server TTS call
 // ---------------------------------------------------------------------------
 
+/**
+ * fetch with the session's headers. An expired access token is renewed through the API client's
+ * single shared refresh and the request sent once more, as axios requests are.
+ */
+// A request that never answers must not freeze the turn.
+export const TIMEOUTS = { config: 8000, tts: 20000, stt: 60000 }
+
+function withTimeout(promise, ms, controller) {
+  let timer
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller?.abort()
+      reject(Object.assign(new Error('The request timed out'), { name: 'TimeoutError' }))
+    }, ms)
+  })
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer))
+}
+
+async function authedFetch(url, { headers, timeout = TIMEOUTS.config, ...init } = {}) {
+  const send = async () => {
+    const controller = new AbortController()
+    const res = await withTimeout(fetch(url, {
+      credentials: 'same-origin', ...init, headers: { ...headers, ...authHeaders() }, signal: controller.signal,
+    }), timeout, controller)
+    // The body is read under the same limit.
+    const json = res.json?.bind(res)
+    return { ok: res.ok, status: res.status, json: () => withTimeout(json(), timeout, controller) }
+  }
+  const res = await send()
+  if (res.status !== 401) return res
+  try {
+    await refreshSession()
+  } catch {
+    if (!IS_DESKTOP) return res
+    try { await ensureDesktopSession() } catch { return res }
+  }
+  return send()
+}
+
 async function serverSpeak(text, voiceCode, language) {
-  const res = await fetch('/api/interviews/tts/synthesize/', {
+  const res = await authedFetch('/api/interviews/tts/synthesize/', {
     method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders(),
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, voice_code: voiceCode, language }),
+    timeout: TIMEOUTS.tts,
   })
   if (!res.ok) throw new Error('TTS server error')
   return res.json()
@@ -754,7 +801,7 @@ class AudioRecorder {
 // Server STT (Vosk — active only when the backend reports uses_server_stt)
 // ---------------------------------------------------------------------------
 
-export async function serverTranscribe(recorded, recordedType, prompt = '', language = 'en', format = null) {
+export async function serverTranscribe(recorded, recordedType, prompt = '', language = 'en', format = null, roundId = null) {
   let blob = recorded
   let mimeType = recordedType
   if (format === 'wav') {
@@ -772,13 +819,20 @@ export async function serverTranscribe(recorded, recordedType, prompt = '', lang
   form.append('mime_type', mimeType)
   if (prompt) form.append('prompt', prompt)
   if (language) form.append('language', language)
+  // The engine adds the round's own technical vocabulary to the recogniser's hint.
+  if (roundId) form.append('round_id', roundId)
 
-  const res = await fetch('/api/interviews/stt/transcribe/', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: authHeaders(),
-    body: form,
-  })
+  const started = Date.now()
+  let res
+  try {
+    res = await authedFetch('/api/interviews/stt/transcribe/', { method: 'POST', body: form, timeout: TIMEOUTS.stt })
+  } catch (cause) {
+    const err = new Error(cause?.name === 'TimeoutError'
+      ? 'Speech recognition took too long. Please say it again.' : 'Speech recognition could not be reached.')
+    err.code = 'stt_unavailable'
+    throw err
+  }
+  console.debug(`[interview] speech to text: ${Date.now() - started} ms, ${blob.size} bytes`)
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     const err = new Error(body.message || 'STT server error')
@@ -851,6 +905,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
   const audioRecorder = useRef(new AudioRecorder())
   // Active browser SpeechRecognition instance (so stopListening can finalize it).
   const recognizerRef = useRef(null)
+  const paceTrackerRef = useRef(null)   // how this candidate pauses, learned over the whole interview
   // Monotonic token: bumped on every cancelSpeech() so an in-flight segmented
   // utterance queue knows to abort mid-paragraph (barge-in / next turn).
   const speakTokenRef = useRef(0)
@@ -865,8 +920,8 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
   const refreshConfig = useCallback(() => (
     Promise.all([
       interviewsApi.getVoiceConfig().catch(() => ({})),
-      fetch('/api/interviews/tts/config/').then(r => r.json()).catch(() => ({})),
-      fetch('/api/interviews/stt/config/').then(r => r.json()).catch(() => ({})),
+      authedFetch('/api/interviews/tts/config/').then(r => r.json()).catch(() => ({})),
+      authedFetch('/api/interviews/stt/config/').then(r => r.json()).catch(() => ({})),
     ]).then(([voiceConfig, ttsConfig, sttConfig]) => {
       setConfig(prev => ({
         ...prev,
@@ -1024,6 +1079,10 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       const hasBrowserTts = !!window.speechSynthesis
       if (!useServer && !hasBrowserTts) return { spoken: false, status: 'failed', remaining: 0 }
 
+      // Hindi and Telugu lines need a voice of that language, whatever the persona's own locale says.
+      const locale = { hi: 'hi-IN', te: 'te-IN' }[speechOverrides.language] || profile.locale
+      const gender = genderOfCode(voiceCode || profile.code)
+
       const rate = Math.min(1.08, Math.max(0.88, speechOverrides.rate ?? profile.rate ?? 0.98))
       const pitch = Math.min(1.15, Math.max(0.88, speechOverrides.pitch ?? profile.pitch ?? 1))
       const pauseOverrides = { question: speechOverrides.pauseQuestionMs, period: speechOverrides.pausePeriodMs }
@@ -1060,9 +1119,9 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
 
       const browserOpts = () => {
         if (!voiceLocked && hasBrowserTts) {
-          voiceLocked = pickBrowserVoice(profile.browser_voice_hint, profile.locale, selectedVoiceRef.current)
+          voiceLocked = pickBrowserVoice(profile.browser_voice_hint, locale, selectedVoiceRef.current, gender)
         }
-        return { voice: voiceLocked, locale: profile.locale, rate, pitch }
+        return { voice: voiceLocked, locale, rate, pitch }
       }
 
       const speakChunk = async (chunkText, { prepared }) => {
@@ -1092,6 +1151,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
 
       player = createChunkPlayer({
         speakChunk,
+        stopOnFailure: true,
         isMicBusy: () => !speechOverrides.allowWhileListening && !!recognizerRef.current,
         prepare: useServer ? (t) => serverSpeak(t, voiceCode || profile.code, speechOverrides.language) : null,
         gapAfter: (chunk, i) => {
@@ -1112,10 +1172,9 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       }, 2500)
       try {
         finalResult = await player.play({ chunks: planChunks, leadMs: speechOverrides.pauseMsBefore || 0 })
-        // A sentence that produced no sound means the line was only partly heard: report it,
-        // so the room offers to say it again instead of carrying on.
-        spoken = finalResult.spokenCount > 0
-          && !(finalResult.status === 'completed' && finalResult.spokenCount < planChunks.length)
+        // A sentence that produced no sound stops the line there: report it, so the room offers
+        // to carry on from that sentence instead of going on without it.
+        spoken = finalResult.status === 'completed' && finalResult.spokenCount === planChunks.length
 
         // Chrome sometimes resolves utterances instantly without onstart: retry
         // once as a single block so the candidate still hears the interviewer.
@@ -1169,7 +1228,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       unlockSpeech({ soft: true })
       resumeSpeechSynthesis()
       const r = await player.resume()
-      return { spoken: r.spokenCount > 0, status: r.status, interruptedIndex: r.interruptedIndex, remaining: player.remainingCount() }
+      return { spoken: r.status === 'completed', status: r.status, interruptedIndex: r.interruptedIndex, remaining: player.remainingCount() }
     } finally {
       if (mySeq === speakSeqRef.current) {
         _speakInFlight = false
@@ -1384,6 +1443,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       onSpeechActivity = null,    // () => void on every recognised/heard speech burst
       techPrompt = '',            // vocabulary hint for server STT
       onNoSignal = null,          // () => the microphone delivers pure digital silence
+      onFaint = null,             // () => the voice stood barely above the room noise
     } = options
     // Adaptive end-of-speech policy: window depends on whether the utterance
     // sounds finished (see hooks/interview/silencePolicy.js), not on punctuation
@@ -1392,7 +1452,8 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       ...(silenceMs != null ? { completeMs: silenceMs } : {}),
       ...(maxSilenceMs != null ? { maxMs: maxSilenceMs } : {}),
     }
-    const paceTracker = createPauseTracker()
+    paceTrackerRef.current ||= createPauseTracker()
+    const paceTracker = paceTrackerRef.current
     const windowFor = (text) => computeSilenceWindow({
       text, mode: (getMode && getMode()) || 'normal', paceFactor: paceTracker.factor(), cfg: policyCfg,
     })
@@ -1431,7 +1492,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         const segQueue = createSegmentQueue({
           transcribe: (blob, mime, ctx) => serverTranscribe(
             blob, mime, `${(techPrompt || '').slice(0, 300)} ${ctx}`.trim(), lang2,
-            configRef.current.stt_audio_format,
+            configRef.current.stt_audio_format, options.roundId,
           ),
         })
         let cutPromise = Promise.resolve()
@@ -1496,6 +1557,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
 
           await wholeStarted
           const full = await whole.stop().catch(() => null)
+          if (detector.hadSpeech() && detector.faint()) onFaint?.()
           setIsListening(false)
           setIsTranscribing(true)
 
@@ -1504,27 +1566,32 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           // single upload below.
           if (segmented && segQueue.count() > 0) {
             const length = Date.now() - startedAt
-            const doubtful = reason !== 'silence' || segQueue.count() > 1 || detector.hasUnsentSpeech() || detector.faint()
-            if (doubtful && full?.blob?.size > 500 && length <= (detector.faint() ? 90000 : 45000)) {
+            const fromWhole = async () => {
+              if (!(full?.blob?.size > 500) || length > (detector.faint() ? 90000 : 45000)) return false
               try {
                 const again = await serverTranscribe(
-                  full.blob, full.mimeType, techPrompt, lang2, configRef.current.stt_audio_format,
+                  full.blob, full.mimeType, techPrompt, lang2, configRef.current.stt_audio_format, options.roundId,
                 )
                 const said = (again?.transcript || again?.filtered_text || '').trim()
-                if (said) {
-                  resolve({
-                    ...again, transcript: said, filtered_text: said, reason, had_speech: true,
-                    is_final: true, word_count: said.split(/\s+/).length,
-                  })
-                  return
-                }
-              } catch { /* the pieces below still hold the answer */ }
+                if (!said) return false
+                resolve({
+                  ...again, transcript: said, filtered_text: said, reason, had_speech: true,
+                  is_final: true, word_count: said.split(/\s+/).length,
+                })
+                return true
+              } catch { return false /* the pieces still hold the answer */ }
             }
+            // Pieces cut at pauses are good as they are. The whole answer is recognised again only
+            // when a word may have been split, or the pieces failed: it doubles the wait otherwise.
+            const doubtful = reason !== 'silence' || detector.forcedCut() || detector.hasUnsentSpeech() || detector.faint()
+            if (doubtful && await fromWhole()) return
             // The tail after a detected end is silence; after "Done" or the time cap it may not be.
             if (recording?.blob?.size > 500 && (reason !== 'silence' || detector.hasUnsentSpeech())) {
               segQueue.push(recording.blob, recording.mimeType)
             }
             const merged = mergeSegments(await segQueue.finish())
+            const poor = merged.failedCount > 0 || !merged.text || (merged.confidence > 0 && merged.confidence < 0.45)
+            if (!doubtful && poor && await fromWhole()) return
             const captioned = (interimText || '').trim()
             if (merged.okCount > 0 && merged.failedCount === 0) {
               resolve({
@@ -1574,6 +1641,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
                 techPrompt,
                 (locale || 'en').split('-')[0],
                 configRef.current.stt_audio_format,
+                options.roundId,
               )
               const text = (result?.transcript || result?.filtered_text || '').trim()
               resolve({

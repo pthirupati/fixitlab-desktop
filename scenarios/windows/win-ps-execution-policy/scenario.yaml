@@ -1,0 +1,169 @@
+title: A domain password policy that allows short passwords, a new starter without their access group and an expired
+  password
+slug: win-ps-execution-policy
+difficulty: easy
+category: Fix
+scenario_type: fix
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Yara Martin (ymartin) joined Finance and cannot open the finance files.
+  (3) Will Brown (wbrown) cannot reach any file share: his password is past its age limit. Fix all of them without
+  breaking or loosening anything that works today.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
+
+
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Yara Martin (ymartin) joined Finance
+  and cannot open the finance files. Will Brown (wbrown) cannot reach any file share: his password is past its age
+  limit.
+
+
+  OBJECTIVE: The default domain password policy requires at least 14 characters. ymartin is a member of Finance-RW.
+  wbrown has a new password that satisfies policy, and password expiry still applies to him.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Yara Martin (ymartin) joined
+  Finance and cannot open the finance files. Will Brown (wbrown) cannot reach any file share: his password is past
+  its age limit.'
+objectives:
+- The default domain password policy requires at least 14 characters.
+- ymartin is a member of Finance-RW.
+- wbrown has a new password that satisfies policy, and password expiry still applies to him.
+- Leave everything that already works exactly as it was.
+simulation_type: windows
+time_limit: 1440
+max_score: 100
+is_free: true
+hints:
+- order: 1
+  cost: 0
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Compare
+    her group membership with what Finance staff need. (3) Compare PasswordLastSet with the domain''s maximum password
+    age.'
+- order: 2
+  cost: 10
+  content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
+    (2) a new starter without their access group: `Get-ADPrincipalGroupMembership ymartin`. (3) an expired password:
+    `Get-ADUser -Identity wbrown -Properties PasswordExpired,PasswordLastSet`.'
+- order: 3
+  cost: 25
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: a new starter without their access
+    group, an expired password.'
+- order: 4
+  cost: 40
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) She was never added to Finance-RW. (3) The password
+    is older than the 60-day maximum.'
+- order: 5
+  cost: 60
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Add-ADGroupMember -Identity Finance-RW -Members ymartin`
+    (3) In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
+    ''Winter#Harbor-2027q'' -AsPlainText -Force)`'
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Low
+technology: windows
+summary: The default domain password policy requires at least 14 characters. ymartin is a member of Finance-RW.
+  wbrown has a new password that satisfies policy, and password expiry still applies to him.
+estimated_minutes: 24
+xp_reward: 100
+prerequisites:
+- Basic windows literacy
+tags:
+- active
+- directory
+- file
+- gpo
+- groups
+- harden
+- security
+- users
+- windows
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Length is the cheapest strength a password policy can buy.
+- Access is granted to groups; users get it by membership.
+- Reset the password rather than switching expiry off for one user.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
+solution:
+  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
+    14` In PowerShell on DC01 run: `Add-ADGroupMember -Identity Finance-RW -Members ymartin` In PowerShell on DC01
+    run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q''
+    -AsPlainText -Force)`'
+  files_changed: []
+  commands_run:
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
+  - Add-ADGroupMember -Identity Finance-RW -Members ymartin
+  - Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString 'Winter#Harbor-2027q' -AsPlainText
+    -Force)
+  reference_docs: windows-fundamentals
+solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
+  a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+  -MinPasswordLength 14`
+
+  2. A new starter without their access group: Access is granted to groups; users get it by membership. In PowerShell
+  on DC01 run: `Add-ADGroupMember -Identity Finance-RW -Members ymartin`
+
+  3. An expired password: Reset the password rather than switching expiry off for one user. In PowerShell on DC01
+  run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q''
+  -AsPlainText -Force)`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: pw-length
+    command: '# task:pw-length'
+    next_on: task_check
+    title: The default domain password policy requires at least 14 characters
+    instruction: Read the default domain password policy. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The default domain password policy requires at least 14 characters
+  - step: 2
+    task: group-missing
+    command: '# task:group-missing'
+    next_on: task_check
+    title: ymartin is a member of Finance-RW
+    instruction: Compare her group membership with what Finance staff need. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: ymartin is a member of Finance-RW
+  - step: 3
+    task: pwd-expired
+    command: '# task:pwd-expired'
+    next_on: task_check
+    title: wbrown has a new password that satisfies policy, and password expiry still appl…
+    instruction: Compare PasswordLastSet with the domain's maximum password age. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: wbrown has a new password that satisfies policy, and password expiry still applies to him
+tasks:
+- id: task_1
+  title: A domain password policy that allows short passwords, a new starter without their access group and an expired
+    password
+  description: The default domain password policy requires at least 14 characters. ymartin is a member of Finance-RW.
+    wbrown has a new password that satisfies policy, and password expiry still applies to him.
+  background: '3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Yara Martin (ymartin) joined Finance and cannot open the finance files. (3) Will Brown (wbrown) cannot
+    reach any file share: his password is past its age limit. Fix all of them without breaking or loosening anything
+    that works today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; a new starter without their
+      access group; an expired password.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

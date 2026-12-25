@@ -1,79 +1,162 @@
-title: 'NetApp ONTAP Storage: Docker Volumes — Build From Scratch (set 5)'
+title: Finance Uploads Fail With 'Disk Quota Exceeded' / vol_vdi_scratch reserves 400 GB it does not use
 slug: academy-netapp-042-build-volumes-5
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Build Lab
-difficulty: easy
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 900
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on NetApp ONTAP Docker Volumes: volumes offered to containers. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Fix a qtree quota that blocks writes without turning quotas off or deleting the
+  rule. B: vol_vdi_scratch is thin provisioned, keeping its size and data.'
+estimated_minutes: 30
+xp_reward: 150
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity-efficiency
+- fix
+- netapp
+- qtree
+- quota
+- volumes
+what_you_will_learn:
+- Tree quota enforcement
+- Raising a limit instead of removing the policy
+- Quota state per volume
+- A volume guarantee reserves space whether or not data exists
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Finance Uploads Fail With 'Disk Quota Exceeded'): Ticket STG-2124: the finance team cannot upload to qt_finance on vol_db_data. The qtree has a 20 GB hard limit and holds 19.5 GB; they need to add 10 GB today. Month-end filing is blocked. Uploads to qt_finance fail with 'disk quota exceeded' although vol_db_data has plenty of free space.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_vdi_scratch reserves 400 GB it does not use): vol_vdi_scratch is thick provisioned: it reserves 400 GB of its aggregate for 20 GB of data, and other teams are refused space.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on volumes offered to containers.
+  OBJECTIVE: A: The 10 GB upload to qt_finance succeeds with quotas still enforced. B: vol_vdi_scratch is thin provisioned, keeping its size and data.
 
+  RULES: A: The quota policy stays in force: do not switch quotas off or delete the rule. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes offered to containers
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at volumes offered to containers.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Only tree quotas with a hard disk limit are modelled (no user/group quotas, soft limits, file limits or thresholds). Real ONTAP needs a quota resize or reinitialize for some changes. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: Uploads to qt_finance fail with ''disk quota exceeded'' although vol_db_data has plenty of free
+  space. B: vol_vdi_scratch is thick provisioned: it reserves 400 GB of its aggregate for 20 GB of data, and other
+  teams are refused space.'
+objectives:
+- The qt_finance quota is above its usage plus 10 GB, with quotas still on and the rule still in place
+- The 10 GB upload to qt_finance has been attempted
+- The upload succeeded
+- vol_vdi_scratch is thin provisioned
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes offered to containers.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Use
+    Volumes > vol_db_data > Write data with qtree qt_finance and 10 GB. The error names the qtree and its hard limit.
+    Ticket B: Compare the space guarantee and used size of vol_vdi_scratch.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Fix a qtree quota that blocks writes without turning
+    quotas off or deleting the rule. (The qt_finance quota is above its usage plus 10 GB, with quotas still on and
+    the rule still in place; The 10 GB upload to qt_finance has been attempted; The upload succeeded). Ticket B:
+    vol_vdi_scratch is thin provisioned, keeping its size and data. (vol_vdi_scratch is thin provisioned).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Volumes and compare used with available
-    space. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Disabling quotas would also let the write through — but the quota policy has to
+    stay in force. Qtrees & quotas > qt_finance > Set limit (40). CLI: volume quota policy rule modify -vserver
+    svm-prod -volume vol_db_data -type tree -target qt_finance -disk-limit 40GB. Ticket B: Compare the space guarantee
+    and used size of vol_vdi_scratch.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Storage VMs. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Set the guarantee to none; do not shrink or delete. Ticket A: Disabling
+    quotas would also let the write through — but the quota policy has to stay in force. Qtrees & quotas > qt_finance
+    > Set limit (40). CLI: volume quota policy rule modify -vserver svm-prod -volume vol_db_data -type tree -target
+    qt_finance -disk-limit 40GB.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-    3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-    Write down the pieces you would add.'
+  content: 'Near-solution. Ticket A: Set the qt_finance hard limit to >= 30 GB and run the 10 GB upload. The new
+    limit must exceed used + 10 GB (29.5 GB). Ticket B: Volumes -> vol_vdi_scratch -> Settings -> space guarantee
+    none. CLI: volume modify -volume vol_vdi_scratch -space-guarantee none.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The qt_finance quota is above its usage plus 10 GB, with quotas still on and the rule still in place
+  description: Raise the qt_finance hard limit to at least its usage plus the 10 GB upload (keep quotas on and the
+    rule in place)
+  background: Fix a qtree quota that blocks writes without turning quotas off or deleting the rule.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Raise the qt_finance limit (quotas on, rule kept) and complete a 10 GB upload.
+- id: task_2
+  title: The 10 GB upload to qt_finance has been attempted
+  description: Run the 10 GB upload to qt_finance
+  background: Fix a qtree quota that blocks writes without turning quotas off or deleting the rule.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Raise the qt_finance limit (quotas on, rule kept) and complete a 10 GB upload.
+- id: task_3
+  title: The upload succeeded
+  description: See the upload succeed
+  background: Fix a qtree quota that blocks writes without turning quotas off or deleting the rule.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Raise the qt_finance limit (quotas on, rule kept) and complete a 10 GB upload.
+- id: task_4
+  title: vol_vdi_scratch is thin provisioned
+  description: Set vol_vdi_scratch to guarantee none
+  background: A volume guarantee reserves space whether or not data exists
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Set vol_vdi_scratch to guarantee none
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  summary: 'A: Set the qt_finance hard limit to >= 30 GB and run the 10 GB upload. B: Volumes -> vol_vdi_scratch
+    -> Settings -> space guarantee none. CLI: volume modify -volume vol_vdi_scratch -space-guarantee none.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Volumes and read state, size and used space
-  - open Storage > Volumes and compare used with available space
-  - open Storage > Storage VMs
+  commands_run:
+  - Set the qt_finance hard limit to >= 30 GB and run the 10 GB upload.
+  - 'Volumes -> vol_vdi_scratch -> Settings -> space guarantee none. CLI: volume modify -volume vol_vdi_scratch
+    -space-guarantee none.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at volumes offered to containers:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Only tree quotas with a hard disk limit are modelled (no user/group quotas, soft limits, file limits or thresholds).
+  Real ONTAP needs a quota resize or reinitialize for some changes.
+solution_explanation: |-
+  Ticket A (Finance Uploads Fail With 'Disk Quota Exceeded'): Reference solution: Set the qt_finance hard limit to >= 30 GB and run the 10 GB upload.
 
-  1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
+  Commands:
+  1. Set the qt_finance hard limit to >= 30 GB and run the 10 GB upload.
 
-  2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-  3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  Ticket B (vol_vdi_scratch reserves 400 GB it does not use): Set the guarantee to none; do not shrink or delete. Volumes -> vol_vdi_scratch -> Settings -> space guarantee none. CLI: volume modify -volume vol_vdi_scratch -space-guarantee none.
+graded_family: practice_composite

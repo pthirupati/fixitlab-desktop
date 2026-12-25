@@ -1,9 +1,9 @@
-title: Deployments — Build Lab (set 6)
+title: 'Kubernetes: invoicer scaled to zero, parser may run as root and the portal Ingress points nowhere'
 slug: academy-kubernetes-052-build-deployments-6
 technology: kubernetes
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,53 +11,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Deployments: desired against ready replicas and rollout
-  history. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on desired against ready
-  replicas and rollout history.
+  SYMPTOM:
+
+  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify desired against ready replicas and rollout history
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at desired against ready replicas and rollout
-  history.
+  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; Ingress web routes portal.example.com to Service web on port
+  8080.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Restore the replica count of a Deployment
+- Enforce a non-root security context
+- Repair an Ingress backend
+initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+  2 replicas.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Deployments: desired against ready replicas
-    and rollout history.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
+    (2) kubectl get deploy parser -n intake -o yaml (3) kubectl describe ingress web -n portal; kubectl get service
+    -n portal
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get deployments -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) No
+    securityContext is set. (3) The backend names Service web-svc on port 80; the Service is web on 8080.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl rollout history deployment`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template. (3) Point the backend at service web, port
+    8080.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A -o wide`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
+    (2) parser enforces a non-root user and runs 2 ready replicas. (3) Ingress web routes portal.example.com to
+    Service web on port 8080.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get deployments -A`
+    kubectl scale deployment invoicer -n billing --replicas=2
 
-    2. In the terminal, run `kubectl rollout history deployment`
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
 
-    3. In the terminal, run `kubectl get pods -A -o wide`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas and
-  rollout history.'
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; Ingress web routes portal.example.com to Service web on port
+  8080.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Desired state and replicas
+- runAsNonRoot
+- Ingress rules and Service ports
 environment:
   nodes:
   - role: primary
@@ -85,24 +114,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas
-    and rollout history.'
+  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at desired against ready replicas and rollout history:
+  - kubectl scale deployment invoicer -n billing --replicas=2
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
+  was scaled to 0 and never scaled back.
 
-  1. In the terminal, run `kubectl get deployments -A`
+  kubectl scale deployment invoicer -n billing --replicas=2
 
-  2. In the terminal, run `kubectl rollout history deployment`
 
-  3. In the terminal, run `kubectl get pods -A -o wide`
+  2. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
 
-  Write down the pieces you would add.'
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+
+  3. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend names Service web-svc
+  on port 80; the Service is web on 8080.
+
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: invoicer scaled to zero, parser may run as root and the portal Ingress points nowhere'
+  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
+    parser enforces a non-root user and runs 2 ready replicas; Ingress web routes portal.example.com to Service
+    web on port 8080.'
+  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+    2 replicas.
+
+    2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.
+
+    3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

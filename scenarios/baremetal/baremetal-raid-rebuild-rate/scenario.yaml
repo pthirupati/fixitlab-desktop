@@ -1,118 +1,131 @@
-title: RAID Rebuild Starving Production I/O
-slug: baremetal-raid-rebuild-rate
-technology: baremetal
-category: Build
-difficulty: hard
 lab_mode: simulation
-simulation_type: baremetal
-time_limit: 1200
+simulation_type: gpu
+infrastructure_type: docker
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: RAID Rebuild Starving Production I/O. A server with an overly aggressive RAID rebuild
-  rate.
-
-
-  ENVIRONMENT: The Bare Metal & IPMI practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Confirm the issue: App latency spikes during rebuild; Apply the documented fix in /etc/raid/rebuild-rate.cfg;
-  Verify the configuration is corrected.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A server with an overly aggressive RAID rebuild rate.
-objectives: &id001
-- 'Confirm the issue: App latency spikes during rebuild'
-- Apply the documented fix in /etc/raid/rebuild-rate.cfg
-- Verify the configuration is corrected
-hints:
-- order: 1
-  cost: 0
-  content: 'Symptom: A server with an overly aggressive RAID rebuild rate. Look before changing anything.'
-- order: 2
-  cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/raid/rebuild-rate.cfg`. In the terminal, run
-    `lsblk`.
-- order: 3
-  cost: 25
-  content: 'First goal: Confirm the issue: App latency spikes during rebuild.'
-- order: 4
-  cost: 40
-  content: 'Then: Apply the documented fix in /etc/raid/rebuild-rate.cfg; Verify the configuration is
-    corrected.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/raid/rebuild-rate.cfg`
-
-    2. In the terminal, run `lsblk`
-
-    3. In the terminal, run `dmesg`
-
-    Put this in /etc/raid/rebuild-rate.cfg:
-
-    rebuild_rate_percent=30'
-summary: 'RAID Rebuild Starving Production I/O (practice, not scored): Confirm the issue: App latency
-  spikes during rebuild; Apply the documented fix in /etc/raid/rebuild-rate.cfg; Verify the configuration
-  is corrected.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic baremetal literacy
-tags:
-- baremetal
-- fix
-- hands-on
-linked_tutorial: bare-metal-datacenter-zero-hero
-what_you_will_learn: *id001
+consoles:
+- gpu
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab physical server lab
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - baremetal
-  - bash
-  - coreutils
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: RAID rebuild starves production I/O
+summary: The array is rebuilding at full speed and the application times out. Cap the rebuild at 50000 KB/s so it
+  continues without starving production.
+initial_state: The array is rebuilding at full speed and the application times out. Cap the rebuild at 50000 KB/s
+  so it continues without starving production.
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (RAID rebuild starves production I/O):\
+  \ The array is rebuilding at full speed and the application times out. Cap the rebuild at 50000 KB/s so it continues\
+  \ without starving production.\n\nENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through\
+  \ the lab terminal (typed commands) and a Files tab.\n\nOBJECTIVE: A: Resolved on the running system: RAID rebuild\
+  \ starves production I/O; Survives a restart: RAID rebuild starves production I/O; Confirmed with `sysctl dev.raid.speed_limit_max`:\
+  \ RAID rebuild starves production I/O.\n\nRULES: A: Change only what the fault needs and keep the rest of each\
+  \ configuration file. The check reads the live state.\n\nLIMITATIONS: A training model of a Linux server: only\
+  \ the commands and options the lab needs are implemented, and no hardware is touched."
+objectives:
+- 'Resolved on the running system: RAID rebuild starves production I/O'
+- 'Survives a restart: RAID rebuild starves production I/O'
+- 'Confirmed with `sysctl dev.raid.speed_limit_max`: RAID rebuild starves production I/O'
+difficulty: hard
+time_limit: 900
+estimated_minutes: 10
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the whole symptom before changing anything. Where to look. Start with `sysctl dev.raid.speed_limit_max;
+    sysctl dev.raid.speed_limit_min` and check it against the symptom: The array is rebuilding at full speed and
+    the application times out.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. The array is rebuilding at full speed and the application times
+    out. Cap the rebuild at 50000 KB/s so it continues without starving production. (Resolved on the running system:
+    RAID rebuild starves production I/O; Survives a restart: RAID rebuild starves production I/O; Confirmed with
+    `sysctl dev.raid.speed_limit_max`: RAID rebuild starves production I/O).'
+- order: 3
+  cost: 25
+  content: 'Approach. For ''The array is rebuilding at full speed and the application times out'': work on the `dev.raid.speed_limit_max`
+    entry in /etc/sysctl.d/99-site.conf; the `dev.raid.speed_limit_min` entry in /etc/sysctl.d/99-site.conf. Confirm
+    with `sysctl dev.raid.speed_limit_max`.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. For ''The array is rebuilding at full speed and the application times out'':
+    work on the `dev.raid.speed_limit_max` entry in /etc/sysctl.d/99-site.conf; the `dev.raid.speed_limit_min` entry
+    in /etc/sysctl.d/99-site.conf. Confirm with `sysctl dev.raid.speed_limit_max`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Commands: sed -i ''s|^dev\.raid\.speed_limit_max\ =\ 2000000$|dev.raid.speed_limit_max
+    = 50000|'' /etc/sysctl.d/99-site.conf ; sysctl --system ; sed -i ''s|^dev\.raid\.speed_limit_min\ =\ 500000$|dev.raid.speed_limit_min
+    = 10000|'' /etc/sysctl.d/99-site.conf ; sysctl --system ; sysctl dev.raid.speed_limit_max'
+what_you_will_learn:
+- RAID rebuild starves production I/O
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'RAID Rebuild Starving Production I/O (practice, not scored): Confirm the issue: App latency
-    spikes during rebuild; Apply the documented fix in /etc/raid/rebuild-rate.cfg; Verify the configuration
-    is corrected.'
+  summary: sed -i 's|^dev\.raid\.speed_limit_max\ =\ 2000000$|dev.raid.speed_limit_max = 50000|' /etc/sysctl.d/99-site.conf
+    ; sysctl --system ; sed -i 's|^dev\.raid\.speed_limit_min\ =\ 500000$|dev.raid.speed_limit_min = 10000|' /etc/sysctl.d/99-site.conf
+    ; sysctl --system ; sysctl dev.raid.speed_limit_max
   files_changed:
-  - /etc/raid/rebuild-rate.cfg
+  - /etc/sysctl.d/99-site.conf
   commands_run:
-  - cat /etc/raid/rebuild-rate.cfg
-  - lsblk
-  - dmesg
-  reference_docs: baremetal-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'A server with an overly aggressive RAID rebuild rate.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/raid/rebuild-rate.cfg`
-
-  2. In the terminal, run `lsblk`
-
-  3. In the terminal, run `dmesg`
-
-
-  Put this in /etc/raid/rebuild-rate.cfg:
-
-  rebuild_rate_percent=30'
+  - sed -i 's|^dev\.raid\.speed_limit_max\ =\ 2000000$|dev.raid.speed_limit_max = 50000|' /etc/sysctl.d/99-site.conf
+  - sysctl --system
+  - sed -i 's|^dev\.raid\.speed_limit_min\ =\ 500000$|dev.raid.speed_limit_min = 10000|' /etc/sysctl.d/99-site.conf
+  - sysctl --system
+  - sysctl dev.raid.speed_limit_max
+  reference_docs: ''
+solution_explanation: 'For ''The array is rebuilding at full speed and the application times out'': work on the
+  `dev.raid.speed_limit_max` entry in /etc/sysctl.d/99-site.conf; the `dev.raid.speed_limit_min` entry in /etc/sysctl.d/99-site.conf.
+  Confirm with `sysctl dev.raid.speed_limit_max`. Commands, in order: sed -i ''s|^dev\.raid\.speed_limit_max\ =\
+  2000000$|dev.raid.speed_limit_max = 50000|'' /etc/sysctl.d/99-site.conf ; sysctl --system ; sed -i ''s|^dev\.raid\.speed_limit_min\
+  =\ 500000$|dev.raid.speed_limit_min = 10000|'' /etc/sysctl.d/99-site.conf ; sysctl --system ; sysctl dev.raid.speed_limit_max'
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: RAID rebuild starves production I/O'
+  description: 'Start with: sysctl dev.raid.speed_limit_max; sysctl dev.raid.speed_limit_min'
+  background: RAID rebuild starves production I/O
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: sysctl dev.raid.speed_limit_max; sysctl dev.raid.speed_limit_min'
+- id: task_2
+  title: 'Survives a restart: RAID rebuild starves production I/O'
+  description: Put the correct value in the configuration file.
+  background: RAID rebuild starves production I/O
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `sysctl dev.raid.speed_limit_max`: RAID rebuild starves production I/O'
+  description: Run sysctl dev.raid.speed_limit_max after the change.
+  background: RAID rebuild starves production I/O
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run sysctl dev.raid.speed_limit_max after the change.
+slug: baremetal-raid-rebuild-rate
+technology: baremetal
+category: Build
+scenario_type: do
+is_free: true
+xp_reward: 100
+linked_tutorial: bare-metal-datacenter-zero-hero
+tags:
+- fix
+- hands-on
+- baremetal
+- raid-rebuild-rate
+jira_priority: High
+graded_family: practice_composite

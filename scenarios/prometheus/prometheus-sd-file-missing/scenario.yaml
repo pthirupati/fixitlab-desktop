@@ -1,22 +1,33 @@
-title: file_sd target file missing
+title: 'Prometheus: per-user series flooding storage, security webhook pointing nowhere and network alerts merged
+  into one page'
 slug: prometheus-sd-file-missing
 category: Fix
-description: 'CONTEXT: file_sd target file missing. file_sd_configs points at a file that doesn''t exist.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — file_sd_configs points at a file that doesn''t exist; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. Series count jumped: the search service exports one series per user id.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; sec-webhook posts to the pager bridge; The net route groups notifications by alertname and instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — file_sd_configs points at a file that doesn't exist.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: file_sd_configs points at a file that doesn't exist. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Control label cardinality
+- Fix a webhook receiver
+- Group notifications sensibly
+initial_state: '1. Series count jumped: the search service exports one series per user id.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: file_sd_configs points at a file that doesn''t exist. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) the sec-webhook receiver (3) group_by of the team="net" route
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the webhook URL has
+    the wrong port. (3) everything with the same env is grouped together.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) The
+    pager bridge listens at http://pager-bridge:9094/alert. (3) group_by decides which alerts share a notification.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — file_sd_configs points at a file that doesn''t exist; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) sec-webhook posts to the pager bridge. (3) The net route groups notifications by alertname
+    and instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    Then: Diagnose the fault — file_sd_configs points at a file that doesn''t exist; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
 technology: prometheus
-summary: 'file_sd target file missing (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — file_sd_configs points
-  at a file that doesn''t exist; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; sec-webhook posts to the pager bridge; The net route groups notifications by alertname and instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- dropping series at ingestion
+- webhook_configs
+- group_by
 environment:
   nodes:
   - role: primary
@@ -94,36 +105,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'file_sd target file missing (practice, not scored): Open the Prometheus console from the lab
-    toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — file_sd_configs points
-    at a file that doesn''t exist; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-    remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'file_sd_configs points at a file that doesn''t exist. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
+
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
-  Walkthrough:
+  2. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
 
-  Goals:
+  3. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: per-user series flooding storage, security webhook pointing nowhere and network alerts merged
+    into one page'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; sec-webhook posts to the pager bridge; The net route groups notifications by alertname and instance.'
+  background: '1. Series count jumped: the search service exports one series per user id.
 
-  2. Diagnose the fault — file_sd_configs points at a file that doesn''t exist.
+    2. Security alerts are routed but the webhook never arrives.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. Unrelated network problems on different devices arrive as one unreadable notification.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

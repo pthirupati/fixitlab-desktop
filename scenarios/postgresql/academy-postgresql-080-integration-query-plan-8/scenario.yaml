@@ -1,103 +1,437 @@
-title: Query Plans — Integration Lab (set 8)
+title: 'Five slow queries, and a rule: no more than two new indexes / Finding a customer''s refunds scans every
+  JSON document'
 slug: academy-postgresql-080-integration-query-plan-8
 technology: postgresql
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Query Plans: the plan and cost of a query. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Five slow queries, and a rule: no more than two new indexes): Five slow queries, and a rule: no more than two new indexes. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes); the writes team refuses: every extra index slows down ticket creation.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the plan and cost of a query.
+  OBJECTIVE: A: Choose the smallest set of composite indexes that serves a whole workload, proving each query by its plan.
+  Task: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
 
+  Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the plan and cost of a query
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the plan and cost of a query.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same on all of them. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: design composite indexes for several queries at once'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes);
+  the writes team refuses: every extra index slows down ticket creation. solution.sql contains the starting point;
+  the tests fail until you finish it. B: The refunds lookup reads and parses all 30,000 documents on every call.
+  solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Query Plans: the plan and cost of a query.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    the workload first: SELECT id, label, sql FROM workload. For each of the five queries note which tickets columns
+    are compared with =, which with a range, and which appear in ORDER BY. Ticket B: EXPLAIN QUERY PLAN the refunds
+    query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary column
+    index sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "EXPLAIN SELECT 1;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Choose the smallest set of composite indexes that serves
+    a whole workload, proving each query by its plan. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: design composite indexes for several
+    queries at once). Ticket B: Index a field inside a JSON document column so the lookup stops scanning 30,000
+    rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: index an extracted value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dt"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at
+    and query 5 ranges over it. Which single column order suits all three? Ticket B: EXPLAIN QUERY PLAN the refunds
+    query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary column
+    index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW work_mem;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: Queries 1, 2 and 5 all
+    fix project_id and status; query 1 then sorts by created_at and query 5 ranges over it. Which single column
+    order suits all three?'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX ... ON tickets(project_id, status, created_at); CREATE INDEX ... ON tickets(assignee_id, status); then run EXPLAIN QUERY PLAN on each workload query and check for SEARCH with no TEMP B-TREE. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+    CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+    CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-    2. In the terminal, run `psql -c "\dt"`
 
-    3. In the terminal, run `psql -c "SHOW work_mem;"`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-estimated_minutes: 20
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Choose the smallest set of composite indexes that serves a whole workload, proving
+  each query by its plan. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- query-plan
+- database
+- index
+- workload
+- composite-index
+- json
+- expression-index
+- jsonb
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Design composite indexes for several queries at once
+- Use left-prefix reasoning to reuse an index
+- Prove coverage by checking every query's plan
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same
+  on all of them.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Five slow queries, and a rule: no more than two new indexes'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-  files_changed: []
-  commands_run:
-  - psql -c "EXPLAIN SELECT 1;"
-  - psql -c "\dt"
-  - psql -c "SHOW work_mem;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the plan and cost of a query:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Five slow queries, and a rule: no more than two new indexes): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  2. In the terminal, run `psql -c "\dt"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  3. In the terminal, run `psql -c "SHOW work_mem;"`
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down each dependency you can see.'
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);
+      INSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,
+             CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,
+             n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;
+      CREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);
+      INSERT INTO workload VALUES
+       (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),
+       (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),
+       (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),
+       (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),
+       (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+      -- tickets and workload exist (see schema.sql). At most two new indexes on tickets.
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the board query is searched and not sorted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan(scalar('SELECT sql FROM workload WHERE id = 1'))
+      assert 'SEARCH' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two new indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('tickets')) <= 2, indexes('tickets')
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: every query in the workload is served by an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      bad = []
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          p = plan(sql)
+          if 'SEARCH' not in p or 'SCAN' in p or 'TEMP B-TREE' in p:
+              bad.append((wid, p))
+      assert not bad, bad
+  - name: 'A: results are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          assert sorted(rows(sql)) == sorted(o.execute(sql).fetchall()), wid
+  - name: 'A: the workload list itself was not edited to get a pass'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, label, sql FROM workload ORDER BY id') == o.execute('SELECT id, label, sql FROM workload ORDER BY id').fetchall()
+  - name: 'A: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM tickets') == 30000
+  - name: 'A: a different project and assignee behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for sql in ('SELECT id, title FROM tickets WHERE project_id = 3 AND status = \'open\' ORDER BY created_at DESC LIMIT 20',
+                  'SELECT id, title FROM tickets WHERE assignee_id = 5 AND status = \'open\''):
+          p = plan(sql)
+          assert 'SEARCH' in p and 'SCAN' not in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+    Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

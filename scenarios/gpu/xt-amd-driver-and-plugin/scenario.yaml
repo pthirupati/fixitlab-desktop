@@ -1,0 +1,165 @@
+title: 'MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster'
+slug: xt-amd-driver-and-plugin
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster: The plugin image is 1.25.2.8; The plugin is
+  Ready on gpu-amd-01; The amdgpu driver is loaded; amdgpu is not blacklisted any more.'
+what_you_will_learn:
+- Remove the blacklist line and load the module.
+- Set the released image tag and add the toleration. If a pod of the old template stays in ImagePullBackOff, delete
+  it so the DaemonSet creates a fresh one.
+description: 'TICKET: The MI300X node gpu-amd-01 has been useless since a debugging session. No GPU is visible on
+  this MI300X server: `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot.
+  The GPU node gpu-amd-01 advertises no GPUs: the amd-device-plugin DaemonSet in kube-system is not running there.
+  The released version is 1.25.2.8.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) No GPU is visible on this MI300X server: `rocm-smi` reports that the driver is not initialized.
+  It must work now and after a reboot. (2) The GPU node gpu-amd-01 advertises no GPUs: the amd-device-plugin DaemonSet
+  in kube-system is not running there. The released version is 1.25.2.8.'
+objectives:
+- The plugin image is 1.25.2.8
+- The plugin is Ready on gpu-amd-01
+- The amdgpu driver is loaded
+- amdgpu is not blacklisted any more
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `rocm-smi`, `lsmod` and /etc/modprobe.d.
+    (2) `kubectl get ds amd-device-plugin -n kube-system` and `kubectl describe pod` of the plugin.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The DaemonSet does not tolerate the GPU taint amd.com/gpu and points at
+    the unpublished tag latest-rc.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Remove the blacklist line and load the module. (2) Set the released image
+    tag and add the toleration. If a pod of the old template stays in ImagePullBackOff, delete it so the DaemonSet
+    creates a fresh one.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) kubectl set image daemonset/amd-device-plugin plugin=registry.fixitlab.local/gpu/amd-device-plugin:1.25.2.8
+    -n kube-system; kubectl patch daemonset amd-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+    (2) kubectl get ds amd-device-plugin -n kube-system -> `DESIRED 1  READY 1`'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-image
+    command: '# task:k8s:b2-image'
+    next_on: task_check
+    title: The plugin image is 1.25.2.8
+    instruction: kubectl set image daemonset. Press Check this task when you are done.
+    expected_output: kubectl get ds amd-device-plugin -n kube-system -> `DESIRED 1  READY 1`
+  - step: 2
+    task: k8s:b2-running
+    command: '# task:k8s:b2-running'
+    next_on: task_check
+    title: The plugin is Ready on gpu-amd-01
+    instruction: Add the toleration. Press Check this task when you are done.
+    expected_output: kubectl get ds amd-device-plugin -n kube-system -> `DESIRED 1  READY 1`
+  - step: 3
+    task: linux:b1-loaded
+    command: '# task:linux:b1-loaded'
+    next_on: task_check
+    title: The amdgpu driver is loaded
+    instruction: modprobe amdgpu. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+  - step: 4
+    task: linux:b1-persist
+    command: '# task:linux:b1-persist'
+    next_on: task_check
+    title: amdgpu is not blacklisted any more
+    instruction: Edit /etc/modprobe.d. Press Check this task when you are done.
+    expected_output: rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+tasks:
+- id: task_1
+  title: 'MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster'
+  description: 'MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster: The plugin image is 1.25.2.8; The plugin
+    is Ready on gpu-amd-01; The amdgpu driver is loaded; amdgpu is not blacklisted any more.'
+  background: 'The MI300X node gpu-amd-01 has been useless since a debugging session. No GPU is visible on this
+    MI300X server: `rocm-smi` reports that the driver is not initialized. It must work now and after a reboot. The
+    GPU node gpu-amd-01 advertises no GPUs: the amd-device-plugin DaemonSet in kube-system is not running there.
+    The released version is 1.25.2.8.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+    (2) kubectl set image daemonset/amd-device-plugin plugin=registry.fixitlab.local/gpu/amd-device-plugin:1.25.2.8
+    -n kube-system; kubectl patch daemonset amd-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - sed -i '/^blacklist amdgpu/d' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+  - 'kubectl set image daemonset/amd-device-plugin plugin=registry.fixitlab.local/gpu/amd-device-plugin:1.25.2.8
+    -n kube-system; kubectl patch daemonset amd-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) /etc/modprobe.d/gpu-blacklist.conf blacklists amdgpu, so the module is never loaded. (2) The DaemonSet does
+  not tolerate the GPU taint amd.com/gpu and points at the unpublished tag latest-rc.
+
+
+  Fix:
+
+  (1) sed -i ''/^blacklist amdgpu/d'' /etc/modprobe.d/gpu-blacklist.conf; modprobe amdgpu
+
+  (2) kubectl set image daemonset/amd-device-plugin plugin=registry.fixitlab.local/gpu/amd-device-plugin:1.25.2.8
+  -n kube-system; kubectl patch daemonset amd-device-plugin -n kube-system -p ''{"spec": {"template": {"spec": {"tolerations":
+  [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) rocm-smi -> a table listing the AMD Instinct MI300X GPUs
+
+  (2) kubectl get ds amd-device-plugin -n kube-system -> `DESIRED 1  READY 1`'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

@@ -1,104 +1,342 @@
-title: Partitioning — Backup Lab (set 5)
 slug: academy-postgresql-049-backup-partitioning-5
-technology: postgresql
+title: 'Retention for the reading partitions: drop old months without losing their totals / Hash-partition the hot
+  order table into 3 pieces'
+summary: '2 tickets at once: A: Summarise, drop and unregister the partitions older than the retention window B:
+  Spread the rows of orders_hash_all over its hash partitions and keep the old name readable'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Retention for the reading partitions: drop old months without losing their totals): Policy keeps the months 2025-05 and 2025-06 only. Older partitions of readings still use space, and finance needs their row count and sum.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Hash-partition the hot order table into 3 pieces): Every writer contends on orders_hash_all. 3 empty partitions exist, keyed by id modulo 3, but nothing has been moved.
 
+  OBJECTIVE: A: For each partition listed in readings_parts with month before 2025-05: insert its month, row count and SUM(amount) into readings_parts_totals, DROP the table and remove its line from readings_parts. Newer partitions must stay untouched. B: Move every row of orders_hash_all into the partition that matches id % 3 (orders_hash_p0, orders_hash_p1, orders_hash_p2), drop the table orders_hash_all and create a view orders_hash_all over all partitions.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Summarise, drop and unregister the partitions older than the retention window
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Spread the rows of orders_hash_all over its hash partitions and keep the old name readable
+initial_state: 'A: Policy keeps the months 2025-05 and 2025-06 only. Older partitions of readings still use space,
+  and finance needs their row count and sum. B: Every writer contends on orders_hash_all. 3 empty partitions exist,
+  keyed by id modulo 3, but nothing has been moved.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM readings_parts: which months are older than 2025-05? Ticket B: Read the CHECK constraint of each partition
+    of orders_hash.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Summarise, drop and unregister the partitions older
+    than the retention window (Summarise, drop and unregister the partitions older than the retention window; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Spread the rows of orders_hash_all
+    over its hash partitions and keep the old name readable (Spread the rows of orders_hash_all over its hash partitions
+    and keep the old name readable; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Order matters: write the summary while the table still exists, then drop it, then
+    delete its registry line. Ticket B: Read the CHECK constraint of each partition of orders_hash.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: One INSERT ... SELECT ... WHERE id % k = n per partition, then replace
+    the table with a UNION ALL view. Ticket A: Order matters: write the summary while the table still exists, then
+    drop it, then delete its registry line.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For readings_p202503: INSERT INTO readings_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM readings_p202503; DROP TABLE readings_p202503; DELETE FROM readings_parts WHERE part = 'readings_p202503'; Ticket B: INSERT INTO orders_hash_p0 SELECT * FROM orders_hash_all WHERE id % 3 = 0; repeat for the rest, DROP TABLE orders_hash_all; CREATE VIEW orders_hash_all AS ... UNION ALL ...
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Retention for the reading partitions: drop old months without losing their totals =====
+    INSERT INTO readings_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM readings_p202503;
+    DROP TABLE readings_p202503;
+    DELETE FROM readings_parts WHERE part = 'readings_p202503';
+    INSERT INTO readings_parts_totals SELECT '2025-04', COUNT(*), SUM(amount) FROM readings_p202504;
+    DROP TABLE readings_p202504;
+    DELETE FROM readings_parts WHERE part = 'readings_p202504';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Hash-partition the hot order table into 3 pieces =====
+    INSERT INTO orders_hash_p0 SELECT * FROM orders_hash_all WHERE id % 3 = 0;
+    INSERT INTO orders_hash_p1 SELECT * FROM orders_hash_all WHERE id % 3 = 1;
+    INSERT INTO orders_hash_p2 SELECT * FROM orders_hash_all WHERE id % 3 = 2;
+    DROP TABLE orders_hash_all;
+    CREATE VIEW orders_hash_all AS SELECT * FROM orders_hash_p0 UNION ALL SELECT * FROM orders_hash_p1 UNION ALL SELECT * FROM orders_hash_p2;
+what_you_will_learn:
+- apply retention to partitions by dropping whole tables after summarising them
+- redistribute rows into hash partitions
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Summarise, drop and unregister the partitions older than the retention window B: Spread the rows
+    of orders_hash_all over its hash partitions and keep the old name readable'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Retention for the reading partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+
+  Ticket B (Hash-partition the hot order table into 3 pieces): The modulus decides the partition, so each row has exactly one home.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Retention for the reading partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+- id: task_2
+  title: Hash-partition the hot order table into 3 pieces
+  description: Spread the rows of orders_hash_all over its hash partitions and keep the old name readable
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Spread the rows of orders_hash_all over its hash partitions and keep the old name readable
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_retention_4.sql
+    content: |
+      CREATE TABLE readings_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_p202503 (id, amount) VALUES
+        (1, 140),
+        (2, 286),
+        (3, 300),
+        (4, 167),
+        (5, 260);
+      CREATE TABLE readings_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_p202504 (id, amount) VALUES
+        (101, 418),
+        (102, 330);
+      CREATE TABLE readings_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_p202505 (id, amount) VALUES
+        (201, 16),
+        (202, 187);
+      CREATE TABLE readings_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_p202506 (id, amount) VALUES
+        (301, 103),
+        (302, 94),
+        (303, 322),
+        (304, 410);
+      CREATE TABLE readings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO readings_parts (part, month) VALUES
+        ('readings_p202503', '2025-03'),
+        ('readings_p202504', '2025-04'),
+        ('readings_p202505', '2025-05'),
+        ('readings_p202506', '2025-06');
+      CREATE TABLE readings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: ticket_b_schema_part_hash_5.sql
+    content: |
+      CREATE TABLE orders_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_hash_all (id, area, amount) VALUES
+        (1, 'phone', 521),
+        (2, 'market', 32),
+        (3, 'phone', 632),
+        (4, 'market', 230),
+        (5, 'store', 75),
+        (6, 'web', 79),
+        (7, 'web', 570),
+        (8, 'phone', 545),
+        (9, 'store', 340),
+        (10, 'phone', 287),
+        (11, 'market', 371),
+        (12, 'phone', 616),
+        (13, 'store', 384),
+        (14, 'market', 463),
+        (15, 'store', 674),
+        (16, 'market', 307),
+        (17, 'market', 19),
+        (18, 'web', 284),
+        (19, 'phone', 252),
+        (20, 'store', 651),
+        (21, 'phone', 518),
+        (22, 'web', 12),
+        (23, 'store', 297),
+        (24, 'store', 303),
+        (25, 'phone', 641);
+      CREATE TABLE orders_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE orders_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE orders_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Retention for the reading partitions: drop old months without losing their totals =====
+      -- Retention for the reading partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Hash-partition the hot order table into 3 pieces =====
+      -- Hash-partition the hot order table into 3 pieces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202503 (id, amount) VALUES\n  (1, 140),\n  (2, 286),\n  (3, 300),\n  (4, 167),\n  (5, 260);\nCREATE TABLE readings_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202504 (id, amount) VALUES\n  (101, 418),\n  (102, 330);\nCREATE TABLE readings_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202505 (id, amount) VALUES\n  (201, 16),\n  (202, 187);\nCREATE TABLE readings_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202506 (id, amount) VALUES\n  (301, 103),\n  (302, 94),\n  (303, 322),\n  (304, 410);\nCREATE TABLE readings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO readings_parts (part, month) VALUES\n  ('readings_p202503', '2025-03'),\n  ('readings_p202504', '2025-04'),\n  ('readings_p202505', '2025-05'),\n  ('readings_p202506', '2025-06');\nCREATE TABLE readings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'readings_p202504', 'readings_p202503'}, tables()
+  - name: 'B: every partition has rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_hash_all (id, area, amount) VALUES\n  (1, 'phone', 521),\n  (2, 'market', 32),\n  (3, 'phone', 632),\n  (4, 'market', 230),\n  (5, 'store', 75),\n  (6, 'web', 79),\n  (7, 'web', 570),\n  (8, 'phone', 545),\n  (9, 'store', 340),\n  (10, 'phone', 287),\n  (11, 'market', 371),\n  (12, 'phone', 616),\n  (13, 'store', 384),\n  (14, 'market', 463),\n  (15, 'store', 674),\n  (16, 'market', 307),\n  (17, 'market', 19),\n  (18, 'web', 284),\n  (19, 'phone', 252),\n  (20, 'store', 651),\n  (21, 'phone', 518),\n  (22, 'web', 12),\n  (23, 'store', 297),\n  (24, 'store', 303),\n  (25, 'phone', 641);\nCREATE TABLE orders_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for p in ['orders_hash_p0', 'orders_hash_p1', 'orders_hash_p2']:
+          assert scalar('SELECT COUNT(*) FROM ' + p) > 0, p
+  hidden_tests:
+  - name: 'A: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202503 (id, amount) VALUES\n  (1, 140),\n  (2, 286),\n  (3, 300),\n  (4, 167),\n  (5, 260);\nCREATE TABLE readings_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202504 (id, amount) VALUES\n  (101, 418),\n  (102, 330);\nCREATE TABLE readings_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202505 (id, amount) VALUES\n  (201, 16),\n  (202, 187);\nCREATE TABLE readings_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202506 (id, amount) VALUES\n  (301, 103),\n  (302, 94),\n  (303, 322),\n  (304, 410);\nCREATE TABLE readings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO readings_parts (part, month) VALUES\n  ('readings_p202503', '2025-03'),\n  ('readings_p202504', '2025-04'),\n  ('readings_p202505', '2025-05'),\n  ('readings_p202506', '2025-06');\nCREATE TABLE readings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('readings_p202503', '2025-03'), ('readings_p202504', '2025-04')]]
+      assert rows('SELECT month, rows_n, amount FROM readings_parts_totals ORDER BY month') == want
+  - name: 'A: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202503 (id, amount) VALUES\n  (1, 140),\n  (2, 286),\n  (3, 300),\n  (4, 167),\n  (5, 260);\nCREATE TABLE readings_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202504 (id, amount) VALUES\n  (101, 418),\n  (102, 330);\nCREATE TABLE readings_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202505 (id, amount) VALUES\n  (201, 16),\n  (202, 187);\nCREATE TABLE readings_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202506 (id, amount) VALUES\n  (301, 103),\n  (302, 94),\n  (303, 322),\n  (304, 410);\nCREATE TABLE readings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO readings_parts (part, month) VALUES\n  ('readings_p202503', '2025-03'),\n  ('readings_p202504', '2025-04'),\n  ('readings_p202505', '2025-05'),\n  ('readings_p202506', '2025-06');\nCREATE TABLE readings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM readings_parts ORDER BY month') == [('2025-05',), ('2025-06',)]
+  - name: 'A: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202503 (id, amount) VALUES\n  (1, 140),\n  (2, 286),\n  (3, 300),\n  (4, 167),\n  (5, 260);\nCREATE TABLE readings_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202504 (id, amount) VALUES\n  (101, 418),\n  (102, 330);\nCREATE TABLE readings_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202505 (id, amount) VALUES\n  (201, 16),\n  (202, 187);\nCREATE TABLE readings_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_p202506 (id, amount) VALUES\n  (301, 103),\n  (302, 94),\n  (303, 322),\n  (304, 410);\nCREATE TABLE readings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO readings_parts (part, month) VALUES\n  ('readings_p202503', '2025-03'),\n  ('readings_p202504', '2025-04'),\n  ('readings_p202505', '2025-05'),\n  ('readings_p202506', '2025-06');\nCREATE TABLE readings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['readings_p202505', 'readings_p202506']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  - name: 'B: each partition holds exactly its own keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_hash_all (id, area, amount) VALUES\n  (1, 'phone', 521),\n  (2, 'market', 32),\n  (3, 'phone', 632),\n  (4, 'market', 230),\n  (5, 'store', 75),\n  (6, 'web', 79),\n  (7, 'web', 570),\n  (8, 'phone', 545),\n  (9, 'store', 340),\n  (10, 'phone', 287),\n  (11, 'market', 371),\n  (12, 'phone', 616),\n  (13, 'store', 384),\n  (14, 'market', 463),\n  (15, 'store', 674),\n  (16, 'market', 307),\n  (17, 'market', 19),\n  (18, 'web', 284),\n  (19, 'phone', 252),\n  (20, 'store', 651),\n  (21, 'phone', 518),\n  (22, 'web', 12),\n  (23, 'store', 297),\n  (24, 'store', 303),\n  (25, 'phone', 641);\nCREATE TABLE orders_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for i, p in enumerate(['orders_hash_p0', 'orders_hash_p1', 'orders_hash_p2']):
+          assert rows('SELECT * FROM %s ORDER BY id' % p) == o.execute('SELECT * FROM orders_hash_all WHERE id % 3 = ? ORDER BY id', (i,)).fetchall(), p
+  - name: 'B: the old name is now a view with all rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_hash_all (id, area, amount) VALUES\n  (1, 'phone', 521),\n  (2, 'market', 32),\n  (3, 'phone', 632),\n  (4, 'market', 230),\n  (5, 'store', 75),\n  (6, 'web', 79),\n  (7, 'web', 570),\n  (8, 'phone', 545),\n  (9, 'store', 340),\n  (10, 'phone', 287),\n  (11, 'market', 371),\n  (12, 'phone', 616),\n  (13, 'store', 384),\n  (14, 'market', 463),\n  (15, 'store', 674),\n  (16, 'market', 307),\n  (17, 'market', 19),\n  (18, 'web', 284),\n  (19, 'phone', 252),\n  (20, 'store', 651),\n  (21, 'phone', 518),\n  (22, 'web', 12),\n  (23, 'store', 297),\n  (24, 'store', 303),\n  (25, 'phone', 641);\nCREATE TABLE orders_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert 'orders_hash_all' not in tables()
+      assert sorted(rows('SELECT * FROM orders_hash_all')) == sorted(orig().execute('SELECT * FROM orders_hash_all').fetchall())
+  timeout: 24
+  instructions: |-
+    Ticket A: For each partition listed in readings_parts with month before 2025-05: insert its month, row count and SUM(amount) into readings_parts_totals, DROP the table and remove its line from readings_parts. Newer partitions must stay untouched.
+    Ticket B: Move every row of orders_hash_all into the partition that matches id % 3 (orders_hash_p0, orders_hash_p1, orders_hash_p2), drop the table orders_hash_all and create a view orders_hash_all over all partitions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

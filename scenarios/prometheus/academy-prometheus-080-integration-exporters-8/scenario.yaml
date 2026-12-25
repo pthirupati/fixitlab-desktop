@@ -1,9 +1,10 @@
-title: Exporters — Integration Lab (set 8)
+title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and gateway alert without
+  severity'
 slug: academy-prometheus-080-integration-exporters-8
 technology: prometheus
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,50 +12,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Exporters: whether targets expose metrics. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on whether targets expose metrics.
+  SYMPTOM:
+
+  1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether targets expose metrics
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at whether targets expose metrics.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  LedgerSLOBurn fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Aggregate without losing labels
+- Chain an alert onto a recording rule
+- Label alerts for routing
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: whether targets expose metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) recording.yml next to the LedgerSLOBurn expression (3) the labels of GatewaySaturated
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9100/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the alert queries a
+    series name that is never recorded. (3) the rule has no severity label, so no route matches it.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the name the
+    alert queries with the name the recording rule writes. (3) Routing decides by labels; give the rule a severity
+    label.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status node_exporter`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) LedgerSLOBurn fires from the recorded error ratio. (3) GatewaySaturated is labelled severity=critical.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9100/metrics`
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    3. In the terminal, run `systemctl status node_exporter`
-
-    Write down each dependency you can see.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; LedgerSLOBurn
+  fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- by ()
+- recorded series names
+- alert labels
 environment:
   nodes:
   - role: primary
@@ -82,23 +107,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9100/metrics
-  - curl -s http://localhost:9090/api/v1/targets
-  - systemctl status node_exporter
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether targets expose metrics:
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  1. In the terminal, run `curl -s http://localhost:9100/metrics`
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  3. In the terminal, run `systemctl status node_exporter`
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Write down each dependency you can see.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
+
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and gateway alert without
+    severity'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    LedgerSLOBurn fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
+
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

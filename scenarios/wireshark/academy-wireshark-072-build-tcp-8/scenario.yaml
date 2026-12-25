@@ -1,105 +1,183 @@
-title: Tcp Analysis — Build Lab (set 8)
+title: A receiver sending duplicate acknowledgements, DNS queries nobody answers and data leaving inside DNS queries
 slug: academy-wireshark-072-build-tcp-8
 technology: wireshark
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 900
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Wireshark Tcp Analysis: the handshake and connection state. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
+  freezes now and then. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Security flags unusual
+  DNS volume from 10.0.0.30. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on the handshake and connection
-  state.
+  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Workstation 10.0.0.28 takes ages to open
+  file shares by name. Security flags unusual DNS volume from 10.0.0.30.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the handshake and connection state
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at the handshake and connection state.
+  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the queries that
+  get no answer and record which DNS server they are sent to. Isolate the suspicious lookups and record the registered
+  domain that receives them.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the suspicious lookups and record the registered domain that receives them.
+- Leave everything that already works exactly as it was.
+initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Workstation 10.0.0.28 takes ages to open
+  file shares by name. Security flags unusual DNS volume from 10.0.0.30.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tcp Analysis: the handshake and connection
-    state.'
+  content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
+    10.0.2.10 and read the source column. (2) Wireshark marks queries without a response. (3) Compare the query
+    names from 10.0.0.30: long random-looking labels under one domain.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `tcp.flags.syn==1`. Read everything
-    it shows.'
+  content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
+    (2) DNS queries nobody answers: `dns.response_missing`. (3) data leaving inside DNS queries: `dns && ip.addr
+    == 10.0.0.30`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tan`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
+    find after that: DNS queries nobody answers, data leaving inside DNS queries.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, apply the display filter `tcp`. Put the three results together.'
+  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) The
+    workstation still uses a resolver that has been decommissioned. (3) The host encodes data in subdomain labels
+    of one domain: DNS tunnelling.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
-
-    2. In the terminal, run `ss -tan`
-
-    3. In the Wireshark console, apply the display filter `tcp`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
-estimated_minutes: 15
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
+    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `dns.response_missing
+    && ip.dst == 10.0.8.53` and record ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter
+    `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries'' = badcdn.example.'
+summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the queries that
+  get no answer and record which DNS server they are sent to. Isolate the suspicious lookups and record the registered
+  domain that receives them.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- dns
+- export
+- filters
+- latency
+- observability
+- retransmits
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
+  summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
+    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `dns.response_missing && ip.dst
+    == 10.0.8.53` and record 'DNS server that never answers' = 10.0.8.53. Apply the display filter `dns.qry.name
+    contains "badcdn.example"` and record 'Domain that receives the encoded queries' = badcdn.example.
   files_changed: []
   commands_run:
-  - ss -tan
-  console_steps:
-  - apply the display filter `tcp.flags.syn==1`
-  - apply the display filter `tcp`
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the handshake and connection state:
+solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
+  is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
+  && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
+  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.
 
-  2. In the terminal, run `ss -tan`
-
-  3. In the Wireshark console, apply the display filter `tcp`
-
-  Write down the pieces you would add.'
+  3. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
+    next_on: task_check
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+  - step: 2
+    task: dns-noreply
+    command: '# task:dns-noreply'
+    next_on: task_check
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+  - step: 3
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
+    next_on: task_check
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+tasks:
+- id: task_1
+  title: A receiver sending duplicate acknowledgements, DNS queries nobody answers and data leaving inside DNS queries
+  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the queries
+    that get no answer and record which DNS server they are sent to. Isolate the suspicious lookups and record the
+    registered domain that receives them.
+  background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
+    Workstation 10.0.0.28 takes ages to open file shares by name. (3) Security flags unusual DNS volume from 10.0.0.30.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; DNS queries nobody answers; data
+      leaving inside DNS queries.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

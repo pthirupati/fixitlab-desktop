@@ -1,112 +1,183 @@
-title: NTP Source Unreachable Causing Clock Drift
+title: Filter that drops time synchronisation, OSPF area mismatch with a branch and PC with the wrong default gateway
 slug: networking-ntp-source-unreachable
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-lab_mode: simulation
 simulation_type: networking
 time_limit: 1500
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: NTP Source Unreachable Causing Clock Drift. A host whose NTP source became unreachable,
-  so chrony is not synchronized and time is drifting.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
+  clock with 10.0.0.10 although ping works. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing
+  from R1. (3) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. Fix all of them without breaking
+  or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm chrony is not synchronized; Restore reachability or select a working NTP source;
-  Verify chronyc tracking shows synchronized.
+  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. BR-AR never becomes an OSPF
+  neighbour of R1 and its LAN is missing from R1. PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose NTP source became unreachable, so chrony is not synchronized and time is drifting.
-objectives: &id001
-- Confirm chrony is not synchronized
-- Restore reachability or select a working NTP source
-- Verify chronyc tracking shows synchronized
+  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL OSPF
+  neighbours and PC-AR reaches SRV1 over learned routes. PC-GW reaches SRV1 through the real router of its LAN.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. BR-AR never becomes an OSPF
+  neighbour of R1 and its LAN is missing from R1. PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10.
+objectives:
+- EDGE-TM is synchronised while the filter keeps blocking web access from it.
+- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
+- PC-GW reaches SRV1 through the real router of its LAN.
+- Leave everything that already works exactly as it was.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose NTP source became unreachable, so chrony is not synchronized and time
-    is drifting. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
+    on R1. (2) `show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+    (3) On PC-GW compare `ip route` with the address the router holds on that LAN.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `timedatectl`. In the terminal, run `journalctl -n 30`.
+  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) OSPF area
+    mismatch with a branch: `show ip ospf interface`. (3) PC with the wrong default gateway: `ip route`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm chrony is not synchronized.'
+  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: OSPF
+    area mismatch with a branch, PC with the wrong default gateway.'
 - order: 4
   cost: 40
-  content: 'Then: Restore reachability or select a working NTP source; Verify chronyc tracking shows synchronized.'
+  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) BR-AR puts the link 10.255.17.0/30
+    into area 5 while R1 uses area 0. (3) PC-GW''s default route points at an address nobody answers for; the router
+    is 10.1.0.1.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `timedatectl`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Restore reachability or select a working NTP source; Verify chronyc tracking shows synchronized.'
-summary: 'NTP Source Unreachable Causing Clock Drift (practice, not scored): Confirm chrony is not synchronized;
-  Restore reachability or select a working NTP source; Verify chronyc tracking shows synchronized.'
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0
+    0.0.0.3 area 5; network 10.255.17.0 0.0.0.3 area 0; end. (3) On PC-GW: ip route del default; ip route add default
+    via 10.1.0.1.'
+summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL OSPF
+  neighbours and PC-AR reaches SRV1 over learned routes. PC-GW reaches SRV1 through the real router of its LAN.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- capture
+- firewall
 - networking
+- ntp
+- observability
+- ospf
+- routing
+- static
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
+- Two routers form an adjacency only if the shared link is in the same area on both.
+- A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
+  it.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'NTP Source Unreachable Causing Clock Drift (practice, not scored): Confirm chrony is not synchronized;
-    Restore reachability or select a working NTP source; Verify chronyc tracking shows synchronized.'
+  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
+    eq 123; end. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+    0.0.0.3 area 0; end. On PC-GW: ip route del default; ip route add default via 10.1.0.1.'
   files_changed: []
   commands_run:
-  - timedatectl
-  - journalctl -n 30
+  - R1 | configure terminal
+  - R1 | ip access-list extended EDGE-IN
+  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | end
+  - BR-AR | configure terminal
+  - BR-AR | router ospf 1
+  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
+  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
+  - BR-AR | end
+  - PC-GW | ip route del default
+  - PC-GW | ip route add default via 10.1.0.1
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader is one shared predicate for the whole BGP/NTP/MTU family:
-  it cannot tell this scenario''s fault from any other. Replaced by the 13 graded net-* labs that run
-  on the network simulator and are graded on computed reachability plus configuration constraints; see
-  docs/implementation-progress.md.'
-solution_explanation: 'A host whose NTP source became unreachable, so chrony is not synchronized and time
-  is drifting.
+solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
+  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
 
+  2. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link is in the same area
+  on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+  0.0.0.3 area 0; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `timedatectl`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm chrony is not synchronized
-
-  2. Restore reachability or select a working NTP source
-
-  3. Verify chronyc tracking shows synchronized'
+  3. PC with the wrong default gateway: A host sends everything outside its own subnet to the default gateway; a
+  gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add default via 10.1.0.1.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Filter that drops time synchronisation, OSPF area mismatch with a branch and PC with the wrong default
+    gateway
+  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL
+    OSPF neighbours and PC-AR reaches SRV1 over learned routes. PC-GW reaches SRV1 through the real router of its
+    LAN.
+  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
+    works. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. (3) PC-GW (LAN 10.1.0.0/24)
+    cannot reach the core server 10.0.0.10. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: filter that drops time synchronisation; OSPF area mismatch with a branch; PC
+      with the wrong default gateway.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ntp-filter
+    command: '# task:ntp-filter'
+    next_on: task_check
+    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
+      done; the check reads the live state.'
+    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+  - step: 2
+    task: ospf-area
+    command: '# task:ospf-area'
+    next_on: task_check
+    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+  - step: 3
+    task: gateway
+    command: '# task:gateway'
+    next_on: task_check
+    title: PC-GW reaches SRV1 through the real router of its LAN
+    instruction: On PC-GW compare `ip route` with the address the router holds on that LAN. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: PC-GW reaches SRV1 through the real router of its LAN

@@ -1,9 +1,10 @@
-title: 'Service Mesh: Observability — Automation Practice (set 3)'
+title: 'Service mesh: shipping pods have no sidecar, stock is slow because of an injected delay and the pricing
+  canary takes too much traffic'
 slug: academy-service-mesh-027-automation-observability-3
 technology: service-mesh
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,59 +12,126 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Observability: proxy sync status and metrics. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on proxy sync status and metrics.
+  SYMPTOM:
+
+  1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify proxy sync status and metrics
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at proxy sync status and metrics.
+  OBJECTIVE: Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; Requests
+  to stock answer in under one second; pricing sends about 90% of requests to v1 and 10% to v2.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Add workloads to the mesh
+- Find the source of added latency
+- Control a canary with route weights
+initial_state: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Observability: proxy sync status and metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get ns --show-labels;
+    kubectl get pods -n shipping (2) kubectl get virtualservice stock -n depot -o yaml (3) kubectl get virtualservice
+    -n market -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -n istio-system`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The namespace is not labelled for injection. (2) A fault.delay of 7s was
+    left in place. (3) The weights are 50/50.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Label the namespace istio-injection=enabled, then restart the deployments.
+    (2) Remove the delay fault from the VirtualService. (3) Set the route weights to 90 and 10.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -n istio-system`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: 'What has to be true when you finish: (1) Every pod in namespace shipping runs with an Istio sidecar.
+    (2) Requests to stock answer in under one second. (3) pricing sends about 90% of requests to v1 and 10% to v2.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit depot.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n\
+    \  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml\nEdit\
+    \ market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n    \
+    \    host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n      \
+    \  subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml"
 solution:
-  summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
-  files_changed: []
+  summary: "kubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit depot.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n\
+    \  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml\nEdit\
+    \ market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n    \
+    \    host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n      \
+    \  subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml"
+  files_changed:
+  - depot.yaml
+  - market.yaml
   commands_run:
-  - kubectl get pods -n istio-system
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at proxy sync status and metrics:
+  - kubectl label namespace shipping istio-injection=enabled
+  - kubectl rollout restart deployment/parcels -n shipping
+  - kubectl rollout restart deployment/sleep -n shipping
+  - kubectl apply -f depot.yaml
+  - kubectl apply -f market.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Every pod in namespace shipping runs with an Istio sidecar. Cause: The namespace is not\
+  \ labelled for injection.\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+  \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\n\n2. Requests to stock answer in under one\
+  \ second. Cause: A fault.delay of 7s was left in place.\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n\
+  \    - destination:\n        host: stock\nkubectl apply -f depot.yaml\n\n3. pricing sends about 90% of requests\
+  \ to v1 and 10% to v2. Cause: The weights are 50/50.\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n\
+  \  - route:\n    - destination:\n        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n\
+  \        host: pricing\n        subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n\
+  \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml"
+what_you_will_learn:
+- The istio-injection label
+- Delay injection
+- Weighted routing
+summary: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; Requests to
+  stock answer in under one second; pricing sends about 90% of requests to v1 and 10% to v2.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: shipping pods have no sidecar, stock is slow because of an injected delay and the pricing
+    canary takes too much traffic'
+  description: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; Requests
+    to stock answer in under one second; pricing sends about 90% of requests to v1 and 10% to v2.'
+  background: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
 
-  1. In the terminal, run `kubectl get pods -n istio-system`
+    2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
 
-  2. In the terminal, run `kubectl get events -A`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
+    3. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

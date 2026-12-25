@@ -1,107 +1,313 @@
-title: Kubernetes Storage — Observability Lab (set 2)
 slug: academy-database-018-observability-storage-2
-technology: database
+title: 'Retention for the shipment partitions: drop old months without losing their totals / A invoice label fits
+  in characters but not in bytes'
+summary: '2 tickets at once: A: Summarise, drop and unregister the partitions older than the retention window B:
+  Report oversize labels by byte length and block new ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Retention for the shipment partitions: drop old months without losing their totals): Policy keeps the months 2023-06 and 2023-07 only. Older partitions of shipments still use space, and finance needs their row count and sum.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (A invoice label fits in characters but not in bytes): The downstream system limits labels to 20 BYTES; invoices_labels was validated with length(), which counts characters.
 
+  OBJECTIVE: A: For each partition listed in shipments_parts with month before 2023-06: insert its month, row count and SUM(amount) into shipments_parts_totals, DROP the table and remove its line from shipments_parts. Newer partitions must stay untouched. B: Create view v_over_invoices_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Summarise, drop and unregister the partitions older than the retention window
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Report oversize labels by byte length and block new ones
+initial_state: 'A: Policy keeps the months 2023-06 and 2023-07 only. Older partitions of shipments still use space,
+  and finance needs their row count and sum. B: The downstream system limits labels to 20 BYTES; invoices_labels
+  was validated with length(), which counts characters.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM shipments_parts: which months are older than 2023-06? Ticket B: Compare length(label) with length(CAST(label
+    AS BLOB)).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Summarise, drop and unregister the partitions older
+    than the retention window (Summarise, drop and unregister the partitions older than the retention window; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Report oversize labels by byte
+    length and block new ones (Report oversize labels by byte length and block new ones; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Order matters: write the summary while the table still exists, then drop it, then
+    delete its registry line. Ticket B: Compare length(label) with length(CAST(label AS BLOB)).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Casting to BLOB counts bytes; use the same expression in the view
+    and in the trigger. Ticket A: Order matters: write the summary while the table still exists, then drop it, then
+    delete its registry line.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For shipments_p202304: INSERT INTO shipments_parts_totals SELECT '2023-04', COUNT(*), SUM(amount) FROM shipments_p202304; DROP TABLE shipments_p202304; DELETE FROM shipments_parts WHERE part = 'shipments_p202304'; Ticket B: WHERE length(CAST(label AS BLOB)) > 20, and a BEFORE INSERT trigger with the same condition and RAISE(ABORT, ...).
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Retention for the shipment partitions: drop old months without losing their totals =====
+    INSERT INTO shipments_parts_totals SELECT '2023-04', COUNT(*), SUM(amount) FROM shipments_p202304;
+    DROP TABLE shipments_p202304;
+    DELETE FROM shipments_parts WHERE part = 'shipments_p202304';
+    INSERT INTO shipments_parts_totals SELECT '2023-05', COUNT(*), SUM(amount) FROM shipments_p202305;
+    DROP TABLE shipments_p202305;
+    DELETE FROM shipments_parts WHERE part = 'shipments_p202305';
 
-    2. In the terminal, run `kubectl get pv`
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: A invoice label fits in characters but not in bytes =====
+    CREATE VIEW v_over_invoices_labels AS SELECT id, length(CAST(label AS BLOB)) AS bytes FROM invoices_labels WHERE length(CAST(label AS BLOB)) > 20;
+    CREATE TRIGGER invoices_labels_len BEFORE INSERT ON invoices_labels WHEN length(CAST(NEW.label AS BLOB)) > 20 BEGIN SELECT RAISE(ABORT, 'label too long'); END;
+what_you_will_learn:
+- apply retention to partitions by dropping whole tables after summarising them
+- distinguish character length from byte length
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Summarise, drop and unregister the partitions older than the retention window B: Report oversize
+    labels by byte length and block new ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Retention for the shipment partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+
+  Ticket B (A invoice label fits in characters but not in bytes): Multibyte characters take 2 to 4 bytes, so a character limit does not enforce a byte limit.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Retention for the shipment partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+- id: task_2
+  title: A invoice label fits in characters but not in bytes
+  description: Report oversize labels by byte length and block new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report oversize labels by byte length and block new ones
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- storage
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_retention_0.sql
+    content: |
+      CREATE TABLE shipments_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO shipments_p202304 (id, amount) VALUES
+        (1, 158),
+        (2, 225),
+        (3, 179),
+        (4, 95),
+        (5, 282);
+      CREATE TABLE shipments_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO shipments_p202305 (id, amount) VALUES
+        (101, 334),
+        (102, 410);
+      CREATE TABLE shipments_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO shipments_p202306 (id, amount) VALUES
+        (201, 386),
+        (202, 30),
+        (203, 70),
+        (204, 248);
+      CREATE TABLE shipments_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO shipments_p202307 (id, amount) VALUES
+        (301, 192),
+        (302, 113);
+      CREATE TABLE shipments_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO shipments_parts (part, month) VALUES
+        ('shipments_p202304', '2023-04'),
+        ('shipments_p202305', '2023-05'),
+        ('shipments_p202306', '2023-06'),
+        ('shipments_p202307', '2023-07');
+      CREATE TABLE shipments_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: ticket_b_schema_cs_bytes_1.sql
+    content: |
+      CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO invoices_labels (id, label) VALUES
+        (1, 'aaaaaaaaaaaaaaaaaaaé'),
+        (2, 'äääääääääää'),
+        (3, 'aaaaaaaaaaaaaaaaaaaa'),
+        (4, '€€€€€€€'),
+        (5, 'bbbbbbbbbbbbbbbbbbb'),
+        (6, '中中中中中中');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Retention for the shipment partitions: drop old months without losing their totals =====
+      -- Retention for the shipment partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: A invoice label fits in characters but not in bytes =====
+      -- A invoice label fits in characters but not in bytes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202304 (id, amount) VALUES\n  (1, 158),\n  (2, 225),\n  (3, 179),\n  (4, 95),\n  (5, 282);\nCREATE TABLE shipments_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202305 (id, amount) VALUES\n  (101, 334),\n  (102, 410);\nCREATE TABLE shipments_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202306 (id, amount) VALUES\n  (201, 386),\n  (202, 30),\n  (203, 70),\n  (204, 248);\nCREATE TABLE shipments_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202307 (id, amount) VALUES\n  (301, 192),\n  (302, 113);\nCREATE TABLE shipments_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO shipments_parts (part, month) VALUES\n  ('shipments_p202304', '2023-04'),\n  ('shipments_p202305', '2023-05'),\n  ('shipments_p202306', '2023-06'),\n  ('shipments_p202307', '2023-07');\nCREATE TABLE shipments_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'shipments_p202305', 'shipments_p202304'}, tables()
+  - name: 'B: oversize labels are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_over_invoices_labels')) == [(1,), (2,), (4,)]
+  hidden_tests:
+  - name: 'A: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202304 (id, amount) VALUES\n  (1, 158),\n  (2, 225),\n  (3, 179),\n  (4, 95),\n  (5, 282);\nCREATE TABLE shipments_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202305 (id, amount) VALUES\n  (101, 334),\n  (102, 410);\nCREATE TABLE shipments_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202306 (id, amount) VALUES\n  (201, 386),\n  (202, 30),\n  (203, 70),\n  (204, 248);\nCREATE TABLE shipments_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202307 (id, amount) VALUES\n  (301, 192),\n  (302, 113);\nCREATE TABLE shipments_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO shipments_parts (part, month) VALUES\n  ('shipments_p202304', '2023-04'),\n  ('shipments_p202305', '2023-05'),\n  ('shipments_p202306', '2023-06'),\n  ('shipments_p202307', '2023-07');\nCREATE TABLE shipments_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('shipments_p202304', '2023-04'), ('shipments_p202305', '2023-05')]]
+      assert rows('SELECT month, rows_n, amount FROM shipments_parts_totals ORDER BY month') == want
+  - name: 'A: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202304 (id, amount) VALUES\n  (1, 158),\n  (2, 225),\n  (3, 179),\n  (4, 95),\n  (5, 282);\nCREATE TABLE shipments_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202305 (id, amount) VALUES\n  (101, 334),\n  (102, 410);\nCREATE TABLE shipments_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202306 (id, amount) VALUES\n  (201, 386),\n  (202, 30),\n  (203, 70),\n  (204, 248);\nCREATE TABLE shipments_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202307 (id, amount) VALUES\n  (301, 192),\n  (302, 113);\nCREATE TABLE shipments_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO shipments_parts (part, month) VALUES\n  ('shipments_p202304', '2023-04'),\n  ('shipments_p202305', '2023-05'),\n  ('shipments_p202306', '2023-06'),\n  ('shipments_p202307', '2023-07');\nCREATE TABLE shipments_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM shipments_parts ORDER BY month') == [('2023-06',), ('2023-07',)]
+  - name: 'A: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202304 (id, amount) VALUES\n  (1, 158),\n  (2, 225),\n  (3, 179),\n  (4, 95),\n  (5, 282);\nCREATE TABLE shipments_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202305 (id, amount) VALUES\n  (101, 334),\n  (102, 410);\nCREATE TABLE shipments_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202306 (id, amount) VALUES\n  (201, 386),\n  (202, 30),\n  (203, 70),\n  (204, 248);\nCREATE TABLE shipments_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO shipments_p202307 (id, amount) VALUES\n  (301, 192),\n  (302, 113);\nCREATE TABLE shipments_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO shipments_parts (part, month) VALUES\n  ('shipments_p202304', '2023-04'),\n  ('shipments_p202305', '2023-05'),\n  ('shipments_p202306', '2023-06'),\n  ('shipments_p202307', '2023-07');\nCREATE TABLE shipments_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['shipments_p202306', 'shipments_p202307']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  - name: 'B: a short-looking multibyte label is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO invoices_labels(label) VALUES ('üüüüüüüüüüü')"), 'accepted'
+  - name: 'B: a label of exactly the limit is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO invoices_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'äääääääääää'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, '€€€€€€€'),\n  (5, 'bbbbbbbbbbbbbbbbbbb'),\n  (6, '中中中中中中');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_labels(label) VALUES ('zzzzzzzzzzzzzzzzzzzz')")
+  timeout: 24
+  instructions: |-
+    Ticket A: For each partition listed in shipments_parts with month before 2023-06: insert its month, row count and SUM(amount) into shipments_parts_totals, DROP the table and remove its line from shipments_parts. Newer partitions must stay untouched.
+    Ticket B: Create view v_over_invoices_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
-
-  1. In the terminal, run `kubectl get pvc -A`
-
-  2. In the terminal, run `kubectl get pv`
-
-  3. In the terminal, run `kubectl get storageclass`
-
-  Write down the signal and threshold you would use.'

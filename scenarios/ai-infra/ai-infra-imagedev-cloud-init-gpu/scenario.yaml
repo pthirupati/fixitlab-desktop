@@ -1,4 +1,4 @@
-title: 'ImageDev: cloud-init GPU First-Boot Userdata'
+title: 'ImageDev: Fix the GPU Image''s First-Boot cloud-init'
 slug: ai-infra-imagedev-cloud-init-gpu
 technology: ai-infra
 category: Build
@@ -11,31 +11,47 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: ImageDev — Packer GPU images must finish first boot via cloud-init (DataSourceMAAS):
-  netplan, users, nvidia-persistenced, and a post-boot gpu-sanity hook. AI Infra Engineering owns this
-  image-factory path (not the application GPU course).
+description: 'TICKET: First boot of GPU nodes loads the nouveau driver and drifts in time. Edit the cloud-config
+  the Packer template bakes: add write_files for /etc/modprobe.d/blacklist-nouveau.conf containing `blacklist nouveau`,
+  enable `ntp` with server ntp.ubuntu.com, keep nvidia-persistenced enabled. Ship the image through the pipeline
+  and deploy gpu-node-01 from it.
 
-  ENVIRONMENT: Lab Terminal + Packer + Bare Metal. Inspect cloud-init status after deploy.
 
-  SYMPTOM: Deployed node never reaches sshd; cloud-init stuck or missing runcmd for GPU.
+  ENVIRONMENT: The Packer workspace (templates and the image pipeline with its scan and GPU sanity gates) beside
+  the MAAS console that receives the image.
 
-  OBJECTIVE: Verify cloud-init status / datasource MAAS; ensure GPU userdata runcmd runs; confirm nvidia-smi
-  after final; FIXED-OK.'
+
+  SYMPTOM: The template''s cloud-config neither blacklists nouveau nor configures NTP.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live console state and every constraint (nothing
+  outside the ticket disturbed) must hold. No marker file is read.
+
+
+  LIMITATIONS: A training model of a Packer image pipeline and MAAS boot resources: the templates are inspected,
+  no image is really built.'
 objectives:
-- Confirm cloud-init DataSourceMAAS and status done
-- Validate GPU first-boot runcmd (persistenced / sanity)
-- Verify nvidia-smi after cloud-init final
-initial_state: Custom GPU image deployed; cloud-init userdata incomplete or failing.
+- Add the nouveau blacklist file
+- Enable NTP with ntp.ubuntu.com and keep nvidia-persistenced
+- Ship and deploy the image
+initial_state: The template's cloud-config neither blacklists nouveau nor configures NTP.
 hints:
 - order: 1
   cost: 0
-  content: On Lab Terminal run cloud-init status and cloud-id — expect DataSourceMAAS and status done.
+  content: Open the template in the Packer workspace and find the `#cloud-config` block.
 - order: 2
-  cost: 20
-  content: Inspect cloud-init output for runcmd enabling nvidia-persistenced and gpu-sanity hooks.
+  cost: 10
+  content: cloud-init has `write_files` (path, content) and `ntp` (enabled, servers) modules.
 - order: 3
-  cost: 45
-  content: After cloud-init final, run nvidia-smi -L and leave FIXED-OK when GPUs enumerate.
+  cost: 25
+  content: Keep the YAML indentation of the block; do not remove the runcmd line for nvidia-persistenced.
+- order: 4
+  cost: 40
+  content: 'Run the pipeline again after editing: only a new build carries the change. Publish, then deploy.'
+- order: 5
+  cost: 60
+  content: 'Add write_files for /etc/modprobe.d/blacklist-nouveau.conf (blacklist nouveau) and ntp {enabled: true,
+    servers: [ntp.ubuntu.com]} to the cloud-config, run the pipeline, publish, deploy gpu-node-01 with custom/h100-jammy.'
 consoles:
 - packer
 - baremetal
@@ -55,19 +71,58 @@ appears_in:
 - awx
 - lxd
 solution:
-  summary: Confirm cloud-init DataSourceMAAS and status done; Validate GPU first-boot runcmd (persistenced
-    / sanity); Verify nvidia-smi after cloud-init final.
+  summary: 'Add write_files for /etc/modprobe.d/blacklist-nouveau.conf (blacklist nouveau) and ntp {enabled: true,
+    servers: [ntp.ubuntu.com]} to the cloud-config, run the pipeline, publish, deploy gpu-node-01 with custom/h100-jammy.'
   files_changed: []
   commands_run: []
   reference_docs: AI Infrastructure Engineering-fundamentals
-solution_explanation: 'Reference solution: Confirm cloud-init DataSourceMAAS and status done; Validate
-  GPU first-boot runcmd (persistenced / sanity); Verify nvidia-smi after cloud-init final.
+solution_explanation: 'Add write_files for /etc/modprobe.d/blacklist-nouveau.conf (blacklist nouveau) and ntp {enabled:
+  true, servers: [ntp.ubuntu.com]} to the cloud-config, run the pipeline, publish, deploy gpu-node-01 with custom/h100-jammy.
 
 
-  Steps:
-
-  1. Confirm cloud-init DataSourceMAAS and status done
-
-  2. Validate GPU first-boot runcmd (persistenced / sanity)
-
-  3. Verify nvidia-smi after cloud-init final'
+  Checked: The shipped user-data blacklists nouveau; The shipped user-data sets up NTP and keeps nvidia-persistenced;
+  gpu-node-01 is Deployed from that image.'
+graded_family: fleet
+summary: Add the nouveau blacklist file; Enable NTP with ntp.ubuntu.com and keep nvidia-persistenced; Ship and deploy
+  the image.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: nouveau
+    command: '# task:nouveau'
+    next_on: task_check
+    title: The shipped user-data blacklists nouveau
+    instruction: 'Edit the #cloud-config block, then run the pipeline. Press Check this task when you are done;
+      the check reads the live console state.'
+    expected_output: The shipped user-data blacklists nouveau
+  - step: 2
+    task: services
+    command: '# task:services'
+    next_on: task_check
+    title: The shipped user-data sets up NTP and keeps nvidia-persistenced
+    instruction: 'Same block: ntp and runcmd. Press Check this task when you are done; the check reads the live
+      console state.'
+    expected_output: The shipped user-data sets up NTP and keeps nvidia-persistenced
+  - step: 3
+    task: deploy
+    command: '# task:deploy'
+    next_on: task_check
+    title: gpu-node-01 is Deployed from that image
+    instruction: Publish, then deploy custom/h100-jammy. Press Check this task when you are done; the check reads
+      the live console state.
+    expected_output: gpu-node-01 is Deployed from that image
+tasks:
+- id: task_1
+  title: 'ImageDev: Fix the GPU Image''s First-Boot cloud-init'
+  description: Add the nouveau blacklist file; Enable NTP with ntp.ubuntu.com and keep nvidia-persistenced; Ship
+    and deploy the image.
+  background: The template's cloud-config neither blacklists nouveau nor configures NTP.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+limitations:
+- 'A training model of a Packer image pipeline and MAAS boot resources: the templates are inspected, no image is
+  really built.'

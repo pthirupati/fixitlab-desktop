@@ -1,105 +1,459 @@
-title: Innodb — Automation Lab (set 10)
+title: 'Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? / Archive old orders
+  without changing what finance sees'
 slug: academy-mysql-097-automation-innodb-10
 technology: mysql
 category: Optimize
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Innodb: buffer pool size and engine status. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?): Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Orders for id 7 cannot be updated: two sessions (44 and 45) sit in 'updating' for a minute. Nobody can say whose transaction is holding the lock. The on-call before you suggests killing everything that has been running more than a minute.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Archive old orders without changing what finance sees): orders_ledger keeps growing. Rows with day < 479 must move to orders_archive; the last attempt deleted them before copying and totals changed.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on buffer pool size and engine status.
+  OBJECTIVE: A: Use innodb_trx and sys.innodb_lock_waits to find the idle transaction holding the row lock and kill that one, not the waiting sessions or the long report.
+  Task: Investigate with SHOW PROCESSLIST, information_schema.innodb_trx and sys.innodb_lock_waits (columns waiting_pid and blocking_pid).
 
+  In solution.sql, release the lock with the least damage:
+    - the blocking session must be gone (KILL it; KILL QUERY would do nothing because it is idle inside an open transaction);
+    - sessions 44 and 45 are victims: they must still exist and their updates must complete (order 7 ends as 'shipped' with total 1600);
+    - session 52 (billing's long report, 40 minutes) is slow but not blocking anything: it must survive;
+    - sys.innodb_lock_waits must be empty afterwards, and innodb_lock_wait_timeout must still be 50.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify buffer pool size and engine status
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at buffer pool size and engine status.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Move rows of orders_ledger with day < 479 into orders_archive (same columns), then create view v_all_orders_ledger that returns all rows from both tables. Every original row must be in exactly one table.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: join innodb_trx and sys.innodb_lock_waits to find the root blocker'
+- Move orders older than day 479 to the archive and keep a combined view
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Orders for id 7 cannot be updated: two sessions (44 and 45) sit in ''updating'' for a minute.
+  Nobody can say whose transaction is holding the lock. The on-call before you suggests killing everything that
+  has been running more than a minute. solution.sql contains the starting point; the tests fail until you finish
+  it. B: orders_ledger keeps growing. Rows with day < 479 must move to orders_archive; the last attempt deleted
+  them before copying and totals changed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Innodb: buffer pool size and engine status.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM sys.innodb_lock_waits shows waiting_pid and blocking_pid. Both waiters (44 and 45) report the same blocking_pid.
+    Which session is that, and what is it doing right now? Ticket B: How many rows of orders_ledger have day < 479,
+    and what do they add up to? That total must survive.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Use innodb_trx and sys.innodb_lock_waits to find the
+    idle transaction holding the row lock and kill that one, not the waiting sessions or the long report. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: join innodb_trx and sys.innodb_lock_waits to find the root blocker). Ticket B: Move orders
+    older than day 479 to the archive and keep a combined view (Move orders older than day 479 to the archive and
+    keep a combined view; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Killing the waiters (44, 45) only rolls their work back and the next writer waits
+    again. KILL QUERY 31 does nothing because 31 has no running query: it has an open transaction. Ticket B: How
+    many rows of orders_ledger have day < 479, and what do they add up to? That total must survive.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`. Put
-    the three results together.'
+  content: 'Approach, the other side. Ticket B: Copy first, delete second, both with the same condition; a UNION
+    ALL view gives readers the old picture. Ticket A: Killing the waiters (44, 45) only rolls their work back and
+    the next writer waits again. KILL QUERY 31 does nothing because 31 has no running query: it has an open transaction.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Then re-run SHOW PROCESSLIST and SELECT * FROM sys.innodb_lock_waits: 44 and 45 are Sleep (they finished) and the report session 52 still runs. Do not touch 52: it is slow, not blocking. Write the statements in solution.sql and use Run to check each one. Ticket B: INSERT INTO orders_archive SELECT * FROM orders_ledger WHERE day < 479; DELETE FROM orders_ledger WHERE day < 479; then CREATE VIEW v_all_orders_ledger.
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? =====
+    KILL 31;
+    SELECT * FROM sys.innodb_lock_waits;
+    SHOW PROCESSLIST;
 
-    2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-estimated_minutes: 20
+    -- ===== Ticket B: Archive old orders without changing what finance sees =====
+    INSERT INTO orders_archive SELECT * FROM orders_ledger WHERE day < 479;
+    DELETE FROM orders_ledger WHERE day < 479;
+    CREATE VIEW v_all_orders_ledger AS SELECT * FROM orders_ledger UNION ALL SELECT * FROM orders_archive;
+summary: '2 tickets at once: A: Use innodb_trx and sys.innodb_lock_waits to find the idle transaction holding the
+  row lock and kill that one, not the waiting sessions or the long report. B: Move orders older than day 479 to
+  the archive and keep a combined view'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- innodb
+- locking
+- processlist
+- kill
+- lock-wait
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Join innodb_trx and sys.innodb_lock_waits to find the root blocker
+- Tell a blocker (idle in a transaction) from a victim and from a merely slow query
+- Know what KILL QUERY does and does not release
+- archive rows without changing totals
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Archive old orders without changing what finance sees
+  description: Move orders older than day 479 to the archive and keep a combined view
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move orders older than day 479 to the archive and keep a combined view
 solution:
-  summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW ENGINE INNODB STATUS\G"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock%';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at buffer pool size and engine status:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Move orders older than day 479
+    to the archive and keep a combined view'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+  KILL 31;
+  SELECT * FROM sys.innodb_lock_waits;
+  SHOW PROCESSLIST;
 
-  2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
+  Reference solution (solution.sql):
+  KILL 31;
+  SELECT * FROM sys.innodb_lock_waits;
+  SHOW PROCESSLIST;
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
+  Ticket B (Archive old orders without changing what finance sees): Copy-then-delete with one predicate moves rows exactly once; UNION ALL keeps reports unchanged.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, total_cents INTEGER);
+      INSERT INTO orders VALUES (7, 'open', 1500), (8, 'open', 2500), (9, 'paid', 900);
+      INSERT INTO information_schema.processlist VALUES (31, 'app', '10.0.1.17:51944', 'lab', 'Sleep', 4310, '', NULL);
+      INSERT INTO information_schema.processlist VALUES (44, 'app', '10.0.1.21:50210', 'lab', 'Query', 61, 'updating', 'UPDATE orders SET status = ''shipped'' WHERE id = 7');
+      INSERT INTO information_schema.processlist VALUES (45, 'app', '10.0.1.22:50266', 'lab', 'Query', 58, 'updating', 'UPDATE orders SET total_cents = 1600 WHERE id = 7');
+      INSERT INTO information_schema.processlist VALUES (52, 'billing', '10.0.2.7:51022', 'lab', 'Query', 2400, 'Sending data', 'SELECT customer_id, SUM(total_cents) FROM invoices GROUP BY customer_id');
+      INSERT INTO information_schema.processlist VALUES (60, 'app', '10.0.1.30:50900', 'lab', 'Sleep', 3, '', NULL);
+      INSERT INTO information_schema.innodb_trx VALUES (9001, 'RUNNING', '2026-10-26 07:41:03', 31, NULL, 12, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9044, 'LOCK WAIT', '2026-10-26 08:49:20', 44, 'UPDATE orders SET status = ''shipped'' WHERE id = 7', 1, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9045, 'LOCK WAIT', '2026-10-26 08:49:23', 45, 'UPDATE orders SET total_cents = 1600 WHERE id = 7', 1, 1);
+      INSERT INTO information_schema.innodb_trx VALUES (9052, 'RUNNING', '2026-10-26 08:10:00', 52, 'SELECT customer_id, SUM(total_cents) FROM invoices GROUP BY customer_id', 0, 0);
+      INSERT INTO sys.innodb_lock_waits VALUES ('2026-10-26 08:49:20', 61, '`lab`.`orders`', 44, 'UPDATE orders SET status = ''shipped'' WHERE id = 7', 31, NULL);
+      INSERT INTO sys.innodb_lock_waits VALUES ('2026-10-26 08:49:23', 58, '`lab`.`orders`', 45, 'UPDATE orders SET total_cents = 1600 WHERE id = 7', 31, NULL);
+      UPDATE performance_schema.global_status SET VARIABLE_VALUE='212' WHERE VARIABLE_NAME='Innodb_row_lock_waits';
+      CREATE TEMP TRIGGER blocker_released AFTER DELETE ON information_schema.processlist WHEN OLD.ID = 31
+      BEGIN
+        UPDATE processlist SET COMMAND = 'Sleep', STATE = '', INFO = NULL, TIME = 0 WHERE ID IN (44, 45);
+        UPDATE orders SET status = 'shipped', total_cents = 1600 WHERE id = 7;
+        DELETE FROM innodb_trx WHERE trx_mysql_thread_id IN (31, 44, 45);
+        DELETE FROM innodb_lock_waits;
+      END;
+      CREATE TEMP TRIGGER victim_rolled_back AFTER DELETE ON information_schema.processlist WHEN OLD.ID IN (44, 45)
+      BEGIN
+        DELETE FROM innodb_trx WHERE trx_mysql_thread_id = OLD.ID;
+        DELETE FROM innodb_lock_waits WHERE waiting_pid = OLD.ID;
+      END;
+    readonly: true
+  - path: ticket_b_schema_store_archive_5.sql
+    content: |
+      CREATE TABLE orders_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE orders_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_ledger (id, area, day, amount) VALUES
+        (1, 'phone', 421, 390),
+        (2, 'store', 685, 474),
+        (3, 'web', 220, 277),
+        (4, 'web', 365, 385),
+        (5, 'store', 646, 220),
+        (6, 'web', 948, 274),
+        (7, 'store', 824, 369),
+        (8, 'web', 273, 229),
+        (9, 'market', 126, 868),
+        (10, 'store', 177, 159),
+        (11, 'market', 986, 746),
+        (12, 'market', 438, 90),
+        (13, 'store', 725, 525),
+        (14, 'market', 208, 633),
+        (15, 'web', 952, 846),
+        (16, 'web', 244, 457),
+        (17, 'web', 848, 565),
+        (18, 'store', 840, 384),
+        (19, 'phone', 408, 620),
+        (20, 'store', 72, 104),
+        (21, 'phone', 610, 125),
+        (22, 'phone', 691, 456),
+        (23, 'store', 84, 590),
+        (24, 'store', 971, 385),
+        (25, 'phone', 805, 204),
+        (26, 'store', 486, 841),
+        (27, 'market', 651, 388),
+        (28, 'web', 731, 405),
+        (29, 'market', 49, 648),
+        (30, 'store', 400, 398),
+        (31, 'phone', 648, 689),
+        (32, 'phone', 515, 650),
+        (33, 'phone', 278, 762),
+        (34, 'web', 508, 172),
+        (35, 'market', 160, 757),
+        (36, 'market', 207, 656),
+        (37, 'market', 998, 334),
+        (38, 'web', 816, 348),
+        (39, 'market', 172, 11),
+        (40, 'web', 321, 86),
+        (41, 'store', 891, 488),
+        (42, 'store', 741, 63),
+        (43, 'store', 387, 618),
+        (44, 'market', 415, 571),
+        (45, 'market', 752, 674),
+        (46, 'web', 82, 557),
+        (47, 'market', 532, 639),
+        (48, 'phone', 137, 47),
+        (49, 'phone', 614, 77),
+        (50, 'web', 746, 183),
+        (51, 'phone', 459, 553),
+        (52, 'market', 602, 495),
+        (53, 'web', 591, 799),
+        (54, 'web', 370, 231),
+        (55, 'market', 64, 184),
+        (56, 'web', 57, 732),
+        (57, 'phone', 673, 502),
+        (58, 'phone', 841, 720),
+        (59, 'web', 1, 874),
+        (60, 'web', 783, 258),
+        (61, 'phone', 712, 868),
+        (62, 'store', 393, 502),
+        (63, 'market', 888, 32),
+        (64, 'market', 115, 828),
+        (65, 'store', 363, 556),
+        (66, 'market', 29, 596),
+        (67, 'store', 37, 368),
+        (68, 'market', 291, 254),
+        (69, 'market', 472, 180),
+        (70, 'web', 28, 881),
+        (71, 'web', 657, 549),
+        (72, 'web', 4, 552),
+        (73, 'phone', 163, 636),
+        (74, 'store', 511, 330),
+        (75, 'market', 87, 456),
+        (76, 'store', 575, 507),
+        (77, 'phone', 868, 92);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two UPDATEs have waited a minute on one row: who is blocking, and who gets killed? =====
+      -- SHOW PROCESSLIST;
+      -- SELECT * FROM sys.innodb_lock_waits;
+      -- SELECT * FROM information_schema.innodb_trx;
 
-  Write down the commands you would put in a script.'
+
+      -- ===== Ticket B: Archive old orders without changing what finance sees =====
+      -- Archive old orders without changing what finance sees
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nobody is waiting on a lock any more'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM sys.innodb_lock_waits')[0][0] == 0
+  - name: 'A: the waiting updates completed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT status, total_cents FROM orders WHERE id = 7') == [('shipped', 1600)]
+  - name: 'B: old rows left the hot table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_ledger (id, area, day, amount) VALUES\n  (1, 'phone', 421, 390),\n  (2, 'store', 685, 474),\n  (3, 'web', 220, 277),\n  (4, 'web', 365, 385),\n  (5, 'store', 646, 220),\n  (6, 'web', 948, 274),\n  (7, 'store', 824, 369),\n  (8, 'web', 273, 229),\n  (9, 'market', 126, 868),\n  (10, 'store', 177, 159),\n  (11, 'market', 986, 746),\n  (12, 'market', 438, 90),\n  (13, 'store', 725, 525),\n  (14, 'market', 208, 633),\n  (15, 'web', 952, 846),\n  (16, 'web', 244, 457),\n  (17, 'web', 848, 565),\n  (18, 'store', 840, 384),\n  (19, 'phone', 408, 620),\n  (20, 'store', 72, 104),\n  (21, 'phone', 610, 125),\n  (22, 'phone', 691, 456),\n  (23, 'store', 84, 590),\n  (24, 'store', 971, 385),\n  (25, 'phone', 805, 204),\n  (26, 'store', 486, 841),\n  (27, 'market', 651, 388),\n  (28, 'web', 731, 405),\n  (29, 'market', 49, 648),\n  (30, 'store', 400, 398),\n  (31, 'phone', 648, 689),\n  (32, 'phone', 515, 650),\n  (33, 'phone', 278, 762),\n  (34, 'web', 508, 172),\n  (35, 'market', 160, 757),\n  (36, 'market', 207, 656),\n  (37, 'market', 998, 334),\n  (38, 'web', 816, 348),\n  (39, 'market', 172, 11),\n  (40, 'web', 321, 86),\n  (41, 'store', 891, 488),\n  (42, 'store', 741, 63),\n  (43, 'store', 387, 618),\n  (44, 'market', 415, 571),\n  (45, 'market', 752, 674),\n  (46, 'web', 82, 557),\n  (47, 'market', 532, 639),\n  (48, 'phone', 137, 47),\n  (49, 'phone', 614, 77),\n  (50, 'web', 746, 183),\n  (51, 'phone', 459, 553),\n  (52, 'market', 602, 495),\n  (53, 'web', 591, 799),\n  (54, 'web', 370, 231),\n  (55, 'market', 64, 184),\n  (56, 'web', 57, 732),\n  (57, 'phone', 673, 502),\n  (58, 'phone', 841, 720),\n  (59, 'web', 1, 874),\n  (60, 'web', 783, 258),\n  (61, 'phone', 712, 868),\n  (62, 'store', 393, 502),\n  (63, 'market', 888, 32),\n  (64, 'market', 115, 828),\n  (65, 'store', 363, 556),\n  (66, 'market', 29, 596),\n  (67, 'store', 37, 368),\n  (68, 'market', 291, 254),\n  (69, 'market', 472, 180),\n  (70, 'web', 28, 881),\n  (71, 'web', 657, 549),\n  (72, 'web', 4, 552),\n  (73, 'phone', 163, 636),\n  (74, 'store', 511, 330),\n  (75, 'market', 87, 456),\n  (76, 'store', 575, 507),\n  (77, 'phone', 868, 92);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM orders_ledger WHERE day < 479') == 0
+      assert scalar('SELECT COUNT(*) FROM orders_archive') > 0
+  hidden_tests:
+  - name: 'A: the blocker (thread 31) is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM information_schema.processlist WHERE id = 31')[0][0] == 0
+  - name: 'A: the victims were not killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, command FROM information_schema.processlist WHERE id IN (44, 45) ORDER BY id') == [(44, 'Sleep'), (45, 'Sleep')]
+  - name: 'A: the billing report survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT command FROM information_schema.processlist WHERE id = 52') == [('Query',)]
+  - name: 'A: the other sessions were not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM information_schema.processlist WHERE id IN (1, 52, 60)')[0][0] == 3
+  - name: 'A: the lock wait timeout was left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'innodb_lock_wait_timeout'")[0][1] == '50'
+  - name: 'A: no transaction is stuck in LOCK WAIT'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'")[0][0] == 0
+  - name: 'B: the archive holds only old rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_ledger (id, area, day, amount) VALUES\n  (1, 'phone', 421, 390),\n  (2, 'store', 685, 474),\n  (3, 'web', 220, 277),\n  (4, 'web', 365, 385),\n  (5, 'store', 646, 220),\n  (6, 'web', 948, 274),\n  (7, 'store', 824, 369),\n  (8, 'web', 273, 229),\n  (9, 'market', 126, 868),\n  (10, 'store', 177, 159),\n  (11, 'market', 986, 746),\n  (12, 'market', 438, 90),\n  (13, 'store', 725, 525),\n  (14, 'market', 208, 633),\n  (15, 'web', 952, 846),\n  (16, 'web', 244, 457),\n  (17, 'web', 848, 565),\n  (18, 'store', 840, 384),\n  (19, 'phone', 408, 620),\n  (20, 'store', 72, 104),\n  (21, 'phone', 610, 125),\n  (22, 'phone', 691, 456),\n  (23, 'store', 84, 590),\n  (24, 'store', 971, 385),\n  (25, 'phone', 805, 204),\n  (26, 'store', 486, 841),\n  (27, 'market', 651, 388),\n  (28, 'web', 731, 405),\n  (29, 'market', 49, 648),\n  (30, 'store', 400, 398),\n  (31, 'phone', 648, 689),\n  (32, 'phone', 515, 650),\n  (33, 'phone', 278, 762),\n  (34, 'web', 508, 172),\n  (35, 'market', 160, 757),\n  (36, 'market', 207, 656),\n  (37, 'market', 998, 334),\n  (38, 'web', 816, 348),\n  (39, 'market', 172, 11),\n  (40, 'web', 321, 86),\n  (41, 'store', 891, 488),\n  (42, 'store', 741, 63),\n  (43, 'store', 387, 618),\n  (44, 'market', 415, 571),\n  (45, 'market', 752, 674),\n  (46, 'web', 82, 557),\n  (47, 'market', 532, 639),\n  (48, 'phone', 137, 47),\n  (49, 'phone', 614, 77),\n  (50, 'web', 746, 183),\n  (51, 'phone', 459, 553),\n  (52, 'market', 602, 495),\n  (53, 'web', 591, 799),\n  (54, 'web', 370, 231),\n  (55, 'market', 64, 184),\n  (56, 'web', 57, 732),\n  (57, 'phone', 673, 502),\n  (58, 'phone', 841, 720),\n  (59, 'web', 1, 874),\n  (60, 'web', 783, 258),\n  (61, 'phone', 712, 868),\n  (62, 'store', 393, 502),\n  (63, 'market', 888, 32),\n  (64, 'market', 115, 828),\n  (65, 'store', 363, 556),\n  (66, 'market', 29, 596),\n  (67, 'store', 37, 368),\n  (68, 'market', 291, 254),\n  (69, 'market', 472, 180),\n  (70, 'web', 28, 881),\n  (71, 'web', 657, 549),\n  (72, 'web', 4, 552),\n  (73, 'phone', 163, 636),\n  (74, 'store', 511, 330),\n  (75, 'market', 87, 456),\n  (76, 'store', 575, 507),\n  (77, 'phone', 868, 92);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM orders_archive WHERE day >= 479') == 0
+  - name: 'B: the combined view equals the original data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE orders_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_ledger (id, area, day, amount) VALUES\n  (1, 'phone', 421, 390),\n  (2, 'store', 685, 474),\n  (3, 'web', 220, 277),\n  (4, 'web', 365, 385),\n  (5, 'store', 646, 220),\n  (6, 'web', 948, 274),\n  (7, 'store', 824, 369),\n  (8, 'web', 273, 229),\n  (9, 'market', 126, 868),\n  (10, 'store', 177, 159),\n  (11, 'market', 986, 746),\n  (12, 'market', 438, 90),\n  (13, 'store', 725, 525),\n  (14, 'market', 208, 633),\n  (15, 'web', 952, 846),\n  (16, 'web', 244, 457),\n  (17, 'web', 848, 565),\n  (18, 'store', 840, 384),\n  (19, 'phone', 408, 620),\n  (20, 'store', 72, 104),\n  (21, 'phone', 610, 125),\n  (22, 'phone', 691, 456),\n  (23, 'store', 84, 590),\n  (24, 'store', 971, 385),\n  (25, 'phone', 805, 204),\n  (26, 'store', 486, 841),\n  (27, 'market', 651, 388),\n  (28, 'web', 731, 405),\n  (29, 'market', 49, 648),\n  (30, 'store', 400, 398),\n  (31, 'phone', 648, 689),\n  (32, 'phone', 515, 650),\n  (33, 'phone', 278, 762),\n  (34, 'web', 508, 172),\n  (35, 'market', 160, 757),\n  (36, 'market', 207, 656),\n  (37, 'market', 998, 334),\n  (38, 'web', 816, 348),\n  (39, 'market', 172, 11),\n  (40, 'web', 321, 86),\n  (41, 'store', 891, 488),\n  (42, 'store', 741, 63),\n  (43, 'store', 387, 618),\n  (44, 'market', 415, 571),\n  (45, 'market', 752, 674),\n  (46, 'web', 82, 557),\n  (47, 'market', 532, 639),\n  (48, 'phone', 137, 47),\n  (49, 'phone', 614, 77),\n  (50, 'web', 746, 183),\n  (51, 'phone', 459, 553),\n  (52, 'market', 602, 495),\n  (53, 'web', 591, 799),\n  (54, 'web', 370, 231),\n  (55, 'market', 64, 184),\n  (56, 'web', 57, 732),\n  (57, 'phone', 673, 502),\n  (58, 'phone', 841, 720),\n  (59, 'web', 1, 874),\n  (60, 'web', 783, 258),\n  (61, 'phone', 712, 868),\n  (62, 'store', 393, 502),\n  (63, 'market', 888, 32),\n  (64, 'market', 115, 828),\n  (65, 'store', 363, 556),\n  (66, 'market', 29, 596),\n  (67, 'store', 37, 368),\n  (68, 'market', 291, 254),\n  (69, 'market', 472, 180),\n  (70, 'web', 28, 881),\n  (71, 'web', 657, 549),\n  (72, 'web', 4, 552),\n  (73, 'phone', 163, 636),\n  (74, 'store', 511, 330),\n  (75, 'market', 87, 456),\n  (76, 'store', 575, 507),\n  (77, 'phone', 868, 92);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM v_all_orders_ledger')) == sorted(orig().execute('SELECT * FROM orders_ledger').fetchall())
+  timeout: 30
+  instructions: |-
+    Ticket A: Investigate with SHOW PROCESSLIST, information_schema.innodb_trx and sys.innodb_lock_waits (columns waiting_pid and blocking_pid).
+
+    In solution.sql, release the lock with the least damage:
+      - the blocking session must be gone (KILL it; KILL QUERY would do nothing because it is idle inside an open transaction);
+      - sessions 44 and 45 are victims: they must still exist and their updates must complete (order 7 ends as 'shipped' with total 1600);
+      - session 52 (billing's long report, 40 minutes) is slow but not blocking anything: it must survive;
+      - sys.innodb_lock_waits must be empty afterwards, and innodb_lock_wait_timeout must still be 50.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Move rows of orders_ledger with day < 479 into orders_archive (same columns), then create view v_all_orders_ledger that returns all rows from both tables. Every original row must be in exactly one table.

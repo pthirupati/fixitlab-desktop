@@ -1,4 +1,4 @@
-title: Kdump — Security Lab (set 8)
+title: 'Crash capture: reserve crash kernel memory, core dumps and remove maxcpus=1 from boot'
 slug: academy-rhel-linux-076-security-kdump-8
 technology: rhel-linux
 category: Harden
@@ -6,100 +6,169 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Kdump: crash kernel reservation and service state. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-37 was handed over with open items: (1) kdump cannot start: no memory is reserved; reserve
+  192M. (2) Crashes of tallyrun leave no core dump: coredump.conf discards them and the user limit is zero. (3)
+  Someone left maxcpus=1 on the kernel command line.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-37). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on crash kernel reservation
-  and service state.
+  SYMPTOM: kdump cannot start: no memory is reserved; reserve 192M. Crashes of tallyrun leave no core dump: coredump.conf
+  discards them and the user limit is zero. Someone left maxcpus=1 on the kernel command line.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify crash kernel reservation and service state
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at crash kernel reservation and service state.
+  OBJECTIVE: Reserve 192M for the capture kernel. Enable core dumps. Remove maxcpus=1 from all boot entries.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Reserve 192M for the capture kernel
+- Enable core dumps
+- Remove maxcpus=1 from all boot entries
+initial_state: 'kdump cannot start: no memory is reserved; reserve 192M. Crashes of tallyrun leave no core dump:
+  coredump.conf discards them and the user limit is zero. Someone left maxcpus=1 on the kernel command line.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kdump: crash kernel reservation and service
-    state.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `grubby --info=ALL`, `grep
+    crashkernel /proc/cmdline`. (2) `cat /etc/systemd/coredump.conf /etc/security/limits.d/50-core.conf`, `coredumpctl
+    list`. (3) `grubby --info=ALL`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status kdump`. Read everything it shows.'
+  content: (1) kdump needs a crashkernel= reservation made at boot. (2) Both the kernel limit and the systemd-coredump
+    storage policy must allow the dump. (3) A debugging argument left behind changes how every boot behaves.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u kdump -n 20`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) grubby --update-kernel=ALL --args=crashkernel=SIZE (2) Storage=external,
+    ProcessSizeMax=2G, core unlimited (3) grubby --update-kernel=ALL --remove-args=ARG'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `cat /proc/version`. Put the three results together.'
+  content: 'Exact commands for the first part: grubby --update-kernel=ALL --args=crashkernel=192M; sed -i ''s/^Storage=.*/Storage=external/;
+    s/^ProcessSizeMax=.*/ProcessSizeMax=2G/'' /etc/systemd/coredump.conf; sed -i ''s/core 0/core unlimited/'' /etc/security/limits.d/50-core.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status kdump`
-
-    2. In the terminal, run `journalctl -u kdump -n 20`
-
-    3. In the terminal, run `cat /proc/version`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Kdump (not scored): look at crash kernel reservation and service state.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: grubby --update-kernel=ALL --args=crashkernel=192M; sed -i ''s/^Storage=.*/Storage=external/;
+    s/^ProcessSizeMax=.*/ProcessSizeMax=2G/'' /etc/systemd/coredump.conf; sed -i ''s/core 0/core unlimited/'' /etc/security/limits.d/50-core.conf;
+    grubby --update-kernel=ALL --remove-args=maxcpus=1'
+summary: Reserve 192M for the capture kernel. Enable core dumps. Remove maxcpus=1 from all boot entries.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- coredump
+- grubby
+- kdump
+- kernel
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Reserve 192M for the capture kernel
+- Enable core dumps
+- Remove maxcpus=1 from all boot entries
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-37
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Crash capture: reserve crash kernel memory, core dumps and remove maxcpus=1 from boot'
+  description: Reserve 192M for the capture kernel. Enable core dumps. Remove maxcpus=1 from all boot entries.
+  background: 'kdump cannot start: no memory is reserved; reserve 192M. Crashes of tallyrun leave no core dump:
+    coredump.conf discards them and the user limit is zero. Someone left maxcpus=1 on the kernel command line.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Kdump (not scored): look at crash kernel reservation and service
-    state.'
+  summary: '(1) kdump needs a crashkernel= reservation made at boot. (2) Both the kernel limit and the systemd-coredump
+    storage policy must allow the dump. (3) A debugging argument left behind changes how every boot behaves. Commands:
+    grubby --update-kernel=ALL --args=crashkernel=192M; sed -i ''s/^Storage=.*/Storage=external/; s/^ProcessSizeMax=.*/ProcessSizeMax=2G/''
+    /etc/systemd/coredump.conf; sed -i ''s/core 0/core unlimited/'' /etc/security/limits.d/50-core.conf; grubby
+    --update-kernel=ALL --remove-args=maxcpus=1'
   files_changed: []
   commands_run:
-  - systemctl status kdump
-  - journalctl -u kdump -n 20
-  - cat /proc/version
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:firewalld but the lab is about kdump; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at crash kernel reservation and service state:
-
-  1. In the terminal, run `systemctl status kdump`
-
-  2. In the terminal, run `journalctl -u kdump -n 20`
-
-  3. In the terminal, run `cat /proc/version`
-
-  Write down anything you would tighten.'
+  - '(1) kdump needs a crashkernel= reservation made at boot. (2) Both the kernel limit and the systemd-coredump
+    storage policy must allow the dump. (3) A debugging argument left behind changes how every boot behaves. Commands:
+    grubby --update-kernel=ALL --args=crashkernel=192M; sed -i ''s/^Storage=.*/Storage=external/; s/^ProcessSizeMax=.*/ProcessSizeMax=2G/''
+    /etc/systemd/coredump.conf; sed -i ''s/core 0/core unlimited/'' /etc/security/limits.d/50-core.conf; grubby
+    --update-kernel=ALL --remove-args=maxcpus=1'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Every kernel reserves crashkernel=192M
+    instruction: Every kernel reserves crashkernel=192M. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: Every kernel reserves crashkernel=192M
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: systemd-coredump stores dumps externally
+    instruction: systemd-coredump stores dumps externally. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: systemd-coredump stores dumps externally
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Dumps of up to 2G are processed
+    instruction: Dumps of up to 2G are processed. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: Dumps of up to 2G are processed
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: tallyrun may write core files of unlimited size
+    instruction: tallyrun may write core files of unlimited size. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: tallyrun may write core files of unlimited size
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: No boot entry passes maxcpus=1 any more
+    instruction: No boot entry passes maxcpus=1 any more. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: No boot entry passes maxcpus=1 any more
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) kdump needs a crashkernel= reservation made at boot. (2) Both the kernel limit and the
+  systemd-coredump storage policy must allow the dump. (3) A debugging argument left behind changes how every boot
+  behaves. Commands: grubby --update-kernel=ALL --args=crashkernel=192M; sed -i ''s/^Storage=.*/Storage=external/;
+  s/^ProcessSizeMax=.*/ProcessSizeMax=2G/'' /etc/systemd/coredump.conf; sed -i ''s/core 0/core unlimited/'' /etc/security/limits.d/50-core.conf;
+  grubby --update-kernel=ALL --remove-args=maxcpus=1'

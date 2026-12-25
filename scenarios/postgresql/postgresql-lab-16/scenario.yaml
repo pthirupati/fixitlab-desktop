@@ -1,134 +1,518 @@
-is_active: false
-title: Diagnose postgresql connectivity (lab 16)
+title: A deleted customer can never sign up again / The nightly CRM-to-billing diff never notices a phone number
+  appearing
 slug: postgresql-lab-16
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL connectivity: listen address, port and service state. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on listen
-  address, port and service state.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2700
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify listen address, port and service state
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at listen address, port and service state.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (A deleted customer can never sign up again): A deleted customer can never sign up again. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Support deletes accounts by setting deleted_at. When the same person returns, signup fails with a duplicate-email error, because the deleted row still holds the UNIQUE slot.
+
+  TICKET B (The nightly CRM-to-billing diff never notices a phone number appearing): The nightly CRM-to-billing diff never notices a phone number appearing. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The reconciliation job reports 2 differences. Support knows of at least five: a phone number filled in, a tier cleared, an email changed, and customers present on only one side.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with the same email.
+  Task: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+    - an email may be reused once its previous owner is soft-deleted;
+    - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+    - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+  SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Rewrite a comparison that treats NULL as 'unknown' so it detects changes to and from NULL, and missing rows on either side.
+  Task: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+
+      customer_diff(id, changed_columns)
+
+  in solution.sql with one row per customer that differs:
+    - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
+    - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
+  The starter compares with <> and misses everything that involves NULL.
+
+  (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column for the same effect. IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: scope a uniqueness rule to active rows with a partial unique index'
+- 'Learn to: use NULL-safe comparison (IS DISTINCT FROM / IS NOT)'
+initial_state: 'A: Support deletes accounts by setting deleted_at. When the same person returns, signup fails with
+  a duplicate-email error, because the deleted row still holds the UNIQUE slot. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The reconciliation job reports 2 differences. Support knows of at
+  least five: a phone number filled in, a tier cleared, an email changed, and customers present on only one side.
+  solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: listen address, port and service
-    state.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Look
+    at the users definition: email TEXT NOT NULL UNIQUE. Does that constraint know anything about deleted_at? Ticket
+    B: Customer 2 has phone NULL in crm_customers and ''222'' in billing_customers. What does NULL <> ''222'' evaluate
+    to, and what does WHERE do with that?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Keep soft-deleted rows but let their email be reused,
+    while still refusing two ACTIVE users with the same email. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: scope a uniqueness
+    rule to active rows with a partial unique index). Ticket B: Rewrite a comparison that treats NULL as ''unknown''
+    so it detects changes to and from NULL, and missing rows on either side. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: use NULL-safe
+    comparison (IS DISTINCT FROM / IS NOT)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tlnp`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: SQLite cannot drop the inline UNIQUE from a column, so rebuild: create users_new
+    without it, copy id, email, name, deleted_at, drop users, rename. Ticket B: Customer 2 has phone NULL in crm_customers
+    and ''222'' in billing_customers. What does NULL <> ''222'' evaluate to, and what does WHERE do with that?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW listen_addresses;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For matched ids build the list with one CASE per column in the order
+    email, phone, tier, concatenate with ||, and TRIM the trailing space. Ticket A: SQLite cannot drop the inline
+    UNIQUE from a column, so rebuild: create users_new without it, copy id, email, name, deleted_at, drop users,
+    rename.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT); INSERT INTO users_new SELECT id, email, name, deleted_at FROM users; DROP TABLE users; ALTER TABLE users_new RENAME TO users; CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL; Ticket B: In solution.sql: customer_diff = SELECT id, TRIM(CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END || ... phone ... tier) for rows where any column IS NOT, UNION ALL the 'missing in billing' ids, UNION ALL the 'missing in crm' ids.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: A deleted customer can never sign up again =====
+    CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+    INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+    DROP TABLE users;
+    ALTER TABLE users_new RENAME TO users;
+    CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-    2. In the terminal, run `ss -tlnp`
 
-    3. In the terminal, run `psql -c "SHOW listen_addresses;"`
-
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: diagnose connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-  state.'
-estimated_minutes: 20
+    -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
+    CREATE VIEW customer_diff AS
+    SELECT c.id,
+           TRIM(
+             (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+             (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+             (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+    FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+    WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+    UNION ALL
+    SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+    UNION ALL
+    SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+summary: '2 tickets at once: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE
+  users with the same email. B: Rewrite a comparison that treats NULL as ''unknown'' so it detects changes to and
+  from NULL, and missing rows on either side.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Scope a uniqueness rule to active rows with a partial unique index
+- Rebuild a table to remove an inline constraint
+- Verify that migrations keep all data
+- Use NULL-safe comparison (IS DISTINCT FROM / IS NOT)
+- Report missing rows on both sides of a reconciliation
+- Test NULL edge cases explicitly
+limitations:
+- Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column
+  for the same effect.
+- IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are
+  the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Diagnose postgresql connectivity (lab 16)
-  description: Restore healthy behavior for Diagnose postgresql connectivity (lab 16) by investigating
-    the failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: A deleted customer can never sign up again
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The nightly CRM-to-billing diff never notices a phone number appearing
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-    state.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - ss -tlnp
-  - psql -c "SHOW listen_addresses;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at listen address, port and service state:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (A deleted customer can never sign up again): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  2. In the terminal, run `ss -tlnp`
+  Reference solution (solution.sql):
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  3. In the terminal, run `psql -c "SHOW listen_addresses;"`
+  Ticket B (The nightly CRM-to-billing diff never notices a phone number appearing): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down your theory and the one output that supports it.'
+  CREATE VIEW customer_diff AS
+  SELECT c.id,
+         TRIM(
+           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+  UNION ALL
+  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+  UNION ALL
+  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+
+  Reference solution (solution.sql):
+  CREATE VIEW customer_diff AS
+  SELECT c.id,
+         TRIM(
+           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+  UNION ALL
+  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+  UNION ALL
+  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)
+      SELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE crm_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
+      CREATE TABLE billing_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
+      INSERT INTO crm_customers VALUES
+       (1,'a@x.test','111','gold'), (2,'b@x.test',NULL,'basic'), (3,NULL,'333','gold'), (4,'d@x.test','444',NULL),
+       (5,'e@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (7,'g@x.test','777','gold');
+      INSERT INTO billing_customers VALUES
+       (1,'a@x.test','111','gold'), (2,'b@x.test','222','basic'), (3,NULL,'333','gold'), (4,'d@x.test','444','basic'),
+       (5,'e2@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (8,'h@x.test','888','gold');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: A deleted customer can never sign up again =====
+      -- users exists (see schema.sql).
+
+
+      -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
+      -- Broken: <> is unknown when either side is NULL, so those rows are silently skipped.
+      CREATE VIEW customer_diff AS
+      SELECT c.id, 'changed' AS changed_columns
+      FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+      WHERE c.email <> b.email OR c.phone <> b.phone OR c.tier <> b.tier;
+    readonly: false
+  visible_tests:
+  - name: 'A: a deleted user''s email can be reused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert scalar("SELECT COUNT(*) FROM users WHERE email = 'person7@mail.test'") == 2
+  - name: 'A: two active users still cannot share an email'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES ('person8@mail.test', 'Clash')")
+  - name: 'B: a phone number that appeared is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(2) == 'phone', r
+  - name: 'B: NULL equal to NULL is not a difference'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert 3 not in r and 6 not in r, r
+  hidden_tests:
+  - name: 'A: undeleting into a clash is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert raises("UPDATE users SET deleted_at = NULL WHERE id = 7")
+  - name: 'A: an email cannot be reused twice among active users'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Again')")
+      assert raises("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Third')")
+  - name: 'A: deleting the new owner frees the email again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'A')")
+      db.execute("UPDATE users SET deleted_at = '2026-06-01' WHERE name = 'A'")
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'B')")
+  - name: 'A: no user was lost or altered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)\nSELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute('SELECT id, email, name, deleted_at FROM users ORDER BY id').fetchall()
+      got = rows('SELECT id, email, name, deleted_at FROM users ORDER BY id')
+      assert got == want, len(got)
+  - name: 'A: the uniqueness is a partial unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ix = [r for r in rows('PRAGMA index_list(users)') if r[2] == 1 and r[4] == 1]
+      assert ix, rows('PRAGMA index_list(users)')
+  - name: 'A: ids stay stable and new rows get new ids'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('fresh@mail.test', 'Fresh')")
+      assert scalar('SELECT MAX(id) FROM users') == 201
+  - name: 'A: emails are still required'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES (NULL, 'x')")
+  - name: 'B: a tier that was cleared or set is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(4) == 'tier', r
+  - name: 'B: a plain change is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(5) == 'email', r
+  - name: 'B: customers on only one side are reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(7) == 'missing in billing' and r.get(8) == 'missing in crm', r
+  - name: 'B: the exact set of differences'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT id FROM customer_diff ORDER BY id')] == [2, 4, 5, 7, 8]
+  - name: 'B: several columns at once keep their order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET email = 'zz', phone = NULL, tier = 'x' WHERE id = 1")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r[1] == 'email phone tier', r
+  - name: 'B: a difference reappears when data changes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET phone = NULL WHERE id = 2")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert 2 not in r, r
+  - name: 'B: an empty string is not NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET phone = '' WHERE id = 6")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(6) == 'phone', r
+  - name: 'B: a new NULL-vs-NULL pair stays equal'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO crm_customers VALUES (50, NULL, NULL, NULL)")
+      db.execute("INSERT INTO billing_customers VALUES (50, NULL, NULL, NULL)")
+      assert 50 not in dict(rows('SELECT id, changed_columns FROM customer_diff'))
+  timeout: 30
+  instructions: |
+    Ticket A: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+      - an email may be reused once its previous owner is soft-deleted;
+      - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+      - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+    SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+
+        customer_diff(id, changed_columns)
+
+    in solution.sql with one row per customer that differs:
+      - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
+      - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
+    The starter compares with <> and misses everything that involves NULL.
+
+    (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

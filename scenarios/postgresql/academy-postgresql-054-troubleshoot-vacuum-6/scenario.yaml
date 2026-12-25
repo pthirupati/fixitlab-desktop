@@ -1,4 +1,5 @@
-title: Vacuum And Bloat — Troubleshoot Lab (set 6)
+title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back / Transaction id wraparound
+  is approaching on the reading database'
 slug: academy-postgresql-054-troubleshoot-vacuum-6
 technology: postgresql
 category: Fix
@@ -6,101 +7,369 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Vacuum And Bloat: dead rows and autovacuum settings. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for days. A manual VACUUM prints 'dead row versions cannot be removed yet, oldest xmin: 6100'. A 40-minute batch job and a short app transaction are also running.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Transaction id wraparound is approaching on the reading database): Logs warn that the database must be vacuumed. readings_xids holds relfrozenxid per table; the current id is 1087000000, the freeze limit 200000000.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on dead rows
-  and autovacuum settings.
+  OBJECTIVE: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring.
+  Task: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
 
+  After your script (and after the settings were reloaded):
+    - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+    - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+    - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+    - autovacuum stays on and statement_timeout stays 0.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dead rows and autovacuum settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at dead rows and autovacuum settings.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_freeze_readings_xids(name, age) for tables with age = 1087000000 - frozen_xid greater than 200000000, oldest first. Then 'freeze' those tables by setting their frozen_xid to 1087000000; leave the others.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read pg_stat_activity to find the session that pins the xmin horizon'
+- List the tables past the freeze limit and freeze them, oldest first
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for
+  days. A manual VACUUM prints ''dead row versions cannot be removed yet, oldest xmin: 6100''. A 40-minute batch
+  job and a short app transaction are also running. solution.sql contains the starting point; the tests fail until
+  you finish it. B: Logs warn that the database must be vacuumed. readings_xids holds relfrozenxid per table; the
+  current id is 1087000000, the freeze limit 200000000.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vacuum And Bloat: dead rows and autovacuum
-    settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+    three sessions hold a snapshot. Which one is oldest and doing nothing? Ticket B: Age is how many transactions
+    have passed since the table was last frozen.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the idle-in-transaction session whose old snapshot
+    stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read pg_stat_activity to find the session that pins the xmin horizon). Ticket B: List the tables past the
+    freeze limit and freeze them, oldest first (List the tables past the freeze limit and freeze them, oldest first;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW autovacuum;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is
+    no running query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events; Ticket
+    B: Age is how many transactions have passed since the table was last frozen.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "VACUUM;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Filter on 1087000000 - frozen_xid > 200000000; a VACUUM FREEZE resets
+    the age to zero. Ticket A: pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is
+    no running query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT relname, n_dead_tup, last_vacuum FROM pg_stat_user_tables; and SELECT name, setting, unit FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'; (setting in ms). Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE readings_xids SET frozen_xid = 1087000000 WHERE 1087000000 - frozen_xid > 200000000; plus the view.
 
-    1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+    SELECT pg_terminate_backend(3342);
+    VACUUM (VERBOSE) events;
+    ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+    SELECT pg_reload_conf();
 
-    2. In the terminal, run `psql -c "SHOW autovacuum;"`
 
-    3. In the terminal, run `psql -c "VACUUM;"`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-estimated_minutes: 20
+    -- ===== Ticket B: Transaction id wraparound is approaching on the reading database =====
+    UPDATE readings_xids SET frozen_xid = 1087000000 WHERE 1087000000 - frozen_xid > 200000000;
+    CREATE VIEW v_freeze_readings_xids AS SELECT name, 1087000000 - frozen_xid AS age FROM readings_xids WHERE 1087000000 - frozen_xid > 200000000 ORDER BY age DESC;
+summary: '2 tickets at once: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing
+  dead rows, terminate that one only, vacuum, and stop it recurring. B: List the tables past the freeze limit and
+  freeze them, oldest first'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- vacuum
+- bloat
+- idle-in-transaction
+- pg_terminate_backend
+- xmin-horizon
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read pg_stat_activity to find the session that pins the xmin horizon
+- Terminate (not cancel) an idle-in-transaction backend, and only the right one
+- Prevent recurrence with idle_in_transaction_session_timeout and a reload
+- monitor and prevent transaction id wraparound
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Transaction id wraparound is approaching on the reading database
+  description: List the tables past the freeze limit and freeze them, oldest first
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List the tables past the freeze limit and freeze them, oldest first
 solution:
-  summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"
-  - psql -c "SHOW autovacuum;"
-  - psql -c "VACUUM;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at dead rows and autovacuum settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: List the tables past the freeze
+    limit and freeze them, oldest first'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  2. In the terminal, run `psql -c "SHOW autovacuum;"`
+  Reference solution (solution.sql):
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  3. In the terminal, run `psql -c "VACUUM;"`
+  Ticket B (Transaction id wraparound is approaching on the reading database): Transaction ids are finite; old tables must be frozen before the counter laps them.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT);
+      INSERT INTO events (id, payload) VALUES (1, 'a'), (2, 'b'), (3, 'c');
+      INSERT INTO pg_catalog.pg_stat_user_tables (relid, relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count) VALUES (16401, 'events', 5000, 120000, now() - interval '3 days', 41);
+      INSERT INTO __lab.dead_xid VALUES ('events', 7000);
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('batch', 1);
+      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, backend_xmin, query) VALUES
+        ('lab', 3342, 'app',   'orders-api', '10.0.1.17', now() - interval '10 hours', now() - interval '9 hours', now() - interval '9 hours', 'idle in transaction', 6100, 'UPDATE events SET payload = ''x'' WHERE id = 1'),
+        ('lab', 3351, 'app',   'orders-api', '10.0.1.21', now() - interval '2 hours', now() - interval '20 seconds', now() - interval '19 seconds', 'idle in transaction', 7200, 'SELECT payload FROM events WHERE id = 2'),
+        ('lab', 3360, 'batch', 'nightly-etl', '10.0.2.7', now() - interval '3 hours', now() - interval '40 minutes', now() - interval '40 minutes', 'active', 7050, 'INSERT INTO events_archive SELECT * FROM events');
+    readonly: true
+  - path: ticket_b_schema_vac_wraparound_4.sql
+    content: |
+      CREATE TABLE readings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);
+      INSERT INTO readings_xids (name, frozen_xid) VALUES
+        ('reading_0', 586000000),
+        ('reading_1', 463000000),
+        ('reading_2', 1074000000),
+        ('reading_3', 1022000000),
+        ('reading_4', 1011000000),
+        ('reading_5', 984000000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+      -- SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+      -- VACUUM (VERBOSE) events;
 
-  Write down your theory and the one output that supports it.'
+
+      -- ===== Ticket B: Transaction id wraparound is approaching on the reading database =====
+      -- Transaction id wraparound is approaching on the reading database
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: events no longer has dead rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] < 1000, rows('SELECT * FROM pg_stat_user_tables')
+  - name: 'A: the oldest snapshot holder is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 3342')[0][0] == 0
+  - name: 'B: no table is past the limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO readings_xids (name, frozen_xid) VALUES\n  ('reading_0', 586000000),\n  ('reading_1', 463000000),\n  ('reading_2', 1074000000),\n  ('reading_3', 1022000000),\n  ('reading_4', 1011000000),\n  ('reading_5', 984000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(frozen_xid) FROM readings_xids') >= 887000000
+  hidden_tests:
+  - name: 'A: the batch job and the short transaction survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT pid FROM pg_stat_activity WHERE pid IN (3351, 3360) ORDER BY pid') == [(3351,), (3360,)]
+  - name: 'A: the table was vacuumed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT last_vacuum IS NOT NULL, vacuum_count FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] == 1
+  - name: 'A: a session timeout is configured and loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'")[0][0])
+      assert 60000 <= v <= 3600000, 'effective idle_in_transaction_session_timeout is %d ms (did you reload?)' % v
+  - name: 'A: autovacuum is still on'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'autovacuum'")[0][0] == 'on'
+  - name: 'A: statement_timeout untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'")[0][0] == '0'
+  - name: 'A: no other session was terminated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0] == 3
+  - name: 'B: young tables were left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO readings_xids (name, frozen_xid) VALUES\n  ('reading_0', 586000000),\n  ('reading_1', 463000000),\n  ('reading_2', 1074000000),\n  ('reading_3', 1022000000),\n  ('reading_4', 1011000000),\n  ('reading_5', 984000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = dict(orig().execute('SELECT name, frozen_xid FROM readings_xids'))
+      for n, x in rows('SELECT name, frozen_xid FROM readings_xids'):
+          assert x == (1087000000 if 1087000000 - o[n] > 200000000 else o[n]), (n, x)
+  - name: 'B: the view orders offenders by age'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO readings_xids (name, frozen_xid) VALUES\n  ('reading_0', 586000000),\n  ('reading_1', 463000000),\n  ('reading_2', 1074000000),\n  ('reading_3', 1022000000),\n  ('reading_4', 1011000000),\n  ('reading_5', 984000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE readings_xids SET frozen_xid = 587000000 WHERE name = ?', ('reading_1',))
+      db.execute('UPDATE readings_xids SET frozen_xid = 387000000 WHERE name = ?', ('reading_2',))
+      assert rows('SELECT name FROM v_freeze_readings_xids') == [('reading_2',), ('reading_1',)]
+  timeout: 30
+  instructions: |-
+    Ticket A: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
+
+    After your script (and after the settings were reloaded):
+      - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+      - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+      - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+      - autovacuum stays on and statement_timeout stays 0.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_freeze_readings_xids(name, age) for tables with age = 1087000000 - frozen_xid greater than 200000000, oldest first. Then 'freeze' those tables by setting their frozen_xid to 1087000000; leave the others.

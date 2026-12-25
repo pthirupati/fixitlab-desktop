@@ -1,79 +1,153 @@
-title: 'NetApp ONTAP Storage: Aggregates — Observability Practice (set 2)'
+title: vol_web_data Cannot Grow and Nothing May Be Deleted / aggr_hot_l is nearly full while aggr_cold_l sits empty
 slug: academy-netapp-018-observability-aggregates-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2100
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Aggregates: aggregate state and free space. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Grow a volume on a full aggregate by adding spare disks, with every volume (including
+  a live archive) left in place. B: vol_bal_l lives on aggr_cold_l.'
+estimated_minutes: 35
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- aggregate
+- capacity
+- capacity-efficiency
+- disks
+- fix
+- netapp
+- aggregates
+what_you_will_learn:
+- Reading aggregate free space and spare disks
+- Adding disks to an aggregate
+- Why moving volumes is not always possible
+- Volume move rebalances aggregates non-disruptively
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (vol_web_data Cannot Grow and Nothing May Be Deleted): Ticket STG-2110: vol_web_data is at 95% and aggr1 has almost no free space. aggr2 is also full, and vol_archive (200 GB, 150 GB used) holds live data that legal requires to stay. The web tier will fail once the volume fills, and an accidental deletion would be a compliance incident. vol_web_data is at 95% and a resize attempt fails. The capacity reports show both aggregates nearly full.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (aggr_hot_l is nearly full while aggr_cold_l sits empty): aggr_hot_l is 96% used and aggr_cold_l is almost empty. Moving vol_bal_l balances them without downtime.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on aggregate state and free space.
+  OBJECTIVE: A: vol_web_data is at most 80% used and no volume was deleted or moved. B: vol_bal_l lives on aggr_cold_l.
 
+  RULES: A: Do not delete or move any volume. Add capacity instead. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify aggregate state and free space
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at aggregate state and free space.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Each added disk contributes 625 GB; real ONTAP applies parity per RAID group and has minimum add sizes (a whole RAID group is recommended). Disk assignment and zeroing are not modelled. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: vol_web_data is at 95% and a resize attempt fails. The capacity reports show both aggregates
+  nearly full. B: aggr_hot_l is 96% used and aggr_cold_l is almost empty. Moving vol_bal_l balances them without
+  downtime.'
+objectives:
+- aggr1 has more than its original 10 disks
+- vol_web_data is at most 80% used
+- vol_bal_l is on aggr_cold_l
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Aggregates: aggregate state and free space.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Try
+    the resize first and read the error. Then open Tiers (aggregates): how many spare disks does node-01 have? aggr2
+    is full too, so a volume move cannot help here. Ticket B: Compare the two aggregates and find what lives on
+    aggr_hot_l.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Grow a volume on a full aggregate by adding spare disks,
+    with every volume (including a live archive) left in place. (aggr1 has more than its original 10 disks; vol_web_data
+    is at most 80% used). Ticket B: vol_bal_l lives on aggr_cold_l. (vol_bal_l is on aggr_cold_l).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: An aggregate grows by adding disks from its owning node''s spares. Tiers > aggr1
+    > Add disks (2). CLI: storage aggregate add-disks -aggregate aggr1 -diskcount 2. Ticket B: Compare the two aggregates
+    and find what lives on aggr_hot_l.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move the volume; do not delete or shrink it. Ticket A: An aggregate
+    grows by adding disks from its owning node''s spares. Tiers > aggr1 > Add disks (2). CLI: storage aggregate
+    add-disks -aggregate aggr1 -diskcount 2.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
-
-    2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
+  content: 'Near-solution. Ticket A: Add 2 disks to aggr1, then resize vol_web_data to >= 120 GB. After the aggregate
+    grows, resize vol_web_data to at least 120 GB. Ticket B: Volumes -> vol_bal_l -> Move to aggr_cold_l. CLI: volume
+    move start -volume vol_bal_l -destination-aggregate aggr_cold_l.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: aggr1 has more than its original 10 disks
+  description: Add capacity to aggr1 from node-01's spare disks
+  background: Grow a volume on a full aggregate by adding spare disks, with every volume (including a live archive)
+    left in place.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add spare disks to aggr1 and grow vol_web_data to 80% or lower without deleting or moving volumes.
+- id: task_2
+  title: vol_web_data is at most 80% used
+  description: Grow vol_web_data until it is at most 80% used
+  background: Grow a volume on a full aggregate by adding spare disks, with every volume (including a live archive)
+    left in place.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add spare disks to aggr1 and grow vol_web_data to 80% or lower without deleting or moving volumes.
+- id: task_3
+  title: vol_bal_l is on aggr_cold_l
+  description: Move vol_bal_l to close this ticket
+  background: Volume move rebalances aggregates non-disruptively
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Move vol_bal_l to close this ticket
 solution:
-  summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  summary: 'A: Add 2 disks to aggr1, then resize vol_web_data to >= 120 GB. B: Volumes -> vol_bal_l -> Move to aggr_cold_l.
+    CLI: volume move start -volume vol_bal_l -destination-aggregate aggr_cold_l.'
   files_changed: []
   commands_run:
-  - df -h
-  console_steps:
-  - open Storage > Tiers (aggregates) and read free space
-  - open Cluster > Nodes & disks and read the disk states
+  - Add 2 disks to aggr1, then resize vol_web_data to >= 120 GB.
+  - 'Volumes -> vol_bal_l -> Move to aggr_cold_l. CLI: volume move start -volume vol_bal_l -destination-aggregate
+    aggr_cold_l.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at aggregate state and free space:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Each added disk contributes 625 GB; real ONTAP applies parity per RAID group and has minimum add sizes (a whole
+  RAID group is recommended). Disk assignment and zeroing are not modelled.
+solution_explanation: |-
+  Ticket A (vol_web_data Cannot Grow and Nothing May Be Deleted): Reference solution: Add 2 disks to aggr1, then resize vol_web_data to >= 120 GB.
 
-  1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
+  Commands:
+  1. Add 2 disks to aggr1, then resize vol_web_data to >= 120 GB.
 
-  2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  Ticket B (aggr_hot_l is nearly full while aggr_cold_l sits empty): Move the volume; do not delete or shrink it. Volumes -> vol_bal_l -> Move to aggr_cold_l. CLI: volume move start -volume vol_bal_l -destination-aggregate aggr_cold_l.
+graded_family: practice_composite

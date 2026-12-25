@@ -145,6 +145,9 @@ def _apply_companion_host_state(shell, host_key: str, host_meta: dict, slug: str
 
 def _apply_initial_host_state(engine, slug: str) -> None:
     low = (slug or "").lower()
+    from apps.labs import crosstech
+    if crosstech.apply_host(low, engine.shell):
+        return
     if "ssh-stop" in low or "sshd-down" in low:
         svc = engine.shell.state.services.get("sshd")
         if svc:
@@ -291,7 +294,8 @@ def _seed_linux_guest_into_hosting_console(engine, session_id: str, slug: str, p
 def _is_netapp_slug(slug: str) -> bool:
     """Storage-array and backup labs (NetApp, Dell EMC, Commvault — incl. the cross-technology na-vmware-*, dellemc-vmware-*
     and cv-vmware-* ones) are graded by their own engine, never as pure vCenter labs just because the slug contains "vmware"."""
-    return (slug or "").lower().startswith(("na-", "ontap-", "dellemc-", "powermax-", "cv-"))
+    return (slug or "").lower().startswith(("na-", "ontap-", "dellemc-", "powermax-", "cv-", "academy-netapp-",
+                                             "academy-dellemc-", "academy-commvault-"))
 
 
 def _is_vmware_lab(slug: str, raw_type: str) -> bool:
@@ -609,7 +613,9 @@ def ensure_sim_session(lab_session) -> dict | None:
         except Exception:
             logger.exception("Hosting persona re-apply skipped for session %s", session_id)
         # Linux labs Hosted as VMware/AWS/… must appear in that console too.
-        if platform in ("vmware", "aws", "azure", "gcp") and not (
+        from apps.labs import crosstech
+        # A cross-technology lab's consoles already hold the objects its ticket names; a mirrored guest would duplicate them.
+        if platform in ("vmware", "aws", "azure", "gcp") and not crosstech.has_lab(slug) and not (
             _is_vmware_lab(slug, raw_type) or _is_aws_lab(slug, raw_type)
             or _is_azure_lab(slug, raw_type) or _is_gcp_lab(slug, raw_type)
         ):
@@ -769,7 +775,8 @@ class SimulationProvisioner:
             engine.host_platform = platform
         except Exception:
             logger.exception("Hosting persona skipped for session %s", lab_session.id)
-        if platform in ("vmware", "aws", "azure", "gcp") and not (
+        from apps.labs import crosstech
+        if platform in ("vmware", "aws", "azure", "gcp") and not crosstech.has_lab(slug) and not (
             _is_vmware_lab(slug, raw_type) or _is_aws_lab(slug, raw_type)
             or _is_azure_lab(slug, raw_type) or _is_gcp_lab(slug, raw_type)
         ):
@@ -1020,6 +1027,9 @@ class SimulationProvisioner:
         scenario = lab_session.scenario
         slug = scenario_slug or (scenario.slug or "")
         sim_type = (getattr(scenario, "simulation_type", "") or "").lower()
+        from apps.labs import crosstech
+        if crosstech.has_lab(slug):
+            return str(lab_session.id), slug, "cross"
         from .simulation.linux_labs import has_lab as _has_linux_lab
         if _has_linux_lab(slug):
             return str(lab_session.id), slug, "linux"
@@ -1036,7 +1046,7 @@ class SimulationProvisioner:
         from apps.vmware_sim.cicd_labs import LABS as _cicd_task_labs
         if _cicd_task_labs.has_lab(slug):
             return str(lab_session.id), slug, "cicd"
-        if slug.lower().startswith("gcp-"):
+        if _is_gcp_lab(slug, sim_type):
             from apps.vmware_sim.gcp_labs import LABS as _gcp_labs
             if _gcp_labs.has_lab(slug):
                 return str(lab_session.id), slug, "gcp"
@@ -1133,6 +1143,9 @@ class SimulationProvisioner:
         if not ctx:
             return None
         sid, slug, kind = ctx
+        if kind == "cross":
+            from apps.labs import crosstech
+            return crosstech.task_results(sid, slug, lambda: self._linux_state(resource_id))
         if kind == "linux":
             return self._linux_task_results(resource_id, slug)
         if kind == "dcgpu":
@@ -1245,6 +1258,9 @@ class SimulationProvisioner:
         if not ctx:
             return None
         sid, slug, kind = ctx
+        if kind == "cross":
+            from apps.labs import crosstech
+            return crosstech.validate_task(sid, slug, task_id, lambda: self._linux_state(resource_id))
         if kind == "linux":
             return self._linux_validate_task(resource_id, slug, task_id)
         if kind == "dcgpu":
@@ -1364,6 +1380,15 @@ class SimulationProvisioner:
         slug = scenario_slug or (entry.get("state", {}).get("scenario_slug", "") if entry else "")
         sim_type = (entry.get("state", {}).get("simulation_type", "") if entry else "") or ""
         low_slug = (slug or "").lower()
+        # Cross-technology labs: every side (console and, where present, the Linux host) must be solved.
+        from apps.labs import crosstech
+        if crosstech.has_lab(low_slug):
+            from apps.labs.models import LabSession as _CrossLab
+            try:
+                _xl = _CrossLab.objects.get(container_id=resource_id)
+            except _CrossLab.DoesNotExist:
+                return False, "Lab session not found"
+            return crosstech.validate(str(_xl.id), low_slug, lambda: self._linux_state(resource_id))
         # Graded GPU-node and AI-infrastructure labs (gn-*, inf-*): graded on the modelled GPU node. Registry slugs reach the grader
         # first because their slugs contain substrings ("gpu", "vllm", "triton", "k8s") that other branches below claim.
         from apps.vmware_sim.dcgpu_labs import LABS as _DCGPU_LABS
@@ -1408,9 +1433,9 @@ class SimulationProvisioner:
             if _lx_state is None:
                 return False, "Linux lab session not found"
             return _validate_linux_lab(_lx_state, slug)
-        # Graded CI/CD (DevOps) and GitOps labs live in the cicd_labs registry; the fork-PR lab keeps its legacy model on the same engine.
+        # Graded CI/CD (DevOps) and GitOps labs live in the cicd_labs registry.
         from apps.vmware_sim.cicd_labs import LABS as _CICD_LABS
-        if _CICD_LABS.has_lab(low_slug) or low_slug == "devops-ci-pull-request-target-fork-pr-exfil":
+        if _CICD_LABS.has_lab(low_slug):
             from apps.labs.models import LabSession as _CicdLab
             from apps.vmware_sim.cicd_engine import validate_cicd_lab as _vcicd, _ensure as _cicd_ensure
             try:
@@ -1587,7 +1612,8 @@ class SimulationProvisioner:
         # Graded Docker labs (dock-*): graded on the container-runtime model. The older docker-* / academy-docker-*
         # scenarios are terminal labs and keep the terminal grader below.
         from apps.vmware_sim.docker_labs import LABS as _docker_labs
-        if _docker_labs.has_lab(low_slug):
+        # docker-secrets-in-env is graded on the same engine by its own state rule (mounted secret, no plaintext env).
+        if _docker_labs.has_lab(low_slug) or low_slug == "docker-secrets-in-env":
             from apps.labs.models import LabSession
             from apps.vmware_sim.docker_engine import validate_docker_lab, _ensure_session as docker_ensure
             try:
@@ -1627,7 +1653,9 @@ class SimulationProvisioner:
             except LabSession.DoesNotExist:
                 _raw_awx_type = ""
         from apps.vmware_sim.awx_labs import LABS as _awx_labs_reg
-        if "awx" in low_slug or "tower" in low_slug or _raw_awx_type == "ansible-awx" or _awx_labs_reg.has_lab(low_slug):
+        from apps.vmware_sim import practice_composites as _composites
+        _awx_by_name = ("awx" in low_slug or "tower" in low_slug) and low_slug not in _composites.table()
+        if _awx_by_name or _raw_awx_type == "ansible-awx" or _awx_labs_reg.has_lab(low_slug):
             from apps.labs.models import LabSession
             from apps.vmware_sim.awx_engine import validate_awx_lab, _ensure as awx_ensure
             try:
@@ -1760,7 +1788,7 @@ class SimulationProvisioner:
                 _raw_gcp_type = (getattr(_gcp_session.scenario, "simulation_type", "") or "")
             except LabSession.DoesNotExist:
                 _raw_gcp_type = ""
-        if _raw_gcp_type == "gcp" or low_slug.startswith("gcp-"):
+        if _is_gcp_lab(slug, _raw_gcp_type):
             from apps.labs.models import LabSession
             from apps.vmware_sim.gcp_engine import validate_gcp_lab, _ensure as gcp_ensure
             try:

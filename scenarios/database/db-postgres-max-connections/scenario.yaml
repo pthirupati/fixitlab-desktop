@@ -1,134 +1,195 @@
-title: PostgreSQL Refusing New Connections (max_connections)
 slug: db-postgres-max-connections
-difficulty: medium
-category: Fix
-description: 'CONTEXT: PostgreSQL Refusing New Connections (max_connections). RHEL 9 database server.
-  The postgresql service is down (it crashed under the connection storm). /var/lib/pgsql/data/postgresql.conf
-  has max_connections = 20. psql reports the server is not accepting connections.
-
-
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Inspect /var/lib/pgsql/data/postgresql.conf and find max_connections set too low; Raise max_connections
-  to a production-appropriate value (e.g. 200); Restart PostgreSQL so the new setting takes effect; Verify
-  the service is active and accepting connections.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'RHEL 9 database server. The postgresql service is down (it crashed under the
-
-  connection storm). /var/lib/pgsql/data/postgresql.conf has max_connections = 20. psql
-
-  reports the server is not accepting connections.
-
-  '
-objectives: &id001
-- Inspect /var/lib/pgsql/data/postgresql.conf and find max_connections set too low
-- Raise max_connections to a production-appropriate value (e.g. 200)
-- Restart PostgreSQL so the new setting takes effect
-- Verify the service is active and accepting connections
-lab_mode: simulation
-simulation_type: database
+title: '''too many clients already'''
+summary: Accept the load within memory
+difficulty: hard
 time_limit: 900
+estimated_minutes: 15
+category: Fix
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
 max_score: 100
-is_free: false
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
+
+  SYMPTOM: max_connections is 20 while the applications open 180; each backend's work_mem is 64MB on a 32GB server.
+
+  OBJECTIVE: Accept the load within memory. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
+
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Accept the load within memory
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: max_connections is 20 while the applications open 180; each backend's work_mem is 64MB on a 32GB
+  server.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: RHEL 9 database server. The postgresql service is down (it crashed under the connection
-    storm). /var/lib/pgsql/data/postgresql.conf has max_connections = 20. psql reports the server is not
-    accepting connections. Look before changing anything.'
+  content: Where to look. Multiply connections by work_mem.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status postgresql`. In the terminal, run `journalctl
-    -u postgresql -n 20`.
+  content: 'What has to be true when you are done: Accept the load within memory.'
 - order: 3
   cost: 25
-  content: 'First goal: Inspect /var/lib/pgsql/data/postgresql.conf and find max_connections set too low.'
+  content: Approach. Raise max_connections and lower work_mem so two sorts per backend still fit.
 - order: 4
   cost: 40
-  content: 'Then: Raise max_connections to a production-appropriate value (e.g. 200); Restart PostgreSQL
-    so the new setting takes effect; Verify the service is active and accepting connections.'
+  content: 'Read the failing check names: each states one behaviour that "''too many clients already''" still gets
+    wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. 200 connections, 32MB.
 
-    1. In the terminal, run `systemctl status postgresql`
-
-    2. In the terminal, run `journalctl -u postgresql -n 20`
-
-    Then: Raise max_connections to a production-appropriate value (e.g. 200); Restart PostgreSQL so the
-    new setting takes effect; Verify the service is active and accepting connections.'
-requires_companion_hosts: false
-dual_terminal: false
-jira_priority: High
-technology: database
-summary: 'PostgreSQL Refusing New Connections (max_connections) (practice, not scored): Inspect /var/lib/pgsql/data/postgresql.conf
-  and find max_connections set too low; Raise max_connections to a production-appropriate value (e.g.
-  200); Restart PostgreSQL so the new setting takes effect; Verify the service is active and accepting
-  connections.'
-estimated_minutes: 15
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    max_connections = 200
+    work_mem = 32MB
+    shared_buffers = 8GB
+    superuser_reserved_connections = 3
+    """
+what_you_will_learn:
+- raise connection limits without running out of memory
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Accept the load within memory
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Raise connection limits without running out of memory.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: '''too many clients already'''
+  description: Accept the load within memory
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Accept the load within memory
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Accept the load within memory. Edit the CONFIG text in solution.py; the checks apply it to a model
+    of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      max_connections = 20
+      work_mem = 64MB
+      shared_buffers = 8GB
+      superuser_reserved_connections = 3
+      """
+    readonly: false
+  visible_tests:
+  - name: 180 clients plus operators fit
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert num('max_connections') - num('superuser_reserved_connections') >= 180, '180 clients plus operators fit'
+  hidden_tests:
+  - name: worst-case memory fits
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert size('shared_buffers') + num('max_connections') * size('work_mem') * 2 <= 28 * GB, 'worst-case memory fits'
+  - name: operator slots are kept
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert num('superuser_reserved_connections') >= 3, 'operator slots are kept'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'PostgreSQL Refusing New Connections (max_connections) (practice, not scored): Inspect /var/lib/pgsql/data/postgresql.conf
-    and find max_connections set too low; Raise max_connections to a production-appropriate value (e.g.
-    200); Restart PostgreSQL so the new setting takes effect; Verify the service is active and accepting
-    connections.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - journalctl -u postgresql -n 20
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'RHEL 9 database server. The postgresql service is down (it crashed under the connection
-  storm). /var/lib/pgsql/data/postgresql.conf has max_connections = 20. psql reports the server is not
-  accepting connections.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `journalctl -u postgresql -n 20`
-
-
-  Goals:
-
-  1. Inspect /var/lib/pgsql/data/postgresql.conf and find max_connections set too low
-
-  2. Raise max_connections to a production-appropriate value (e.g. 200)
-
-  3. Restart PostgreSQL so the new setting takes effect
-
-  4. Verify the service is active and accepting connections'

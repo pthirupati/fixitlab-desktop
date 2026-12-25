@@ -1,85 +1,151 @@
-is_active: false
-title: Patch nodejs connectivity (lab 28)
+title: 'Node: lend pooled connections without leaking them'
 slug: nodejs-lab-28
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Practice on Node.js connectivity: the port the service listens on. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: Ticket: Node: lend pooled connections without leaking them.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on the port the service
-  listens on.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `createPool` that gives wrong results or
+  misses cases. It must make `(()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}),
+  2); const use...` give `[[1, 2], {"total": 2, "idle": 0, "waiting": 1}]`, among the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix createPool(create, size) for database connections.
+
+  It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
+  connection, or with a new one
+
+  from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
+
+  release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
+  is destroyed
+
+  (call conn.close()) and, if someone is waiting, a replacement is created for them. Releasing a connection
+  that is not currently
+
+  lent out does nothing. stats() returns {total, idle, waiting}.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify the port the service listens on
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at the port the service listens on.
+objectives:
+- Fix createPool(create, size) for database connections.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.js has a first version of `createPool` that gives wrong results or misses cases.
+  It must make `(()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const use...`
+  give `[[1, 2], {"total": 2, "idle": 0, "waiting": 1}]`, among the other checks.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: the port the service listens
-    on.'
+  content: 'Read the task closely:
+
+    Fix createPool(create, size) for database connections.
+
+    It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
+    connection, or with a new one
+
+    from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
+
+    release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
+    is ...'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ss -tlnp`. Read everything it shows.'
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    (()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const use=c=>got.push(c.id);
+    p.acquire(use); p.acquire(use); p.acquire(use); return [got, p.stats()]})()
+
+    should give [[1, 2], {"total": 2, "idle": 0, "waiting": 1}]'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -sI http://localhost:3000`. Compare it with what the first
-    step showed.'
+  content: '`createPool` already runs but is wrong: find what disagrees with the task and fix it. One
+    rule that is easy to miss: stats() returns {total, idle, waiting}.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `node --version`. Put the three results together.'
+  content: 'One line of a working answer:
+
+    stats() { return { total, idle: idle.length, waiting: waiting.length }; },'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `curl -sI http://localhost:3000`
-
-    3. In the terminal, run `node --version`
-
-    Write down anything you would tighten.'
+  content: "Reference solution (solution.js):\nfunction createPool(create, size) {\n  const idle = [],\
+    \ waiting = [], lent = new Set();\n  let total = 0;\n  const lend = (conn, cb) => { lent.add(conn);\
+    \ cb(conn); };\n  const fresh = (cb) => { total++; lend(create(), cb); };\n  return {\n    acquire(cb)\
+    \ {\n      if (idle.length) lend(idle.pop(), cb);\n      else if (total < size) fresh(cb);\n     \
+    \ else waiting.push(cb);\n    },\n    release(conn, broken) {\n      if (!lent.delete(conn)) return;\n\
+    \      if (broken) {\n        conn.close();\n        total--;\n        if (waiting.length) fresh(waiting.shift());\n\
+    \      } else if (waiting.length) lend(conn, waiting.shift());\n      else idle.push(conn);\n    },\n\
+    \    stats() { return { total, idle: idle.length, waiting: waiting.length }; },\n  };\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: 'Hands-on nodejs scenario: patch connectivity on this host.'
+  instructions: 'Fix createPool(create, size) for database connections.
+
+    It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
+    connection, or with a new one
+
+    from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
+
+    release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
+    is destroyed
+
+    (call conn.close()) and, if someone is waiting, a replacement is created for them. Releasing a connection
+    that is not currently
+
+    lent out does nothing. stats() returns {total, idle, waiting}.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function createPool(create, size) {\n  const idle = [];\n  return {\n    acquire(cb) { cb(idle.pop()\
+      \ || create()); },\n    release(conn, broken) { idle.push(conn); },\n    stats() { return { total:\
+      \ idle.length, idle: idle.length, waiting: 0 }; },\n  };\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const
+      use=c=>got.push(c.id); p.acquire(use); p.acquire(use); p.acquire(use); return [got, p.stats()]})());
+      assert(__eq(__got, ([[1, 2], {"total": 2, "idle": 0, "waiting": 1}])), ''got '' + JSON.stringify(__got));'
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 1); let held;
+      p.acquire(c=>held=c); p.acquire(c=>got.push('x'+c.id)); p.acquire(c=>got.push('y'+c.id)); p.release(held);
+      return [got, p.stats().waiting]})()); assert(__eq(__got, ([["x1"], 1])), 'got ' + JSON.stringify(__got));
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0, closed=[]; const got=[]; const p=createPool(()=>{const id=++n; return
+      {id, close(){closed.push(id)}}}, 1); let held; p.acquire(c=>held=c); p.acquire(c=>got.push(c.id));
+      p.release(held, true); return [closed, got, p.stats().total]})()); assert(__eq(__got, ([[1], [2],
+      1])), 'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const p=createPool(()=>({close(){}}), 3); let held; p.acquire(c=>held=c); p.release(held);
+      p.release(held); return p.stats()})()); assert(__eq(__got, ({"total": 1, "idle": 1, "waiting": 0})),
+      ''got '' + JSON.stringify(__got));'
+  - name: case 5
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const p=createPool(()=>({close(){}}), 3); let held; p.acquire(c=>held=c); p.release(held,
+      true); return p.stats()})()); assert(__eq(__got, ({"total": 0, "idle": 0, "waiting": 0})), ''got
+      '' + JSON.stringify(__got));'
   timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at the port the service listens on.'
+summary: 'Node: lend pooled connections without leaking them: write createPool so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -89,7 +155,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix createPool(create, size) for database connections.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -108,31 +177,24 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Patch nodejs connectivity (lab 28)
-  description: Restore healthy behavior for Patch nodejs connectivity (lab 28) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: lend pooled connections without leaking them'
+  description: Fix createPool(create, size) for database connections.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at the port the service listens on.'
-  files_changed: []
-  commands_run:
-  - ss -tlnp
-  - curl -sI http://localhost:3000
-  - node --version
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
+  commands_run: []
   reference_docs: nodejs-fundamentals
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'Work through these, looking at the port the service listens on:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `curl -sI http://localhost:3000`
-
-  3. In the terminal, run `node --version`
-
-  Write down anything you would tighten.'
+solution_explanation: "Reference solution (solution.js):\nfunction createPool(create, size) {\n  const\
+  \ idle = [], waiting = [], lent = new Set();\n  let total = 0;\n  const lend = (conn, cb) => { lent.add(conn);\
+  \ cb(conn); };\n  const fresh = (cb) => { total++; lend(create(), cb); };\n  return {\n    acquire(cb)\
+  \ {\n      if (idle.length) lend(idle.pop(), cb);\n      else if (total < size) fresh(cb);\n      else\
+  \ waiting.push(cb);\n    },\n    release(conn, broken) {\n      if (!lent.delete(conn)) return;\n  \
+  \    if (broken) {\n        conn.close();\n        total--;\n        if (waiting.length) fresh(waiting.shift());\n\
+  \      } else if (waiting.length) lend(conn, waiting.shift());\n      else idle.push(conn);\n    },\n\
+  \    stats() { return { total, idle: idle.length, waiting: waiting.length }; },\n  };\n}"

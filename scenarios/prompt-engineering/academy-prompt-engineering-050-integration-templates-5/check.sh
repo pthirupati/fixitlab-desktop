@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
-systemctl is-active model-server
+# coding_mode lab: graded by the prompt playground via /prompt-validate/
 exit 0

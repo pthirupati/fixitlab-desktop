@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { IS_DESKTOP } from '../desktop/env'
 
 export function useMediaQuery(query) {
   const [matches, setMatches] = useState(() => {
@@ -17,6 +18,7 @@ export function useMediaQuery(query) {
   return matches
 }
 
+// The desktop window is at least 980px wide: its panels stay docked, never a phone drawer.
 export function useIsMobile() {
-  return useMediaQuery('(max-width: 1023px)')
+  return useMediaQuery(`(max-width: ${IS_DESKTOP ? 767 : 1023}px)`)
 }

@@ -1,4 +1,5 @@
-title: Alertmanager — Production Lab (set 8)
+title: 'Prometheus: per-user series flooding storage, slow SNMP exporter timing out and error ratio that is always
+  one'
 slug: academy-prometheus-075-production-alertmanager-8
 technology: prometheus
 category: Project
@@ -11,49 +12,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alertmanager: routes, receivers and silences. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on routes, receivers and silences.
+  SYMPTOM:
+
+  1. Series count jumped: the search service exports one series per user id.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. CheckoutErrors fires all the time, even when almost every request succeeds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify routes, receivers and silences
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at routes, receivers and silences.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; snmp-1 is scraped within its timeout; CheckoutErrors fires above 5 percent errors and is quiet on
+  a healthy service.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Control label cardinality
+- Size a scrape timeout
+- Compute an error ratio
+initial_state: '1. Series count jumped: the search service exports one series per user id.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. CheckoutErrors fires all the time, even when almost every request succeeds.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alertmanager: routes, receivers and silences.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) scrape_timeout of job snmp (3) run both halves of the CheckoutErrors expression
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status alertmanager`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the exporter needs
+    8s and the job allows 5s. (3) without sum() each 5xx series is only divided by itself.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) It
+    needs about 8 seconds; the timeout may not exceed the scrape interval. (3) Aggregate numerator and denominator
+    before dividing.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u alertmanager -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) snmp-1 is scraped within its timeout. (3) CheckoutErrors fires above 5 percent errors
+    and is quiet on a healthy service.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status alertmanager`
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    3. In the terminal, run `journalctl -u alertmanager -n 20`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; snmp-1 is scraped within its timeout; CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+  service.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +88,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- dropping series at ingestion
+- scrape_timeout
+- vector matching and aggregation
 environment:
   nodes:
   - role: primary
@@ -81,23 +109,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+    Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
   files_changed: []
   commands_run:
-  - systemctl status alertmanager
-  - curl -s http://localhost:9090/api/v1/alerts
-  - journalctl -u alertmanager -n 20
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at routes, receivers and silences:
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  1. In the terminal, run `systemctl status alertmanager`
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `journalctl -u alertmanager -n 20`
+  2. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
 
-  Write down what is missing before you would sign off.'
+  Set `scrape_timeout: 10s` on job snmp, then reload.
+
+
+  3. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
+
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: per-user series flooding storage, slow SNMP exporter timing out and error ratio that is always
+    one'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; snmp-1 is scraped within its timeout; CheckoutErrors fires above 5 percent errors and is quiet
+    on a healthy service.'
+  background: '1. Series count jumped: the search service exports one series per user id.
+
+    2. The snmp target fails with ''context deadline exceeded''.
+
+    3. CheckoutErrors fires all the time, even when almost every request succeeds.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,107 +1,281 @@
-title: Kubernetes Storage — Observability Lab (set 3)
 slug: academy-database-028-observability-storage-3
-technology: database
-category: Optimize
+title: Which shipment tables are overdue for cleanup? / Which invoice volume fills first?
+summary: '2 tickets at once: A: Build the overdue-table view from the autovacuum-style threshold B: Forecast days
+  until each volume is full'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Optimize
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which shipment tables are overdue for cleanup?): shipments_tables has live and dead row counts. A table is overdue when dead rows exceed 46 + 0.2 x live rows; nobody has a report of them.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Which invoice volume fills first?): invoices_disks has seven daily size samples per volume. The alert only looks at percent used today and misses fast growth.
 
+  OBJECTIVE: A: Create view v_overdue_shipments_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 46 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first. B: Create view v_full_invoices_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Build the overdue-table view from the autovacuum-style threshold
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Forecast days until each volume is full
+initial_state: 'A: shipments_tables has live and dead row counts. A table is overdue when dead rows exceed 46 +
+  0.2 x live rows; nobody has a report of them. B: invoices_disks has seven daily size samples per volume. The alert
+  only looks at percent used today and misses fast growth.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    limit is different for each table: it grows with the number of live rows. Ticket B: Group by volume: first and
+    last day, first and last size.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build the overdue-table view from the autovacuum-style
+    threshold (Build the overdue-table view from the autovacuum-style threshold; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Forecast days until each volume is full (Forecast days until
+    each volume is full; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Compare dead_rows with CAST(46 + 0.2 * live_rows AS INTEGER), strictly greater.
+    Ticket B: Group by volume: first and last day, first and last size.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: growth = change / days; guard against zero growth before dividing.
+    Ticket A: Compare dead_rows with CAST(46 + 0.2 * live_rows AS INTEGER), strictly greater.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_overdue_shipments_tables AS SELECT name, dead_rows, CAST(46 + 0.2*live_rows AS INTEGER) AS threshold, ROUND(100.0*dead_rows/(live_rows+dead_rows),1) AS bloat_pct FROM shipments_tables WHERE dead_rows > CAST(46 + 0.2*live_rows AS INTEGER) ORDER BY bloat_pct DESC; Ticket B: GROUP BY volume with MAX(used_gb) - MIN(used_gb) over MAX(day) - MIN(day), then (cap - latest)/growth, WHERE growth > 0 ORDER BY days_left.
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which shipment tables are overdue for cleanup? =====
+    CREATE VIEW v_overdue_shipments_tables AS SELECT name, dead_rows, CAST(46 + 0.2 * live_rows AS INTEGER) AS threshold,
+      ROUND(100.0 * dead_rows / (live_rows + dead_rows), 1) AS bloat_pct FROM shipments_tables
+      WHERE dead_rows > CAST(46 + 0.2 * live_rows AS INTEGER) ORDER BY bloat_pct DESC;
 
-    2. In the terminal, run `kubectl get pv`
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Which invoice volume fills first? =====
+    CREATE VIEW v_full_invoices_disks AS SELECT volume, ROUND((cap - last) / growth, 1) AS days_left FROM (
+      SELECT volume, MAX(cap_gb) AS cap, MAX(used_gb) AS last, 1.0 * (MAX(used_gb) - MIN(used_gb)) / (MAX(day) - MIN(day)) AS growth
+      FROM invoices_disks GROUP BY volume) WHERE growth > 0 ORDER BY days_left, volume;
+what_you_will_learn:
+- compute autovacuum-style thresholds instead of looking at raw dead row counts
+- forecast capacity from the growth rate
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Build the overdue-table view from the autovacuum-style threshold B: Forecast days until each volume
+    is full'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which shipment tables are overdue for cleanup?): A fixed number of dead rows is meaningless without the table size.
+
+  Ticket B (Which invoice volume fills first?): Time until full depends on free space and growth, not on the current percentage.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Which shipment tables are overdue for cleanup?
+  description: Build the overdue-table view from the autovacuum-style threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build the overdue-table view from the autovacuum-style threshold
+- id: task_2
+  title: Which invoice volume fills first?
+  description: Forecast days until each volume is full
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forecast days until each volume is full
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- storage
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_store_bloat_0.sql
+    content: |
+      CREATE TABLE shipments_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);
+      INSERT INTO shipments_tables (name, live_rows, dead_rows, size_mb) VALUES
+        ('shipment_main', 1600, 391, 274),
+        ('shipment_history', 4000, 1246, 439),
+        ('shipment_queue', 2200, 487, 36),
+        ('shipment_audit', 3600, 767, 205),
+        ('shipment_cache', 7000, 1471, 705),
+        ('shipment_staging', 3200, 686, 881),
+        ('shipment_archive', 1100, 288, 30);
+    readonly: true
+  - path: ticket_b_schema_mon_disk_forecast_1.sql
+    content: |
+      CREATE TABLE invoices_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));
+      INSERT INTO invoices_disks (volume, day, used_gb, cap_gb) VALUES
+        ('retail-vol', 0, 258, 600),
+        ('retail-vol', 1, 261, 600),
+        ('retail-vol', 2, 264, 600),
+        ('retail-vol', 3, 267, 600),
+        ('retail-vol', 4, 270, 600),
+        ('retail-vol', 5, 273, 600),
+        ('retail-vol', 6, 276, 600),
+        ('wholesale-vol', 0, 289, 500),
+        ('wholesale-vol', 1, 299, 500),
+        ('wholesale-vol', 2, 309, 500),
+        ('wholesale-vol', 3, 319, 500),
+        ('wholesale-vol', 4, 329, 500),
+        ('wholesale-vol', 5, 339, 500),
+        ('wholesale-vol', 6, 349, 500),
+        ('partner-vol', 0, 216, 900),
+        ('partner-vol', 1, 216, 900),
+        ('partner-vol', 2, 216, 900),
+        ('partner-vol', 3, 216, 900),
+        ('partner-vol', 4, 216, 900),
+        ('partner-vol', 5, 216, 900),
+        ('partner-vol', 6, 216, 900),
+        ('public-vol', 0, 302, 700),
+        ('public-vol', 1, 309, 700),
+        ('public-vol', 2, 316, 700),
+        ('public-vol', 3, 323, 700),
+        ('public-vol', 4, 330, 700),
+        ('public-vol', 5, 337, 700),
+        ('public-vol', 6, 344, 700);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which shipment tables are overdue for cleanup? =====
+      -- Which shipment tables are overdue for cleanup?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Which invoice volume fills first? =====
+      -- Which invoice volume fills first?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: only tables over their own threshold are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO shipments_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('shipment_main', 1600, 391, 274),\n  ('shipment_history', 4000, 1246, 439),\n  ('shipment_queue', 2200, 487, 36),\n  ('shipment_audit', 3600, 767, 205),\n  ('shipment_cache', 7000, 1471, 705),\n  ('shipment_staging', 3200, 686, 881),\n  ('shipment_archive', 1100, 288, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {n for n, l, d in o.execute('SELECT name, live_rows, dead_rows FROM shipments_tables') if d > int(46 + 0.2 * l)}
+      assert {r[0] for r in rows('SELECT name FROM v_overdue_shipments_tables')} == want
+  - name: 'B: flat volumes are left out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO invoices_disks (volume, day, used_gb, cap_gb) VALUES\n  ('retail-vol', 0, 258, 600),\n  ('retail-vol', 1, 261, 600),\n  ('retail-vol', 2, 264, 600),\n  ('retail-vol', 3, 267, 600),\n  ('retail-vol', 4, 270, 600),\n  ('retail-vol', 5, 273, 600),\n  ('retail-vol', 6, 276, 600),\n  ('wholesale-vol', 0, 289, 500),\n  ('wholesale-vol', 1, 299, 500),\n  ('wholesale-vol', 2, 309, 500),\n  ('wholesale-vol', 3, 319, 500),\n  ('wholesale-vol', 4, 329, 500),\n  ('wholesale-vol', 5, 339, 500),\n  ('wholesale-vol', 6, 349, 500),\n  ('partner-vol', 0, 216, 900),\n  ('partner-vol', 1, 216, 900),\n  ('partner-vol', 2, 216, 900),\n  ('partner-vol', 3, 216, 900),\n  ('partner-vol', 4, 216, 900),\n  ('partner-vol', 5, 216, 900),\n  ('partner-vol', 6, 216, 900),\n  ('public-vol', 0, 302, 700),\n  ('public-vol', 1, 309, 700),\n  ('public-vol', 2, 316, 700),\n  ('public-vol', 3, 323, 700),\n  ('public-vol', 4, 330, 700),\n  ('public-vol', 5, 337, 700),\n  ('public-vol', 6, 344, 700);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM v_full_invoices_disks') == 3
+  hidden_tests:
+  - name: 'A: columns and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO shipments_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('shipment_main', 1600, 391, 274),\n  ('shipment_history', 4000, 1246, 439),\n  ('shipment_queue', 2200, 487, 36),\n  ('shipment_audit', 3600, 767, 205),\n  ('shipment_cache', 7000, 1471, 705),\n  ('shipment_staging', 3200, 686, 881),\n  ('shipment_archive', 1100, 288, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = sorted(((n, d, int(46 + 0.2 * l), round(100 * d / (l + d), 1)) for n, l, d in orig().execute('SELECT name, live_rows, dead_rows FROM shipments_tables') if d > int(46 + 0.2 * l)), key=lambda r: -r[3])
+      assert rows('SELECT * FROM v_overdue_shipments_tables') == want
+  - name: 'A: a table exactly on the line is not overdue'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO shipments_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('shipment_main', 1600, 391, 274),\n  ('shipment_history', 4000, 1246, 439),\n  ('shipment_queue', 2200, 487, 36),\n  ('shipment_audit', 3600, 767, 205),\n  ('shipment_cache', 7000, 1471, 705),\n  ('shipment_staging', 3200, 686, 881),\n  ('shipment_archive', 1100, 288, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_tables VALUES ('edge', 1000, 246, 1)")
+      assert rows("SELECT * FROM v_overdue_shipments_tables WHERE name = 'edge'") == []
+  - name: 'B: forecast and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO invoices_disks (volume, day, used_gb, cap_gb) VALUES\n  ('retail-vol', 0, 258, 600),\n  ('retail-vol', 1, 261, 600),\n  ('retail-vol', 2, 264, 600),\n  ('retail-vol', 3, 267, 600),\n  ('retail-vol', 4, 270, 600),\n  ('retail-vol', 5, 273, 600),\n  ('retail-vol', 6, 276, 600),\n  ('wholesale-vol', 0, 289, 500),\n  ('wholesale-vol', 1, 299, 500),\n  ('wholesale-vol', 2, 309, 500),\n  ('wholesale-vol', 3, 319, 500),\n  ('wholesale-vol', 4, 329, 500),\n  ('wholesale-vol', 5, 339, 500),\n  ('wholesale-vol', 6, 349, 500),\n  ('partner-vol', 0, 216, 900),\n  ('partner-vol', 1, 216, 900),\n  ('partner-vol', 2, 216, 900),\n  ('partner-vol', 3, 216, 900),\n  ('partner-vol', 4, 216, 900),\n  ('partner-vol', 5, 216, 900),\n  ('partner-vol', 6, 216, 900),\n  ('public-vol', 0, 302, 700),\n  ('public-vol', 1, 309, 700),\n  ('public-vol', 2, 316, 700),\n  ('public-vol', 3, 323, 700),\n  ('public-vol', 4, 330, 700),\n  ('public-vol', 5, 337, 700),\n  ('public-vol', 6, 344, 700);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = rows('SELECT volume, days_left FROM v_full_invoices_disks')
+      assert [g[0] for g in got] == ['wholesale-vol', 'public-vol', 'retail-vol'], got
+      assert all(abs(g[1] - w) < 0.11 for g, w in zip(got, [15.1, 50.9, 108.0])), got
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_overdue_shipments_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 46 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first.
+    Ticket B: Create view v_full_invoices_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
-
-  1. In the terminal, run `kubectl get pvc -A`
-
-  2. In the terminal, run `kubectl get pv`
-
-  3. In the terminal, run `kubectl get storageclass`
-
-  Write down the signal and threshold you would use.'

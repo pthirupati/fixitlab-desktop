@@ -6,64 +6,62 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Thread Pool Starvation From a Synchronized Bottleneck. Code at /app/src/main/java/com/example/CacheManager.java
-  holds a synchronized lock across a slow refresh; worker threads block en masse.
+description: 'CONTEXT: Thread Pool Starvation From a Synchronized Bottleneck.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Capture a thread dump and see many threads BLOCKED on one monitor; Locate the over-broad
-  synchronized region doing slow work under the lock; Move slow I/O out of the lock / use a concurrent
-  cache; Verify threads are no longer blocked and latency recovers.
+  TICKET: All request threads are BLOCKED on CacheManager: one slow refresh (2 s) holds the object lock for every
+  key. Lookups of other keys must not wait for it, the cache must stay thread-safe, and each missing key must still
+  be loaded only once.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Capture a thread dump and see many threads BLOCKED on one monitor
-- Locate the over-broad synchronized region doing slow work under the lock
-- Move slow I/O out of the lock / use a concurrent cache
-- Verify threads are no longer blocked and latency recovers
-initial_state: 'Code at /app/src/main/java/com/example/CacheManager.java holds a synchronized lock across
-  a slow refresh; worker threads block en masse.
+  OBJECTIVE: No object-wide lock is held while loading; The map is safe for concurrent use and loads a key once.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- No object-wide lock is held while loading
+- The map is safe for concurrent use and loads a key once
+initial_state: 'All request threads are BLOCKED on CacheManager: one slow refresh (2 s) holds the object lock for
+  every key. Lookups of other keys must not wait for it, the cache must stay thread-safe, and each missing key must
+  still be loaded only once.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Code at /app/src/main/java/com/example/CacheManager.java holds a synchronized lock
-    across a slow refresh; worker threads block en masse. Look before changing anything.'
+  content: 'Thread Pool Starvation From a Synchronized Bottleneck: 2 requirements, listed in README.md; the first
+    is "No object-wide lock is held while loading". The evidence in logs/threaddump.txt includes: "http-nio-8080-exec-1"
+    BLOCKED on com.example.CacheManager@1f owned by "http-nio-8080-exec-7" Run `review` in the console to see what
+    is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: Where to look. In src/main/java/com/example/CacheManager.java, check the synchronized keyword on get().
+    In src/main/java/com/example/CacheManager.java, check ConcurrentHashMap and its atomic computeIfAbsent.
 - order: 3
-  cost: 25
-  content: 'First goal: Capture a thread dump and see many threads BLOCKED on one monitor.'
+  cost: 20
+  content: Background. A method-wide lock serialises unrelated work. ConcurrentHashMap locks only the entry being
+    computed.
 - order: 4
-  cost: 40
-  content: 'Then: Locate the over-broad synchronized region doing slow work under the lock; Move slow
-    I/O out of the lock / use a concurrent cache; Verify threads are no longer blocked and latency recovers.'
+  cost: 35
+  content: 'Start with src/main/java/com/example/CacheManager.java: remove synchronized and use cache.computeIfAbsent(key,
+    loader::load). Then apply the same care to: The map is safe for concurrent use and loads a key once.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Locate the over-broad synchronized region doing slow work under the lock; Move slow I/O out
-    of the lock / use a concurrent cache; Verify threads are no longer blocked and latency recovers.'
-summary: 'Thread Pool Starvation From a Synchronized Bottleneck (practice, not scored): Capture a thread
-  dump and see many threads BLOCKED on one monitor; Locate the over-broad synchronized region doing slow
-  work under the lock; Move slow I/O out of the lock / use a concurrent cache; Verify threads are no longer
-  blocked and latency recovers.'
+  cost: 50
+  content: "Full solution. (1) src/main/java/com/example/CacheManager.java: remove synchronized and use cache.computeIfAbsent(key,
+    loader::load). (2) src/main/java/com/example/CacheManager.java: use a ConcurrentHashMap (import it) and computeIfAbsent.\n\nComplete
+    corrected src/main/java/com/example/CacheManager.java:\npackage com.example;\n\nimport java.util.Map;\nimport
+    java.util.concurrent.ConcurrentHashMap;\n\npublic class CacheManager {\n    private final Map<String, String>
+    cache = new ConcurrentHashMap<>();\n    private final Loader loader;\n\n    public CacheManager(Loader loader)
+    {\n        this.loader = loader;\n    }\n\n    public String get(String key) {\n        return cache.computeIfAbsent(key,
+    loader::load);\n    }\n}\n\nRun `review` until every line passes, then press Check."
+summary: No object-wide lock is held while loading; The map is safe for concurrent use and loads a key once.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,58 +71,68 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A method-wide lock serialises unrelated work. ConcurrentHashMap locks only the entry being computed.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Thread Pool Starvation From a Synchronized Bottleneck (practice, not scored): Capture a thread
-    dump and see many threads BLOCKED on one monitor; Locate the over-broad synchronized region doing
-    slow work under the lock; Move slow I/O out of the lock / use a concurrent cache; Verify threads are
-    no longer blocked and latency recovers.'
-  files_changed: []
+  summary: 'src/main/java/com/example/CacheManager.java: remove synchronized and use cache.computeIfAbsent(key,
+    loader::load). src/main/java/com/example/CacheManager.java: use a ConcurrentHashMap (import it) and computeIfAbsent.'
+  files_changed:
+  - src/main/java/com/example/CacheManager.java
   commands_run:
-  - ps aux
-  - free -h
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Code at /app/src/main/java/com/example/CacheManager.java holds a synchronized lock
-  across a slow refresh; worker threads block en masse.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/java/com/example/CacheManager.java: remove synchronized and use cache.computeIfAbsent(key,
+  loader::load).
+
+  2. src/main/java/com/example/CacheManager.java: use a ConcurrentHashMap (import it) and computeIfAbsent.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Capture a thread dump and see many threads BLOCKED on one monitor
-
-  2. Locate the over-broad synchronized region doing slow work under the lock
-
-  3. Move slow I/O out of the lock / use a concurrent cache
-
-  4. Verify threads are no longer blocked and latency recovers'
+  Why: A method-wide lock serialises unrelated work. ConcurrentHashMap locks only the entry being computed.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: No object-wide lock is held while loading
+    instruction: 'Edit src/main/java/com/example/CacheManager.java: the synchronized keyword on get(). Press Check
+      this task when you are done.'
+    expected_output: No object-wide lock is held while loading
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The map is safe for concurrent use and loads a key once
+    instruction: 'Edit src/main/java/com/example/CacheManager.java: ConcurrentHashMap and its atomic computeIfAbsent.
+      Press Check this task when you are done.'
+    expected_output: The map is safe for concurrent use and loads a key once
+tasks:
+- id: task_1
+  title: Thread Pool Starvation From a Synchronized Bottleneck
+  description: No object-wide lock is held while loading; The map is safe for concurrent use and loads a key once.
+  background: 'All request threads are BLOCKED on CacheManager: one slow refresh (2 s) holds the object lock for
+    every key. Lookups of other keys must not wait for it, the cache must stay thread-safe, and each missing key
+    must still be loaded only once.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

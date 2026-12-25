@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Callable, Optional
 
+from .shell_limits import ShellLimit
 from .lw_core import CmdOut, UsageErr, ap, can_state_read, exists, fail, is_dir, node, ok, parse_opts
 
 POSIX_CLASSES = {
@@ -1582,6 +1583,8 @@ def cmd_printf(shell, args: list[str]) -> CmdOut:
                 i += 1
                 continue
             flags, width, prec, conv = m.groups()
+            if any(v and v.isdigit() and int(v) > 4096 for v in (width, prec)):
+                raise ShellLimit("printf: field width is too large")
             i += m.end()
             if conv == "%":
                 out.append("%")

@@ -1,4 +1,4 @@
-title: Selinux Policy — Troubleshoot Lab (set 6)
+title: 'SELinux policy: port label 8406, label of /etc/sshd-banner.conf and audit /etc/sudoers'
 slug: academy-rhel-linux-054-troubleshoot-selinux-policy-6
 technology: rhel-linux
 category: Fix
@@ -6,97 +6,163 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Selinux Policy: mode, booleans and denials. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-47 was handed over with open items: (1) A service must bind tcp/8406 and SELinux only
+  allows it for ports of type smtp_port_t. (2) A service gets AVC denials reading /etc/sshd-banner.conf: it was
+  moved from a home directory and kept that label. (3) Changes to /etc/sudoers are not audited (key sudo-changes
+  required).
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-47). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on mode, booleans
-  and denials.
+  SYMPTOM: A service must bind tcp/8406 and SELinux only allows it for ports of type smtp_port_t. A service gets
+  AVC denials reading /etc/sshd-banner.conf: it was moved from a home directory and kept that label. Changes to
+  /etc/sudoers are not audited (key sudo-changes required).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify mode, booleans and denials
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at mode, booleans and denials.
+  OBJECTIVE: Label tcp/8406 as smtp_port_t. Restore the default context of /etc/sshd-banner.conf. Audit writes and
+  attribute changes of /etc/sudoers persistently.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Label tcp/8406 as smtp_port_t
+- Restore the default context of /etc/sshd-banner.conf
+- Audit writes and attribute changes of /etc/sudoers persistently
+initial_state: 'A service must bind tcp/8406 and SELinux only allows it for ports of type smtp_port_t. A service
+  gets AVC denials reading /etc/sshd-banner.conf: it was moved from a home directory and kept that label. Changes
+  to /etc/sudoers are not audited (key sudo-changes required).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Selinux Policy: mode, booleans and denials.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `semanage port -l`. (2) `ls
+    -Z /etc/sshd-banner.conf`, `matchpathcon /etc/sshd-banner.conf`. (3) `auditctl -l`, `ls /etc/audit/rules.d`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `getenforce`. Read everything it shows.'
+  content: (1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) mv keeps the
+    source label; restorecon applies the policy default. (3) Rules in rules.d survive reboots; augenrules --load
+    compiles and loads them.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `semanage boolean -l`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) semanage port -a -t TYPE -p tcp PORT (2) restorecon -v FILE (3) write -w
+    PATH -p PERMS -k KEY (or -a ... -S ...) into rules.d; augenrules --load'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 30`. Put the three results together.'
+  content: 'Exact commands for the first part: semanage port -a -t smtp_port_t -p tcp 8406; restorecon -v /etc/sshd-banner.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `getenforce`
-
-    2. In the terminal, run `semanage boolean -l`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: semanage port -a -t smtp_port_t -p tcp 8406; restorecon -v /etc/sshd-banner.conf; echo
+    ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules; augenrules --load'
+summary: Label tcp/8406 as smtp_port_t. Restore the default context of /etc/sshd-banner.conf. Audit writes and attribute
+  changes of /etc/sudoers persistently.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- auditd
+- restorecon
+- selinux
+- semanage
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Label tcp/8406 as smtp_port_t
+- Restore the default context of /etc/sshd-banner.conf
+- Audit writes and attribute changes of /etc/sudoers persistently
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-47
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'SELinux policy: port label 8406, label of /etc/sshd-banner.conf and audit /etc/sudoers'
+  description: Label tcp/8406 as smtp_port_t. Restore the default context of /etc/sshd-banner.conf. Audit writes
+    and attribute changes of /etc/sudoers persistently.
+  background: 'A service must bind tcp/8406 and SELinux only allows it for ports of type smtp_port_t. A service
+    gets AVC denials reading /etc/sshd-banner.conf: it was moved from a home directory and kept that label. Changes
+    to /etc/sudoers are not audited (key sudo-changes required).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
+  summary: '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) mv keeps
+    the source label; restorecon applies the policy default. (3) Rules in rules.d survive reboots; augenrules --load
+    compiles and loads them. Commands: semanage port -a -t smtp_port_t -p tcp 8406; restorecon -v /etc/sshd-banner.conf;
+    echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules; augenrules --load'
   files_changed: []
   commands_run:
-  - getenforce
-  - semanage boolean -l
-  - journalctl -n 30
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about crypto, selinux; it cannot tell whether
-  the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at mode, booleans and denials:
-
-  1. In the terminal, run `getenforce`
-
-  2. In the terminal, run `semanage boolean -l`
-
-  3. In the terminal, run `journalctl -n 30`
-
-  Write down your theory and the one output that supports it.'
+  - '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) mv keeps the source
+    label; restorecon applies the policy default. (3) Rules in rules.d survive reboots; augenrules --load compiles
+    and loads them. Commands: semanage port -a -t smtp_port_t -p tcp 8406; restorecon -v /etc/sshd-banner.conf;
+    echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules; augenrules --load'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: tcp/8406 is labelled smtp_port_t
+    instruction: tcp/8406 is labelled smtp_port_t. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: tcp/8406 is labelled smtp_port_t
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /etc/sshd-banner.conf has its default SELinux type again
+    instruction: /etc/sshd-banner.conf has its default SELinux type again. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /etc/sshd-banner.conf has its default SELinux type again
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A rules.d file watches writes and attribute changes of /etc/sudoers with key su…
+    instruction: A rules.d file watches writes and attribute changes of /etc/sudoers with key sudo-changes. Work
+      in the terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: A rules.d file watches writes and attribute changes of /etc/sudoers with key sudo-changes
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The rule is loaded now
+    instruction: The rule is loaded now. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: The rule is loaded now
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2)
+  mv keeps the source label; restorecon applies the policy default. (3) Rules in rules.d survive reboots; augenrules
+  --load compiles and loads them. Commands: semanage port -a -t smtp_port_t -p tcp 8406; restorecon -v /etc/sshd-banner.conf;
+  echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules; augenrules --load'

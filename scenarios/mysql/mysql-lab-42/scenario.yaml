@@ -1,136 +1,465 @@
-is_active: false
-title: Automate mysql performance (lab 42)
+title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client / The
+  app works from a laptop but not from the app servers'
 slug: mysql-lab-42
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL performance: running statements and connection limits. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on running statements and connection
-  limits.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify running statements and connection limits
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at running statements and connection limits.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): Four services, 21 instances, 200 connections: size every pool so the server never refuses a client. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections: clients get 'too many connections'. The platform team wants pool sizes derived from a budget.
+
+  TICKET B (The app works from a laptop but not from the app servers): The app works from a laptop but not from the app servers. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts fail with 'command denied' only from the 10.0.x.x app servers, yet the same user works from a laptop. The analytics user lost access to the shop schema after someone created a subnet account for it.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Compute a per-instance pool size from the server's connection budget, a headroom percentage, service weights and minimums, and prove the total fits.
+  Task: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+    - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+    - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+    - total_connections = instances * pool_per_instance.
+  Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Untangle MySQL's 'most specific host wins, privileges are not merged' rule: fix two shadowed accounts and close an over-broad one.
+  Task: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+  Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+    - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+    - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+    - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+    - backup@localhost is unchanged.
+  Do not edit the connection_privileges view.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: derive pool sizes from a connection budget with headroom'
+- 'Learn to: explain how MySQL selects one account per connection'
+initial_state: 'A: Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections:
+  clients get ''too many connections''. The platform team wants pool sizes derived from a budget. solution.sql contains
+  the starting point; the tests fail until you finish it. B: Inserts fail with ''command denied'' only from the
+  10.0.x.x app servers, yet the same user works from a laptop. The analytics user lost access to the shop schema
+  after someone created a subnet account for it. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about performance: running statements and connection
-    limits.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with the budget as a single number from the server row: (max_connections - reserved_superuser) * (100 - headroom_pct)
+    / 100, rounded down (integer arithmetic). Ticket B: SELECT * FROM connection_privileges WHERE user = ''app''.
+    Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW PROCESSLIST;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a per-instance pool size from the server''s
+    connection budget, a headroom percentage, service weights and minimums, and prove the total fits. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: derive pool sizes from a connection budget with headroom). Ticket B: Untangle MySQL''s ''most
+    specific host wins, privileges are not merged'' rule: fix two shadowed accounts and close an over-broad one.
+    (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data
+    you have not seen; Learn to: explain how MySQL selects one account per connection).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''max_connections'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the
+    scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance. Ticket B: SELECT * FROM connection_privileges
+    WHERE user = ''app''. Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Threads%'';"`. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Put the rights on the account that is actually used: add INSERT
+    and UPDATE on shop to ''app''@''10.0.%'' (GRANT is modelled as INSERT INTO db_grants). Ticket A: Apply the floor
+    of min_pool with MAX(per_instance, min_pool) (in SQLite use the scalar MAX(a, b), or a CASE). total_connections
+    = instances * pool_per_instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Check SELECT SUM(total_connections) FROM pool_plan; <= 175 and that changing max_connections or instances in the tables changes the plan (the view must not hard-code numbers). Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE'), ('report','10.0.5.%','shop','SELECT'); DELETE FROM db_grants WHERE user = 'app' AND host = '%'; DELETE FROM accounts WHERE user = 'app' AND host = '%';
 
-    1. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+    CREATE VIEW pool_plan AS
+    WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+    w AS (SELECT SUM(weight) AS total_weight FROM services)
+    SELECT s.name AS service, s.instances AS instances,
+           MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+           s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+    FROM services s, b, w;
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''max_connections'';"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Threads%'';"`
-
-    Write down the commands you would put in a script.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: automate performance on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for performance (not scored): look at running statements and connection
-  limits.'
-estimated_minutes: 20
+    -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+    -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+    INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+    DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+    DELETE FROM accounts WHERE user = 'app' AND host = '%';
+    -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+    INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+summary: '2 tickets at once: A: Compute a per-instance pool size from the server''s connection budget, a headroom
+  percentage, service weights and minimums, and prove the total fits. B: Untangle MySQL''s ''most specific host
+  wins, privileges are not merged'' rule: fix two shadowed accounts and close an over-broad one.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Derive pool sizes from a connection budget with headroom
+- Allocate proportionally and round down so the total cannot exceed the budget
+- Keep minimums visible when the budget is impossible
+- Explain how MySQL selects one account per connection
+- Find privileges hidden by a more specific host pattern
+- Fix the account that is used and remove the over-broad one
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal
+  length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Automate mysql performance (lab 42)
-  description: Restore healthy behavior for Automate mysql performance (lab 42) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The app works from a laptop but not from the app servers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for performance (not scored): look at running statements and connection
-    limits.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW PROCESSLIST;"
-  - mysql -e "SHOW VARIABLES LIKE 'max_connections';"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Threads%';"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at running statements and connection limits:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''max_connections'';"`
+  Reference solution (solution.sql):
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Threads%'';"`
+  Ticket B (The app works from a laptop but not from the app servers): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down the commands you would put in a script.'
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+
+  Reference solution (solution.sql):
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE servers (name TEXT PRIMARY KEY, max_connections INTEGER NOT NULL, reserved_superuser INTEGER NOT NULL, headroom_pct INTEGER NOT NULL);
+      INSERT INTO servers VALUES ('db-primary', 200, 5, 10);
+      CREATE TABLE services (name TEXT PRIMARY KEY, instances INTEGER NOT NULL, weight INTEGER NOT NULL, min_pool INTEGER NOT NULL);
+      INSERT INTO services VALUES ('orders-api', 12, 5, 2), ('billing', 4, 3, 2), ('reports', 2, 1, 1), ('admin-ui', 3, 1, 1);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.
+      CREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));
+      CREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));
+      CREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));
+      INSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');
+      INSERT INTO db_grants VALUES
+       ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),
+       ('app','10.0.%','shop','SELECT'),
+       ('report','%','shop','SELECT'),
+       ('report','10.0.5.%','analytics','SELECT'),
+       ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');
+      INSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');
+      -- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.
+      CREATE VIEW connection_privileges AS
+      WITH match AS (
+        SELECT c.user, c.client_host, a.host,
+               ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn
+        FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)
+      SELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+      -- CREATE VIEW pool_plan AS ...   (use the servers and services tables: do not hard-code 175)
+
+
+      -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+      -- GRANT = INSERT INTO db_grants(user, host, db, priv); REVOKE = DELETE FROM db_grants.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan fits the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175, rows('SELECT * FROM pool_plan')
+  - name: 'B: the app servers can read and write shop'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'app' AND client_host = '10.0.3.7'"))
+      assert got == [('shop', 'INSERT'), ('shop', 'SELECT'), ('shop', 'UPDATE')], got
+  - name: 'B: a client outside the subnet gets nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE client_host = '192.168.1.9'") == []
+  hidden_tests:
+  - name: 'A: per-instance pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert {r[0]: r[1] for r in rows('SELECT service, pool_per_instance FROM pool_plan')} == {'orders-api': 7, 'billing': 13, 'reports': 8, 'admin-ui': 5}
+  - name: 'A: proportional shares (by weight)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {s: t for s, t in rows('SELECT service, total_connections FROM pool_plan')}
+      assert r['orders-api'] >= r['billing'] >= r['reports'], r
+      assert r['orders-api'] <= 175 * 5 // 10 + 12, r
+  - name: 'A: minimum pools are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert all(p >= m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+  - name: 'A: it follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 100")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= int((100 - 5) * 90 / 100)
+  - name: 'A: adding an instance keeps the total inside the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE services SET instances = instances + 4 WHERE name = 'orders-api'")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175
+  - name: 'A: an impossible budget still returns the minimums'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 20")
+      assert all(p == m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+      assert rows('SELECT COUNT(*) FROM pool_plan')[0][0] == 4
+  - name: 'B: report keeps shop and gains analytics in the subnet'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '10.0.5.20'"))
+      assert got == [('analytics', 'SELECT'), ('shop', 'SELECT')], got
+  - name: 'B: report from elsewhere is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '172.16.0.4'"))
+      assert got == [('shop', 'SELECT')], got
+  - name: 'B: backup is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.\nCREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));\nCREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));\nCREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));\nINSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');\nINSERT INTO db_grants VALUES\n ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),\n ('app','10.0.%','shop','SELECT'),\n ('report','%','shop','SELECT'),\n ('report','10.0.5.%','analytics','SELECT'),\n ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');\nINSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');\n-- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.\nCREATE VIEW connection_privileges AS\nWITH match AS (\n  SELECT c.user, c.client_host, a.host,\n         ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn\n  FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)\nSELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT db, priv FROM connection_privileges WHERE user = 'backup'").fetchall())
+      assert sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'backup'")) == want and want, want
+  - name: 'B: there is no world-open app account'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM accounts WHERE user = 'app' AND host = '%'") == []
+      assert rows("SELECT 1 FROM db_grants WHERE user = 'app' AND host = '%'") == []
+  - name: 'B: app cannot delete anywhere'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE user = 'app' AND priv = 'DELETE'") == []
+  - name: 'B: nothing was granted to the whole world'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM db_grants WHERE host = '%' AND priv NOT IN ('SELECT')") == []
+  - name: 'B: the view that models the server was not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'ROW_NUMBER() OVER' in scalar("SELECT sql FROM sqlite_master WHERE name = 'connection_privileges'")
+      assert scalar('SELECT COUNT(*) FROM clients') == 5
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+      - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+      - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+      - total_connections = instances * pool_per_instance.
+    Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+    Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+      - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+      - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+      - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+      - backup@localhost is unchanged.
+    Do not edit the connection_privileges view.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

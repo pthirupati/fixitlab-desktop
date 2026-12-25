@@ -1,81 +1,187 @@
-title: 'NetApp ONTAP Storage: Qos — Backup and Recovery (set 2)'
+title: Database Latency Spiked Overnight / vol_qos_b has no IOPS ceiling
 slug: academy-netapp-019-backup-qos-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Backup & Recovery
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2400
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Qos: policy groups and workload limits. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Find the noisy workload from performance data and cap it with a QoS policy group,
+  without stopping it or throttling the victim. B: vol_qos_b is assigned to pg_report_b with a maximum of 2000 IOPS.'
+estimated_minutes: 40
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- fix
+- netapp
+- performance
+- performance-operations
+- qos
+what_you_will_learn:
+- Reading volume performance to find a noisy neighbour
+- QoS policy groups and ceilings
+- Throttling the cause, not the victim
+- A QoS ceiling applies to the volumes assigned to the group
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Database Latency Spiked Overnight): Ticket PERF-0208: vol_db_data latency is far above its 2 ms target since a nightly job started on the new volume vol_batch. The database is slow for every application that uses it. vol_db_data latency is far above its 2 ms target and the dashboard flags cluster latency.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_qos_b has no IOPS ceiling): The workload on vol_qos_b takes all it can get. The platform standard caps it at 2000 IOPS with a policy group pg_report_b.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. An extra volume vol_batch runs a heavy batch workload on the same node. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on policy groups
-  and workload limits.
+  OBJECTIVE: A: vol_db_data latency is under 2 ms with the batch job still running. B: vol_qos_b is assigned to pg_report_b with a maximum of 2000 IOPS.
 
+  RULES: A: Do not throttle the database and do not stop the batch job: it must keep running, just not at the database's expense. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify policy groups and workload limits
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at policy groups and workload limits.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Latency follows a simple utilization curve against a 30,000 IOPS node budget. It is a teaching model, not a model of real controller behaviour; workloads are fixed numbers, not generated I/O. Only maximum-IOPS ceilings are modelled (no minimums, adaptive policies or MB/s limits). A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: vol_db_data latency is far above its 2 ms target and the dashboard flags cluster latency. B:
+  The workload on vol_qos_b takes all it can get. The platform standard caps it at 2000 IOPS with a policy group
+  pg_report_b.'
+objectives:
+- A QoS policy group with a maximum-IOPS ceiling exists
+- vol_batch is throttled by that policy group
+- vol_batch is still online and capped at 1000 IOPS or more
+- vol_db_data latency is under 2 ms and the database is not throttled
+- pg_report_b caps at 2000 IOPS
+- vol_qos_b uses pg_report_b
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Qos: policy groups and workload limits.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    the Dashboard. Which volume has by far the highest IOPS? Latency rises with total load on the node, so the victim
+    is not the cause. Ticket B: Check the QoS policy group of vol_qos_b.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Quality of service and read the policy
-    groups. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the noisy workload from performance data and cap
+    it with a QoS policy group, without stopping it or throttling the victim. (A QoS policy group with a maximum-IOPS
+    ceiling exists; vol_batch is throttled by that policy group; vol_batch is still online and capped at 1000 IOPS
+    or more; vol_db_data latency is under 2 ms and the database is not throttled). Ticket B: vol_qos_b is assigned
+    to pg_report_b with a maximum of 2000 IOPS. (pg_report_b caps at 2000 IOPS; vol_qos_b uses pg_report_b).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open the Dashboard and read the performance figures.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A QoS policy group with a max-throughput ceiling limits a workload. The ceiling
+    must leave the node under ~75% of its 30,000 IOPS budget but keep the batch job useful (>= 1,000 IOPS). Ticket
+    B: Check the QoS policy group of vol_qos_b.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Create the policy group with the agreed limit and assign it. Ticket
+    A: A QoS policy group with a max-throughput ceiling limits a workload. The ceiling must leave the node under
+    ~75% of its 30,000 IOPS budget but keep the batch job useful (>= 1,000 IOPS).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Quality of service and read the policy groups
-
-    2. In the NetApp ONTAP console, open the Dashboard and read the performance figures
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    Write down what you would save and how you would restore it.'
+  content: 'Near-solution. Ticket A: Create a 10,000 IOPS policy group and assign it to vol_batch. CLI: qos policy-group
+    create -policy-group pol_batch -vserver svm-prod -max-throughput 10000iops; volume modify -volume vol_batch
+    -qos-policy-group pol_batch. Ticket B: QoS -> create policy group pg_report_b, max 2000 IOPS; assign it to vol_qos_b.
+    CLI: qos policy-group create; volume modify -qos-policy-group.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: A QoS policy group with a maximum-IOPS ceiling exists
+  description: Create a QoS policy group with a maximum-IOPS ceiling
+  background: Find the noisy workload from performance data and cap it with a QoS policy group, without stopping
+    it or throttling the victim.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Cap vol_batch with a QoS policy group so vol_db_data latency drops below 2 ms; do not throttle
+      the database or stop the batch volume.
+- id: task_2
+  title: vol_batch is throttled by that policy group
+  description: Assign the policy group to the noisy volume vol_batch so it is throttled
+  background: Find the noisy workload from performance data and cap it with a QoS policy group, without stopping
+    it or throttling the victim.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Cap vol_batch with a QoS policy group so vol_db_data latency drops below 2 ms; do not throttle
+      the database or stop the batch volume.
+- id: task_3
+  title: vol_batch is still online and capped at 1000 IOPS or more
+  description: 'Keep the batch job useful: online and capped at no less than 1000 IOPS'
+  background: Find the noisy workload from performance data and cap it with a QoS policy group, without stopping
+    it or throttling the victim.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Cap vol_batch with a QoS policy group so vol_db_data latency drops below 2 ms; do not throttle
+      the database or stop the batch volume.
+- id: task_4
+  title: vol_db_data latency is under 2 ms and the database is not throttled
+  description: Bring vol_db_data latency under 2 ms without throttling the database
+  background: Find the noisy workload from performance data and cap it with a QoS policy group, without stopping
+    it or throttling the victim.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Cap vol_batch with a QoS policy group so vol_db_data latency drops below 2 ms; do not throttle
+      the database or stop the batch volume.
+- id: task_5
+  title: pg_report_b caps at 2000 IOPS
+  description: Create pg_report_b to close this ticket
+  background: A QoS ceiling applies to the volumes assigned to the group
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Create pg_report_b to close this ticket
+- id: task_6
+  title: vol_qos_b uses pg_report_b
+  description: Assign pg_report_b to close this ticket
+  background: A QoS ceiling applies to the volumes assigned to the group
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign pg_report_b to close this ticket
 solution:
-  summary: 'Practice walkthrough for Qos (not scored): look at policy groups and workload limits.'
+  summary: 'A: Create a 10,000 IOPS policy group and assign it to vol_batch. B: QoS -> create policy group pg_report_b,
+    max 2000 IOPS; assign it to vol_qos_b. CLI: qos policy-group create; volume modify -qos-policy-group.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Quality of service and read the policy groups
-  - open the Dashboard and read the performance figures
-  - open Storage > Volumes and read state, size and used space
+  commands_run:
+  - Create a 10,000 IOPS policy group and assign it to vol_batch.
+  - 'QoS -> create policy group pg_report_b, max 2000 IOPS; assign it to vol_qos_b. CLI: qos policy-group create;
+    volume modify -qos-policy-group.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at policy groups and workload limits:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Latency follows a simple utilization curve against a 30,000 IOPS node budget. It is a teaching model, not a model
+  of real controller behaviour; workloads are fixed numbers, not generated I/O. Only maximum-IOPS ceilings are modelled
+  (no minimums, adaptive policies or MB/s limits).
+solution_explanation: |-
+  Ticket A (Database Latency Spiked Overnight): Reference solution: Create a 10,000 IOPS policy group and assign it to vol_batch.
 
-  1. In the NetApp ONTAP console, open Storage > Quality of service and read the policy groups
+  Commands:
+  1. Create a 10,000 IOPS policy group and assign it to vol_batch.
 
-  2. In the NetApp ONTAP console, open the Dashboard and read the performance figures
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Qos (not scored): look at policy groups and workload limits.'
+  Ticket B (vol_qos_b has no IOPS ceiling): Create the policy group with the agreed limit and assign it. QoS -> create policy group pg_report_b, max 2000 IOPS; assign it to vol_qos_b. CLI: qos policy-group create; volume modify -qos-policy-group.
+graded_family: practice_composite

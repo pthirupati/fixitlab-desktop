@@ -1,125 +1,156 @@
-title: Reconciliation Lags Under Repo-Server Throttling
+title: Manual cluster edits that stick, application deletion that leaves workloads behind and syncs that give up
+  on the first error
 slug: gitops-argocd-parallelism-throttled
 technology: gitops
 category: Fix
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: devops
+simulation_type: secops
 time_limit: 1800
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Reconciliation Lags Under Repo-Server Throttling. After onboarding 300 Applications,
-  syncs take 20+ minutes and the repo-server is pegged. Apps sit `Refreshing` for a long time; the manifest
-  cache is thrashing because repo-server parallelism is set to 1.
+description: 'CONTEXT: Manual cluster edits that stick, application deletion that leaves workloads behind and syncs
+  that give up on the first error.
 
 
-  ENVIRONMENT: The GitOps practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
+  policy pass over the repository. Offline and synthetic.
 
 
-  OBJECTIVE: Applications stop lingering in the Refreshing state; The low repo-server parallelism limit
-  is confirmed as the bottleneck; Reconciliation throughput recovers after processors are scaled.
+  TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
+  a week. (2) Half of the child applications never appear and removed ones keep running. (3) Bootstrap of a new
+  cluster needs someone to press Sync repeatedly.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Applications stop lingering in the Refreshing state
-- The low repo-server parallelism limit is confirmed as the bottleneck
-- Reconciliation throughput recovers after processors are scaled
-initial_state: After onboarding 300 Applications, syncs take 20+ minutes and the repo-server is pegged.
-  Apps sit `Refreshing` for a long time; the manifest cache is thrashing because repo-server parallelism
-  is set to 1.
+  OBJECTIVE: Repair manual cluster edits that stick, application deletion that leaves workloads behind and syncs
+  that give up on the first error in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The shop application reverts manual changes made in the cluster
+- The app-of-apps finds nested children, creates them in argocd and cascades deletion
+- The database application creates its namespace and retries with a capped backoff
+initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
+  for a week. (2) Half of the child applications never appear and removed ones keep running. (3) Bootstrap of a
+  new cluster needs someone to press Sync repeatedly.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: After onboarding 300 Applications, syncs take 20+ minutes and the repo-server is
-    pegged. Apps sit `Refreshing` for a long time; the manifest cache is thrashing because repo-server
-    parallelism is set to 1. Look before changing anything.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
+    the shop deployment has survived for a week. Half of the child applications never appear and removed ones keep
+    running. Bootstrap of a new cluster needs someone to press Sync repeatedly.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `argocd app list`. In the terminal, run `kubectl get
-    applications -n argocd`.
+  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/root.yml, check directory,
+    destination and finalizers of the root application. In apps/db.yml, check sync options and retry policy.
 - order: 3
-  cost: 25
-  content: 'First goal: Applications stop lingering in the Refreshing state.'
+  cost: 20
+  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. An app of apps is an
+    Application whose manifests are Applications. Ordering problems during bootstrap clear on retry.
 - order: 4
-  cost: 40
-  content: 'Then: The low repo-server parallelism limit is confirmed as the bottleneck; Reconciliation
-    throughput recovers after processors are scaled.'
+  cost: 35
+  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/root.yml: set directory.recurse:
+    true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io. For apps/db.yml, apply the
+    same thinking to sync options and retry policy.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `argocd app list`
-
-    2. In the terminal, run `kubectl get applications -n argocd`
-
-    Then: The low repo-server parallelism limit is confirmed as the bottleneck; Reconciliation throughput
-    recovers after processors are scaled.'
-summary: 'Reconciliation Lags Under Repo-Server Throttling (practice, not scored): Applications stop lingering
-  in the Refreshing state; The low repo-server parallelism limit is confirmed as the bottleneck; Reconciliation
-  throughput recovers after processors are scaled.'
+  cost: 50
+  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/root.yml: set directory.recurse:
+    true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io. apps/db.yml: add CreateNamespace=true
+    and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m. Run `reconcile` until all three pass,
+    then press Check.'
+summary: Repair manual cluster edits that stick, application deletion that leaves workloads behind and syncs that
+  give up on the first error in the project files.
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
 - Basic Kubernetes and Git literacy
 tags:
 - gitops
-- fix
-- hands-on
-- simulation
+- selfheal
+- finalizer
+- retry
 linked_tutorial: argocd-gitops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Automated sync alone reacts to Git changes, not to cluster changes.
+- An app of apps is an Application whose manifests are Applications.
+- Ordering problems during bootstrap clear on retry.
 environment:
   nodes:
   - role: primary
-    os: FixitLab GitOps practice cluster
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - kubectl
-  - argocd
-  - flux
-  - git
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Reconciliation Lags Under Repo-Server Throttling (practice, not scored): Applications stop
-    lingering in the Refreshing state; The low repo-server parallelism limit is confirmed as the bottleneck;
-    Reconciliation throughput recovers after processors are scaled.'
-  files_changed: []
+  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/root.yml: set directory.recurse: true,
+    destination namespace argocd and add resources-finalizer.argocd.argoproj.io. apps/db.yml: add CreateNamespace=true
+    and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.'
+  files_changed:
+  - apps/shop-sync.yml
+  - apps/root.yml
+  - apps/db.yml
   commands_run:
-  - argocd app list
-  - kubectl get applications -n argocd
-  reference_docs: gitops-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'After onboarding 300 Applications, syncs take 20+ minutes and the repo-server is
-  pegged. Apps sit `Refreshing` for a long time; the manifest cache is thrashing because repo-server parallelism
-  is set to 1.
+  - reconcile
+  reference_docs: argocd-gitops-zero-hero
+solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
+  reacts to Git changes, not to cluster changes.
 
+  2. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
+  Why: An app of apps is an Application whose manifests are Applications.
 
-  Walkthrough:
-
-  1. In the terminal, run `argocd app list`
-
-  2. In the terminal, run `kubectl get applications -n argocd`
-
-
-  Goals:
-
-  1. Applications stop lingering in the Refreshing state
-
-  2. The low repo-server parallelism limit is confirmed as the bottleneck
-
-  3. Reconciliation throughput recovers after processors are scaled'
+  3. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
+  Why: Ordering problems during bootstrap clear on retry.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The shop application reverts manual changes made in the cluster
+    instruction: 'Edit apps/shop-sync.yml: the automated sync settings. Press Check this task when you are done.'
+    expected_output: The shop application reverts manual changes made in the cluster
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+    instruction: 'Edit apps/root.yml: directory, destination and finalizers of the root application. Press Check
+      this task when you are done.'
+    expected_output: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The database application creates its namespace and retries with a capped backoff
+    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
+    expected_output: The database application creates its namespace and retries with a capped backoff
+tasks:
+- id: task_1
+  title: Manual cluster edits that stick, application deletion that leaves workloads behind and syncs that give
+    up on the first error
+  description: Repair manual cluster edits that stick, application deletion that leaves workloads behind and syncs
+    that give up on the first error in the project files.
+  background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
+    for a week. (2) Half of the child applications never appear and removed ones keep running. (3) Bootstrap of
+    a new cluster needs someone to press Sync repeatedly.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

@@ -1,108 +1,449 @@
-title: Locks And Contention — Backup Lab (set 5)
+title: 'Money left one account and never arrived in the other / Everything on invoices hangs: find the session at
+  the root of the lock queue'
 slug: academy-database-049-backup-locks-5
 technology: database
 category: Fix
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3000
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Locks And Contention: blocked sessions and the locks they
-  wait for. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Money left one account and never arrived in the other): Money left one account and never arrived in the other. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The transfer service runs four statements. A crash between them left 40.00 debited from Ana with no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Everything on invoices hangs: find the session at the root of the lock queue): invoices_waits lists who waits for whom. Killing waiting sessions changed nothing; the queue re-forms behind the same blocker.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on blocked sessions
-  and the locks they wait for.
+  OBJECTIVE: A: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances, or nothing at all.
+  Task: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
 
+      INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify blocked sessions and the locks they wait for
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at blocked sessions and the locks they wait
-  for.
+  Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+    - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+    - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+  Any statement that fails must leave accounts and ledger exactly as they were.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_roots_invoices_waits(pid, waiting) with every session that blocks others but waits for nobody, and how many sessions are blocked directly or indirectly. Then end the root that blocks the most sessions: delete it from invoices_waits_sessions and delete the waits on it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside a transaction. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: make a multi-step business operation one atomic statement'
+- Report the root blockers with the number of sessions stuck behind each, and end the worst one
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with
+  no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+  solution.sql contains the starting point; the tests fail until you finish it. B: invoices_waits lists who waits
+  for whom. Killing waiting sessions changed nothing; the queue re-forms behind the same blocker.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Locks And Contention: blocked sessions and
-    the locks they wait for.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    service debits accounts.balance_cents, credits it and writes two ledger rows as four separate statements, so
+    a crash or a failed check can fall between any two. What would the database guarantee if the whole transfer
+    were one statement? Ticket B: In invoices_waits, which blockers never appear in the waiter column?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_locks;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make a funds transfer a single all-or-nothing statement
+    that writes both ledger legs and both balances, or nothing at all. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: make a multi-step
+    business operation one atomic statement). Ticket B: Report the root blockers with the number of sessions stuck
+    behind each, and end the worst one (Report the root blockers with the number of sessions stuck behind each,
+    and end the worst one; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: There is no transfers table to fill: make transfers a view with columns from_id,
+    to_id, amount_cents (it can be empty) and put an INSTEAD OF INSERT trigger on it. Ticket B: In invoices_waits,
+    which blockers never appear in the waiter column?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW deadlock_timeout;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A recursive CTE that carries the root along counts direct and indirect
+    waiters. Ticket A: There is no transfers table to fill: make transfers a view with columns from_id, to_id, amount_cents
+    (it can be empty) and put an INSTEAD OF INSERT trigger on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0; then CREATE TRIGGER ... INSTEAD OF INSERT ON transfers BEGIN <three RAISE guards>; INSERT INTO ledger(transfer_id, account_id, delta_cents) VALUES (next_id, NEW.from_id, -NEW.amount_cents); INSERT ... (same id, NEW.to_id, NEW.amount_cents); UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id; UPDATE ... + NEW.amount_cents WHERE id = NEW.to_id; END; Ticket B: WITH RECURSIVE chain(root, pid) AS (SELECT blocker, waiter FROM invoices_waits WHERE blocker NOT IN (SELECT waiter FROM invoices_waits) UNION SELECT chain.root, w.waiter FROM chain JOIN invoices_waits w ON w.blocker = chain.pid); then delete session 705.
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Money left one account and never arrived in the other =====
+    CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-    2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
+    CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+    BEGIN
+      SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+      SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+      SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+      UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+      UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+    END;
 
-    3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
 
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-  locks they wait for.'
-estimated_minutes: 20
+    -- ===== Ticket B: Everything on invoices hangs: find the session at the root of the lock queue =====
+    CREATE VIEW v_roots_invoices_waits AS WITH RECURSIVE chain(root, pid) AS (
+      SELECT blocker, waiter FROM invoices_waits WHERE blocker NOT IN (SELECT waiter FROM invoices_waits)
+      UNION SELECT chain.root, w.waiter FROM chain JOIN invoices_waits w ON w.blocker = chain.pid)
+    SELECT root AS pid, COUNT(*) AS waiting FROM chain GROUP BY root;
+    DELETE FROM invoices_waits_sessions WHERE pid = 705;
+    DELETE FROM invoices_waits WHERE blocker = 705;
+summary: '2 tickets at once: A: Make a funds transfer a single all-or-nothing statement that writes both ledger
+  legs and both balances, or nothing at all. B: Report the root blockers with the number of sessions stuck behind
+  each, and end the worst one'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- locks
+- transactions
+- atomicity
+- triggers
+- ledger
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Make a multi-step business operation one atomic statement
+- Use INSTEAD OF triggers on a view as an API
+- Prove conservation of money with ledger invariants
+- find the root blocker of a lock queue
+limitations:
+- SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside
+  a transaction.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Money left one account and never arrived in the other
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Everything on invoices hangs: find the session at the root of the lock queue'
+  description: Report the root blockers with the number of sessions stuck behind each, and end the worst one
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report the root blockers with the number of sessions stuck behind each, and end the worst one
 solution:
-  summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-    locks they wait for.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_locks;"
-  - psql -c "SELECT pid, state, query FROM pg_stat_activity;"
-  - psql -c "SHOW deadlock_timeout;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at blocked sessions and the locks they wait for:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Report the root blockers with
+    the number of sessions stuck behind each, and end the worst one'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Money left one account and never arrived in the other): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
 
-  3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
+  Reference solution (solution.sql):
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  Write down what you would save and how you would restore it.'
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
+
+  Ticket B (Everything on invoices hangs: find the session at the root of the lock queue): Only ending the head of the chain releases the sessions behind it.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0));
+      CREATE TABLE ledger (id INTEGER PRIMARY KEY, transfer_id INTEGER NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), delta_cents INTEGER NOT NULL);
+      INSERT INTO accounts VALUES (1, 'ana', 10000), (2, 'ben', 500), (3, 'cat', 0);
+    readonly: true
+  - path: ticket_b_schema_lock_chain_1.sql
+    content: |
+      CREATE TABLE invoices_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);
+      INSERT INTO invoices_waits_sessions (pid, state, query) VALUES
+        (705, 'idle in transaction', 'UPDATE invoices SET n = 1'),
+        (533, 'active', 'ALTER TABLE'),
+        (594, 'active', 'SELECT'),
+        (308, 'active', 'UPDATE'),
+        (712, 'active', 'SELECT'),
+        (464, 'idle', 'SELECT'),
+        (282, 'idle in transaction', 'DELETE'),
+        (367, 'active', 'INSERT');
+      CREATE TABLE invoices_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);
+      INSERT INTO invoices_waits (waiter, blocker) VALUES
+        (533, 705),
+        (594, 533),
+        (308, 533),
+        (712, 308),
+        (367, 282);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Money left one account and never arrived in the other =====
+      -- accounts and ledger exist (see schema.sql). Create the transfers view and its INSTEAD OF trigger.
+
+
+      -- ===== Ticket B: Everything on invoices hangs: find the session at the root of the lock queue =====
+      -- Everything on invoices hangs: find the session at the root of the lock queue
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: a transfer writes both legs and both balances'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500)')
+      assert rows('SELECT id, balance_cents FROM accounts ORDER BY id') == [(1, 7500), (2, 3000), (3, 0)]
+      r = rows('SELECT transfer_id, account_id, delta_cents FROM ledger ORDER BY id')
+      assert len(r) == 2 and r[0][0] == r[1][0] and sorted(x[2] for x in r) == [-2500, 2500], r
+  - name: 'A: an overdraft is rejected and leaves nothing behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 1, 501)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (500,), (0,)]
+  - name: 'B: the worst blocker was ended'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO invoices_waits_sessions (pid, state, query) VALUES\n  (705, 'idle in transaction', 'UPDATE invoices SET n = 1'),\n  (533, 'active', 'ALTER TABLE'),\n  (594, 'active', 'SELECT'),\n  (308, 'active', 'UPDATE'),\n  (712, 'active', 'SELECT'),\n  (464, 'idle', 'SELECT'),\n  (282, 'idle in transaction', 'DELETE'),\n  (367, 'active', 'INSERT');\nCREATE TABLE invoices_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO invoices_waits (waiter, blocker) VALUES\n  (533, 705),\n  (594, 533),\n  (308, 533),\n  (712, 308),\n  (367, 282);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM invoices_waits_sessions WHERE pid = 705') == []
+  hidden_tests:
+  - name: 'A: each transfer gets its own id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 100)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 50)')
+      assert scalar('SELECT COUNT(DISTINCT transfer_id) FROM ledger') == 2 and scalar('SELECT COUNT(*) FROM ledger') == 4
+  - name: 'A: zero and negative amounts are rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 0)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, -5)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: a transfer to the same account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: an unknown account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 99, 10)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (98, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0 and scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+  - name: 'A: spending the exact balance is allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 500)')
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (0,), (500,)]
+  - name: 'A: money is conserved and the ledger nets to zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for a, b, c in ((1, 2, 3000), (2, 3, 1000), (3, 1, 200), (1, 3, 99)):
+          db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (?, ?, ?)', (a, b, c))
+      assert scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+      assert scalar('SELECT SUM(delta_cents) FROM ledger') == 0
+      assert rows('SELECT transfer_id FROM ledger GROUP BY transfer_id HAVING COUNT(*) <> 2 OR SUM(delta_cents) <> 0') == []
+  - name: 'A: balances equal the opening balance plus the ledger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 3, 1234)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 66)')
+      opening = {1: 10000, 2: 500, 3: 0}
+      for acc, bal in rows('SELECT id, balance_cents FROM accounts'):
+          assert bal == opening[acc] + scalar('SELECT COALESCE(SUM(delta_cents), 0) FROM ledger WHERE account_id = ?', (acc,)), acc
+  - name: 'B: only that session was killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO invoices_waits_sessions (pid, state, query) VALUES\n  (705, 'idle in transaction', 'UPDATE invoices SET n = 1'),\n  (533, 'active', 'ALTER TABLE'),\n  (594, 'active', 'SELECT'),\n  (308, 'active', 'UPDATE'),\n  (712, 'active', 'SELECT'),\n  (464, 'idle', 'SELECT'),\n  (282, 'idle in transaction', 'DELETE'),\n  (367, 'active', 'INSERT');\nCREATE TABLE invoices_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO invoices_waits (waiter, blocker) VALUES\n  (533, 705),\n  (594, 533),\n  (308, 533),\n  (712, 308),\n  (367, 282);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_waits_sessions') == 7
+  - name: 'B: the view now shows the remaining roots'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO invoices_waits_sessions (pid, state, query) VALUES\n  (705, 'idle in transaction', 'UPDATE invoices SET n = 1'),\n  (533, 'active', 'ALTER TABLE'),\n  (594, 'active', 'SELECT'),\n  (308, 'active', 'UPDATE'),\n  (712, 'active', 'SELECT'),\n  (464, 'idle', 'SELECT'),\n  (282, 'idle in transaction', 'DELETE'),\n  (367, 'active', 'INSERT');\nCREATE TABLE invoices_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO invoices_waits (waiter, blocker) VALUES\n  (533, 705),\n  (594, 533),\n  (308, 533),\n  (712, 308),\n  (367, 282);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT pid, waiting FROM v_roots_invoices_waits')) == sorted([(533, 3), (282, 1)])
+  - name: 'B: indirect waiters are counted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO invoices_waits_sessions (pid, state, query) VALUES\n  (705, 'idle in transaction', 'UPDATE invoices SET n = 1'),\n  (533, 'active', 'ALTER TABLE'),\n  (594, 'active', 'SELECT'),\n  (308, 'active', 'UPDATE'),\n  (712, 'active', 'SELECT'),\n  (464, 'idle', 'SELECT'),\n  (282, 'idle in transaction', 'DELETE'),\n  (367, 'active', 'INSERT');\nCREATE TABLE invoices_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO invoices_waits (waiter, blocker) VALUES\n  (533, 705),\n  (594, 533),\n  (308, 533),\n  (712, 308),\n  (367, 282);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('INSERT INTO invoices_waits VALUES (464, 712)')
+      assert (533, 4) in rows('SELECT pid, waiting FROM v_roots_invoices_waits')
+  timeout: 30
+  instructions: |-
+    Ticket A: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+        INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+    Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+      - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+      - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+    Any statement that fails must leave accounts and ledger exactly as they were.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_roots_invoices_waits(pid, waiting) with every session that blocks others but waits for nobody, and how many sessions are blocked directly or indirectly. Then end the root that blocks the most sessions: delete it from invoices_waits_sessions and delete the waits on it.

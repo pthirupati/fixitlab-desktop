@@ -1,63 +1,74 @@
-title: AWS EKS aws-auth ConfigMap Misconfigured
+title: 'Eks aws auth broken: the task role cannot be assumed, uploads fail with AccessDenied and the web ACL is
+  disabled'
 slug: aws-eks-aws-auth-broken
 technology: aws
 category: Fix
+scenario_type: fix
 difficulty: hard
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1500
+time_limit: 4320
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: AWS EKS aws-auth ConfigMap Misconfigured. An AWS EKS cluster whose aws-auth ConfigMap
-  lacks the worker node IAM role, so nodes never reach Ready.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Confirm worker nodes are not joining the cluster; Add the node instance role to aws-auth
-  and apply; Verify nodes register and go Ready.
+  SYMPTOM: The nightly ECS task fails with ''unable to assume role''. The media service gets AccessDenied when it
+  uploads a photo. Injection probes reach the application again.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An AWS EKS cluster whose aws-auth ConfigMap lacks the worker node IAM role, so nodes never
-  reach Ready.
-objectives: &id001
-- Confirm worker nodes are not joining the cluster
-- Add the node instance role to aws-auth and apply
-- Verify nodes register and go Ready
+  OBJECTIVE: Let ECS tasks assume nightly-task-role. Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/
+  and nothing broader. Enable the WAF web ACL edge-web-acl.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: The nightly ECS task fails with 'unable to assume role'. The media service gets AccessDenied when
+  it uploads a photo. Injection probes reach the application again.
+objectives:
+- Let ECS tasks assume nightly-task-role.
+- Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
+- Enable the WAF web ACL edge-web-acl.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An AWS EKS cluster whose aws-auth ConfigMap lacks the worker node IAM role, so nodes
-    never reach Ready. Look before changing anything.'
+  content: Where to look. (1) IAM > Roles > nightly-task-role > Trust relationships. (2) IAM > Roles > media-upload-role
+    > Permissions. (3) WAF > Web ACLs, Status column.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `aws iam list-roles`. In the terminal, run `aws sts get-caller-identity`.
+  content: What is wrong. (1) The trust policy of nightly-task-role names ec2.amazonaws.com. (2) media-upload-role
+    has no policy that allows s3:PutObject. (3) The web ACL edge-web-acl is Disabled.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm worker nodes are not joining the cluster.'
+  content: Which control changes it. (1) Edit trust policy. (2) Add an inline policy to media-upload-role. (3) Open
+    edge-web-acl and use Enable.
 - order: 4
   cost: 40
-  content: 'Then: Add the node instance role to aws-auth and apply; Verify nodes register and go Ready.'
+  content: Target state. (1) Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.
+    (2) Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. (3) edge-web-acl shows the status
+    Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws iam list-roles`
+    1. the task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
+    and no wildcard principal.
 
-    2. In the terminal, run `aws sts get-caller-identity`
+    2. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
 
-    3. In the terminal, run `aws eks list-clusters`
-
-    Then: Add the node instance role to aws-auth and apply; Verify nodes register and go Ready.'
-summary: 'AWS EKS aws-auth ConfigMap Misconfigured (practice, not scored): Confirm worker nodes are not
-  joining the cluster; Add the node instance role to aws-auth and apply; Verify nodes register and go
-  Ready.'
-estimated_minutes: 25
+    3. the web ACL is disabled: Open edge-web-acl and use Enable. edge-web-acl shows the status Active.'
+summary: 'Fix 3 problems: the task role cannot be assumed; uploads fail with AccessDenied; the web ACL is disabled.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -66,7 +77,10 @@ tags:
 - hands-on
 - aws
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The trust policy of nightly-task-role names ec2.amazonaws.com.
+- media-upload-role has no policy that allows s3:PutObject.
+- The web ACL edge-web-acl is Disabled.
 environment:
   nodes:
   - role: primary
@@ -82,37 +96,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AWS EKS aws-auth ConfigMap Misconfigured (practice, not scored): Confirm worker nodes are
-    not joining the cluster; Add the node instance role to aws-auth and apply; Verify nodes register and
-    go Ready.'
+  summary: 'The task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
+    and no wildcard principal. Uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow
+    s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. The web ACL is disabled: Open edge-web-acl and
+    use Enable. edge-web-acl shows the status Active.'
   files_changed: []
   commands_run:
-  - aws iam list-roles
-  - aws sts get-caller-identity
-  - aws eks list-clusters
+  - 'update_assume_role_policy(role=''nightly-task-role'', policy={''Version'': ''2012-10-17'', ''Statement'': [{''Effect'':
+    ''Allow'', ''Principal'': {''Service'': ''ecs-tasks.amazonaws.com''}, ''Action'': ''sts:AssumeRole''}]})'
+  - 'put_role_policy(role=''media-upload-role'', name=''put-incoming'', document={''Version'': ''2012-10-17'', ''Statement'':
+    [{''Effect'': ''Allow'', ''Action'': ''s3:PutObject'', ''Resource'': ''arn:aws:s3:::fixitlab-media-uploads/incoming/*''}]})'
+  - 'update_generic_resource(service=''waf'', resource=''web-acls'', id=''waf-edge-web-acl'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'An AWS EKS cluster whose aws-auth ConfigMap lacks the worker node IAM role, so
-  nodes never reach Ready.
+solution_explanation: '1. The trust policy of nightly-task-role names ec2.amazonaws.com. Edit trust policy. Principal
+  Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.
 
+  2. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
+  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
 
-  Walkthrough:
-
-  1. In the terminal, run `aws iam list-roles`
-
-  2. In the terminal, run `aws sts get-caller-identity`
-
-  3. In the terminal, run `aws eks list-clusters`
-
-
-  Goals:
-
-  1. Confirm worker nodes are not joining the cluster
-
-  2. Add the node instance role to aws-auth and apply
-
-  3. Verify nodes register and go Ready'
+  3. The web ACL edge-web-acl is Disabled. Open edge-web-acl and use Enable. edge-web-acl shows the status Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: iam_trust
+    command: '# task:iam_trust'
+    next_on: task_check
+    title: Let ECS tasks assume nightly-task-role.
+    instruction: Edit trust policy. Press Check this task when you are done; the check reads the live state.
+    expected_output: Let ECS tasks assume nightly-task-role.
+  - step: 2
+    task: iam_missing
+    command: '# task:iam_missing'
+    next_on: task_check
+    title: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ a…
+    instruction: Add an inline policy to media-upload-role. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
+  - step: 3
+    task: waf_off
+    command: '# task:waf_off'
+    next_on: task_check
+    title: Enable the WAF web ACL edge-web-acl.
+    instruction: Open edge-web-acl and use Enable. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Enable the WAF web ACL edge-web-acl.
+tasks:
+- id: task_1
+  title: 'Eks aws auth broken: the task role cannot be assumed, uploads fail with AccessDenied and the web ACL is
+    disabled'
+  description: 'Fix 3 problems: the task role cannot be assumed; uploads fail with AccessDenied; the web ACL is
+    disabled.'
+  background: The nightly ECS task fails with 'unable to assume role'. The media service gets AccessDenied when
+    it uploads a photo. Injection probes reach the application again.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

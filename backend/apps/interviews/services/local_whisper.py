@@ -61,15 +61,23 @@ def available() -> bool:
         return False
 
 
+def allow_missing_av() -> None:
+    """Make ``faster_whisper`` importable without PyAV.
+
+    It imports PyAV at module level only to decode media files. We hand it samples, and the
+    packaged app does not ship PyAV (its wheels carry GPL codecs). Call this before any
+    ``faster_whisper`` import: Hindi and Telugu reach it without ever loading Whisper.
+    """
+    try:
+        import av  # noqa: F401
+    except ImportError:
+        sys.modules["av"] = types.ModuleType("av")
+
+
 def _load():
     global _model
     if _model is None:
-        # faster-whisper imports PyAV at module level only to decode media files. We hand
-        # it samples, and the packaged app does not ship PyAV (its wheels carry GPL codecs).
-        try:
-            import av  # noqa: F401
-        except ImportError:
-            sys.modules["av"] = types.ModuleType("av")
+        allow_missing_av()
         from faster_whisper import WhisperModel
 
         _model = WhisperModel(

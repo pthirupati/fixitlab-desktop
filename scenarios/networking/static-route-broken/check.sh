@@ -1,8 +1,5 @@
-#!/bin/bash
-# Expect route to 10.50.0.0/24 via 172.16.0.1
-if ip route | grep -q '10.50.0.0/24.*172.16.0.1'; then
-  echo "OK: static route present"
-  exit 0
-fi
-echo "FAIL: add route: ip route add 10.50.0.0/24 via 172.16.0.1"
-exit 1
+#!/usr/bin/env bash
+# Graded networking lab - validation runs in-process through apps.vmware_sim.netlab_labs (validate_netlab_lab ->
+# netlab_labs.LABS.validate), graded on the computed state of the network model: every task true and every constraint
+# holding. This stub only satisfies the scenario file contract.
+exit 0

@@ -1,133 +1,518 @@
-is_active: false
-title: Secure postgresql scheduling (lab 25)
+title: Splitting one name column into first and last without mangling anyone / Finding a customer's refunds scans
+  every JSON document
 slug: postgresql-lab-25
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL scheduling: jobs that run maintenance and backups. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on jobs that run maintenance
-  and backups.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify jobs that run maintenance and backups
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at jobs that run maintenance and backups.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Splitting one name column into first and last without mangling anyone): Splitting one name column into first and last without mangling anyone. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A quick split on the first space made 'Grace Brewster Hopper' into first 'Grace', last 'Brewster' and could not handle 'van der Berg, Anna'. Mailing labels went out wrong.
+
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Backfill first_name and last_name from messy full names (middle names, 'Last, First', spaces, NULL) and make them NOT NULL.
+  Task: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+    - names are trimmed of leading and trailing whitespace first;
+    - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+    - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+    - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+    - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+  SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules and edge cases are the point. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: parse messy text with explicit rules and test every shape'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: A quick split on the first space made ''Grace Brewster Hopper'' into first ''Grace'', last ''Brewster''
+  and could not handle ''van der Berg, Anna''. Mailing labels went out wrong. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The refunds lookup reads and parses all 30,000 documents on every
+  call. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: jobs that run maintenance and
-    backups.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    id, quote(full_name) FROM contacts and list the shapes: two words, three words (''Grace Brewster Hopper''),
+    one (''Cher''), ''Last, First'', padded with spaces, NULL, empty and blank. Ticket B: EXPLAIN QUERY PLAN the
+    refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary
+    column index sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Backfill first_name and last_name from messy full names
+    (middle names, ''Last, First'', spaces, NULL) and make them NOT NULL. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: parse messy
+    text with explicit rules and test every shape). Ticket B: Index a field inside a JSON document column so the
+    lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden
+    tests run your SQL against data you have not seen; Learn to: index an extracted value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: For the comma form, instr(s, '','') gives the cut: trim the left part into last_name
+    and the right part into first_name. Ticket B: EXPLAIN QUERY PLAN the refunds query: it says SCAN docs. The customer
+    id lives inside the JSON text in body, so what could an ordinary column index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW autovacuum;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: For the comma form,
+    instr(s, '','') gives the cut: trim the left part into last_name and the right part into first_name.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: create contacts_new(id INTEGER PRIMARY KEY, full_name TEXT, first_name TEXT NOT NULL, last_name TEXT NOT NULL), INSERT ... SELECT with a CASE for each part built on the CTE, DROP TABLE contacts, ALTER TABLE contacts_new RENAME TO contacts. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `crontab -l`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+    CREATE TABLE contacts_new (
+      id INTEGER PRIMARY KEY,
+      full_name TEXT,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL);
 
-    2. In the terminal, run `systemctl list-timers --all`
+    WITH RECURSIVE
+    t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+    -- pos walks along the string and remembers the position of the last space seen so far
+    scan(id, full_name, s, i, last_space) AS (
+      SELECT id, full_name, s, 1, 0 FROM t
+      UNION ALL
+      SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+    done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+    INSERT INTO contacts_new
+    SELECT id, full_name,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+           WHEN last_space = 0 THEN s
+           ELSE trim(substr(s, 1, last_space - 1)) END,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+           WHEN last_space = 0 THEN ''
+           ELSE substr(s, last_space + 1) END
+    FROM done;
 
-    3. In the terminal, run `psql -c "SHOW autovacuum;"`
+    DROP TABLE contacts;
+    ALTER TABLE contacts_new RENAME TO contacts;
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: secure scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run maintenance and backups.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Backfill first_name and last_name from messy full names (middle names, ''Last, First'',
+  spaces, NULL) and make them NOT NULL. B: Index a field inside a JSON document column so the lookup stops scanning
+  30,000 rows.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Parse messy text with explicit rules and test every shape
+- Find the last occurrence of a character with a recursive CTE
+- Make a migration lossless and verifiable
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules
+  and edge cases are the point.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Secure postgresql scheduling (lab 25)
-  description: Restore healthy behavior for Secure postgresql scheduling (lab 25) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Splitting one name column into first and last without mangling anyone
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run maintenance and backups.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - psql -c "SHOW autovacuum;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at jobs that run maintenance and backups:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Splitting one name column into first and last without mangling anyone): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `crontab -l`
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
 
-  2. In the terminal, run `systemctl list-timers --all`
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
 
-  3. In the terminal, run `psql -c "SHOW autovacuum;"`
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
 
-  Write down anything you would tighten.'
+  Reference solution (solution.sql):
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
+
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
+
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
+
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);
+      INSERT INTO contacts VALUES
+       (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),
+       (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+      -- contacts exists (see schema.sql).
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the columns exist'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('contacts') == ['id', 'full_name', 'first_name', 'last_name'], columns('contacts')
+  - name: 'A: a middle name stays with the first name'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT first_name, last_name FROM contacts WHERE id = 2") == [('Grace Brewster', 'Hopper')]
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: every original name splits as specified'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      def expected(name):
+          if name is None: return ('', '')
+          s = name.strip()
+          if not s: return ('', '')
+          if ',' in s:
+              last, first = s.split(',', 1)
+              return (first.strip(), last.strip())
+          if ' ' not in s: return (s, '')
+          first, last = s.rsplit(' ', 1)
+          return (first.strip(), last)
+      o = orig()
+      for cid, name in o.execute('SELECT id, full_name FROM contacts'):
+          got = rows('SELECT first_name, last_name FROM contacts WHERE id = ?', (cid,))
+          assert got == [expected(name)], (cid, name, got, expected(name))
+  - name: 'A: Last, First is reversed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (5, 9) ORDER BY id') == [('Anna', 'van der Berg'), ('Chinedu Emeka', 'Okafor')]
+  - name: 'A: NULL, empty and blank names give empty parts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (6, 7, 11) ORDER BY id') == [('', ''), ('', ''), ('', '')]
+  - name: 'A: full_name is preserved byte for byte'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, full_name FROM contacts ORDER BY id') == o.execute('SELECT id, full_name FROM contacts ORDER BY id').fetchall()
+  - name: 'A: the new columns are NOT NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', NULL, 'y')")
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', 'y', NULL)")
+  - name: 'A: no contact was lost'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM contacts') == 12
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+      - names are trimmed of leading and trailing whitespace first;
+      - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+      - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+      - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+      - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+    SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

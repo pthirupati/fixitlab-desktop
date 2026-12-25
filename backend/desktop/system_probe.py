@@ -20,8 +20,9 @@ GB = 1024 ** 3
 
 # (min RAM GB, Ollama model). First match wins; below the last tier no LLM is
 # suggested and interviews use the built-in offline engine.
+# 7.5: an 8 GB machine reports a little less than 8 once firmware has taken its share.
 LLM_TIERS = [
-    (8.0, "llama3.2:3b"),
+    (7.5, "gemma3:4b"),
     (4.0, "qwen2.5:1.5b"),
 ]
 # Rough minimums for each mode, shown to the user.
@@ -93,6 +94,10 @@ def recommend(ram_gb: float | None, docker_running: bool) -> dict:
                 break
     if model:
         llm_reason = f"{model} fits in {ram_gb} GB RAM."
+        if model.startswith("gemma"):
+            llm_reason += " Gemma is provided under Google's Gemma Terms of Use; it is only downloaded if you choose to."
+        else:
+            llm_reason += " This smaller model is only suitable for English interviews."
     else:
         llm_reason = "Under 4 GB RAM: interviews use the built-in offline engine (no AI model)."
     return {
@@ -101,6 +106,10 @@ def recommend(ram_gb: float | None, docker_running: bool) -> dict:
         "ollama_model": model,
         "ollama_reason": llm_reason,
     }
+
+
+def recommended_model() -> str:
+    return recommend(_ram_gb(), False)["ollama_model"]
 
 
 def probe() -> dict:

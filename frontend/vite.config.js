@@ -1,8 +1,22 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
+
+// The licence texts the About page shows, taken from the repository root at build time.
+const repoText = (name) => {
+  try {
+    return JSON.stringify(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
+  } catch {
+    return JSON.stringify(""); // a build of the frontend folder on its own
+  }
+};
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __FIXITLAB_LICENSE__: repoText("LICENSE"),
+    __FIXITLAB_NOTICES__: repoText("THIRD_PARTY_NOTICES.md"),
+  },
   // Rapier (@react-three/rapier) ships a WASM module — ensure Vite emits it
   // in production builds so Physics does not 404 and kill the 3D hall.
   assetsInclude: ['**/*.wasm'],

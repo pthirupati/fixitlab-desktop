@@ -1,9 +1,10 @@
-title: Alert Rules — Operate Lab (set 4)
+title: 'Prometheus: recording rule losing the instance, registry certificate distrusted and redis exporter on the
+  wrong port'
 slug: academy-prometheus-033-operate-alerts-4
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,52 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alert Rules: loaded rules and which are firing. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on loaded rules and which are
-  firing.
+  SYMPTOM:
+
+  1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The registry target fails with an unknown-authority certificate error.
+
+  3. The redis job has been DOWN since it was added.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify loaded rules and which are firing
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at loaded rules and which are firing.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  registry-1 is scraped with its certificate verified; redis-1 is scraped successfully.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Aggregate without losing labels
+- Trust the correct certificate authority
+- Read a scrape error and correct the target
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The registry target fails with an unknown-authority certificate error.
+
+  3. The redis job has been DOWN since it was added.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alert Rules: loaded rules and which are firing.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) the tls_config of job registry (3) Status > Targets, job redis
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the job trusts a decommissioned
+    CA. (3) the redis target uses a port nothing listens on.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Point ca_file at the
+    platform CA, do not switch verification off. (3) redis_exporter listens on 9121 on this platform.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) registry-1 is scraped with its certificate verified. (3) redis-1 is scraped successfully.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; registry-1
+  is scraped with its certificate verified; redis-1 is scraped successfully.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- by ()
+- ca_file
+- connection refused versus name lookup failures
 environment:
   nodes:
   - role: primary
@@ -84,23 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
-  - curl -s http://localhost:9090/api/v1/targets
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at loaded rules and which are firing:
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
 
-  Write down which values you would watch.'
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+
+  3. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
+
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: recording rule losing the instance, registry certificate distrusted and redis exporter on
+    the wrong port'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    registry-1 is scraped with its certificate verified; redis-1 is scraped successfully.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
+
+    2. The registry target fails with an unknown-authority certificate error.
+
+    3. The redis job has been DOWN since it was added.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

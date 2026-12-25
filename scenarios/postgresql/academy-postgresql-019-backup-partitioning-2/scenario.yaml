@@ -1,104 +1,296 @@
-title: Partitioning — Backup Lab (set 2)
 slug: academy-postgresql-019-backup-partitioning-2
-technology: postgresql
-category: Fix
+title: The ticket log was split by month but the application still writes to one name / Reading rows sit in the
+  wrong range partition after a routing bug
+summary: '2 tickets at once: A: Present the monthly tables as one tickets_log that routes every insert to the right
+  month B: Put every row of readings_range on the right side of the boundary 10000'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The ticket log was split by month but the application still writes to one name): Three monthly tables (tickets_log_2024_08, tickets_log_2024_09, tickets_log_2024_10) exist; the application inserts into and reads from 'tickets_log', which does not exist.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Reading rows sit in the wrong range partition after a routing bug): readings_range_low must hold k < 10000 and readings_range_high k >= 10000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.
 
+  OBJECTIVE: A: Create a view tickets_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped. B: Move rows between readings_range_low and readings_range_high until readings_range_low holds only k < 10000 and readings_range_high only k >= 10000. Lose nothing and copy nothing twice.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Present the monthly tables as one tickets_log that routes every insert to the right month
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Put every row of readings_range on the right side of the boundary 10000
+initial_state: 'A: Three monthly tables (tickets_log_2024_08, tickets_log_2024_09, tickets_log_2024_10) exist; the
+  application inserts into and reads from ''tickets_log'', which does not exist. B: readings_range_low must hold
+  k < 10000 and readings_range_high k >= 10000. A bug used <= and reversed some writes, so queries that prune to
+  one partition miss rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    the CHECK constraints of tickets_log_2024_08, tickets_log_2024_09, tickets_log_2024_10: they tell you each month''s
+    half-open range. Ticket B: SELECT MAX(k) FROM readings_range_low; SELECT MIN(k) FROM readings_range_high: compare
+    both with 10000.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Present the monthly tables as one tickets_log that
+    routes every insert to the right month (Present the monthly tables as one tickets_log that routes every insert
+    to the right month; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Put
+    every row of readings_range on the right side of the boundary 10000 (Put every row of readings_range on the
+    right side of the boundary 10000; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: A UNION ALL view reads the partitions; a view becomes writable with one INSTEAD
+    OF INSERT trigger per range, each with a WHEN clause. Ticket B: SELECT MAX(k) FROM readings_range_low; SELECT
+    MIN(k) FROM readings_range_high: compare both with 10000.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move in both directions: insert into the right partition, then delete
+    from the wrong one with the same condition. The boundary belongs to the high side. Ticket A: A UNION ALL view
+    reads the partitions; a view becomes writable with one INSTEAD OF INSERT trigger per range, each with a WHEN
+    clause.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Add a last trigger WHEN NEW.day is outside 2024-08-01 .. 2024-11-01 that does SELECT RAISE(ABORT, 'no partition for this day'). Start with CREATE VIEW tickets_log AS SELECT id, day, amount FROM tickets_log_2024_08 UNION ALL SELECT id, day, amount FROM tickets_log_2024_09 UNION ALL SELECT id, day, amount FROM tickets_log_2024_10; Ticket B: INSERT INTO readings_range_high SELECT * FROM readings_range_low WHERE k >= 10000; DELETE FROM readings_range_low WHERE k >= 10000; and the mirror image.
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The ticket log was split by month but the application still writes to one name =====
+    CREATE VIEW tickets_log AS SELECT id, day, amount FROM tickets_log_2024_08 UNION ALL SELECT id, day, amount FROM tickets_log_2024_09 UNION ALL SELECT id, day, amount FROM tickets_log_2024_10;
+    CREATE TRIGGER tickets_log_to_0 INSTEAD OF INSERT ON tickets_log WHEN NEW.day >= '2024-08-01' AND NEW.day < '2024-09-01'
+    BEGIN INSERT INTO tickets_log_2024_08(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER tickets_log_to_1 INSTEAD OF INSERT ON tickets_log WHEN NEW.day >= '2024-09-01' AND NEW.day < '2024-10-01'
+    BEGIN INSERT INTO tickets_log_2024_09(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER tickets_log_to_2 INSTEAD OF INSERT ON tickets_log WHEN NEW.day >= '2024-10-01' AND NEW.day < '2024-11-01'
+    BEGIN INSERT INTO tickets_log_2024_10(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER tickets_log_reject INSTEAD OF INSERT ON tickets_log WHEN NEW.day < '2024-08-01' OR NEW.day >= '2024-11-01'
+    BEGIN SELECT RAISE(ABORT, 'no partition for this day'); END;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Reading rows sit in the wrong range partition after a routing bug =====
+    INSERT INTO readings_range_high SELECT * FROM readings_range_low WHERE k >= 10000;
+    DELETE FROM readings_range_low WHERE k >= 10000;
+    INSERT INTO readings_range_low SELECT * FROM readings_range_high WHERE k < 10000;
+    DELETE FROM readings_range_high WHERE k < 10000;
+what_you_will_learn:
+- route rows into range partitions and refuse rows that fit none
+- repair rows that violate a range partition boundary
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Present the monthly tables as one tickets_log that routes every insert to the right month B: Put
+    every row of readings_range on the right side of the boundary 10000'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The ticket log was split by month but the application still writes to one name): The view hides the split; each trigger's range mirrors the CHECK of its table and the fourth makes gaps visible.
+
+  Ticket B (Reading rows sit in the wrong range partition after a routing bug): Pruning trusts the boundary, so a misplaced row is invisible to queries.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The ticket log was split by month but the application still writes to one name
+  description: Present the monthly tables as one tickets_log that routes every insert to the right month
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Present the monthly tables as one tickets_log that routes every insert to the right month
+- id: task_2
+  title: Reading rows sit in the wrong range partition after a routing bug
+  description: Put every row of readings_range on the right side of the boundary 10000
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Put every row of readings_range on the right side of the boundary 10000
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_route_3.sql
+    content: |
+      CREATE TABLE tickets_log_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);
+      CREATE TABLE tickets_log_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);
+      CREATE TABLE tickets_log_2024_10 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-10-01' AND day < '2024-11-01'), amount INTEGER NOT NULL);
+      INSERT INTO tickets_log_2024_08 (id, day, amount) VALUES
+        (1, '2024-08-05', 27),
+        (2, '2024-08-19', 71);
+      INSERT INTO tickets_log_2024_09 (id, day, amount) VALUES
+        (3, '2024-09-02', 39);
+    readonly: true
+  - path: ticket_b_schema_part_boundary_4.sql
+    content: |
+      CREATE TABLE readings_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_range_low (k, amount) VALUES
+        (97, 34),
+        (676, 8),
+        (745, 66),
+        (3294, 93),
+        (6864, 69),
+        (10000, 47),
+        (13045, 85);
+      CREATE TABLE readings_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO readings_range_high (k, amount) VALUES
+        (6863, 79),
+        (13141, 46),
+        (14856, 64),
+        (16264, 97),
+        (18427, 92);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The ticket log was split by month but the application still writes to one name =====
+      -- The ticket log was split by month but the application still writes to one name
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Reading rows sit in the wrong range partition after a routing bug =====
+      -- Reading rows sit in the wrong range partition after a routing bug
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view shows the existing rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_log_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_10 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-10-01' AND day < '2024-11-01'), amount INTEGER NOT NULL);\nINSERT INTO tickets_log_2024_08 (id, day, amount) VALUES\n  (1, '2024-08-05', 27),\n  (2, '2024-08-19', 71);\nINSERT INTO tickets_log_2024_09 (id, day, amount) VALUES\n  (3, '2024-09-02', 39);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM tickets_log ORDER BY id') == [(1,), (2,), (3,)]
+  - name: 'B: the low partition holds only low keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_low (k, amount) VALUES\n  (97, 34),\n  (676, 8),\n  (745, 66),\n  (3294, 93),\n  (6864, 69),\n  (10000, 47),\n  (13045, 85);\nCREATE TABLE readings_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_high (k, amount) VALUES\n  (6863, 79),\n  (13141, 46),\n  (14856, 64),\n  (16264, 97),\n  (18427, 92);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_range_low WHERE k >= 10000') == 0
+  hidden_tests:
+  - name: 'A: inserts land in the right month, including both edges'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_log_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_10 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-10-01' AND day < '2024-11-01'), amount INTEGER NOT NULL);\nINSERT INTO tickets_log_2024_08 (id, day, amount) VALUES\n  (1, '2024-08-05', 27),\n  (2, '2024-08-19', 71);\nINSERT INTO tickets_log_2024_09 (id, day, amount) VALUES\n  (3, '2024-09-02', 39);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_log VALUES (10, '2024-08-01', 1)")
+      db.execute("INSERT INTO tickets_log VALUES (11, '2024-09-28', 2)")
+      db.execute("INSERT INTO tickets_log VALUES (12, '2024-10-01', 3)")
+      assert rows('SELECT id FROM tickets_log_2024_08 WHERE id >= 10') == [(10,)]
+      assert rows('SELECT id FROM tickets_log_2024_09 WHERE id >= 10') == [(11,)]
+      assert rows('SELECT id FROM tickets_log_2024_10 WHERE id >= 10') == [(12,)]
+  - name: 'A: a day with no partition is refused loudly'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_log_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE tickets_log_2024_10 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-10-01' AND day < '2024-11-01'), amount INTEGER NOT NULL);\nINSERT INTO tickets_log_2024_08 (id, day, amount) VALUES\n  (1, '2024-08-05', 27),\n  (2, '2024-08-19', 71);\nINSERT INTO tickets_log_2024_09 (id, day, amount) VALUES\n  (3, '2024-09-02', 39);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO tickets_log VALUES (20, '2024-11-01', 1)"), 'silently lost'
+      assert raises("INSERT INTO tickets_log VALUES (21, '2023-12-31', 1)"), 'silently lost'
+  - name: 'B: the high partition holds only high keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_low (k, amount) VALUES\n  (97, 34),\n  (676, 8),\n  (745, 66),\n  (3294, 93),\n  (6864, 69),\n  (10000, 47),\n  (13045, 85);\nCREATE TABLE readings_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_high (k, amount) VALUES\n  (6863, 79),\n  (13141, 46),\n  (14856, 64),\n  (16264, 97),\n  (18427, 92);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_range_high WHERE k < 10000') == 0
+  - name: 'B: every row survived exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_low (k, amount) VALUES\n  (97, 34),\n  (676, 8),\n  (745, 66),\n  (3294, 93),\n  (6864, 69),\n  (10000, 47),\n  (13045, 85);\nCREATE TABLE readings_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO readings_range_high (k, amount) VALUES\n  (6863, 79),\n  (13141, 46),\n  (14856, 64),\n  (16264, 97),\n  (18427, 92);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM readings_range_low') + rows('SELECT * FROM readings_range_high')) == [(97, 34), (676, 8), (745, 66), (3294, 93), (6863, 79), (6864, 69), (10000, 47), (13045, 85), (13141, 46), (14856, 64), (16264, 97), (18427, 92)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Create a view tickets_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped.
+    Ticket B: Move rows between readings_range_low and readings_range_high until readings_range_low holds only k < 10000 and readings_range_high only k >= 10000. Lose nothing and copy nothing twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

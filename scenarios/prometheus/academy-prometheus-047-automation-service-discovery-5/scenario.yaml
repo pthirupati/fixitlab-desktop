@@ -1,9 +1,10 @@
-title: Service Discovery — Automation Lab (set 5)
+title: 'Prometheus: error ratio that is always one, kubelet rejected by sample_limit and finance alerts skipping
+  a receiver'
 slug: academy-prometheus-047-automation-service-discovery-5
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,45 +12,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Service Discovery: how targets are found. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on how targets are found.
+  SYMPTOM:
+
+  1. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
+
+  3. Finance alerts are written to the audit log but never page finance.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how targets are found
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at how targets are found.
+  OBJECTIVE: Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+  service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Compute an error ratio
+- Keep a sample limit that fits the target
+- Deliver to several receivers
+initial_state: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
+
+  3. Finance alerts are written to the audit log but never page finance.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Service Discovery: how targets are found.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) run both halves of the CheckoutErrors
+    expression (2) sample_limit of job kubelet (3) the two team="fin" routes
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) without sum() each 5xx series is only divided by itself. (2) the limit
+    is far below what the exporter returns. (3) the first matching route stops evaluation.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Aggregate numerator and denominator before dividing. (2) Raise the
+    limit to fit the exporter (under 1000); do not remove it. (3) Sibling routes are only tried when the first match
+    says to go on.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) CheckoutErrors fires above 5 percent errors and is quiet on
+    a healthy service. (2) kubelet is scraped and still has a sample limit. (3) team=fin alerts reach both audit-log
+    and finance-pager.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
+summary: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+  service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- vector matching and aggregation
+- sample_limit
+- continue
 environment:
   nodes:
   - role: primary
@@ -77,20 +107,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+  summary: 'Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+    Set `sample_limit: 500` on job kubelet, then reload.
+
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how targets are found:
+solution_explanation: '1. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause:
+  without sum() each 5xx series is only divided by itself.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down the commands you would put in a script.'
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
+
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
+
+  Add `continue: true` to the audit-log route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: error ratio that is always one, kubelet rejected by sample_limit and finance alerts skipping
+    a receiver'
+  description: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+    service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.'
+  background: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
+
+    3. Finance alerts are written to the audit log but never page finance.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

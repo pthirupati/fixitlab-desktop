@@ -1,101 +1,175 @@
-title: Selinux — Automation Lab (set 1)
+title: 'SELinux: boolean container_manage_cgroup, port label 8439 and upload ownership for courier'
 slug: academy-linux-007-automation-selinux
 technology: linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Selinux: enforcement mode, contexts and denials. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-70 was handed over with open items: (1) AVC denials show an application needs the policy
+  boolean container_manage_cgroup. (2) A service must bind tcp/8439 and SELinux only allows it for ports of type
+  ssh_port_t. (3) Uploads fail with EACCES: after a restore as root, /var/www-courier/uploads is no longer owned
+  by the web account couriweb.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-70). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on enforcement mode, contexts and denials.
+  SYMPTOM: AVC denials show an application needs the policy boolean container_manage_cgroup. A service must bind
+  tcp/8439 and SELinux only allows it for ports of type ssh_port_t. Uploads fail with EACCES: after a restore as
+  root, /var/www-courier/uploads is no longer owned by the web account couriweb.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify enforcement mode, contexts and denials
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at enforcement mode, contexts and denials.
+  OBJECTIVE: Enable container_manage_cgroup persistently. Label tcp/8439 as ssh_port_t. Restore ownership of the
+  upload tree to couriweb.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Enable container_manage_cgroup persistently
+- Label tcp/8439 as ssh_port_t
+- Restore ownership of the upload tree to couriweb
+initial_state: 'AVC denials show an application needs the policy boolean container_manage_cgroup. A service must
+  bind tcp/8439 and SELinux only allows it for ports of type ssh_port_t. Uploads fail with EACCES: after a restore
+  as root, /var/www-courier/uploads is no longer owned by the web account couriweb.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Selinux: enforcement mode, contexts and denials.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ausearch -m AVC -ts recent`,
+    `getsebool container_manage_cgroup`. (2) `semanage port -l`. (3) `ls -lR /var/www-courier`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `cat /proc/version`. Read everything it shows.'
+  content: (1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type
+    instead of disabling SELinux. (3) Ownership must be fixed recursively, but only on the writable tree.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `uname -a`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) setsebool -P NAME on (2) semanage port -a -t TYPE -p tcp PORT (3) chown -R
+    user:group dir'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `semanage boolean -l`. Put the three results together.'
+  content: 'Exact commands for the first part: setsebool -P container_manage_cgroup on; semanage port -a -t ssh_port_t
+    -p tcp 8439'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /proc/version`
-
-    2. In the terminal, run `uname -a`
-
-    3. In the terminal, run `semanage boolean -l`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Selinux (not scored): look at enforcement mode, contexts and denials.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: setsebool -P container_manage_cgroup on; semanage port -a -t ssh_port_t -p tcp 8439;
+    chown -R couriweb:couriweb /var/www-courier/uploads'
+summary: Enable container_manage_cgroup persistently. Label tcp/8439 as ssh_port_t. Restore ownership of the upload
+  tree to couriweb.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- boolean
+- ownership
+- selinux
+- semanage
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Enable container_manage_cgroup persistently
+- Label tcp/8439 as ssh_port_t
+- Restore ownership of the upload tree to couriweb
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-70
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'SELinux: boolean container_manage_cgroup, port label 8439 and upload ownership for courier'
+  description: Enable container_manage_cgroup persistently. Label tcp/8439 as ssh_port_t. Restore ownership of the
+    upload tree to couriweb.
+  background: 'AVC denials show an application needs the policy boolean container_manage_cgroup. A service must
+    bind tcp/8439 and SELinux only allows it for ports of type ssh_port_t. Uploads fail with EACCES: after a restore
+    as root, /var/www-courier/uploads is no longer owned by the web account couriweb.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Selinux (not scored): look at enforcement mode, contexts and denials.'
+  summary: '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type
+    instead of disabling SELinux. (3) Ownership must be fixed recursively, but only on the writable tree. Commands:
+    setsebool -P container_manage_cgroup on; semanage port -a -t ssh_port_t -p tcp 8439; chown -R couriweb:couriweb
+    /var/www-courier/uploads'
   files_changed: []
   commands_run:
-  - cat /proc/version
-  - uname -a
-  - semanage boolean -l
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about selinux; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at enforcement mode, contexts and denials:
-
-  1. In the terminal, run `cat /proc/version`
-
-  2. In the terminal, run `uname -a`
-
-  3. In the terminal, run `semanage boolean -l`
-
-  Write down the commands you would put in a script.'
+  - '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type instead
+    of disabling SELinux. (3) Ownership must be fixed recursively, but only on the writable tree. Commands: setsebool
+    -P container_manage_cgroup on; semanage port -a -t ssh_port_t -p tcp 8439; chown -R couriweb:couriweb /var/www-courier/uploads'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: SELinux boolean container_manage_cgroup is on now
+    instruction: SELinux boolean container_manage_cgroup is on now. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: SELinux boolean container_manage_cgroup is on now
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: container_manage_cgroup stays on after a reboot
+    instruction: container_manage_cgroup stays on after a reboot. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: container_manage_cgroup stays on after a reboot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: tcp/8439 is labelled ssh_port_t
+    instruction: tcp/8439 is labelled ssh_port_t. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: tcp/8439 is labelled ssh_port_t
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /var/www-courier/uploads and everything in it belongs to couriweb:couriweb
+    instruction: /var/www-courier/uploads and everything in it belongs to couriweb:couriweb. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: /var/www-courier/uploads and everything in it belongs to couriweb:couriweb
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: couriweb can create files in /var/www-courier/uploads
+    instruction: couriweb can create files in /var/www-courier/uploads. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: couriweb can create files in /var/www-courier/uploads
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port
+  to the type instead of disabling SELinux. (3) Ownership must be fixed recursively, but only on the writable tree.
+  Commands: setsebool -P container_manage_cgroup on; semanage port -a -t ssh_port_t -p tcp 8439; chown -R couriweb:couriweb
+  /var/www-courier/uploads'

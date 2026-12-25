@@ -15,7 +15,7 @@ export function Card({ title, children }) {
   return (
     <section className="glass-card rounded-2xl p-5">
       {title && <h2 className="text-lg font-semibold text-white mt-0 mb-2">{title}</h2>}
-      <div className="text-sm text-surface-300 space-y-2 [&_p]:m-0 [&_ul]:m-0 [&_ul]:pl-5 [&_a]:text-accent-cyan">
+      <div className="text-sm text-surface-300 space-y-2 [&_p]:m-0 [&_ul]:m-0 [&_ul]:pl-5 [&_a]:text-accent-cyan [&_a]:underline">
         {children}
       </div>
     </section>

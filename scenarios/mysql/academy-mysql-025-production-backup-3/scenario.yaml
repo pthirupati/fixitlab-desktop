@@ -1,105 +1,317 @@
-title: Backup Workflows — Production Lab (set 3)
 slug: academy-mysql-025-production-backup-3
-technology: mysql
-category: Fix
+title: 'Two agent accounts, one address: tickets contacts differ only by letter case / Point-in-time restore of
+  the reading balances to just before 1635'
+summary: '2 tickets at once: A: Remove the case-only duplicates from tickets_contacts and make the database refuse
+  new ones B: Rebuild the table from the full backup plus the log, stopping before the damage'
 difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Backup Workflows: whether a recent, restorable dump exists. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two agent accounts, one address: tickets contacts differ only by letter case): tickets_contacts holds the same e-mail address more than once with different capitals, so support messages go to the wrong account.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Point-in-time restore of the reading balances to just before 1635): At time 1635 a script wiped the balances (op 'wipe' in readings_acct_oplog). readings_acct_full is the last full backup, taken before any logged operation.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make tickets_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: Fill the empty table readings_acct from readings_acct_full and replay readings_acct_oplog in time order for every entry strictly before 1635. 'set' replaces a balance, 'add' creates a row.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on whether a recent, restorable dump exists.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether a recent, restorable dump exists
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable dump exists.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from tickets_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Rebuild the table from the full backup plus the log, stopping before the damage
+initial_state: 'A: tickets_contacts holds the same e-mail address more than once with different capitals, so support
+  messages go to the wrong account. B: At time 1635 a script wiped the balances (op ''wipe'' in readings_acct_oplog).
+  readings_acct_full is the last full backup, taken before any logged operation.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Backup Workflows: whether a recent, restorable
-    dump exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    tickets_contacts by lower(email) and look for counts above 1. Ticket B: SELECT * FROM readings_acct_oplog ORDER
+    BY at: which entry is the accident, and what comes after it?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from tickets_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from tickets_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Rebuild
+    the table from the full backup plus the log, stopping before the damage (Rebuild the table from the full backup
+    plus the log, stopping before the damage; Pass Check Solution: hidden tests cover rows and cases you have not
+    seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: SELECT * FROM readings_acct_oplog ORDER BY at: which entry is the accident,
+    and what comes after it?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Load the full backup, then apply the entries with at lower than
+    the accident, oldest first. Later entries are not replayed. Ticket A: Delete first (keep MIN(id) per lower(email)),
+    then let a unique index on the same expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_tickets_contacts_email ON tickets_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: INSERT INTO readings_acct SELECT * FROM readings_acct_full; then apply the three operations before 1635.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two agent accounts, one address: tickets contacts differ only by letter case =====
+    DELETE FROM tickets_contacts WHERE id NOT IN (SELECT MIN(id) FROM tickets_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_tickets_contacts_email ON tickets_contacts(lower(email));
 
-    2. In the terminal, run `mysql --version`
 
-    3. In the terminal, run `df -h`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-  dump exists.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Point-in-time restore of the reading balances to just before 1635 =====
+    INSERT INTO readings_acct SELECT * FROM readings_acct_full;
+    UPDATE readings_acct SET balance = 62 WHERE id = 1;
+    INSERT INTO readings_acct VALUES (6, 379);
+    UPDATE readings_acct SET balance = 60 WHERE id = 3;
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- perform a point-in-time restore from a base backup and an operation log
 prerequisites:
-- Basic mysql literacy
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from tickets_contacts and make the database refuse new ones B: Rebuild
+    the table from the full backup plus the log, stopping before the damage'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two agent accounts, one address: tickets contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (Point-in-time restore of the reading balances to just before 1635): The recovery target is the moment before the damage; anything after it is discarded.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two agent accounts, one address: tickets contacts differ only by letter case'
+  description: Remove the case-only duplicates from tickets_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from tickets_contacts and make the database refuse new ones
+- id: task_2
+  title: Point-in-time restore of the reading balances to just before 1635
+  description: Rebuild the table from the full backup plus the log, stopping before the damage
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rebuild the table from the full backup plus the log, stopping before the damage
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+- backup
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_3.sql
+    content: |
+      CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO tickets_contacts (id, email, logins) VALUES
+        (1, 'lee@ticket.example', 90),
+        (2, 'gus@ticket.example', 90),
+        (3, 'mia@ticket.example', 21),
+        (4, 'eli@ticket.example', 21),
+        (5, 'noor@ticket.example', 8),
+        (6, 'jun@ticket.example', 16),
+        (7, 'hana@ticket.example', 42),
+        (8, 'Lee@ticket.example', 3),
+        (9, 'MIA@ticket.example', 5),
+        (10, 'Noor@TICKET.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_restore_pitr_4.sql
+    content: |
+      CREATE TABLE readings_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);
+      CREATE TABLE readings_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);
+      INSERT INTO readings_acct_full (id, balance) VALUES
+        (1, 431),
+        (2, 481),
+        (3, 160),
+        (4, 156),
+        (5, 818);
+      CREATE TABLE readings_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);
+      INSERT INTO readings_acct_oplog (at, op, id, balance) VALUES
+        (1335, 'set', 1, 62),
+        (1515, 'add', 6, 379),
+        (1630, 'set', 3, 60),
+        (1635, 'wipe', 0, NULL),
+        (1639, 'set', 2, 7);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two agent accounts, one address: tickets contacts differ only by letter case =====
+      -- Two agent accounts, one address: tickets contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Point-in-time restore of the reading balances to just before 1635 =====
+      -- Point-in-time restore of the reading balances to just before 1635
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO tickets_contacts (id, email, logins) VALUES\n  (1, 'lee@ticket.example', 90),\n  (2, 'gus@ticket.example', 90),\n  (3, 'mia@ticket.example', 21),\n  (4, 'eli@ticket.example', 21),\n  (5, 'noor@ticket.example', 8),\n  (6, 'jun@ticket.example', 16),\n  (7, 'hana@ticket.example', 42),\n  (8, 'Lee@ticket.example', 3),\n  (9, 'MIA@ticket.example', 5),\n  (10, 'Noor@TICKET.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM tickets_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: the table is populated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE readings_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO readings_acct_full (id, balance) VALUES\n  (1, 431),\n  (2, 481),\n  (3, 160),\n  (4, 156),\n  (5, 818);\nCREATE TABLE readings_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO readings_acct_oplog (at, op, id, balance) VALUES\n  (1335, 'set', 1, 62),\n  (1515, 'add', 6, 379),\n  (1630, 'set', 3, 60),\n  (1635, 'wipe', 0, NULL),\n  (1639, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_acct') == 6
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO tickets_contacts (id, email, logins) VALUES\n  (1, 'lee@ticket.example', 90),\n  (2, 'gus@ticket.example', 90),\n  (3, 'mia@ticket.example', 21),\n  (4, 'eli@ticket.example', 21),\n  (5, 'noor@ticket.example', 8),\n  (6, 'jun@ticket.example', 16),\n  (7, 'hana@ticket.example', 42),\n  (8, 'Lee@ticket.example', 3),\n  (9, 'MIA@ticket.example', 5),\n  (10, 'Noor@TICKET.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM tickets_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO tickets_contacts (id, email, logins) VALUES\n  (1, 'lee@ticket.example', 90),\n  (2, 'gus@ticket.example', 90),\n  (3, 'mia@ticket.example', 21),\n  (4, 'eli@ticket.example', 21),\n  (5, 'noor@ticket.example', 8),\n  (6, 'jun@ticket.example', 16),\n  (7, 'hana@ticket.example', 42),\n  (8, 'Lee@ticket.example', 3),\n  (9, 'MIA@ticket.example', 5),\n  (10, 'Noor@TICKET.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO tickets_contacts(email, logins) VALUES ('GUS@TICKET.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO tickets_contacts (id, email, logins) VALUES\n  (1, 'lee@ticket.example', 90),\n  (2, 'gus@ticket.example', 90),\n  (3, 'mia@ticket.example', 21),\n  (4, 'eli@ticket.example', 21),\n  (5, 'noor@ticket.example', 8),\n  (6, 'jun@ticket.example', 16),\n  (7, 'hana@ticket.example', 42),\n  (8, 'Lee@ticket.example', 3),\n  (9, 'MIA@ticket.example', 5),\n  (10, 'Noor@TICKET.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE tickets_contacts SET email = 'ELI@ticket.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO tickets_contacts (id, email, logins) VALUES\n  (1, 'lee@ticket.example', 90),\n  (2, 'gus@ticket.example', 90),\n  (3, 'mia@ticket.example', 21),\n  (4, 'eli@ticket.example', 21),\n  (5, 'noor@ticket.example', 8),\n  (6, 'jun@ticket.example', 16),\n  (7, 'hana@ticket.example', 42),\n  (8, 'Lee@ticket.example', 3),\n  (9, 'MIA@ticket.example', 5),\n  (10, 'Noor@TICKET.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_contacts(email, logins) VALUES ('new.person@ticket.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM tickets_contacts') == 8
+  - name: 'B: the balances are those just before the accident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE readings_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO readings_acct_full (id, balance) VALUES\n  (1, 431),\n  (2, 481),\n  (3, 160),\n  (4, 156),\n  (5, 818);\nCREATE TABLE readings_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO readings_acct_oplog (at, op, id, balance) VALUES\n  (1335, 'set', 1, 62),\n  (1515, 'add', 6, 379),\n  (1630, 'set', 3, 60),\n  (1635, 'wipe', 0, NULL),\n  (1639, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, balance FROM readings_acct ORDER BY id') == [(1, 62), (2, 481), (3, 60), (4, 156), (5, 818), (6, 379)]
+  - name: 'B: backup and log are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_acct (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE readings_acct_full (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nINSERT INTO readings_acct_full (id, balance) VALUES\n  (1, 431),\n  (2, 481),\n  (3, 160),\n  (4, 156),\n  (5, 818);\nCREATE TABLE readings_acct_oplog (at INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, balance INTEGER);\nINSERT INTO readings_acct_oplog (at, op, id, balance) VALUES\n  (1335, 'set', 1, 62),\n  (1515, 'add', 6, 379),\n  (1630, 'set', 3, 60),\n  (1635, 'wipe', 0, NULL),\n  (1639, 'set', 2, 7);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_acct_oplog') == 5 and scalar('SELECT COUNT(*) FROM readings_acct_full') == 5
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make tickets_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: Fill the empty table readings_acct from readings_acct_full and replay readings_acct_oplog in time order for every entry strictly before 1635. 'set' replaces a balance, 'add' creates a row.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-    dump exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql --version
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at whether a recent, restorable dump exists:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `mysql --version`
-
-  3. In the terminal, run `df -h`
-
-  Write down what is missing before you would sign off.'

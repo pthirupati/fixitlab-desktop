@@ -1,105 +1,186 @@
-title: Tcp Analysis — Build Lab (set 6)
+title: A receiver that advertises a zero window, an endpoint returning server errors and lookups for a name that
+  does not exist
 slug: academy-wireshark-052-build-tcp-6
 technology: wireshark
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 900
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Wireshark Tcp Analysis: the handshake and connection state. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
+  pause for seconds with no packet loss. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A licensing agent
+  on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on the handshake and connection
-  state.
+  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Customers cannot pay; the shop API
+  is 10.0.9.10. A licensing agent on 10.0.0.27 cannot find its server.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the handshake and connection state
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at the handshake and connection state.
+  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+  the server errors from 10.0.9.10 and record the failing request path. Isolate the ''no such name'' answers and
+  record the name the client is asking for.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Leave everything that already works exactly as it was.
+initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Customers cannot pay; the shop
+  API is 10.0.9.10. A licensing agent on 10.0.0.27 cannot find its server.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tcp Analysis: the handshake and connection
-    state.'
+  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
+    Expert analysis flags it. (2) Filter on the HTTP status code range. (3) DNS response codes are filterable; 3
+    means the name does not exist.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `tcp.flags.syn==1`. Read everything
-    it shows.'
+  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) an
+    endpoint returning server errors: `http.response.code >= 500`. (3) lookups for a name that does not exist: `dns.flags.rcode
+    == 3`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tan`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
+    to find after that: an endpoint returning server errors, lookups for a name that does not exist.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, apply the display filter `tcp`. Put the three results together.'
+  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
+    (2) One endpoint answers 503 while the rest of the site works. (3) The client is configured with a misspelled
+    host name.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
-
-    2. In the terminal, run `ss -tan`
-
-    3. In the Wireshark console, apply the display filter `tcp`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
-estimated_minutes: 15
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
+    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `http.response.code
+    >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter
+    `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' =
+    licence.crop.example.'
+summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
+  server errors from 10.0.9.10 and record the failing request path. Isolate the 'no such name' answers and record
+  the name the client is asking for.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- dns
+- filters
+- http
+- latency
+- observability
+- production
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A zero window is flow control from the receiver, not a network fault.
+- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
+  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
+    host advertising the zero window' = 10.0.3.10. Apply the display filter `http.response.code >= 500 && ip.addr
+    == 10.0.9.10` and record 'Request path that fails' = /api/pay. Apply the display filter `dns.flags.rcode ==
+    3 && dns.qry.name == "licence.crop.example"` and record 'Name that does not resolve' = licence.crop.example.
   files_changed: []
   commands_run:
-  - ss -tan
-  console_steps:
-  - apply the display filter `tcp.flags.syn==1`
-  - apply the display filter `tcp`
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
+  - record finding http-5xx = /api/pay
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the handshake and connection state:
+solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
+  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
+  of the host advertising the zero window'' = 10.0.3.10.
 
-  1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
+  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
+  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
+  ''Request path that fails'' = /api/pay.
 
-  2. In the terminal, run `ss -tan`
-
-  3. In the Wireshark console, apply the display filter `tcp`
-
-  Write down the pieces you would add.'
+  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
+  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+  and record ''Name that does not resolve'' = licence.crop.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
+    next_on: task_check
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+  - step: 2
+    task: http-5xx
+    command: '# task:http-5xx'
+    next_on: task_check
+    title: Isolate the server errors from 10.0.9.10 and record the failing request path
+    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+  - step: 3
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+tasks:
+- id: task_1
+  title: A receiver that advertises a zero window, an endpoint returning server errors and lookups for a name that
+    does not exist
+  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+    the server errors from 10.0.9.10 and record the failing request path. Isolate the 'no such name' answers and
+    record the name the client is asking for.
+  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
+    loss. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A licensing agent on 10.0.0.27 cannot find its
+    server. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a receiver that advertises a zero window; an endpoint returning server errors;
+      lookups for a name that does not exist.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

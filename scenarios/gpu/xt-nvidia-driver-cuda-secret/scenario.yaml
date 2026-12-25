@@ -1,0 +1,199 @@
+title: Driver, CUDA Image and the Serving Pod's Password
+slug: xt-nvidia-driver-cuda-secret
+technology: gpu
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'Driver, CUDA Image and the Serving Pod''s Password: DB_PASSWORD is read from the right key; model-api
+  has 2 ready replicas; The nvidia driver is loaded; nouveau is blacklisted for the next boot; /opt/ml/run-infer.sh
+  uses an image the driver supports; Container infer runs with the GPUs.'
+what_you_will_learn:
+- Unload nouveau, load nvidia, and blacklist nouveau so it does not come back at boot.
+- Change the image tag in the script to the 12.4 build and start the container.
+- Fix the secretKeyRef; never copy the password into the Deployment as a literal value.
+description: 'TICKET: Model serving is down on the GPU node after a rushed maintenance window. `nvidia-smi` on this
+  GPU server says it cannot communicate with the driver since the last kernel update. The NVIDIA driver must drive
+  the GPUs now and after a reboot. The inference container started by /opt/ml/run-infer.sh fails with a CUDA requirement
+  error. The driver must not be changed today: run a matching image as the container `infer` and fix the script.
+  The pods of model-api in namespace serving are stuck in CreateContainerConfigError. The password lives in the
+  Secret features-db.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) `nvidia-smi` on this GPU server says it cannot communicate with the driver since the last kernel
+  update. The NVIDIA driver must drive the GPUs now and after a reboot. (2) The inference container started by /opt/ml/run-infer.sh
+  fails with a CUDA requirement error. The driver must not be changed today: run a matching image as the container
+  `infer` and fix the script. (3) The pods of model-api in namespace serving are stuck in CreateContainerConfigError.
+  The password lives in the Secret features-db.'
+objectives:
+- DB_PASSWORD is read from the right key
+- model-api has 2 ready replicas
+- The nvidia driver is loaded
+- nouveau is blacklisted for the next boot
+- /opt/ml/run-infer.sh uses an image the driver supports
+- Container infer runs with the GPUs
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `nvidia-smi`, `lsmod` and
+    /etc/modprobe.d. (2) `nvidia-smi` (CUDA Version) and /opt/ml/run-infer.sh. (3) `kubectl describe pod` in serving
+    and `kubectl describe secret features-db -n serving`.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The open-source nouveau module claimed the GPUs and nothing blacklists it. (2) The
+    script starts a CUDA 12.6 image on a driver that supports up to CUDA 12.4.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Deployment reads the key `passwd`; the Secret features-db only has
+    `password`.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Unload nouveau, load nvidia, and blacklist nouveau so it does not come back
+    at boot. (2) Change the image tag in the script to the 12.4 build and start the container. (3) Fix the secretKeyRef;
+    never copy the password into the Deployment as a literal value.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+    (2) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (3) kubectl patch deployment model-api -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "model-api", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "features-db", "key": "password"}}}]}]}}}}''
+
+    Expected afterwards:
+
+    (1) nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+
+    (2) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+    (3) kubectl get pods -n serving -> the model-api pods Running'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-ref
+    command: '# task:k8s:b3-ref'
+    next_on: task_check
+    title: DB_PASSWORD is read from the right key
+    instruction: kubectl patch deployment. Press Check this task when you are done.
+    expected_output: kubectl get pods -n serving -> the model-api pods Running
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: model-api has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n serving -> the model-api pods Running
+  - step: 3
+    task: linux:b1-loaded
+    command: '# task:linux:b1-loaded'
+    next_on: task_check
+    title: The nvidia driver is loaded
+    instruction: modprobe -r nouveau; modprobe nvidia. Press Check this task when you are done.
+    expected_output: nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+  - step: 4
+    task: linux:b1-persist
+    command: '# task:linux:b1-persist'
+    next_on: task_check
+    title: nouveau is blacklisted for the next boot
+    instruction: A blacklist line in /etc/modprobe.d. Press Check this task when you are done.
+    expected_output: nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+  - step: 5
+    task: linux:b2-script
+    command: '# task:linux:b2-script'
+    next_on: task_check
+    title: /opt/ml/run-infer.sh uses an image the driver supports
+    instruction: Edit the tag. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+  - step: 6
+    task: linux:b2-run
+    command: '# task:linux:b2-run'
+    next_on: task_check
+    title: Container infer runs with the GPUs
+    instruction: docker run -d --name infer --gpus all. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+tasks:
+- id: task_1
+  title: Driver, CUDA Image and the Serving Pod's Password
+  description: 'Driver, CUDA Image and the Serving Pod''s Password: DB_PASSWORD is read from the right key; model-api
+    has 2 ready replicas; The nvidia driver is loaded; nouveau is blacklisted for the next boot; /opt/ml/run-infer.sh
+    uses an image the driver supports; Container infer runs with the GPUs.'
+  background: 'Model serving is down on the GPU node after a rushed maintenance window. `nvidia-smi` on this GPU
+    server says it cannot communicate with the driver since the last kernel update. The NVIDIA driver must drive
+    the GPUs now and after a reboot. The inference container started by /opt/ml/run-infer.sh fails with a CUDA requirement
+    error. The driver must not be changed today: run a matching image as the container `infer` and fix the script.
+    The pods of model-api in namespace serving are stuck in CreateContainerConfigError. The password lives in the
+    Secret features-db.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+    (2) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (3) kubectl patch deployment model-api -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "model-api", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "features-db", "key": "password"}}}]}]}}}}'''
+  files_changed: []
+  commands_run:
+  - modprobe -r nouveau; modprobe nvidia; echo 'blacklist nouveau' > /etc/modprobe.d/blacklist-nouveau.conf
+  - sed -i 's/cuda12.6/cuda12.4/' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+  - 'kubectl patch deployment model-api -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "model-api", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "features-db", "key": "password"}}}]}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The open-source nouveau module claimed the GPUs and nothing blacklists it. (2) The script starts a CUDA 12.6
+  image on a driver that supports up to CUDA 12.4. (3) The Deployment reads the key `passwd`; the Secret features-db
+  only has `password`.
+
+
+  Fix:
+
+  (1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+  (2) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+  (3) kubectl patch deployment model-api -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "model-api", "env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "features-db", "key": "password"}}}]}]}}}}''
+
+
+  Expected output:
+
+  (1) nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+
+  (2) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+  (3) kubectl get pods -n serving -> the model-api pods Running'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

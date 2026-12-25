@@ -1,4 +1,4 @@
-#!/bin/bash
-! grep -q 'api.internal.wrong' /etc/hosts && echo PASS && exit 0
-echo FAIL: remove or fix wrong api.internal entry in /etc/hosts
-exit 1
+#!/usr/bin/env bash
+# etc-hosts-breaks-app: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

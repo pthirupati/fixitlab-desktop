@@ -1,9 +1,10 @@
-title: Kubernetes Storage — Automation Lab (set 3)
+title: 'Kubernetes: the nightly dump stopped running, the journal volume claim stays Pending and the doorman rollout
+  is paused'
 slug: academy-kubernetes-027-automation-storage-3
 technology: kubernetes
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,50 +12,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Storage: claims, volumes and storage classes.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on claims, volumes and storage classes.
+  SYMPTOM:
+
+  1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  2. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes.
+  OBJECTIVE: Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; PersistentVolumeClaim
+  journal (5Gi) in namespace books is Bound; doorman has rolled out release 1.1 on all replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Resume a suspended CronJob
+- Bind a volume claim
+- Resume a paused rollout
+initial_state: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+  02:00 daily) still exists.
+
+  2. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get cronjob -n archive
+    (2) kubectl describe pvc journal -n books; kubectl get storageclass (3) kubectl rollout status deployment/doorman
+    -n gate
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The CronJob is suspended. (2) It asks for StorageClass gold, which does
+    not exist. (3) The Deployment rollout is paused.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
+    (2) The class of a claim cannot be edited: delete it and create it again with an existing StorageClass such
+    as fast-ssd. (3) kubectl rollout resume deployment/doorman -n gate'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) CronJob nightly-dump runs again on its original schedule. (2)
+    PersistentVolumeClaim journal (5Gi) in namespace books is Bound. (3) doorman has rolled out release 1.1 on all
+    replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pvc -A`
-
-    2. In the terminal, run `kubectl get pv`
-
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes.'
+  content: "Full solution:\nkubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\"\
+    : false}}'\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl rollout resume deployment/doorman\
+    \ -n gate"
+summary: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; PersistentVolumeClaim
+  journal (5Gi) in namespace books is Bound; doorman has rolled out release 1.1 on all replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +87,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- spec.suspend
+- StorageClasses
+- rollout pause and resume
 environment:
   nodes:
   - role: primary
@@ -82,24 +108,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes.'
+  summary: "kubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\": false}}'\nkubectl\
+    \ delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n\
+    \  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n\
+    \  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl rollout resume deployment/doorman -n gate"
   files_changed: []
   commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes:
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - kubectl rollout resume deployment/doorman -n gate
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.\n\
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\": false}}'\n\n2. PersistentVolumeClaim\
+  \ journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass gold, which does not exist.\nkubectl\
+  \ delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n\
+  \  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n\
+  \  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n3. doorman has rolled out release 1.1 on all replicas.\
+  \ Cause: The Deployment rollout is paused.\nkubectl rollout resume deployment/doorman -n gate"
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the nightly dump stopped running, the journal volume claim stays Pending and the doorman rollout
+    is paused'
+  description: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; PersistentVolumeClaim
+    journal (5Gi) in namespace books is Bound; doorman has rolled out release 1.1 on all replicas.'
+  background: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+    02:00 daily) still exists.
 
-  1. In the terminal, run `kubectl get pvc -A`
+    2. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. In the terminal, run `kubectl get pv`
-
-  3. In the terminal, run `kubectl get storageclass`
-
-  Write down the commands you would put in a script.'
+    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

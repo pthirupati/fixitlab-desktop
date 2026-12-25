@@ -3,115 +3,184 @@ slug: shell-echo-password
 technology: shell-script
 category: Fix
 difficulty: hard
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Leaks Password on Command Line. An ops script exposing a secret via argv.
+description: 'CONTEXT: The team script echo_password.sh has defects reported by its users. `login`: the password
+  is visible in the process list. `pack`: the file count includes the options and -o is ignored. `confirm`: `Y`
+  and `YES` are refused while `yesterday` is accepted.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Secret visible in ps; Apply the documented fix in /opt/scripts/db-login.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `login`: the password is visible in the process list. `pack`: the file count includes the options and
+  -o is ignored. `confirm`: `Y` and `YES` are refused while `yesterday` is accepted.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script exposing a secret via argv.
-objectives: &id001
-- 'Confirm the issue: Secret visible in ps'
-- Apply the documented fix in /opt/scripts/db-login.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `login`, `pack`, `confirm` of echo_password.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'login: run `bin/dbtool USER`, giving it the password from secret.txt in the environment variable DBPASS, never
+  as an argument.'
+- 'pack: print `out=NAME verbose=0|1 files=N`; NAME defaults to bundle; an unknown option exits 64.'
+- 'confirm: exit 0 and print `yes` for y or yes in any letter case; otherwise print `no` and exit 1.'
+initial_state: '`login`: the password is visible in the process list. `pack`: the file count includes the options
+  and -o is ignored. `confirm`: `Y` and `YES` are refused while `yesterday` is accepted.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script exposing a secret via argv. Look before changing anything.'
+  content: Read README.txt, then try `login`, `pack`, `confirm` of echo_password.sh by hand with awkward input (spaces,
+    empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/db-login.sh`. In the terminal, run
-    `bash -n /opt/scripts/db-login.sh`.
+  content: 'login: Command line arguments are world readable through ps; pass secrets by environment or stdin. pack:
+    getopts needs a colon after options that take a value, and shift $((OPTIND-1)) removes what it parsed. confirm:
+    case patterns match the whole word; character classes handle letter case.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Secret visible in ps.'
+  content: 'Constructs to use in echo_password.sh: login: DBPASS=$(cat secret.txt) bash bin/dbtool "$1"  pack: while
+    getopts "vo:" opt; do ...; done; shift $((OPTIND-1))  confirm: case $1 in [yY]|[yY][eE][sS]) ...'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/db-login.sh; Verify the configuration is corrected.'
+  content: "A correct version of the `login` part of echo_password.sh:\nlogin_cmd() {\n  DBPASS=$(cat secret.txt)\
+    \ bash bin/dbtool \"$1\"\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/db-login.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/db-login.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/db-login.sh:
-
-    pass the secret through an environment variable or a 0600 file, never as an argument'
-summary: 'Script Leaks Password on Command Line (practice, not scored): Confirm the issue: Secret visible
-  in ps; Apply the documented fix in /opt/scripts/db-login.sh; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of echo_password.sh:\npack_cmd() {\n  local out=bundle v=0 opt OPTIND=1\n\
+    \  while getopts \"vo:\" opt; do\n    case $opt in\n      v) v=1 ;;\n      o) out=$OPTARG ;;\n      *) return\
+    \ 64 ;;\n    esac\n  done\n  shift $((OPTIND - 1))\n  echo \"out=$out verbose=$v files=$#\"\n}\nconfirm_cmd()\
+    \ {\n  case $1 in\n    [yY] | [yY][eE][sS]) echo yes ;;\n    *) echo no; return 1 ;;\n  esac\n}"
+summary: Repair the subcommands `login`, `pack`, `confirm` of echo_password.sh so each behaves as README.txt says.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- login
+- pack
+- confirm
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'secrets off the command line: Command line arguments are world readable through ps; pass secrets by environment
+  or stdin.'
+- 'option parsing: getopts needs a colon after options that take a value, and shift $((OPTIND-1)) removes what it
+  parsed.'
+- 'yes/no matching: case patterns match the whole word; character classes handle letter case.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Leaks Password on Command Line
+  description: Repair the subcommands `login`, `pack`, `confirm` of echo_password.sh so each behaves as README.txt
+    says.
+  background: '`login`: the password is visible in the process list. `pack`: the file count includes the options
+    and -o is ignored. `confirm`: `Y` and `YES` are refused while `yesterday` is accepted.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Leaks Password on Command Line (practice, not scored): Confirm the issue: Secret visible
-    in ps; Apply the documented fix in /opt/scripts/db-login.sh; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/scripts/db-login.sh
+  summary: "login: Command line arguments are world readable through ps; pass secrets by environment or stdin. pack:\
+    \ getopts needs a colon after options that take a value, and shift $((OPTIND-1)) removes what it parsed. confirm:\
+    \ case patterns match the whole word; character classes handle letter case.\n\n#!/usr/bin/env bash\n# echo_password.sh\
+    \ SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nlogin_cmd() {\n  DBPASS=$(cat\
+    \ secret.txt) bash bin/dbtool \"$1\"\n}\n\npack_cmd() {\n  local out=bundle v=0 opt OPTIND=1\n  while getopts\
+    \ \"vo:\" opt; do\n    case $opt in\n      v) v=1 ;;\n      o) out=$OPTARG ;;\n      *) return 64 ;;\n    esac\n\
+    \  done\n  shift $((OPTIND - 1))\n  echo \"out=$out verbose=$v files=$#\"\n}\n\nconfirm_cmd() {\n  case $1 in\n\
+    \    [yY] | [yY][eE][sS]) echo yes ;;\n    *) echo no; return 1 ;;\n  esac\n}\n\nmain() {\n  local cmd=${1:-}\n\
+    \  [ $# -gt 0 ] && shift\n  case $cmd in\n    login) login_cmd \"$@\" ;;\n    pack) pack_cmd \"$@\" ;;\n   \
+    \ confirm) confirm_cmd \"$@\" ;;\n    *) echo \"usage: echo_password.sh {login|pack|confirm} ...\" >&2; exit\
+    \ 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/db-login.sh
-  - bash -n /opt/scripts/db-login.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops script exposing a secret via argv.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/db-login.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/db-login.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/db-login.sh:
-
-  pass the secret through an environment variable or a 0600 file, never as an argument'
+  - "login: Command line arguments are world readable through ps; pass secrets by environment or stdin. pack: getopts\
+    \ needs a colon after options that take a value, and shift $((OPTIND-1)) removes what it parsed. confirm: case\
+    \ patterns match the whole word; character classes handle letter case.\n\n#!/usr/bin/env bash\n# echo_password.sh\
+    \ SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nlogin_cmd() {\n  DBPASS=$(cat\
+    \ secret.txt) bash bin/dbtool \"$1\"\n}\n\npack_cmd() {\n  local out=bundle v=0 opt OPTIND=1\n  while getopts\
+    \ \"vo:\" opt; do\n    case $opt in\n      v) v=1 ;;\n      o) out=$OPTARG ;;\n      *) return 64 ;;\n    esac\n\
+    \  done\n  shift $((OPTIND - 1))\n  echo \"out=$out verbose=$v files=$#\"\n}\n\nconfirm_cmd() {\n  case $1 in\n\
+    \    [yY] | [yY][eE][sS]) echo yes ;;\n    *) echo no; return 1 ;;\n  esac\n}\n\nmain() {\n  local cmd=${1:-}\n\
+    \  [ $# -gt 0 ] && shift\n  case $cmd in\n    login) login_cmd \"$@\" ;;\n    pack) pack_cmd \"$@\" ;;\n   \
+    \ confirm) confirm_cmd \"$@\" ;;\n    *) echo \"usage: echo_password.sh {login|pack|confirm} ...\" >&2; exit\
+    \ 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`login` behaves as described (secrets off the command line)'
+    instruction: '`login` behaves as described (secrets off the command line). Work in the terminal, then press
+      Check this task; the check reads the live state of the host.'
+    expected_output: '`login` behaves as described (secrets off the command line)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`pack` behaves as described (option parsing)'
+    instruction: '`pack` behaves as described (option parsing). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`pack` behaves as described (option parsing)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`confirm` behaves as described (yes/no matching)'
+    instruction: '`confirm` behaves as described (yes/no matching). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`confirm` behaves as described (yes/no matching)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "login: Command line arguments are world readable through ps; pass secrets by environment\
+  \ or stdin. pack: getopts needs a colon after options that take a value, and shift $((OPTIND-1)) removes what\
+  \ it parsed. confirm: case patterns match the whole word; character classes handle letter case.\n\n#!/usr/bin/env\
+  \ bash\n# echo_password.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nlogin_cmd()\
+  \ {\n  DBPASS=$(cat secret.txt) bash bin/dbtool \"$1\"\n}\n\npack_cmd() {\n  local out=bundle v=0 opt OPTIND=1\n\
+  \  while getopts \"vo:\" opt; do\n    case $opt in\n      v) v=1 ;;\n      o) out=$OPTARG ;;\n      *) return\
+  \ 64 ;;\n    esac\n  done\n  shift $((OPTIND - 1))\n  echo \"out=$out verbose=$v files=$#\"\n}\n\nconfirm_cmd()\
+  \ {\n  case $1 in\n    [yY] | [yY][eE][sS]) echo yes ;;\n    *) echo no; return 1 ;;\n  esac\n}\n\nmain() {\n\
+  \  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    login) login_cmd \"$@\" ;;\n    pack) pack_cmd\
+  \ \"$@\" ;;\n    confirm) confirm_cmd \"$@\" ;;\n    *) echo \"usage: echo_password.sh {login|pack|confirm} ...\"\
+  \ >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

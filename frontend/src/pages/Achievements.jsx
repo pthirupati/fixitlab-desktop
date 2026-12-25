@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import AppLink from '../desktop/AppLink'
 import { labApi } from '../api/labs'
 import {
   Star, Award, CheckCircle2,
@@ -214,12 +215,14 @@ export default function Achievements() {
           <Award size={18} className="text-indigo-400" /> Interview Certificates (FIXIT-INT)
         </h2>
         <p className="text-sm text-surface-400 mb-4">
-          Earned by clearing all rounds in an AI interview campaign. Verifiable and shareable on LinkedIn.
+          {IS_DESKTOP
+            ? 'Earned by clearing all rounds in an interview campaign. Kept on this computer as a record of your practice; it cannot be verified online.'
+            : 'Earned by clearing all rounds in an AI interview campaign. A record of your practice, not an accredited qualification.'}
         </p>
         {interviewCerts.length === 0 ? (
           <div className="glass-card p-6 text-center border border-dashed border-surface-700">
             <p className="text-surface-400 text-sm">No interview certificates yet.</p>
-            <a href="/interviews" className="text-xs text-indigo-400 hover:underline mt-2 inline-block">Start an AI interview →</a>
+            <AppLink to="/interviews" className="text-xs text-indigo-400 hover:underline mt-2 inline-block">Start an AI interview →</AppLink>
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 gap-4">
@@ -358,9 +361,9 @@ function generateCertificateHTML(data) {
 <body>
 <div class="cert">
   <div class="logo"><span class="logo-box">F</span></div>
-  <h1>Certificate of Completion</h1>
+  <h1>Practice Record</h1>
   <div class="subtitle">FixitLab Technology Mastery</div>
-  <p style="text-align:center;color:#94a3b8;font-size:14px;">This certifies that</p>
+  <p style="text-align:center;color:#94a3b8;font-size:14px;">This records that</p>
   <div class="user">${data.username}</div>
   <p style="text-align:center;color:#64748b;font-size:13px;margin-bottom:8px;">${data.email}</p>
   <p style="text-align:center;color:#94a3b8;font-size:14px;margin:16px 0;">has successfully completed all scenarios in</p>
@@ -376,7 +379,7 @@ function generateCertificateHTML(data) {
   <div class="footer">
     Certificate ID: <strong>${data.certificate_id}</strong><br>
     Generated on ${new Date(data.generated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}<br><br>
-    FixitLab — Hands-on DevOps & Cloud Learning Platform
+    FixitLab practice record. Not an accredited qualification and not verifiable online.
   </div>
 </div>
 </body>

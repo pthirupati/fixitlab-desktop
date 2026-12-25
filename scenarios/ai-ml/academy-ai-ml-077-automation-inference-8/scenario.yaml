@@ -1,106 +1,508 @@
-title: Inference — Automation Lab (set 8)
+title: 'Inference deadlines: budgeted retries with backoff and a safe fallback / The inference cache answers the
+  previous question: wrong cache key'
 slug: academy-ai-ml-077-automation-inference-8
 technology: ai-ml
 category: Optimize
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: build
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
+coding_mode: true
+time_limit: 3600
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Inference: the serving process, its port and
-  its latency. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Inference deadlines: budgeted retries with backoff and a safe fallback): Inference deadlines: budgeted retries with backoff and a safe fallback. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. A slow model server turns every request into a 1 s hang, retries pile on, and the page that only needed a ranking shows an error instead of the default order.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (The inference cache answers the previous question: wrong cache key): tickets_cached() keys the cache on the user, so a new ticket question gets the last answer, and a new model version keeps serving old results.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on the serving process, its port and
-  its latency.
+  OBJECTIVE: A: Implement predict_with_budget in solution.py (the docstring lists every rule): the attempt timeout is the budget still left, timeouts fall back immediately, 503s retry with capped exponential backoff, bad requests propagate, and elapsed_ms never exceeds budget_ms. Time comes from the clock you are given, so the grader replays incidents exactly.
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: tickets_cached must reuse an answer only for the same model version and the same text (ignoring extra whitespace), for any user. Different text or version calls the model.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the serving process, its port and its latency
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at the serving process, its port and its latency.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A manual clock and scripted services, so the incidents are exact; no threads or sockets. Real clients also add jitter to backoff and a circuit breaker; both are omitted to keep the arithmetic checkable. Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+- Key the cache on what determines the answer
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: A slow model server turns every request into a 1 s hang, retries pile on, and the page that only
+  needed a ranking shows an error instead of the default order. solution.py is runnable; the tests fail until you
+  fix it. B: tickets_cached() keys the cache on the user, so a new ticket question gets the last answer, and a new
+  model version keeps serving old results.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Inference: the serving process, its port
-    and its latency.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. The ''slow model'' incident returns after a fixed 1000 ms timeout and the 503 case sleeps a fixed
+    100 ms; nothing is bounded by the 200 ms budget and failures are swallowed by a bare except. Ticket B: Which
+    inputs change what the model would answer?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ss -tlnp`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Wrap a model call in an overall time budget: shrinking
+    per-attempt timeouts, capped exponential backoff for retryable errors only, a defined fallback, and never exceeding
+    the SLO. (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of
+    solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases
+    you have not seen). Ticket B: Key the cache on what determines the answer (Key the cache on what determines
+    the answer; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — Structure: loop; compute remaining = budget_ms - (clock.now() - start);
+    if remaining <= 0 return the fallback with reason ''budget'' (attempts unchanged); attempts += 1; call service(features,
+    remaining) inside try with separate except TimeoutError and except ServiceError clauses. Ticket B: Which inputs
+    change what the model would answer?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Model version and the normalised text; not who asked. Ticket A:
+    WHICH TOOL — Structure: loop; compute remaining = budget_ms - (clock.now() - start); if remaining <= 0 return
+    the fallback with reason ''budget'' (attempts unchanged); attempts += 1; call service(features, remaining) inside
+    try with separate except TimeoutError and except ServiceError clauses.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — Build every return through one helper that reports value, source, attempts and elapsed_ms = clock.now() - start; the service itself advances the clock only by min(latency, timeout), which is why elapsed_ms can never exceed budget_ms. Ticket B: key = (version, ' '.join(text.split()))
 
-    1. In the terminal, run `ss -tlnp`
+    Reference solution (solution.py):
+    # ===== Ticket A: Inference deadlines: budgeted retries with backoff and a safe fallback =====
+    """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+    a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
 
-    2. In the terminal, run `ps aux`
+    Edit the function in this section. Run replays three scripted incidents.
+    """
 
-    3. In the terminal, run `journalctl -n 20`
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Inference (not scored): look at the serving process, its port and its
-  latency.'
-estimated_minutes: 20
+    class ServiceError(Exception):
+        """A fast, retryable failure (HTTP 503 from the model server)."""
+
+
+    def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+        start = clock.now()
+        attempts = 0
+
+        def out(value, source, reason):
+            return {"value": value, "source": source, "attempts": attempts, "elapsed_ms": clock.now() - start, "reason": reason}
+
+        while True:
+            remaining = budget_ms - (clock.now() - start)
+            if remaining <= 0:
+                return out(fallback, "fallback", "budget")
+            attempts += 1
+            try:
+                return out(service(features, remaining), "model", None)
+            except TimeoutError:
+                return out(fallback, "fallback", "timeout")
+            except ServiceError:
+                if attempts > retries:
+                    return out(fallback, "fallback", "errors")
+                left = budget_ms - (clock.now() - start)
+                clock.sleep(max(0, min(backoff_ms * 2 ** (attempts - 1), left)))
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class FakeClock:
+        def __init__(self):
+            self.t = 0
+
+        def now(self):
+            return self.t
+
+        def sleep(self, ms):
+            self.t += ms
+
+
+    def scripted_service(clock, script, err):
+        """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).
+        `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout
+        it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""
+        steps = list(script)
+
+        def call(features, timeout_ms):
+            kind, latency, *rest = steps.pop(0)
+            if latency > timeout_ms:
+                clock.sleep(timeout_ms)
+                raise TimeoutError("no answer within %d ms" % timeout_ms)
+            clock.sleep(latency)
+            if kind == "ok":
+                return rest[0]
+            if kind == "error":
+                raise err("503")
+            raise ValueError("400 bad request")
+        call.remaining = lambda: len(steps)
+        return call
+
+
+    if __name__ == "__main__":
+        for name, script in (("healthy", [("ok", 30, 0.9)]), ("one 503 then ok", [("error", 5), ("ok", 30, 0.8)]),
+                             ("slow model", [("ok", 900, 0.7)])):
+            clock = FakeClock()
+            svc = scripted_service(clock, script, ServiceError)
+            try:
+                res = predict_with_budget(svc, {"x": 1}, 200, clock, fallback=0.5)
+            except Exception as exc:
+                res = "crashed: %r" % (exc,)
+            print("%-16s %s" % (name, res))
+
+
+    # ===== Ticket B: The inference cache answers the previous question: wrong cache key =====
+    def tickets_cached(model, cache, user_id, text, version):
+        key = (version, " ".join(text.split()))
+        if key not in cache:
+            cache[key] = model(key[1])
+        return cache[key]
+summary: '2 tickets at once: A: Wrap a model call in an overall time budget: shrinking per-attempt timeouts, capped
+  exponential backoff for retryable errors only, a defined fallback, and never exceeding the SLO. B: Key the cache
+  on what determines the answer'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
-- do
+- fix
 - hands-on
+- inference
+- graded-by-execution
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- End-to-end budgets versus per-call timeouts
+- Which errors are retryable
+- Exponential backoff that respects a deadline
+- Designing a fallback and reporting why it was used
+- design inference cache keys
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Inference deadlines: budgeted retries with backoff and a safe fallback'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'The inference cache answers the previous question: wrong cache key'
+  description: Key the cache on what determines the answer
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Key the cache on what determines the answer
+solution_explanation: |-
+  Ticket A (Inference deadlines: budgeted retries with backoff and a safe fallback): A model call without a deadline is an unbounded dependency. The caller owns an end-to-end SLO (budget_ms) and must spend it deliberately: per-attempt timeouts shrink with the remaining budget, retries only make sense for fast transient errors, backoff is exponential and capped by the budget, and a defined fallback (a default ranking, a cached score) keeps the feature useful. Programming errors such as a malformed request must surface instead of being retried.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+  a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
+
+  Edit the function in this section. Run replays three scripted incidents.
+  """
+
+
+  class ServiceError(Exception):
+      """A fast, retryable failure (HTTP 503 from the model server)."""
+
+
+  def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+      start = clock.now()
+      attempts = 0
+
+      def out(value, source, reason):
+          return {"value": value, "source": source, "attempts": attempts, "elapsed_ms": clock.now() - start, "reason": reason}
+
+      while True:
+          remaining = budget_ms - (clock.now() - start)
+          if remaining <= 0:
+              return out(fallback, "fallback", "budget")
+          attempts += 1
+          try:
+              return out(service(features, remaining), "model", None)
+          except TimeoutError:
+              return out(fallback, "fallback", "timeout")
+          except ServiceError:
+              if attempts > retries:
+                  return out(fallback, "fallback", "errors")
+              left = budget_ms - (clock.now() - start)
+              clock.sleep(max(0, min(backoff_ms * 2 ** (attempts - 1), left)))
+
+  Ticket B (The inference cache answers the previous question: wrong cache key): A key that omits an input returns stale or foreign answers.
 solution:
-  summary: 'Practice walkthrough for Inference (not scored): look at the serving process, its port and
-    its latency.'
-  files_changed: []
-  commands_run:
-  - ss -tlnp
-  - ps aux
-  - journalctl -n 20
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at the serving process, its port and its latency:
+  summary: 'A: A model call without a deadline is an unbounded dependency. The caller owns an end-to-end SLO (budget_ms)
+    and must spend it deliberately: per-attempt timeouts shrink with the remaining budget, retries only make sense
+    for fast transient errors, backoff is exponential and capped by the budget, and a defined fallback (a default
+    ranking, a cached score) keeps the feature useful. Programming errors such as a malformed request must surface
+    instead of being retried. Fix is in: predict_with_budget. B: Key the cache on what determines the answer'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Inference deadlines: budgeted retries with backoff and a safe fallback =====
+      """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+      a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
 
-  1. In the terminal, run `ss -tlnp`
+      Edit the function in this section. Run replays three scripted incidents.
+      """
 
-  2. In the terminal, run `ps aux`
 
-  3. In the terminal, run `journalctl -n 20`
+      class ServiceError(Exception):
+          """A fast, retryable failure (HTTP 503 from the model server)."""
 
-  Write down the commands you would put in a script.'
+
+      def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+          """Call service(features, timeout_ms) within an overall budget of budget_ms (use clock.now() / clock.sleep(ms)).
+
+          Return {"value", "source", "attempts", "elapsed_ms", "reason"} where source is "model" or "fallback" and reason is None
+          for "model" and otherwise one of "timeout", "errors", "budget".
+
+          * every attempt gets timeout_ms = the budget still left (budget_ms - elapsed)
+          * TimeoutError -> give up at once with the fallback (reason "timeout"); the budget is gone, retrying cannot help
+          * ServiceError -> retry, at most `retries` extra attempts; sleep backoff_ms * 2**(attempts_so_far - 1) first, but never
+            longer than the budget still left; after the last attempt fall back (reason "errors")
+          * if the budget is used up before an attempt starts -> fallback (reason "budget")
+          * any other exception (a bad request) is a bug in the caller: let it propagate, do not retry
+          elapsed_ms is always <= budget_ms."""
+          attempts = 0
+          while True:
+              attempts += 1
+              try:
+                  value = service(features, 1000)
+                  return {"value": value, "source": "model", "attempts": attempts, "elapsed_ms": clock.now(), "reason": None}
+              except Exception:
+                  if attempts >= 5:
+                      raise
+                  clock.sleep(100)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class FakeClock:
+          def __init__(self):
+              self.t = 0
+
+          def now(self):
+              return self.t
+
+          def sleep(self, ms):
+              self.t += ms
+
+
+      def scripted_service(clock, script, err):
+          """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).
+          `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout
+          it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""
+          steps = list(script)
+
+          def call(features, timeout_ms):
+              kind, latency, *rest = steps.pop(0)
+              if latency > timeout_ms:
+                  clock.sleep(timeout_ms)
+                  raise TimeoutError("no answer within %d ms" % timeout_ms)
+              clock.sleep(latency)
+              if kind == "ok":
+                  return rest[0]
+              if kind == "error":
+                  raise err("503")
+              raise ValueError("400 bad request")
+          call.remaining = lambda: len(steps)
+          return call
+
+
+      if __name__ == "__main__":
+          for name, script in (("healthy", [("ok", 30, 0.9)]), ("one 503 then ok", [("error", 5), ("ok", 30, 0.8)]),
+                               ("slow model", [("ok", 900, 0.7)])):
+              clock = FakeClock()
+              svc = scripted_service(clock, script, ServiceError)
+              try:
+                  res = predict_with_budget(svc, {"x": 1}, 200, clock, fallback=0.5)
+              except Exception as exc:
+                  res = "crashed: %r" % (exc,)
+              print("%-16s %s" % (name, res))
+
+
+      # ===== Ticket B: The inference cache answers the previous question: wrong cache key =====
+      def tickets_cached(model, cache, user_id, text, version):
+          """Return model(text) for the ticket service, reusing earlier answers stored in `cache` (a dict)."""
+          if user_id not in cache:
+              cache[user_id] = model(text)
+          return cache[user_id]
+    readonly: false
+  visible_tests:
+  - name: 'A: a healthy call returns the model value in one attempt'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("ok", 30, 0.9)], ServiceError), {}, 200, c, fallback=0.5)
+      assert r == {"value": 0.9, "source": "model", "attempts": 1, "elapsed_ms": 30, "reason": None}, r
+  - name: 'A: a slow model falls back at the budget instead of hanging'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("ok", 900, 0.7)], ServiceError), {}, 200, c, fallback=0.5)
+      assert r["source"] == "fallback" and r["reason"] == "timeout" and r["elapsed_ms"] == 200 and r["value"] == 0.5, r
+  - name: 'B: different questions get different answers'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      assert tickets_cached(m, c, 'u1', 'alpha', 1) == 'ALPHA'
+      assert tickets_cached(m, c, 'u1', 'beta', 1) == 'BETA'
+  hidden_tests:
+  - name: 'A: a 503 is retried after a backoff and the later success is returned'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("error", 5), ("ok", 30, 0.8)], ServiceError), {}, 200, c, backoff_ms=10)
+      assert r["source"] == "model" and r["value"] == 0.8 and r["attempts"] == 2, r
+      assert r["elapsed_ms"] == 5 + 10 + 30, r
+  - name: 'A: backoff doubles per retry and the retry count is capped'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("error", 1)] * 3 + [("ok", 1, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 500, c, retries=2, backoff_ms=10, fallback=-1)
+      assert r["source"] == "fallback" and r["reason"] == "errors" and r["attempts"] == 3 and r["value"] == -1, r
+      assert r["elapsed_ms"] == 1 + 10 + 1 + 20 + 1, r
+      assert svc.remaining() == 1, "no more than retries + 1 calls may be made"
+  - name: 'A: each attempt is given only the budget that is left'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      seen = []
+      def svc(features, timeout_ms):
+          seen.append(timeout_ms)
+          c.sleep(40)
+          raise ServiceError("503")
+      predict_with_budget(svc, {}, 200, c, retries=2, backoff_ms=10)
+      assert seen == [200, 200 - 40 - 10, 200 - 40 - 10 - 40 - 20], seen
+  - name: 'A: backoff never sleeps past the budget and elapsed stays within it'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("error", 90), ("error", 90), ("ok", 5, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 100, c, retries=5, backoff_ms=50, fallback=0)
+      assert r["elapsed_ms"] <= 100, r
+      assert r["source"] == "fallback" and r["reason"] == "budget", r
+  - name: 'A: a timeout is not retried even when retries remain'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("ok", 500, 1.0), ("ok", 1, 2.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 100, c, retries=3, fallback="default")
+      assert r["reason"] == "timeout" and r["attempts"] == 1 and svc.remaining() == 1, r
+  - name: 'A: a bad request propagates immediately and is never retried'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("bad", 2), ("ok", 1, 1.0)], ServiceError)
+      try:
+          predict_with_budget(svc, {}, 100, c, retries=3)
+      except ValueError:
+          assert svc.remaining() == 1
+      else:
+          raise AssertionError("ValueError must propagate")
+  - name: 'A: elapsed time is measured from the moment of the call, not from clock zero'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      c.sleep(5000)
+      r = predict_with_budget(W.scripted_service(c, [("error", 7), ("ok", 11, 1.0)], ServiceError), {}, 200, c, backoff_ms=10)
+      assert r["elapsed_ms"] == 7 + 10 + 11 and r["source"] == "model", r
+  - name: 'A: a zero or exhausted budget never calls the service'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("ok", 1, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 0, c, fallback="d")
+      assert r == {"value": "d", "source": "fallback", "attempts": 0, "elapsed_ms": 0, "reason": "budget"}, r
+      assert svc.remaining() == 1
+  - name: 'B: same text and version hits the cache across users'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u1', 'where is my ticket', 1)
+      tickets_cached(m, c, 'u2', 'where  is my ticket ', 1)
+      assert len(n) == 1, n
+  - name: 'B: a new model version does not reuse old answers'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u1', 'x', 1)
+      tickets_cached(m, c, 'u1', 'x', 2)
+      assert len(n) == 2, n
+  - name: 'B: case matters'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u', 'US', 1)
+      tickets_cached(m, c, 'u', 'us', 1)
+      assert len(n) == 2
+  timeout: 24
+  instructions: |-
+    Ticket A: Implement predict_with_budget in solution.py (the docstring lists every rule): the attempt timeout is the budget still left, timeouts fall back immediately, 503s retry with capped exponential backoff, bad requests propagate, and elapsed_ms never exceeds budget_ms. Time comes from the clock you are given, so the grader replays incidents exactly.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: tickets_cached must reuse an answer only for the same model version and the same text (ignoring extra whitespace), for any user. Different text or version calls the model.

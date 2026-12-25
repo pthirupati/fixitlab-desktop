@@ -1,104 +1,324 @@
-title: Monitoring — Integration Lab (set 6)
 slug: academy-database-060-integration-monitoring-6
-technology: database
-category: Project
+title: 'Which invoice tables are overdue for cleanup? / The booking extensions install but do nothing: they are
+  not preloaded'
+summary: '2 tickets at once: A: Build the overdue-table view from the autovacuum-style threshold B: Preload both
+  libraries and track every statement without changing other settings'
 difficulty: hard
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Project
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which invoice tables are overdue for cleanup?): invoices_tables has live and dead row counts. A table is overdue when dead rows exceed 55 + 0.1 x live rows; nobody has a report of them.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The booking extensions install but do nothing: they are not preloaded): CREATE EXTENSION succeeded, yet pg_stat_statements says it 'must be loaded via shared_preload_libraries' and pg_cron is silent.
 
+  OBJECTIVE: A: Create view v_overdue_invoices_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 55 + 0.1 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first. B: Edit booking_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 100.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Build the overdue-table view from the autovacuum-style threshold
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Preload both libraries and track every statement without changing other settings
+initial_state: 'A: invoices_tables has live and dead row counts. A table is overdue when dead rows exceed 55 + 0.1
+  x live rows; nobody has a report of them. B: CREATE EXTENSION succeeded, yet pg_stat_statements says it ''must
+  be loaded via shared_preload_libraries'' and pg_cron is silent.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    limit is different for each table: it grows with the number of live rows. Ticket B: Some extensions hook into
+    the server and must be loaded when it starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build the overdue-table view from the autovacuum-style
+    threshold (Build the overdue-table view from the autovacuum-style threshold; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Preload both libraries and track every statement without
+    changing other settings (Preload both libraries and track every statement without changing other settings; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Compare dead_rows with CAST(55 + 0.1 * live_rows AS INTEGER), strictly greater.
+    Ticket B: Some extensions hook into the server and must be loaded when it starts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: shared_preload_libraries takes a comma-separated list and needs
+    a restart. Ticket A: Compare dead_rows with CAST(55 + 0.1 * live_rows AS INTEGER), strictly greater.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_overdue_invoices_tables AS SELECT name, dead_rows, CAST(55 + 0.1*live_rows AS INTEGER) AS threshold, ROUND(100.0*dead_rows/(live_rows+dead_rows),1) AS bloat_pct FROM invoices_tables WHERE dead_rows > CAST(55 + 0.1*live_rows AS INTEGER) ORDER BY bloat_pct DESC; Ticket B: shared_preload_libraries = 'pg_stat_statements,pg_cron' and pg_stat_statements.track = all in booking_preload.conf.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (booking_preload.conf):
+    shared_preload_libraries = 'pg_stat_statements,pg_cron'
+    max_connections = 100
+    pg_stat_statements.track = all
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which invoice tables are overdue for cleanup? =====
+    CREATE VIEW v_overdue_invoices_tables AS SELECT name, dead_rows, CAST(55 + 0.1 * live_rows AS INTEGER) AS threshold,
+      ROUND(100.0 * dead_rows / (live_rows + dead_rows), 1) AS bloat_pct FROM invoices_tables
+      WHERE dead_rows > CAST(55 + 0.1 * live_rows AS INTEGER) ORDER BY bloat_pct DESC;
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The booking extensions install but do nothing: they are not preloaded =====
+    -- The booking extensions install but do nothing: they are not preloaded
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- compute autovacuum-style thresholds instead of looking at raw dead row counts
+- preload extension libraries
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Build the overdue-table view from the autovacuum-style threshold B: Preload both libraries and track
+    every statement without changing other settings'
+  files_changed:
+  - solution.sql
+  - booking_preload.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which invoice tables are overdue for cleanup?): A fixed number of dead rows is meaningless without the table size.
+
+  Ticket B (The booking extensions install but do nothing: they are not preloaded): Hooks and shared memory can only be set up at server start.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: Which invoice tables are overdue for cleanup?
+  description: Build the overdue-table view from the autovacuum-style threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build the overdue-table view from the autovacuum-style threshold
+- id: task_2
+  title: 'The booking extensions install but do nothing: they are not preloaded'
+  description: Preload both libraries and track every statement without changing other settings
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Preload both libraries and track every statement without changing other settings
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- monitoring
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_store_bloat_1.sql
+    content: |
+      CREATE TABLE invoices_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);
+      INSERT INTO invoices_tables (name, live_rows, dead_rows, size_mb) VALUES
+        ('invoice_main', 4500, 504, 764),
+        ('invoice_history', 4700, 925, 130),
+        ('invoice_queue', 3100, 390, 502),
+        ('invoice_audit', 4800, 560, 28),
+        ('invoice_cache', 2400, 294, 306),
+        ('invoice_staging', 200, 75, 860),
+        ('invoice_archive', 8800, 980, 109);
+    readonly: true
+  - path: ticket_b_schema_ext_preload_2.sql
+    content: |
+      CREATE TABLE bookings_libs (name TEXT);
+      INSERT INTO bookings_libs (name) VALUES
+        ('pg_stat_statements'),
+        ('pg_cron');
+    readonly: true
+  - path: booking_preload.conf
+    content: |
+      shared_preload_libraries = ''
+      max_connections = 100
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which invoice tables are overdue for cleanup? =====
+      -- Which invoice tables are overdue for cleanup?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The booking extensions install but do nothing: they are not preloaded =====
+      -- The booking extensions install but do nothing: they are not preloaded
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: only tables over their own threshold are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO invoices_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('invoice_main', 4500, 504, 764),\n  ('invoice_history', 4700, 925, 130),\n  ('invoice_queue', 3100, 390, 502),\n  ('invoice_audit', 4800, 560, 28),\n  ('invoice_cache', 2400, 294, 306),\n  ('invoice_staging', 200, 75, 860),\n  ('invoice_archive', 8800, 980, 109);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {n for n, l, d in o.execute('SELECT name, live_rows, dead_rows FROM invoices_tables') if d > int(55 + 0.1 * l)}
+      assert {r[0] for r in rows('SELECT name FROM v_overdue_invoices_tables')} == want
+  - name: 'B: both libraries are preloaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      got = [x.strip() for x in cfg('shared_preload_libraries').split(',')]
+      assert set(['pg_stat_statements', 'pg_cron']) <= set(got), got
+  hidden_tests:
+  - name: 'A: columns and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO invoices_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('invoice_main', 4500, 504, 764),\n  ('invoice_history', 4700, 925, 130),\n  ('invoice_queue', 3100, 390, 502),\n  ('invoice_audit', 4800, 560, 28),\n  ('invoice_cache', 2400, 294, 306),\n  ('invoice_staging', 200, 75, 860),\n  ('invoice_archive', 8800, 980, 109);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = sorted(((n, d, int(55 + 0.1 * l), round(100 * d / (l + d), 1)) for n, l, d in orig().execute('SELECT name, live_rows, dead_rows FROM invoices_tables') if d > int(55 + 0.1 * l)), key=lambda r: -r[3])
+      assert rows('SELECT * FROM v_overdue_invoices_tables') == want
+  - name: 'A: a table exactly on the line is not overdue'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO invoices_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('invoice_main', 4500, 504, 764),\n  ('invoice_history', 4700, 925, 130),\n  ('invoice_queue', 3100, 390, 502),\n  ('invoice_audit', 4800, 560, 28),\n  ('invoice_cache', 2400, 294, 306),\n  ('invoice_staging', 200, 75, 860),\n  ('invoice_archive', 8800, 980, 109);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_tables VALUES ('edge', 1000, 155, 1)")
+      assert rows("SELECT * FROM v_overdue_invoices_tables WHERE name = 'edge'") == []
+  - name: 'B: all statements are tracked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('pg_stat_statements.track') == 'all'
+  - name: 'B: other settings are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_libs (name TEXT);\nINSERT INTO bookings_libs (name) VALUES\n  ('pg_stat_statements'),\n  ('pg_cron');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_preload.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('max_connections') == '100'
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_overdue_invoices_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 55 + 0.1 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first.
+    Ticket B: Edit booking_preload.conf: shared_preload_libraries must load pg_stat_statements and pg_cron, pg_stat_statements.track must be all, and max_connections must stay 100.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down each dependency you can see.'

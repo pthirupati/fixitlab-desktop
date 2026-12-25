@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Slos — Integration Lab (set 12)'
+title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the logs pipeline only writes to the console
+  and inventory exports to a closed port'
 slug: academy-opentelemetry-120-integration-slos-12
 technology: opentelemetry
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,135 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Slos: the indicators behind each objective. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the indicators behind each objective.
+  SYMPTOM:
+
+  1. Log records in Loki contain customer e-mail addresses.
+
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+  3. Nothing from `inventory` appears in Tempo.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the indicators behind each objective
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the indicators behind each objective.
+  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; The logs
+  pipeline delivers to Loki; Telemetry from inventory reaches the Collector.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Apply redaction to every signal that carries the data
+- Wire a pipeline to its backend
+- Point an SDK at the Collector
+initial_state: '1. Log records in Loki contain customer e-mail addresses.
+
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+  3. Nothing from `inventory` appears in Tempo.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slos: the indicators behind each objective.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) service.pipelines.logs
+    in collector.yaml (3) the inventory SDK log and its endpoint
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The logs pipeline exports
+    only to `debug`. (3) The endpoint uses port 4319.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:8888/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
+    (2) The otlphttp/loki exporter is defined but no pipeline uses it. (3) The Service exposes 4317 (gRPC) and 4318
+    (HTTP).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
+    (2) The logs pipeline delivers to Loki. (3) Telemetry from inventory reaches the Collector.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    2. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    3. In the terminal, run `systemctl status prometheus`
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-    Write down each dependency you can see.'
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
-  files_changed: []
+  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:8888/metrics
-  - systemctl status prometheus
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the indicators behind each objective:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
+  attribute from logs.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-  2. In the terminal, run `curl -s http://localhost:8888/metrics`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+
+  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+
+  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Processors are per pipeline
+- Defined components do nothing until a pipeline uses them
+- OTEL_EXPORTER_OTLP_ENDPOINT
+summary: 'Resolve every reported problem: user.email is removed from every log record before export; The logs pipeline
+  delivers to Loki; Telemetry from inventory reaches the Collector.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the logs pipeline only writes to the console
+    and inventory exports to a closed port'
+  description: 'Resolve every reported problem: user.email is removed from every log record before export; The logs
+    pipeline delivers to Loki; Telemetry from inventory reaches the Collector.'
+  background: '1. Log records in Loki contain customer e-mail addresses.
+
+    2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+    3. Nothing from `inventory` appears in Tempo.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

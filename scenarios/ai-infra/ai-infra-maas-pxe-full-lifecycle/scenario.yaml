@@ -1,4 +1,4 @@
-title: 'MAAS: Full PXE Lifecycle New → Deployed'
+title: 'A Pair of New Nodes Stops at TFTP: Restore PXE and Take Both to Deployed'
 slug: ai-infra-maas-pxe-full-lifecycle
 technology: ai-infra
 category: Build
@@ -11,31 +11,44 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: Bare Metal / AI Infra — walk a GPU node through the full MAAS lifecycle: New →
-  Commissioning → Ready → Allocated → Deployed, with PXE stages (DHCP → TFTP → kernel → Curtin → cloud-init
-  → sshd). Prefer ImageDev custom boot resource when published.
+description: 'TICKET: h100-gpu-05 and h100-gpu-06 get a DHCP lease and then hang with `PXE-E32: TFTP open timeout`.
+  Find the failed service on rack-1, restore it, then commission both nodes and deploy ubuntu/jammy to both.
 
-  ENVIRONMENT: Bare Metal (MAAS) + Lab Terminal + Datacenter twin (PXE LED animation on the rack).
 
-  SYMPTOM: Node New; PXE path untested; Deploy never completed.
+  ENVIRONMENT: The MAAS console of a small GPU site: rack controller rack-1, VLANs mgmt (BMCs), pxe, storage and
+  rack-b, servers with IPMI BMCs, and DC-Ops technicians who work on machines marked Broken.
 
-  OBJECTIVE: Enlist/Commission to Ready; Deploy (custom image if available); verify PXE/cloud-init path
-  and nvidia-smi; FIXED-OK.'
+
+  SYMPTOM: Both new nodes get a DHCP lease and then time out on TFTP.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live console state and every constraint (nothing
+  outside the ticket disturbed) must hold. No marker file is read.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI and a server rack, not real hardware: commissioning, testing and
+  deployment take seconds and their outcome is derived from the BMC, network and hardware state in the model.'
 objectives:
-- Commission New node to Ready
-- Deploy via PXE with Curtin + cloud-init
-- Verify GPUs after Deployed
-initial_state: GPU node New in MAAS; not commissioned.
+- Restore TFTP on rack-1
+- Commission both nodes
+- Deploy ubuntu/jammy to both
+initial_state: Both new nodes get a DHCP lease and then time out on TFTP.
 hints:
 - order: 1
   cost: 0
-  content: Open Bare Metal → Machines. Commission the New node and wait until status is Ready.
+  content: PXE is DHCP, then TFTP, then HTTP. Which step fails here?
 - order: 2
-  cost: 20
-  content: Deploy with the ImageDev custom boot resource if listed; watch PXE DHCP→TFTP→Curtin→cloud-init.
+  cost: 10
+  content: Controllers lists the services of each rack controller.
 - order: 3
-  cost: 45
-  content: On Lab Terminal confirm cloud-init status done and nvidia-smi -L, then FIXED-OK.
+  cost: 25
+  content: Restart the dead service on rack-1; leave DHCP alone.
+- order: 4
+  cost: 40
+  content: Commission both nodes, wait for Ready, then deploy both.
+- order: 5
+  cost: 60
+  content: 'Controllers > rack-1: restart tftp. Commission h100-gpu-05 and h100-gpu-06. Deploy ubuntu/jammy to both.'
 consoles:
 - vyos
 - baremetal
@@ -54,18 +67,52 @@ appears_in:
 - terminal
 - datacenter
 solution:
-  summary: Commission New node to Ready; Deploy via PXE with Curtin + cloud-init; Verify GPUs after Deployed.
+  summary: 'Controllers > rack-1: restart tftp. Commission h100-gpu-05 and h100-gpu-06. Deploy ubuntu/jammy to both.'
   files_changed: []
   commands_run: []
   reference_docs: AI Infrastructure Engineering-fundamentals
-solution_explanation: 'Reference solution: Commission New node to Ready; Deploy via PXE with Curtin +
-  cloud-init; Verify GPUs after Deployed.
+solution_explanation: 'Controllers > rack-1: restart tftp. Commission h100-gpu-05 and h100-gpu-06. Deploy ubuntu/jammy
+  to both.
 
 
-  Steps:
-
-  1. Commission New node to Ready
-
-  2. Deploy via PXE with Curtin + cloud-init
-
-  3. Verify GPUs after Deployed'
+  Checked: tftpd runs again on rack-1; Both nodes are commissioned; Both nodes are Deployed with ubuntu/jammy.'
+graded_family: fleet
+summary: Restore TFTP on rack-1; Commission both nodes; Deploy ubuntu/jammy to both.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tftp
+    command: '# task:tftp'
+    next_on: task_check
+    title: tftpd runs again on rack-1
+    instruction: Controllers > rack-1 services. Press Check this task when you are done; the check reads the live
+      console state.
+    expected_output: tftpd runs again on rack-1
+  - step: 2
+    task: commission
+    command: '# task:commission'
+    next_on: task_check
+    title: Both nodes are commissioned
+    instruction: Commission both. Press Check this task when you are done; the check reads the live console state.
+    expected_output: Both nodes are commissioned
+  - step: 3
+    task: deploy
+    command: '# task:deploy'
+    next_on: task_check
+    title: Both nodes are Deployed with ubuntu/jammy
+    instruction: Deploy both. Press Check this task when you are done; the check reads the live console state.
+    expected_output: Both nodes are Deployed with ubuntu/jammy
+tasks:
+- id: task_1
+  title: 'A Pair of New Nodes Stops at TFTP: Restore PXE and Take Both to Deployed'
+  description: Restore TFTP on rack-1; Commission both nodes; Deploy ubuntu/jammy to both.
+  background: Both new nodes get a DHCP lease and then time out on TFTP.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+limitations:
+- 'A training model of MAAS 3.x, IPMI and a server rack, not real hardware: commissioning, testing and deployment
+  take seconds and their outcome is derived from the BMC, network and hardware state in the model.'

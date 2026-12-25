@@ -1,109 +1,182 @@
-title: Migrate wireshark replication (lab 34)
+title: A host calling home on a timer, DNS queries nobody answers and a download cut off by a reset
 slug: wireshark-lab-34
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark replication: comparing two captures of the same traffic.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Endpoint protection suspects
+  malware on 10.0.0.39. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Exports from export-srv
+  (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Work through the area end to end. Focus on comparing two captures of the same traffic.
+  SYMPTOM: Endpoint protection suspects malware on 10.0.0.39. Workstation 10.0.0.28 takes ages to open file shares
+  by name. Exports from export-srv (10.0.6.10) end half-finished.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the repeating connections and record the interval between them in seconds. Isolate the queries
+  that get no answer and record which DNS server they are sent to. Isolate the reset that kills the export and record
+  which host sent it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: medium
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify comparing two captures of the same traffic
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at comparing two captures of the same traffic.
+objectives:
+- Isolate the repeating connections and record the interval between them in seconds.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the reset that kills the export and record which host sent it.
+- Leave everything that already works exactly as it was.
+initial_state: Endpoint protection suspects malware on 10.0.0.39. Workstation 10.0.0.28 takes ages to open file
+  shares by name. Exports from export-srv (10.0.6.10) end half-finished.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about replication: comparing two captures of the
-    same traffic.'
+  content: 'Several separate faults are present. Start here: (1) Plot the conversations of 10.0.0.39 over time in
+    the I/O graph. (2) Wireshark marks queries without a response. (3) Follow the export conversation to its last
+    frame.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as a.pcap. Read
-    everything it shows.'
+  content: 'What shows each one: (1) a host calling home on a timer: `ip.src == 10.0.0.39`. (2) DNS queries nobody
+    answers: `dns.response_missing`. (3) a download cut off by a reset: `tcp.flags.reset == 1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, capture again and save it as b.pcap. Compare it with what
-    the first step showed.'
+  content: 'Cause of fault 1: The host opens the same short connection to 203.0.113.19 at a fixed interval. Still
+    to find after that: DNS queries nobody answers, a download cut off by a reset.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, open the capture summary and read duration and packet count.
-    Put the three results together.'
+  content: 'All the causes: (1) The host opens the same short connection to 203.0.113.19 at a fixed interval. (2)
+    The workstation still uses a resolver that has been decommissioned. (3) The server aborted an established connection
+    with a reset in the middle of the transfer.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as a.pcap
-
-    2. In the Wireshark console, capture again and save it as b.pcap
-
-    3. In the Wireshark console, open the capture summary and read duration and packet count
-
-    Write down a short summary of what you found.'
-summary: 'Practice walkthrough for replication (not scored): look at comparing two captures of the same
-  traffic.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections''
+    = 5. (2) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that
+    never answers'' = 10.0.8.53. (3) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and
+    record ''Address of the host that sent the reset'' = 10.0.6.10.'
+summary: Isolate the repeating connections and record the interval between them in seconds. Isolate the queries
+  that get no answer and record which DNS server they are sent to. Isolate the reset that kills the export and record
+  which host sent it.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- automation
+- capture
+- dns
+- export
+- latency
+- observability
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Machine-regular timing separates a beacon from human traffic.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for replication (not scored): look at comparing two captures of the same
-    traffic.'
+  summary: Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections' = 5.
+    Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never answers'
+    = 10.0.8.53. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of
+    the host that sent the reset' = 10.0.6.10.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - capture a few packets and save the capture as a.pcap
-  - capture again and save it as b.pcap
-  - open the capture summary and read duration and packet count
+  commands_run:
+  - 'display filter: ip.addr == 203.0.113.19'
+  - record finding beacon = 5
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at comparing two captures of the same traffic:
+solution_explanation: '1. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic.
+  Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
 
-  1. In the Wireshark console, capture a few packets and save the capture as a.pcap
+  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.
 
-  2. In the Wireshark console, capture again and save it as b.pcap
-
-  3. In the Wireshark console, open the capture summary and read duration and packet count
-
-  Write down a short summary of what you found.'
+  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: beacon
+    command: '# task:beacon'
+    next_on: task_check
+    title: Isolate the repeating connections and record the interval between them in secon…
+    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the repeating connections and record the interval between them in seconds
+  - step: 2
+    task: dns-noreply
+    command: '# task:dns-noreply'
+    next_on: task_check
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+  - step: 3
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+tasks:
+- id: task_1
+  title: A host calling home on a timer, DNS queries nobody answers and a download cut off by a reset
+  description: Isolate the repeating connections and record the interval between them in seconds. Isolate the queries
+    that get no answer and record which DNS server they are sent to. Isolate the reset that kills the export and
+    record which host sent it.
+  background: 3 problems have been reported. (1) Endpoint protection suspects malware on 10.0.0.39. (2) Workstation
+    10.0.0.28 takes ages to open file shares by name. (3) Exports from export-srv (10.0.6.10) end half-finished.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a host calling home on a timer; DNS queries nobody answers; a download cut off
+      by a reset.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

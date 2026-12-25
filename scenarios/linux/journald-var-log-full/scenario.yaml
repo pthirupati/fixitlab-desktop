@@ -1,116 +1,160 @@
 title: journald Cannot Write — /var/log Full
 slug: journald-var-log-full
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1500
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q6 journal vacuum — journalctl --vacuum-size
-description: 'CONTEXT: journald Cannot Write — /var/log Full. Linux server where /var/log is at capacity,
-  so journald and apps can''t write logs. A large journal and oversized log files are consuming the space.
+dual_terminal: false
+description: 'CONTEXT: srv-24 was handed over with open items: (1) /var/log/mosaic/debug.log has grown past a gigabyte
+  because /etc/mosaic/logging.conf left DEBUG logging on. (2) Logs from before the last reboot are gone. They must
+  be kept on disk, using at most 300M.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-24). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm /var/log is full and find the largest consumers; Vacuum the systemd journal and remove
-  stale logs to reclaim space; Cap journal size so it doesn''t fill again.
+  SYMPTOM: /var/log/mosaic/debug.log has grown past a gigabyte because /etc/mosaic/logging.conf left DEBUG logging
+  on. Logs from before the last reboot are gone. They must be kept on disk, using at most 300M.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm /var/log is full and find the largest consumers
-- Vacuum the systemd journal and remove stale logs to reclaim space
-- Cap journal size so it doesn't fill again
-initial_state: Linux server where /var/log is at capacity, so journald and apps can't write logs. A large
-  journal and oversized log files are consuming the space.
+  OBJECTIVE: Reclaim the space and stop the growth of mosaic''s log. Make the journal persistent with a 300M cap.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Reclaim the space and stop the growth of mosaic's log
+- Make the journal persistent with a 300M cap
+- Verify the result on the live host before closing the ticket
+initial_state: /var/log/mosaic/debug.log has grown past a gigabyte because /etc/mosaic/logging.conf left DEBUG logging
+  on. Logs from before the last reboot are gone. They must be kept on disk, using at most 300M.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /var/log is at capacity, so journald and apps can''t write logs.
-    A large journal and oversized log files are consuming the space. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `du -sh /var/log/mosaic`,
+    `cat /etc/mosaic/logging.conf`. (2) `cat /etc/systemd/journald.conf`; there is no /var/log/journal.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -n 30`. In the terminal, run `df -h`.
+  content: (1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) Storage=persistent
+    and SystemMaxUse= in journald.conf or a drop-in; then restart journald.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm /var/log is full and find the largest consumers.'
+  content: 'Commands to work with: (1) truncate -s 0 file; edit level= (2) write a drop-in under journald.conf.d;
+    systemctl restart systemd-journald'
 - order: 4
   cost: 40
-  content: 'Then: Vacuum the systemd journal and remove stale logs to reclaim space; Cap journal size
-    so it doesn''t fill again.'
+  content: 'Exact commands for the first part: truncate -s 0 /var/log/mosaic/debug.log; sed -i ''s/^level=.*/level=INFO/''
+    /etc/mosaic/logging.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `journalctl -n 30`
-
-    2. In the terminal, run `df -h`
-
-    Then: Vacuum the systemd journal and remove stale logs to reclaim space; Cap journal size so it doesn''t
-    fill again.'
-summary: 'journald Cannot Write — /var/log Full (practice, not scored): Confirm /var/log is full and find
-  the largest consumers; Vacuum the systemd journal and remove stale logs to reclaim space; Cap journal
-  size so it doesn''t fill again.'
-estimated_minutes: 25
-xp_reward: 100
+  content: 'Full sequence: truncate -s 0 /var/log/mosaic/debug.log; sed -i ''s/^level=.*/level=INFO/'' /etc/mosaic/logging.conf;
+    printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n'' > /etc/systemd/journald.conf.d/10-persist.conf;
+    systemctl restart systemd-journald'
+summary: Reclaim the space and stop the growth of mosaic's log. Make the journal persistent with a 300M cap.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- disk
+- journald
+- logs
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Reclaim the space and stop the growth of mosaic's log
+- Make the journal persistent with a 300M cap
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-24
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: journald Cannot Write — /var/log Full
+  description: Reclaim the space and stop the growth of mosaic's log. Make the journal persistent with a 300M cap.
+  background: /var/log/mosaic/debug.log has grown past a gigabyte because /etc/mosaic/logging.conf left DEBUG logging
+    on. Logs from before the last reboot are gone. They must be kept on disk, using at most 300M.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'journald Cannot Write — /var/log Full (practice, not scored): Confirm /var/log is full and
-    find the largest consumers; Vacuum the systemd journal and remove stale logs to reclaim space; Cap
-    journal size so it doesn''t fill again.'
+  summary: '(1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) Storage=persistent
+    and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands: truncate -s 0 /var/log/mosaic/debug.log;
+    sed -i ''s/^level=.*/level=INFO/'' /etc/mosaic/logging.conf; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
   files_changed: []
   commands_run:
-  - journalctl -n 30
-  - df -h
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where /var/log is at capacity, so journald and apps can''t write logs.
-  A large journal and oversized log files are consuming the space.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `journalctl -n 30`
-
-  2. In the terminal, run `df -h`
-
-
-  Goals:
-
-  1. Confirm /var/log is full and find the largest consumers
-
-  2. Vacuum the systemd journal and remove stale logs to reclaim space
-
-  3. Cap journal size so it doesn''t fill again'
+  - '(1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) Storage=persistent
+    and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands: truncate -s 0 /var/log/mosaic/debug.log;
+    sed -i ''s/^level=.*/level=INFO/'' /etc/mosaic/logging.conf; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /var/log/mosaic/debug.log no longer uses disk space
+    instruction: /var/log/mosaic/debug.log no longer uses disk space. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /var/log/mosaic/debug.log no longer uses disk space
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: mosaic logs at INFO from now on
+    instruction: mosaic logs at INFO from now on. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: mosaic logs at INFO from now on
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: journald stores logs persistently
+    instruction: journald stores logs persistently. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: journald stores logs persistently
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The journal is capped at 300M
+    instruction: The journal is capped at 300M. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The journal is capped at 300M
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Truncating keeps the file the process has open; also fix the cause in the configuration.
+  (2) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands: truncate
+  -s 0 /var/log/mosaic/debug.log; sed -i ''s/^level=.*/level=INFO/'' /etc/mosaic/logging.conf; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n''
+  > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'

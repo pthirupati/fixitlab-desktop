@@ -86,14 +86,11 @@ add(
             "assert len(indexes('orders')) <= 3, indexes('orders')")),
     ],
     hints=[
-        "Run the query under EXPLAIN QUERY PLAN and read each line. Which line is the sort, and which line is the lookup?",
-        "A b-tree index keeps rows ordered by its columns, left to right. A sort can be skipped when the rows come out of the "
-        "index already in the order the query asks for.",
-        "Equality columns go first, then the column you ORDER BY. Think about which two columns are compared with '=' in the "
-        "WHERE clause.",
-        "The index key you want is (customer_id, status, created_at). SQLite can walk it backwards for DESC, so you do not "
-        "have to declare DESC.",
-        "CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);  Then re-run the EXPLAIN.",
+        "EXPLAIN QUERY PLAN the page query on orders. One line shows how idx_orders_customer finds rows, another shows 'USE TEMP B-TREE FOR ORDER BY'. Why does that index not help with the order?",
+        'Index entries are sorted by the indexed columns from left to right. If all matching entries already sit next to each other in created_at order, nothing is left to sort.',
+        'The columns compared with = (customer_id, status) must come first so they pin down one contiguous slice; the ORDER BY column comes right after them.',
+        'SQLite can walk an index backwards, so DESC needs no special declaration. Three columns are enough; indexing total_cents or every column only slows inserts.',
+        'In solution.sql: CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at); then re-run the plan and check it searches on customer_id=? AND status=?.',
     ],
     solution="CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);\n",
     shortcuts=[
@@ -215,15 +212,11 @@ add(
             "assert kinds == ['view'] * 4, kinds")),
     ],
     hints=[
-        "Write down what NULL means for each column: 'unknown' or 'not applicable'. A comparison with an unknown value is "
-        "never true and never false, it is unknown.",
-        "x = NULL and x NOT IN (..., NULL, ...) are both unknown for every row, and a WHERE clause keeps only rows where the "
-        "condition is true.",
-        "Use IS NULL for the manager test, NOT EXISTS (a correlated subquery) for the 'has no review' test, and COALESCE for "
-        "the default bonus.",
-        "AVG() and COUNT(column) already skip NULLs; SUM()/COUNT(*) does not. Reviews without an employee must be filtered "
-        "out before grouping.",
-        "An employee whose scores are all NULL would give a group with COUNT(score) = 0. Filter those groups out with HAVING.",
+        'All four views trip on the same idea: comparing with NULL yields unknown, and WHERE keeps only true rows. Look at the reviews rows with employee_id NULL and score NULL.',
+        'v_unreviewed: one NULL in the NOT IN list makes the whole test unknown for everybody. NOT EXISTS with a correlated subquery is immune. v_no_manager needs IS NULL, not = NULL.',
+        'v_total_comp: salary + NULL is NULL, so wrap bonus in COALESCE(bonus, 0).',
+        'v_avg_score: COUNT(*) counts pending reviews. AVG(score) and COUNT(score) skip NULLs; also exclude employee_id IS NULL and drop groups with no given score via HAVING COUNT(score) > 0.',
+        'In solution.sql keep the four view and column names and rewrite the bodies: NOT EXISTS (... r.employee_id = e.id); AVG(score), COUNT(score) with WHERE employee_id IS NOT NULL ... HAVING COUNT(score) > 0; manager_id IS NULL; salary + COALESCE(bonus, 0).',
     ],
     solution=_R2,
     shortcuts=[
@@ -348,14 +341,11 @@ add(
         ("a customer needs an email", test("assert raises(\"INSERT INTO customers(email, name) VALUES (NULL, 'x')\")")),
     ],
     hints=[
-        "Count first: how many orders have a customer_id that is NULL or has no matching customers row? How many emails occur "
-        "more than once? You need those numbers to know the migration did what you meant.",
-        "Order matters. Preserve the evidence (orphans) before you delete anything, and merge duplicates before you add UNIQUE.",
-        "To repoint orders, look up the lowest customers.id that has the same email as the order's current customer.",
-        "SQLite has no ALTER TABLE ... ADD CONSTRAINT. Create customers_new and orders_new with the constraints, INSERT ... SELECT "
-        "the surviving rows, DROP the old tables and ALTER ... RENAME the new ones. Do it with PRAGMA foreign_keys = OFF, then turn it back ON.",
-        "CREATE TABLE orders_quarantine AS SELECT id, customer_id, total_cents, 'customer missing' AS reason FROM orders WHERE "
-        "customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);",
+        'Measure before changing: how many orders have customer_id NULL or missing from customers, and how many customers.email values occur twice? The migration must account for both without losing money.',
+        'Order of work: copy orphans to orders_quarantine and remove them, repoint orders of duplicate customers to the lowest id per email, delete the extra customers, and only then add constraints.',
+        'Orphans include NULL: WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers). Quarantine needs id, customer_id, total_cents and a reason.',
+        'SQLite cannot add constraints to an existing table. With PRAGMA foreign_keys = OFF, build customers_new (email TEXT NOT NULL UNIQUE) and orders_new (customer_id INTEGER NOT NULL REFERENCES customers(id)), copy, drop, rename, then turn foreign keys back ON.',
+        "In solution.sql: CREATE TABLE orders_quarantine AS SELECT ..., 'customer missing' AS reason FROM orders WHERE <orphan>; DELETE those; UPDATE orders SET customer_id = (MIN id with the same email); DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email); rebuild both tables; verify with PRAGMA foreign_key_check.",
     ],
     solution=_R3,
     shortcuts=[
@@ -446,13 +436,11 @@ add(
         ("users are not dropped and rebuilt without data", test("assert columns('users') == ['id', 'email', 'name']")),
     ],
     hints=[
-        "Find the pairs first: group users by lower(email) and look at which groups have more than one id.",
-        "Repoint logins before deleting the duplicate users, otherwise you orphan them.",
-        "A UNIQUE index can be built on an expression such as lower(email), or on a column with a collation such as "
-        "email COLLATE NOCASE. Either makes SQLite compare ignoring case.",
-        "The old index users_email is case-sensitive and still lets 'USER5@..' in next to 'user5@..'. It has to go (or be replaced).",
-        "A lookup can only use an expression index when the query repeats the same expression, so the application must query "
-        "WHERE lower(email) = lower(?) (or COLLATE NOCASE for the collation form).",
+        "users_email is UNIQUE, yet 'user7@example.test' and 'USER7@Example.Test' both exist. What does SQLite compare when it checks that index? Group users by lower(email) to see the affected pairs.",
+        "Three jobs, in this order: move each pair's logins to the lower id, delete the other account, then enforce case-insensitive uniqueness. Deleting first leaves logins pointing at nobody.",
+        "Repoint with a correlated UPDATE on logins.user_id: the MIN(users.id) whose lower(email) equals the lower(email) of the login's current user.",
+        'Replace users_email with a unique index on lower(email) (or on email COLLATE NOCASE). An expression index is only used when the query repeats the expression: WHERE lower(email) = lower(?).',
+        'In solution.sql: UPDATE logins SET user_id = (...MIN(id) by lower(email)...); DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY lower(email)); DROP INDEX users_email; CREATE UNIQUE INDEX users_email_ci ON users(lower(email));',
     ],
     solution=_R4,
     shortcuts=[
@@ -548,15 +536,11 @@ add(
             "assert rows('SELECT id, balance_cents, version FROM accounts ORDER BY id') == [(1, 10000, 1), (2, 5000, 1), (3, 750, 1)]")),
     ],
     hints=[
-        "Replay the incident by hand: both tellers read version 1. Teller A writes version 2. What version does the row have when "
-        "teller B's UPDATE arrives, and what version is B trying to write?",
-        "A stale writer announces itself: its new version is not (current version + 1). You can compare NEW.version with OLD.version "
-        "inside a trigger.",
-        "CREATE TRIGGER ... BEFORE UPDATE ON accounts BEGIN ... END; and SELECT RAISE(ABORT, 'message') WHERE <bad condition>; "
-        "aborts the statement and rolls its changes back.",
-        "Use two guards in one trigger: one for NEW.version <> OLD.version + 1 and one for NEW.balance_cents < 0.",
-        "This is optimistic locking. The same idea on other engines is 'UPDATE ... WHERE id = ? AND version = ?' and checking "
-        "that one row changed; the trigger makes the check impossible to forget.",
+        "Replay it: both tellers read account 1 at version 1. After A saves version 2, B saves a balance computed from the old row. What in B's UPDATE reveals that it is stale?",
+        'A writer that follows the protocol always sends version = current version + 1. A stale one sends a number the row has already reached. The database can compare NEW.version with OLD.version itself.',
+        "A BEFORE UPDATE trigger on accounts may run SELECT RAISE(ABORT, 'message') WHERE <condition>, which cancels the statement and leaves the row unchanged.",
+        'Two conditions: NEW.version <> OLD.version + 1 (covers stale, missing bump and skipping ahead) and NEW.balance_cents < 0.',
+        "In solution.sql: CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'stale version') WHERE NEW.version <> OLD.version + 1; SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0; END;",
     ],
     solution=_R5,
     shortcuts=[
@@ -637,14 +621,11 @@ add(
             "assert got == want, (got, want)", fixture=_F6)),
     ],
     hints=[
-        "Run  PRAGMA freelist_count;  and  PRAGMA page_count;  Deleted rows leave empty pages inside the file; they are reused by "
-        "later inserts but never handed back by themselves.",
-        "VACUUM rebuilds the database file compactly. It cannot run inside a transaction, so keep it as its own statement.",
-        "ANALYZE writes row-count estimates into sqlite_stat1. Statistics gathered before the purge describe a table that no "
-        "longer exists.",
-        "Order is everything: purge, then VACUUM, then ANALYZE (or ANALYZE then VACUUM; both come after the DELETE).",
-        "DELETE FROM events WHERE day < '2026-05-01'; VACUUM; ANALYZE;  Check sqlite_stat1: the first number of the stat for "
-        "idx_events_day is the row count.",
+        "After the DELETE on events, run PRAGMA freelist_count and PRAGMA page_count. Where did the deleted rows' space go, and what still believes there are 30,000 rows?",
+        'Deleting only marks pages as free inside the file, and it does not update planner statistics. Each needs its own maintenance command after the purge.',
+        'VACUUM rebuilds the file without the free pages. It cannot run inside a transaction, so do not wrap the script in BEGIN ... COMMIT.',
+        'ANALYZE writes sqlite_stat1; its first number for idx_events_day is the row estimate. It must run after the DELETE, or it records the old size.',
+        "In solution.sql keep DELETE FROM events WHERE day < '2026-05-01'; and add VACUUM; then ANALYZE; below it.",
     ],
     solution=_R6,
     shortcuts=[
@@ -753,11 +734,11 @@ add(
             "assert scalar('SELECT COUNT(*) FROM patients') == 60")),
     ],
     hints=[
-        "List what the dashboard really needs: a head-count per ward and a name directory. Nothing in that list needs ssn, dob or diagnosis.",
-        "A view is a stored SELECT. Granting access to a view, and not to the table underneath, exposes only the columns and rows the view selects.",
-        "Name the columns explicitly in v_patient_directory; SELECT * would copy columns you add to the table later.",
-        "Small groups are re-identifiable. Filter them out in the view itself with HAVING COUNT(*) >= 5, not in the dashboard.",
-        "CREATE VIEW v_ward_census AS SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;",
+        'The dashboard needs a head-count per ward and a name directory. Which columns of patients does neither of those need?',
+        'A view exposes only what it selects, so the reporting role can be allowed the views and nothing else. The base table stays as it is for the clinical team.',
+        'v_patient_directory must list id, name, ward by name: SELECT * would publish ssn, dob and diagnosis, and any column added later.',
+        'A ward with one or two patients identifies them. The census has to filter small groups inside the view, and a condition on COUNT(*) belongs in HAVING, not WHERE.',
+        'In solution.sql: CREATE VIEW v_ward_census AS SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5; CREATE VIEW v_patient_directory AS SELECT id, name, ward FROM patients;',
     ],
     solution=_R7,
     shortcuts=[
@@ -881,11 +862,11 @@ add(
             "db.execute('PRAGMA foreign_keys = ON')\nassert raises('INSERT INTO orders(customer_id, total_cents) VALUES (999, 1)')")),
     ],
     hints=[
-        "Run the script and read the first error. Which table does the failing INSERT target, and what does it reference?",
-        "A foreign key can only point at a row that already exists. Load parents before children (customers, then orders).",
-        "Triggers fire on every INSERT, including restore inserts. Create the trigger after the data is loaded, or the history gets extra rows.",
-        "AUTOINCREMENT remembers the highest id in the sqlite_sequence table. After loading, set the 'orders' row to 40 so new ids start at 41.",
-        "Order: tables, customers, orders, audit_log, UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders', then CREATE TRIGGER.",
+        'Run the dump as it is and note the first statement that fails. Which table is being loaded, and which row does its foreign key need to exist already?',
+        'Three restore problems hide in the statement order: parents must load before children, a trigger created early fires on restored rows, and AUTOINCREMENT forgets ids that were deleted.',
+        "Move the customers INSERT above the orders INSERT, and move CREATE TRIGGER trg_orders_audit below all data so loading does not add 'created' rows to audit_log.",
+        "The last id handed out lives in sqlite_sequence. After loading, ids go to 36, but the live system had reached 40, so that row for 'orders' has to be raised.",
+        "In solution.sql order it: tables, customers, orders, audit_log, UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders'; and the trigger last. Keep PRAGMA foreign_keys = ON and every constraint.",
     ],
     solution=_R8,
     shortcuts=[
@@ -982,11 +963,11 @@ add(
             "assert [r[0] for r in db.execute(\"SELECT type FROM sqlite_master WHERE name = 'top_orders'\")] == ['view']")),
     ],
     hints=[
-        "Pick one customer and list their orders by total. Which three are the answer, and what decides a tie?",
-        "'Top N per group' is a ranking inside each group. Window functions rank rows within a partition without collapsing them.",
-        "ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total_cents DESC, id ASC) gives each customer their own 1, 2, 3, ...",
-        "RANK() gives equal ranks to ties, so you could get four rows with rank <= 3. ROW_NUMBER() with an id tie-breaker cannot.",
-        "You cannot filter on a window function in the same SELECT's WHERE; wrap the ranking in a subquery and filter the wrapper.",
+        "The starter's ORDER BY total_cents DESC LIMIT 3 limits the whole result. You need a limit that restarts for every customer_id.",
+        'Top-N per group is a ranking inside each group. A window function numbers rows per partition without collapsing them.',
+        'ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total_cents DESC, id ASC) restarts at 1 for each customer. RANK() would give ties the same number and could return four rows.',
+        'A window result cannot be filtered in the WHERE of the same SELECT; put the ranking in a subquery and filter rank_in_customer <= 3 outside.',
+        'In solution.sql: CREATE VIEW top_orders AS SELECT customer_id, rank_in_customer, order_id, total_cents FROM (SELECT customer_id, id AS order_id, total_cents, ROW_NUMBER() OVER (...) AS rank_in_customer FROM orders) WHERE rank_in_customer <= 3;',
     ],
     solution=_R9,
     shortcuts=[
@@ -1093,13 +1074,11 @@ add(
             "assert scalar('SELECT COUNT(*) FROM customers') == 300")),
     ],
     hints=[
-        "Pick one customer and compute their order count and spend by hand with two simple queries. Compare with the view's row.",
-        "Joining orders to order_items multiplies each order by its number of items. COUNT(o.id) then counts an order once per item. "
-        "COUNT(DISTINCT o.id) counts it once.",
-        "INNER JOIN removes rows that have no match. To keep every customer (and every order) use LEFT JOIN, and turn NULL sums into 0 with COALESCE.",
-        "The plan scans because there is nothing to search by: orders(customer_id) and order_items(order_id) are the join columns and have no indexes.",
-        "CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX idx_items_order ON order_items(order_id); then re-run the "
-        "EXPLAIN for one customer.",
+        'Compare customer_spend for one customer with a hand count from orders and order_items. Is the error in which customers appear, in the order count, or both?',
+        'Joining order_items repeats each order once per item, so COUNT(o.id) counts items. The inner joins also drop customers without orders and orders without items.',
+        'Use LEFT JOIN from customers to orders to order_items, COUNT(DISTINCT o.id) for orders, and COALESCE(..., 0) around both sums so they are never NULL.',
+        'The single-customer lookup scans because the join columns orders.customer_id and order_items.order_id have no index; SQLite otherwise builds an AUTOMATIC one on every run.',
+        'In solution.sql: CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX idx_items_order ON order_items(order_id); then the view with c.id AS customer_id, c.name, COUNT(DISTINCT o.id), COALESCE(SUM(i.qty), 0), COALESCE(SUM(i.qty * i.unit_cents), 0), GROUP BY c.id, c.name.',
     ],
     solution=_R10,
     shortcuts=[

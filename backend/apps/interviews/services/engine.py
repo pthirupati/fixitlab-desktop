@@ -1679,6 +1679,7 @@ def end_round(round_obj: InterviewRound, reason: str = "completed") -> dict:
 
     if _dialogue.is_dialogue_round(round_obj) and "closing_remark" in result:
         result["closing_remark"] = _dialogue.farewell(round_obj)
+        _dialogue.localise_report(round_obj, result["report"])
     return result
 
 

@@ -1,4 +1,4 @@
-title: Docker Compose Stack Down
+title: 'Docker: netagent runs privileged, jobrunner can fork without bound and billing exits for missing settings'
 slug: sim-docker-compose-down
 technology: docker
 category: Build
@@ -9,54 +9,81 @@ time_limit: 900
 max_score: 100
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: Docker Compose Stack Down. Docker host with a docker-compose.yml defining several
-  services. The stack is down (or a key service keeps exiting), so the application is unavailable.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Inspect the compose project''s current service status; Bring the stack up and identify any
-  service that fails to stay healthy; Fix the failing service/config and confirm all services are Up.
+  SYMPTOM:
+
+  1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+
+  2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Inspect the compose project's current service status
-- Bring the stack up and identify any service that fails to stay healthy
-- Fix the failing service/config and confirm all services are Up
-initial_state: Docker host with a docker-compose.yml defining several services. The stack is down (or
-  a key service keeps exiting), so the application is unavailable.
+  OBJECTIVE: Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `jobrunner` has a process limit of at most 512; `billing` runs with the settings from billing.env and answers
+  on port 9330.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Replace privileged mode with a single capability
+- Contain fork bombs with a PID limit
+- Pass configuration to a container with an env file
+initial_state: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network
+  interfaces.
+
+  2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Docker host with a docker-compose.yml defining several services. The stack is down
-    (or a key service keeps exiting), so the application is unavailable. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.Privileged}}
+    {{.HostConfig.CapAdd}}' netagent (2) docker inspect -f '{{.HostConfig.PidsLimit}}' jobrunner (3) docker logs
+    billing; then read billing.env in the Files tab
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker compose ps`. In the terminal, run `docker ps
-    -a`.
+  content: 'What is wrong underneath: (1) `netagent` was given every capability instead of NET_ADMIN alone. (2)
+    `jobrunner` has no PID limit. (3) `billing` was run without its environment settings.'
 - order: 3
   cost: 25
-  content: 'First goal: Inspect the compose project''s current service status.'
+  content: 'How to approach each repair: (1) docker rm -f netagent; docker run -d --name netagent --cap-add NET_ADMIN
+    -p 9340:9340 acme/netagent:1.0 (2) docker update --pids-limit 200 jobrunner (3) Remove the dead container and
+    run it again with --env-file billing.env.'
 - order: 4
   cost: 40
-  content: 'Then: Bring the stack up and identify any service that fails to stay healthy; Fix the failing
-    service/config and confirm all services are Up.'
+  content: 'What has to be true when you finish: (1) `netagent` runs without --privileged, with only the NET_ADMIN
+    capability added. (2) `jobrunner` has a process limit of at most 512. (3) `billing` runs with the settings from
+    billing.env and answers on port 9330.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker compose ps`
+    docker rm -f netagent
 
-    2. In the terminal, run `docker ps -a`
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    Then: Bring the stack up and identify any service that fails to stay healthy; Fix the failing service/config
-    and confirm all services are Up.'
-summary: 'Docker Compose Stack Down (practice, not scored): Inspect the compose project''s current service
-  status; Bring the stack up and identify any service that fails to stay healthy; Fix the failing service/config
-  and confirm all services are Up.'
+    docker update --pids-limit 200 jobrunner
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+summary: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `jobrunner` has a process limit of at most 512; `billing` runs with the settings from billing.env and answers
+  on port 9330.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Linux capabilities in containers
+- The pids cgroup limit
+- Reading a startup error and supplying the environment
 environment:
   nodes:
   - role: primary
@@ -83,32 +113,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Docker Compose Stack Down (practice, not scored): Inspect the compose project''s current service
-    status; Bring the stack up and identify any service that fails to stay healthy; Fix the failing service/config
-    and confirm all services are Up.'
+  summary: 'docker rm -f netagent
+
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+
+    docker update --pids-limit 200 jobrunner
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
   files_changed: []
   commands_run:
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Near-duplicate: grader is `systemctl is-active docker`, identical to docker-daemon-down
-  (the unit is the whole fault despite the compose title). Replaced by `docker-daemon-down`.'
-solution_explanation: 'Docker host with a docker-compose.yml defining several services. The stack is down
-  (or a key service keeps exiting), so the application is unavailable.
+  - docker rm -f netagent
+  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+  - docker update --pids-limit 200 jobrunner
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause:
+  `netagent` was given every capability instead of NET_ADMIN alone.
+
+  docker rm -f netagent
+
+  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
 
-  Walkthrough:
+  2. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
 
-  1. In the terminal, run `docker compose ps`
-
-  2. In the terminal, run `docker ps -a`
+  docker update --pids-limit 200 jobrunner
 
 
-  Goals:
+  3. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
+  its environment settings.
 
-  1. Inspect the compose project''s current service status
+  docker rm billing
 
-  2. Bring the stack up and identify any service that fails to stay healthy
+  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: netagent runs privileged, jobrunner can fork without bound and billing exits for missing settings'
+  description: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+    added; `jobrunner` has a process limit of at most 512; `billing` runs with the settings from billing.env and
+    answers on port 9330.'
+  background: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-  3. Fix the failing service/config and confirm all services are Up'
+    2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or
+    lower.
+
+    3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

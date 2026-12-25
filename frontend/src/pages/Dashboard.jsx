@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import InterestsStrip from '../desktop/InterestsStrip'
 import { Link } from 'react-router-dom'
 import { labApi } from '../api/labs'
 import { scenarioApi } from '../api/scenarios'
@@ -346,6 +347,8 @@ export default function Dashboard() {
           interviewEntitlement={interviewEntitlement}
         />
       )}
+
+      <InterestsStrip />
 
       {/* ═══ HERO HEADER ═══ */}
       <div className="fx-hero-panel p-6 sm:p-8 animate-fx-rise">

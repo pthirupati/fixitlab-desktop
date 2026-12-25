@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Flame, CalendarCheck } from 'lucide-react'
 import { engagementApi } from '../../api/engagement'
 import { FixitPanel } from '../design'
+import { localDayKey } from '../../utils/dayKey'
 
 const DAYS = 119 // ~17 weeks; +1 for today = 120 (matches backend default)
 
@@ -44,7 +45,7 @@ export default function StreakWidget({ className = '' }) {
     while (cursor <= today || cursor.getDay() !== 0) {
       const col = []
       for (let d = 0; d < 7; d++) {
-        const key = cursor.toISOString().slice(0, 10)
+        const key = localDayKey(cursor)
         col.push({ key, count: calendar[key] || 0, future: cursor > today })
         cursor.setDate(cursor.getDate() + 1)
       }

@@ -1,4 +1,5 @@
-title: Kubernetes Worker Node NotReady
+title: 'Kubernetes: the basket Service forwards to the wrong port, keeper is cut off by a network policy and products
+  cannot pull its image'
 slug: sim-k8s-node-uncordon
 technology: kubernetes
 category: Build
@@ -9,53 +10,74 @@ time_limit: 900
 max_score: 100
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: Kubernetes Worker Node NotReady. Kubernetes cluster. A worker node is marked SchedulingDisabled
-  (cordoned). It is otherwise healthy, but the scheduler won''t place pods on it and capacity is reduced.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Identify the cordoned node and confirm it is otherwise healthy; Verify the kubelet/node conditions
-  are Ready; Uncordon the node so it accepts pods again.
+  SYMPTOM:
+
+  1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the cordoned node and confirm it is otherwise healthy
-- Verify the kubelet/node conditions are Ready
-- Uncordon the node so it accepts pods again
-initial_state: Kubernetes cluster. A worker node is marked SchedulingDisabled (cordoned). It is otherwise
-  healthy, but the scheduler won't place pods on it and capacity is reduced.
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; The toolbox
+  pod can call http://keeper.vault:8080/ through an additional, specific allow policy; Deployment products in namespace
+  catalog runs 2 ready replicas from an image tag that exists.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Correct a Service target port
+- Open exactly one path through a default deny
+- Diagnose an image pull failure
+initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Kubernetes cluster. A worker node is marked SchedulingDisabled (cordoned). It is
-    otherwise healthy, but the scheduler won''t place pods on it and capacity is reduced. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
+    -n cart (2) kubectl get networkpolicy -n vault -o yaml (3) kubectl describe pod -n catalog (Events section)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get nodes`. In the terminal, run `kubectl get
-    pods -A -o wide`.
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) A default-deny
+    ingress policy selects keeper and nothing allows the caller. (3) The Deployment names tag 1.9, which was never
+    pushed.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify the cordoned node and confirm it is otherwise healthy.'
+  content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
+    (2) Apply a NetworkPolicy that selects app=keeper and allows ingress from app=toolbox on TCP 8080. Leave default-deny
+    in place. (3) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog'
 - order: 4
   cost: 40
-  content: 'Then: Verify the kubelet/node conditions are Ready; Uncordon the node so it accepts pods again.'
+  content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
+    The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow policy. (3) Deployment
+    products in namespace catalog runs 2 ready replicas from an image tag that exists.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get nodes`
-
-    2. In the terminal, run `kubectl get pods -A -o wide`
-
-    Then: Verify the kubelet/node conditions are Ready; Uncordon the node so it accepts pods again.'
-summary: 'Kubernetes Worker Node NotReady (practice, not scored): Identify the cordoned node and confirm
-  it is otherwise healthy; Verify the kubelet/node conditions are Ready; Uncordon the node so it accepts
-  pods again.'
+  content: "Full solution:\nkubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\": [{\"name\"\
+    : \"http\", \"port\": 8080, \"targetPort\": 8080}]}}'\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\n\
+    kind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n  \
+    \  matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n\
+    \        matchLabels:\n          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF\nkubectl\
+    \ set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog"
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; The toolbox
+  pod can call http://keeper.vault:8080/ through an additional, specific allow policy; Deployment products in namespace
+  catalog runs 2 ready replicas from an image tag that exists.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -65,7 +87,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- port versus targetPort
+- Network policies are additive
+- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -83,34 +108,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Kubernetes Worker Node NotReady (practice, not scored): Identify the cordoned node and confirm
-    it is otherwise healthy; Verify the kubelet/node conditions are Ready; Uncordon the node so it accepts
-    pods again.'
+  summary: "kubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\": [{\"name\": \"http\", \"\
+    port\": 8080, \"targetPort\": 8080}]}}'\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n\
+    metadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n     \
+    \ app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n\
+    \          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF\nkubectl set image deployment/products\
+    \ app=registry.fixitlab.local/app/catalog:1.1 -n catalog"
   files_changed: []
   commands_run:
-  - kubectl get nodes
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  Replaced by graded `k8s-node-notready-kubelet`.'
-solution_explanation: 'Kubernetes cluster. A worker node is marked SchedulingDisabled (cordoned). It is
-  otherwise healthy, but the scheduler won''t place pods on it and capacity is reduced.
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - "kubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n\
+    \  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n\
+    \  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    -\
+    \ port: 8080\n      protocol: TCP\nEOF"
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while\
+  \ the application listens on 8080.\nkubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\"\
+  : [{\"name\": \"http\", \"port\": 8080, \"targetPort\": 8080}]}}'\n\n2. The toolbox pod can call http://keeper.vault:8080/\
+  \ through an additional, specific allow policy. Cause: A default-deny ingress policy selects keeper and nothing\
+  \ allows the caller.\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n\
+  \  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n\
+  \  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app:\
+  \ toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF\n\n3. Deployment products in namespace catalog\
+  \ runs 2 ready replicas from an image tag that exists. Cause: The Deployment names tag 1.9, which was never pushed.\n\
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the basket Service forwards to the wrong port, keeper is cut off by a network policy and products
+    cannot pull its image'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; The toolbox
+    pod can call http://keeper.vault:8080/ through an additional, specific allow policy; Deployment products in
+    namespace catalog runs 2 ready replicas from an image tag that exists.'
+  background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
+    2. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get nodes`
-
-  2. In the terminal, run `kubectl get pods -A -o wide`
-
-
-  Goals:
-
-  1. Identify the cordoned node and confirm it is otherwise healthy
-
-  2. Verify the kubelet/node conditions are Ready
-
-  3. Uncordon the node so it accepts pods again'
+    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

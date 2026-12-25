@@ -1,133 +1,396 @@
-is_active: false
-title: Repair mysql scheduling (lab 49)
+title: 'The primary is dead: promote the replica without losing the transactions it has already received / CREATE
+  EXTENSION fails for order search: a required extension is missing'
 slug: mysql-lab-49
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL scheduling: jobs that run dumps and maintenance. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on jobs that
-  run dumps and maintenance.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2700
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify jobs that run dumps and maintenance
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at jobs that run dumps and maintenance.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The primary is dead: promote the replica without losing the transactions it has already received): The primary is dead: promote the replica without losing the transactions it has already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.
+
+  TICKET B (CREATE EXTENSION fails for order search: a required extension is missing): orders_ext_available lists extensions and what each requires. Installing earthdistance or order_search directly fails with 'required extension is not installed'.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  OBJECTIVE: A: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and make it writable, in that order.
+  Task: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+
+  After your script:
+    - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
+    - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
+    - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
+    - gtid_mode is still ON.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Install earthdistance and order_search by inserting into orders_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
+- Install the two extensions the application needs, dependencies first
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts
+  3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only
+  = OFF right away. solution.sql contains the starting point; the tests fail until you finish it. B: orders_ext_available
+  lists extensions and what each requires. Installing earthdistance or order_search directly fails with ''required
+  extension is not installed''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: jobs that run dumps and maintenance.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SHOW
+    REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT * FROM relay_log shows
+    3 rows not applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes it. Ticket B:
+    SELECT * FROM orders_ext_available: follow the requires column.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Stop fetching, let the SQL thread apply everything
+    already in the relay log, then detach the replica and make it writable, in that order. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes). Ticket B:
+    Install the two extensions the application needs, dependencies first (Install the two extensions the application
+    needs, dependencies first; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Check the SQL thread has applied everything: SELECT * FROM relay_log; applied =
+    1 for all rows and Executed_Gtid_Set equals Retrieved_Gtid_Set. Ticket B: SELECT * FROM orders_ext_available:
+    follow the requires column.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''event_scheduler'';"`. Put the
-    three results together.'
+  content: 'Approach, the other side. Ticket B: Install the requirement before the extension that needs it. Ticket
+    A: Check the SQL thread has applied everything: SELECT * FROM relay_log; applied = 1 for all rows and Executed_Gtid_Set
+    equals Retrieved_Gtid_Set.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF; (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql and use Run to check each one. Ticket B: INSERT cube before earthdistance, and pg_trgm before order_search, taking the version from orders_ext_available.
 
-    1. In the terminal, run `crontab -l`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
+    STOP REPLICA IO_THREAD;
+    SELECT * FROM relay_log;
+    STOP REPLICA;
+    RESET REPLICA ALL;
+    SET GLOBAL super_read_only = OFF;
+    SET GLOBAL read_only = OFF;
 
-    2. In the terminal, run `systemctl list-timers --all`
 
-    3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''event_scheduler'';"`
-
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: repair scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run dumps and maintenance.'
-estimated_minutes: 20
+    -- ===== Ticket B: CREATE EXTENSION fails for order search: a required extension is missing =====
+    INSERT INTO orders_ext_installed SELECT name, version FROM orders_ext_available WHERE name = 'cube';
+    INSERT INTO orders_ext_installed SELECT name, version FROM orders_ext_available WHERE name = 'earthdistance';
+    INSERT INTO orders_ext_installed SELECT name, version FROM orders_ext_available WHERE name = 'pg_trgm';
+    INSERT INTO orders_ext_installed SELECT name, version FROM orders_ext_available WHERE name = 'order_search';
+summary: '2 tickets at once: A: Stop fetching, let the SQL thread apply everything already in the relay log, then
+  detach the replica and make it writable, in that order. B: Install the two extensions the application needs, dependencies
+  first'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- replication
+- failover
+- promote
+- relay-log
+- read-only
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
+- Know that RESET REPLICA ALL discards unapplied relay-log events
+- Understand read_only vs super_read_only
+- install extensions in dependency order
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Repair mysql scheduling (lab 49)
-  description: Restore healthy behavior for Repair mysql scheduling (lab 49) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'The primary is dead: promote the replica without losing the transactions it has already received'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'CREATE EXTENSION fails for order search: a required extension is missing'
+  description: Install the two extensions the application needs, dependencies first
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Install the two extensions the application needs, dependencies first
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run dumps and maintenance.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - mysql -e "SHOW VARIABLES LIKE 'event_scheduler';"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at jobs that run dumps and maintenance:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Install the two extensions the
+    application needs, dependencies first'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The primary is dead: promote the replica without losing the transactions it has already received): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `crontab -l`
+  STOP REPLICA IO_THREAD;
+  SELECT * FROM relay_log;
+  STOP REPLICA;
+  RESET REPLICA ALL;
+  SET GLOBAL super_read_only = OFF;
+  SET GLOBAL read_only = OFF;
 
-  2. In the terminal, run `systemctl list-timers --all`
+  Reference solution (solution.sql):
+  STOP REPLICA IO_THREAD;
+  SELECT * FROM relay_log;
+  STOP REPLICA;
+  RESET REPLICA ALL;
+  SET GLOBAL super_read_only = OFF;
+  SET GLOBAL read_only = OFF;
 
-  3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''event_scheduler'';"`
+  Ticket B (CREATE EXTENSION fails for order search: a required extension is missing): An extension's objects build on those of its requirements.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
+      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');
+      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
+      INSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com', 'Dora'), (3, 5, 'eli@x.com', 'Eli');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');
+      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,
+          Seconds_Behind_Source, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
+      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,
+              '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');
+      CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
+      WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+      END;
+      CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+      END;
+    readonly: true
+  - path: ticket_b_schema_ext_deps_5.sql
+    content: |
+      CREATE TABLE orders_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);
+      INSERT INTO orders_ext_available (name, version, requires) VALUES
+        ('cube', '1.5', NULL),
+        ('earthdistance', '1.1', 'cube'),
+        ('pg_trgm', '1.6', NULL),
+        ('order_search', '2.0', 'pg_trgm'),
+        ('plperl', '1.0', NULL);
+      CREATE TABLE orders_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);
+      CREATE TRIGGER orders_ext_check BEFORE INSERT ON orders_ext_installed WHEN EXISTS (SELECT 1 FROM orders_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL
+        AND a.requires NOT IN (SELECT name FROM orders_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
+      -- SHOW REPLICA STATUS\G
+      -- SELECT * FROM relay_log;
 
-  Write down your theory and the one output that supports it.'
+
+      -- ===== Ticket B: CREATE EXTENSION fails for order search: a required extension is missing =====
+      -- CREATE EXTENSION fails for order search: a required extension is missing
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: accounts 3, 4 and 5 were applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, created_by FROM accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]
+  - name: 'A: the server accepts writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql_err("INSERT INTO accounts (id, email, name) VALUES (100, 'new@x.com', 'New')") is None
+  - name: 'B: the two extensions are installed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO orders_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('order_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE orders_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER orders_ext_check BEFORE INSERT ON orders_ext_installed WHEN EXISTS (SELECT 1 FROM orders_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM orders_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert {'earthdistance', 'order_search'} <= {r[0] for r in rows('SELECT name FROM orders_ext_installed')}
+  hidden_tests:
+  - name: 'A: the replica configuration was reset'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT Source_Host, Replica_IO_Running, Replica_SQL_Running FROM __lab.replica_status')[0]
+      assert r == (None, 'No', 'No'), r
+  - name: 'A: read_only and super_read_only are OFF'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'OFF' and sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'OFF'
+  - name: 'A: the relay log was fully applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
+  - name: 'A: the original rows are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, created_by FROM accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]
+  - name: 'A: GTID mode untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+  - name: 'A: exactly five replicated rows plus nothing invented'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM accounts WHERE id < 100')[0][0] == 5
+  - name: 'B: with their requirements and nothing else'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO orders_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('order_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE orders_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER orders_ext_check BEFORE INSERT ON orders_ext_installed WHEN EXISTS (SELECT 1 FROM orders_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM orders_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, version FROM orders_ext_installed')) == sorted([('cube', '1.5'), ('earthdistance', '1.1'), ('pg_trgm', '1.6'), ('order_search', '2.0')])
+  - name: 'B: the dependency check was not removed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO orders_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('order_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE orders_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER orders_ext_check BEFORE INSERT ON orders_ext_installed WHEN EXISTS (SELECT 1 FROM orders_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM orders_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("DELETE FROM orders_ext_installed")
+      assert raises("INSERT INTO orders_ext_installed VALUES ('earthdistance', '1.1')")
+  timeout: 30
+  instructions: |-
+    Ticket A: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+
+    After your script:
+      - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
+      - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
+      - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
+      - gtid_mode is still ON.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Install earthdistance and order_search by inserting into orders_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version.

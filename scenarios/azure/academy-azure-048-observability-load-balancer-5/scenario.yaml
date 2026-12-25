@@ -1,4 +1,5 @@
-title: 'Microsoft Azure: Load Balancer — Observability Practice (set 5)'
+title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and egress bypasses the firewall
+  appliance'
 slug: academy-azure-048-observability-load-balancer-5
 technology: azure
 category: Observability
@@ -6,74 +7,135 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Microsoft Azure Load Balancer: load balancers, rules and probes. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Microsoft Azure practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline Azure subscription (resource group rg-fixitlab-prod, East US). Sign in to the
+  portal in the lab console or use az there. No real Azure API is called.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on load balancers, rules and probes.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
+  all internet access after a change. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify load balancers, rules and probes
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at load balancers, rules and probes.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
+  in rt-app. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
+  apply at once and only the behaviours this lab needs are modelled.'
+objectives:
+- Complete the peering between vnet-hub and vnet-spoke.
+- Remove the route that drops internet traffic in rt-app.
+- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+initial_state: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+  lost all internet access after a change. Policy requires egress from the workload subnet to pass the firewall
+  at 10.50.0.4.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Load Balancer: load balancers, rules and
-    probes.'
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
+    Routes. (3) Route tables > rt-workload, Routes.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `az network lb list -o table`. Read everything it shows.'
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
+    sends 0.0.0.0/0 to next hop None. (3) rt-workload has no default route, so traffic goes straight to the internet.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `az network vnet list -o table`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
+    (3) Add a route with next hop type VirtualAppliance.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `az vm list -o table`. Put the three results together.'
+  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. (3) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `az network lb list -o table`
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. In the terminal, run `az network vnet list -o table`
+    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
+    on-premises route.
 
-    3. In the terminal, run `az vm list -o table`
-
-    Write down the signal and threshold you would use.'
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (117 of 147 academy-azure-*
-  had no validation, 15 required the same unattached disk and 15 the same NSG fix); replaced by the graded
-  az-* labs, see docs/implementation-progress.md
+    3. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4.'
 solution:
-  summary: 'Practice walkthrough for Load Balancer (not scored): look at load balancers, rules and probes.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix
+    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
   files_changed: []
   commands_run:
-  - az network lb list -o table
-  - az network vnet list -o table
-  - az vm list -o table
+  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
+  - delete_route(route_table='rt-app', name='drop-internet')
+  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
+    next_hop_ip='10.50.0.4')
   reference_docs: azure-fundamentals
-solution_explanation: 'Work through these, looking at load balancers, rules and probes:
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  1. In the terminal, run `az network lb list -o table`
+  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
+  to None; keep the on-premises route.
 
-  2. In the terminal, run `az network vnet list -o table`
-
-  3. In the terminal, run `az vm list -o table`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Load Balancer (not scored): look at load balancers, rules and probes.'
+  3. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
+  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+what_you_will_learn:
+- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
+- The route drop-internet sends 0.0.0.0/0 to next hop None.
+- rt-workload has no default route, so traffic goes straight to the internet.
+summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; egress bypasses the firewall
+  appliance.'
+estimated_minutes: 36
+graded_family: azure_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: peering
+    command: '# task:peering'
+    next_on: task_check
+    title: Complete the peering between vnet-hub and vnet-spoke.
+    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+  - step: 2
+    task: route_blackhole
+    command: '# task:route_blackhole'
+    next_on: task_check
+    title: Remove the route that drops internet traffic in rt-app.
+    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Remove the route that drops internet traffic in rt-app.
+  - step: 3
+    task: route_nva
+    command: '# task:route_nva'
+    next_on: task_check
+    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+tasks:
+- id: task_1
+  title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and egress bypasses the
+    firewall appliance'
+  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; egress bypasses
+    the firewall appliance.'
+  background: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+    lost all internet access after a change. Policy requires egress from the workload subnet to pass the firewall
+    at 10.50.0.4.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of the Azure portal and CLI: it was never compared with a real subscription, changes apply at
+  once and only the behaviours this lab needs are modelled.'

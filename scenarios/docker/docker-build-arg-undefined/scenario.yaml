@@ -1,4 +1,4 @@
-title: Build Fails on Undefined ARG
+title: 'Docker: indexer has no memory limit, the wiki volume has no backup and checkout is broken by release 2.1'
 slug: docker-build-arg-undefined
 technology: docker
 category: Build
@@ -10,49 +10,83 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Build Fails on Undefined ARG. A Dockerfile referencing an undeclared build ARG.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: ''ARG ... not defined''; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
+
+  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Dockerfile referencing an undeclared build ARG.
-objectives: &id001
-- 'Confirm the issue: ''ARG ... not defined'''
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
+  and keeps running; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `checkout` is rolled back to
+  acme/checkout:2.0 and answers on port 9440.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512
+  MiB and it needs about 200 MiB.
+
+  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.'
+objectives:
+- Cap the memory of a container without killing it
+- Back up a named volume from a helper container
+- Roll a service back to a known good image tag
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Dockerfile referencing an undeclared build ARG. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker stats --no-stream; docker
+    inspect -f '{{.HostConfig.Memory}}' indexer (2) docker volume ls; docker run --rm -v wiki-data:/data alpine
+    ls /data (3) docker ps -a; docker logs checkout; docker images acme/checkout
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) `indexer` runs with unlimited memory. (2) No archive of the volume exists.
+    (3) Image 2.1 requires a setting that was never provisioned.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: ''ARG ... not defined''.'
+  content: 'How to approach each repair: (1) docker update --memory 384m --memory-swap 384m indexer (2) docker run
+    --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data . (3) docker
+    rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `indexer` (working set 200 MiB) has a memory limit of at most
+    512 MiB and keeps running. (2) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. (3) `checkout`
+    is rolled back to acme/checkout:2.0 and answers on port 9440.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker update --memory 384m --memory-swap 384m indexer
 
-    2. In the terminal, run `docker ps -a`
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
 
-    Make this change:
+    docker rm -f checkout
 
-    declare `ARG APP_VERSION=1.0` before it is used'
-summary: 'Build Fails on Undefined ARG (practice, not scored): Confirm the issue: ''ARG ... not defined'';
-  Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+summary: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
+  and keeps running; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `checkout` is rolled back to
+  acme/checkout:2.0 and answers on port 9440.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -62,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Setting memory limits above the working set
+- Archiving volumes with tar
+- Why immutable version tags matter
 environment:
   nodes:
   - role: primary
@@ -79,27 +116,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Build Fails on Undefined ARG (practice, not scored): Confirm the issue: ''ARG ... not defined'';
-    Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  summary: 'docker update --memory 384m --memory-swap 384m indexer
+
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A Dockerfile referencing an undeclared build ARG.
+  - docker update --memory 384m --memory-swap 384m indexer
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
+  Cause: `indexer` runs with unlimited memory.
+
+  docker update --memory 384m --memory-swap 384m indexer
 
 
-  Walkthrough:
+  2. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
 
-  1. In the terminal, run `docker images`
-
-  2. In the terminal, run `docker ps -a`
+  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
 
 
-  Make this change:
+  3. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  declare `ARG APP_VERSION=1.0` before it is used'
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: indexer has no memory limit, the wiki volume has no backup and checkout is broken by release 2.1'
+  description: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512
+    MiB and keeps running; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `checkout` is rolled
+    back to acme/checkout:2.0 and answers on port 9440.'
+  background: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB
+    and it needs about 200 MiB.
+
+    2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.
+
+    3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

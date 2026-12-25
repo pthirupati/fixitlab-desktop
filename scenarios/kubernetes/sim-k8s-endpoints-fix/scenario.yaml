@@ -1,0 +1,160 @@
+category: Fix
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+
+  OBJECTIVE: Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and
+  sender runs 2 ready replicas; avatars runs 2 ready replicas and still has a readiness probe; doorman has rolled
+  out release 1.1 on all replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+difficulty: hard
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n mail
+    (2) kubectl describe pod -n profile (probe failures in Events) (3) kubectl rollout status deployment/doorman
+    -n gate
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) The Deployment reads key smtp_host from a ConfigMap that does not exist.
+    (2) The readiness probe requests /redy, which returns 404. (3) The Deployment rollout is paused.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+    (2) The application serves /ready: correct the probe path. (3) kubectl rollout resume deployment/doorman -n
+    gate'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas. (2) avatars runs 2 ready replicas and still has a readiness probe. (3) doorman
+    has rolled out release 1.1 on all replicas.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
+
+    kubectl rollout resume deployment/doorman -n gate'
+initial_state: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+  smtp.internal.example.
+
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+is_free: false
+lab_mode: simulation
+objectives:
+- Supply configuration through a ConfigMap
+- Repair a readiness probe
+- Resume a paused rollout
+simulation_type: kubernetes
+slug: sim-k8s-endpoints-fix
+title: 'Kubernetes: sender is missing its ConfigMap, avatars pods never become ready and the doorman rollout is
+  paused'
+technology: kubernetes
+summary: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and sender
+  runs 2 ready replicas; avatars runs 2 ready replicas and still has a readiness probe; doorman has rolled out release
+  1.1 on all replicas.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- configMapKeyRef
+- Readiness controls endpoints
+- rollout pause and resume
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
+
+    kubectl rollout resume deployment/doorman -n gate'
+  files_changed: []
+  commands_run:
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  - kubectl rollout resume deployment/doorman -n gate
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready
+  replicas. Cause: The Deployment reads key smtp_host from a ConfigMap that does not exist.
+
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+
+  2. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
+
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]''
+
+
+  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+
+  kubectl rollout resume deployment/doorman -n gate'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: sender is missing its ConfigMap, avatars pods never become ready and the doorman rollout is
+    paused'
+  description: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas; avatars runs 2 ready replicas and still has a readiness probe; doorman has
+    rolled out release 1.1 on all replicas.'
+  background: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+    smtp.internal.example.
+
+    2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

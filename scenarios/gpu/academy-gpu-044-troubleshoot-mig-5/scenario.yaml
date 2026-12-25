@@ -1,107 +1,172 @@
-title: Mig Partitioning — Troubleshoot Lab (set 5)
-slug: academy-gpu-044-troubleshoot-mig-5
-technology: gpu
-category: Fix
-difficulty: medium
-scenario_type: fix
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on GPU & NVIDIA Mig Partitioning: MIG mode and the instances on each GPU.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on MIG mode
-  and the instances on each GPU.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify MIG mode and the instances on each GPU
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at MIG mode and the instances on each GPU.
-hints:
-- order: 1
-  cost: 0
-  content: 'Look first and change nothing. This lab is about Mig Partitioning: MIG mode and the instances
-    on each GPU.'
-- order: 2
-  cost: 10
-  content: 'Step 1: In the terminal, run `nvidia-smi --query-gpu=index,mig.mode.current --format=csv`.
-    Read everything it shows.'
-- order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `nvidia-smi mig -lgip`. Compare it with what the first step showed.'
-- order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `nvidia-smi -L`. Put the three results together.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi --query-gpu=index,mig.mode.current --format=csv`
-
-    2. In the terminal, run `nvidia-smi mig -lgip`
-
-    3. In the terminal, run `nvidia-smi -L`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Mig Partitioning (not scored): look at MIG mode and the instances on
-  each GPU.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic gpu literacy
-tags:
-- fix
+max_score: 100
+consoles:
 - gpu
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: MIG left enabled on a training node / Device plugin hides MIG devices
+summary: '2 tickets at once: A: The 8-GPU training job sees only MIG devices: this node is for full GPUs. B: MIG
+  slices exist but Kubernetes advertises no MIG resources: the device plugin strategy is none.'
+initial_state: 'A: The 8-GPU training job sees only MIG devices: this node is for full GPUs. B: MIG slices exist
+  but Kubernetes advertises no MIG resources: the device plugin strategy is none.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (MIG left enabled on a training node): The 8-GPU training job sees only MIG devices: this node is for full GPUs.
+
+  TICKET B (Device plugin hides MIG devices): MIG slices exist but Kubernetes advertises no MIG resources: the device plugin strategy is none.
+
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
+
+  OBJECTIVE: A: Resolved on the running system: MIG left enabled on a training node; Survives a restart: MIG left enabled on a training node; Confirmed with `nvidia-smi`: MIG left enabled on a training node. B: Resolved on the running system: Device plugin hides MIG devices; Survives a restart: Device plugin hides MIG devices; Confirmed with `systemctl status nvidia-device-plugin-cfg`: Device plugin hides MIG devices.
+
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: MIG left enabled on a training node'
+- 'Survives a restart: MIG left enabled on a training node'
+- 'Confirmed with `nvidia-smi`: MIG left enabled on a training node'
+- 'Resolved on the running system: Device plugin hides MIG devices'
+- 'Survives a restart: Device plugin hides MIG devices'
+- 'Confirmed with `systemctl status nvidia-device-plugin-cfg`: Device plugin hides MIG devices'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `nvidia-smi -q` and check it against the symptom: The 8-GPU training job sees only MIG devices: this node
+    is for full GPUs. Ticket B: Start with `journalctl -u nvidia-device-plugin-cfg; cat /etc/nvidia/device-plugin.env`
+    and check it against the symptom: MIG slices exist but Kubernetes advertises no MIG resources: the device plugin
+    strategy is none.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: The 8-GPU training job sees only MIG devices: this
+    node is for full GPUs. (Resolved on the running system: MIG left enabled on a training node; Survives a restart:
+    MIG left enabled on a training node; Confirmed with `nvidia-smi`: MIG left enabled on a training node). Ticket
+    B: MIG slices exist but Kubernetes advertises no MIG resources: the device plugin strategy is none. (Resolved
+    on the running system: Device plugin hides MIG devices; Survives a restart: Device plugin hides MIG devices;
+    Confirmed with `systemctl status nvidia-device-plugin-cfg`: Device plugin hides MIG devices).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: For ''The 8-GPU training job sees only MIG devices: this node is for full GPUs'':
+    work on the `MIG` entry in /etc/default/gpu-tuning. Confirm with `nvidia-smi`. Ticket B: Start with `journalctl
+    -u nvidia-device-plugin-cfg; cat /etc/nvidia/device-plugin.env` and check it against the symptom: MIG slices
+    exist but Kubernetes advertises no MIG resources: the device plugin strategy is none.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: For ''MIG slices exist but Kubernetes advertises no MIG resources:
+    the device plugin strategy is none'': work on the `MIG_STRATEGY` entry in /etc/nvidia/device-plugin.env. Confirm
+    with `systemctl status nvidia-device-plugin-cfg`. Ticket A: For ''The 8-GPU training job sees only MIG devices:
+    this node is for full GPUs'': work on the `MIG` entry in /etc/default/gpu-tuning. Confirm with `nvidia-smi`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^MIG=1$|MIG=0|'' /etc/default/gpu-tuning ; systemctl restart
+    gpu-tuning ; nvidia-smi Ticket B: Commands: sed -i ''s|^MIG_STRATEGY=none$|MIG_STRATEGY=mixed|'' /etc/nvidia/device-plugin.env
+    ; systemctl restart nvidia-device-plugin-cfg ; systemctl status nvidia-device-plugin-cfg'
+what_you_will_learn:
+- MIG left enabled on a training node
+- Device plugin hides MIG devices
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Mig Partitioning (not scored): look at MIG mode and the instances
-    on each GPU.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^MIG=1$|MIG=0|'' /etc/default/gpu-tuning ; systemctl restart gpu-tuning ; nvidia-smi B:
+    sed -i ''s|^MIG_STRATEGY=none$|MIG_STRATEGY=mixed|'' /etc/nvidia/device-plugin.env ; systemctl restart nvidia-device-plugin-cfg
+    ; systemctl status nvidia-device-plugin-cfg'
+  files_changed:
+  - /etc/default/gpu-tuning
+  - /etc/nvidia/device-plugin.env
   commands_run:
-  - nvidia-smi --query-gpu=index,mig.mode.current --format=csv
-  - nvidia-smi mig -lgip
-  - nvidia-smi -L
-  reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at MIG mode and the instances on each GPU:
+  - sed -i 's|^MIG=1$|MIG=0|' /etc/default/gpu-tuning
+  - systemctl restart gpu-tuning
+  - nvidia-smi
+  - sed -i 's|^MIG_STRATEGY=none$|MIG_STRATEGY=mixed|' /etc/nvidia/device-plugin.env
+  - systemctl restart nvidia-device-plugin-cfg
+  - systemctl status nvidia-device-plugin-cfg
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (MIG left enabled on a training node): For 'The 8-GPU training job sees only MIG devices: this node is for full GPUs': work on the `MIG` entry in /etc/default/gpu-tuning. Confirm with `nvidia-smi`. Commands, in order: sed -i 's|^MIG=1$|MIG=0|' /etc/default/gpu-tuning ; systemctl restart gpu-tuning ; nvidia-smi
 
-  1. In the terminal, run `nvidia-smi --query-gpu=index,mig.mode.current --format=csv`
-
-  2. In the terminal, run `nvidia-smi mig -lgip`
-
-  3. In the terminal, run `nvidia-smi -L`
-
-  Write down your theory and the one output that supports it.'
+  Ticket B (Device plugin hides MIG devices): For 'MIG slices exist but Kubernetes advertises no MIG resources: the device plugin strategy is none': work on the `MIG_STRATEGY` entry in /etc/nvidia/device-plugin.env. Confirm with `systemctl status nvidia-device-plugin-cfg`. Commands, in order: sed -i 's|^MIG_STRATEGY=none$|MIG_STRATEGY=mixed|' /etc/nvidia/device-plugin.env ; systemctl restart nvidia-device-plugin-cfg ; systemctl status nvidia-device-plugin-cfg
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: MIG left enabled on a training node'
+  description: 'Start with: nvidia-smi -q'
+  background: MIG left enabled on a training node
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q'
+- id: task_2
+  title: 'Survives a restart: MIG left enabled on a training node'
+  description: Put the correct value in the configuration file.
+  background: MIG left enabled on a training node
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `nvidia-smi`: MIG left enabled on a training node'
+  description: Run nvidia-smi after the change.
+  background: MIG left enabled on a training node
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi after the change.
+- id: task_4
+  title: 'Resolved on the running system: Device plugin hides MIG devices'
+  description: 'Start with: journalctl -u nvidia-device-plugin-cfg; cat /etc/nvidia/device-plugin.env'
+  background: Device plugin hides MIG devices
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u nvidia-device-plugin-cfg; cat /etc/nvidia/device-plugin.env'
+- id: task_5
+  title: 'Survives a restart: Device plugin hides MIG devices'
+  description: Put the correct value in the configuration file.
+  background: Device plugin hides MIG devices
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_6
+  title: 'Confirmed with `systemctl status nvidia-device-plugin-cfg`: Device plugin hides MIG devices'
+  description: Run systemctl status nvidia-device-plugin-cfg after the change.
+  background: Device plugin hides MIG devices
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status nvidia-device-plugin-cfg after the change.
+slug: academy-gpu-044-troubleshoot-mig-5
+technology: gpu
+category: Fix
+scenario_type: fix
+is_free: false
+xp_reward: 100
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- gpu
+- mig
+jira_priority: Medium
+graded_family: practice_composite

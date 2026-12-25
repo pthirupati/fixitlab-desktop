@@ -1,4 +1,4 @@
-title: Deployment Scaled to Zero by Accident
+title: 'Kubernetes: charger carries its API key in clear text, parser may run as root and rates has an invalid setting'
 slug: k8s-deployment-replicas-zero
 technology: kubernetes
 category: Fix
@@ -10,50 +10,82 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Deployment Scaled to Zero by Accident. A Kubernetes Deployment accidentally scaled
-  to zero replicas.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes Deployment accidentally scaled to zero replicas.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on
+  it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.'
+objectives:
+- Move a credential into a Secret
+- Enforce a non-root security context
+- Correct a ConfigMap and roll the pods
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes Deployment accidentally scaled to zero replicas. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
+    pay -o yaml (2) kubectl get deploy parser -n intake -o yaml (3) kubectl logs -n shipping deploy/rates; kubectl
+    get configmap rates-config -n shipping -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) No securityContext
+    is set. (3) The ConfigMap holds MODE=fast- (a typo).'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
+    (2) Add securityContext with runAsNonRoot: true and runAsUser: 10001 to the pod template. (3) Patch the ConfigMap,
+    then restart the rollout so the pods read the new value.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
+    (2) parser enforces a non-root user and runs 2 ready replicas. (3) rates-config sets MODE=fast and the rates
+    pods are ready on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Deployment Scaled to Zero by Accident (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+    kubectl rollout restart deployment/rates -n shipping'
+summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on
+  it.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +95,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Secrets versus literal env values
+- runAsNonRoot
+- Environment from a ConfigMap is read at start
 environment:
   nodes:
   - role: primary
@@ -81,32 +116,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Deployment Scaled to Zero by Accident (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+    kubectl rollout restart deployment/rates -n shipping'
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes Deployment accidentally scaled to zero replicas.
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - 'kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}'''
+  - kubectl rollout restart deployment/rates -n shipping
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
+  `value:` instead of a Secret reference.
+
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
 
-  Walkthrough:
+  2. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
 
-  1. In the terminal, run `kubectl get pods -A`
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
 
-  2. In the terminal, run `kubectl get events -A`
 
+  3. rates-config sets MODE=fast and the rates pods are ready on it. Cause: The ConfigMap holds MODE=fast- (a typo).
 
-  Goals:
+  kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-  1. Confirm the workload is unhealthy
+  kubectl rollout restart deployment/rates -n shipping'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: charger carries its API key in clear text, parser may run as root and rates has an invalid
+    setting'
+  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; parser
+    enforces a non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready
+    on it.'
+  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  2. Apply the documented fix and roll out
+    2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.
 
-  3. Verify all pods are Running'
+    3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

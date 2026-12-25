@@ -1,108 +1,326 @@
-title: Character Sets — Backup Lab (set 1)
 slug: academy-mysql-009-backup-charset
-technology: mysql
-category: Fix
+title: 'Emoji in a invoice note is rejected: ''Incorrect string value'' / Ticket codes do not match because of case
+  and stray spaces'
+summary: '2 tickets at once: A: List the rows that need four-byte characters and change the server default to utf8mb4
+  B: Normalise the codes and make them unique regardless of case'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Character Sets: server, database and table character sets. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Emoji in a invoice note is rejected: 'Incorrect string value'): The server still defaults to utf8mb3, which stores at most 3 bytes per character. invoices_notes is about to be converted and nobody knows which rows need 4.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Ticket codes do not match because of case and stray spaces): Lookups on tickets_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares byte by byte.
 
+  OBJECTIVE: A: Create view v_4byte_invoices_notes(id) listing the ids whose body contains a character outside the Basic Multilingual Plane (code point > 65535). In invoice_charset.cnf set the server character set to utf8mb4 with a matching utf8mb4 collation. B: Trim spaces and upper-case every code in tickets_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on server, database
-  and table character sets.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify server, database and table character sets
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at server, database and table character sets.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- List the rows that need four-byte characters and change the server default to utf8mb4
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Normalise the codes and make them unique regardless of case
+initial_state: 'A: The server still defaults to utf8mb3, which stores at most 3 bytes per character. invoices_notes
+  is about to be converted and nobody knows which rows need 4. B: Lookups on tickets_codes.code miss: imported codes
+  carry leading or trailing spaces and mixed case, and the column compares byte by byte.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Character Sets: server, database and table
-    character sets.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: unicode(x)
+    gives the code point of a character; anything above 65535 needs 4 bytes in UTF-8. Ticket B: SELECT id, quote(code)
+    FROM tickets_codes shows the hidden spaces.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: List the rows that need four-byte characters and change
+    the server default to utf8mb4 (List the rows that need four-byte characters and change the server default to
+    utf8mb4; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Normalise the
+    codes and make them unique regardless of case (Normalise the codes and make them unique regardless of case;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`. Compare it
-    with what the first step showed.'
+  content: 'Approach. Ticket A: Walk each string with a recursive CTE (position 1..length) and test each character.
+    Ticket B: SELECT id, quote(code) FROM tickets_codes shows the hidden spaces.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW DATABASES;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE
+    fixes the comparison. Ticket A: Walk each string with a recursive CTE (position 1..length) and test each character.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Set character-set-server = utf8mb4 and collation-server = utf8mb4_unicode_ci in invoice_charset.cnf, then build v_4byte_invoices_notes with substr and unicode(). Ticket B: UPDATE tickets_codes SET code = upper(trim(code)); CREATE UNIQUE INDEX ux_tickets_codes_code ON tickets_codes(code COLLATE NOCASE);
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
+    Reference solution (invoice_charset.cnf):
+    [mysqld]
+    character-set-server = utf8mb4
+    collation-server = utf8mb4_unicode_ci
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
 
-    3. In the terminal, run `mysql -e "SHOW DATABASES;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Emoji in a invoice note is rejected: 'Incorrect string value' =====
+    CREATE VIEW v_4byte_invoices_notes AS WITH RECURSIVE c(id, i, body) AS (SELECT id, 1, body FROM invoices_notes UNION ALL SELECT id, i + 1, body FROM c WHERE i < length(body))
+    SELECT DISTINCT id FROM c WHERE unicode(substr(body, i, 1)) > 65535;
 
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-  sets.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: Ticket codes do not match because of case and stray spaces =====
+    UPDATE tickets_codes SET code = upper(trim(code));
+    CREATE UNIQUE INDEX ux_tickets_codes_code ON tickets_codes(code COLLATE NOCASE);
+what_you_will_learn:
+- know why utf8mb3 rejects emoji and find the affected rows
+- choose a collation so equal-looking values compare equal
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: List the rows that need four-byte characters and change the server default to utf8mb4 B: Normalise
+    the codes and make them unique regardless of case'
+  files_changed:
+  - invoice_charset.cnf
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Emoji in a invoice note is rejected: 'Incorrect string value'): utf8mb3 cannot hold code points above U+FFFF; utf8mb4 can.
+
+  Ticket B (Ticket codes do not match because of case and stray spaces): The collation defines equality; the stored data still has to be trimmed.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Emoji in a invoice note is rejected: ''Incorrect string value'''
+  description: List the rows that need four-byte characters and change the server default to utf8mb4
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List the rows that need four-byte characters and change the server default to utf8mb4
+- id: task_2
+  title: Ticket codes do not match because of case and stray spaces
+  description: Normalise the codes and make them unique regardless of case
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Normalise the codes and make them unique regardless of case
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- charset
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema_cs_4byte_1.sql
+    content: |
+      CREATE TABLE invoices_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+      INSERT INTO invoices_notes (id, body) VALUES
+        (1, 'late invoice'),
+        (2, 'ok 😀'),
+        (3, 'café ✓'),
+        (4, '𠮷 great'),
+        (5, 'plain'),
+        (6, 'naïve €');
+    readonly: true
+  - path: ticket_b_schema_cs_collation_3.sql
+    content: |
+      CREATE TABLE tickets_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
+      INSERT INTO tickets_codes (id, code) VALUES
+        (1, 'TIC-340'),
+        (2, 'TIC-254  '),
+        (3, ' tic-353'),
+        (4, 'tic-563'),
+        (5, 'TIC-233');
+    readonly: true
+  - path: invoice_charset.cnf
+    content: |
+      [mysqld]
+      character-set-server = utf8mb3
+      collation-server = utf8mb3_general_ci
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Emoji in a invoice note is rejected: 'Incorrect string value' =====
+      -- Emoji in a invoice note is rejected: 'Incorrect string value'
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Ticket codes do not match because of case and stray spaces =====
+      -- Ticket codes do not match because of case and stray spaces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the four-byte rows are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO invoices_notes (id, body) VALUES\n  (1, 'late invoice'),\n  (2, 'ok 😀'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_4byte_invoices_notes')) == [(2,), (4,)]
+  - name: 'B: codes are normalised'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO tickets_codes (id, code) VALUES\n  (1, 'TIC-340'),\n  (2, 'TIC-254  '),\n  (3, ' tic-353'),\n  (4, 'tic-563'),\n  (5, 'TIC-233');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, code FROM tickets_codes ORDER BY id') == [(1, 'TIC-340'), (2, 'TIC-254'), (3, 'TIC-353'), (4, 'TIC-563'), (5, 'TIC-233')]
+  hidden_tests:
+  - name: 'A: three-byte characters are not reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO invoices_notes (id, body) VALUES\n  (1, 'late invoice'),\n  (2, 'ok 😀'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_notes VALUES (20, 'é€✓ 中')")
+      db.execute("INSERT INTO invoices_notes VALUES (21, 'x🦄')")
+      assert sorted(rows('SELECT id FROM v_4byte_invoices_notes')) == [(2,), (4,), (21,)]
+  - name: 'A: the server default is utf8mb4'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO invoices_notes (id, body) VALUES\n  (1, 'late invoice'),\n  (2, 'ok 😀'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['invoice_charset.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('character_set_server') == 'utf8mb4', cfg('character_set_server')
+  - name: 'A: the collation belongs to utf8mb4'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);\nINSERT INTO invoices_notes (id, body) VALUES\n  (1, 'late invoice'),\n  (2, 'ok 😀'),\n  (3, 'café ✓'),\n  (4, '𠮷 great'),\n  (5, 'plain'),\n  (6, 'naïve €');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['invoice_charset.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('collation_server').startswith('utf8mb4_'), cfg('collation_server')
+  - name: 'B: a lower-case copy is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO tickets_codes (id, code) VALUES\n  (1, 'TIC-340'),\n  (2, 'TIC-254  '),\n  (3, ' tic-353'),\n  (4, 'tic-563'),\n  (5, 'TIC-233');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO tickets_codes(code) VALUES ('tic-254')"), 'duplicate accepted'
+  - name: 'B: case-insensitive lookup uses the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO tickets_codes (id, code) VALUES\n  (1, 'TIC-340'),\n  (2, 'TIC-254  '),\n  (3, ' tic-353'),\n  (4, 'tic-563'),\n  (5, 'TIC-233');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT id FROM tickets_codes WHERE code = 'tic-340' COLLATE NOCASE")
+      assert 'INDEX' in p, p
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_4byte_invoices_notes(id) listing the ids whose body contains a character outside the Basic Multilingual Plane (code point > 65535). In invoice_charset.cnf set the server character set to utf8mb4 with a matching utf8mb4 collation.
+    Ticket B: Trim spaces and upper-case every code in tickets_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-    sets.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'character_set%';"
-  - mysql -e "SHOW VARIABLES LIKE 'collation%';"
-  - mysql -e "SHOW DATABASES;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at server, database and table character sets:
-
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
-
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
-
-  3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  Write down what you would save and how you would restore it.'

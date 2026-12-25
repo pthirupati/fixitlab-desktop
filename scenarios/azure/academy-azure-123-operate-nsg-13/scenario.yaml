@@ -1,4 +1,4 @@
-title: 'Microsoft Azure: Nsg — Daily Operations (set 13)'
+title: 'Nsg: SSH is open to the internet, the portal refuses HTTPS and a route black-holes outbound traffic'
 slug: academy-azure-123-operate-nsg-13
 technology: azure
 category: Operations
@@ -6,74 +6,131 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Microsoft Azure Nsg: network security groups and their rules. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Microsoft Azure practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline Azure subscription (resource group rg-fixitlab-prod, East US). Sign in to the
+  portal in the lab console or use az there. No real Azure API is called.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on network security groups
-  and their rules.
+  SYMPTOM: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on the
+  public portal. Hosts in the app subnet lost all internet access after a change.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify network security groups and their rules
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at network security groups and their rules.
+  OBJECTIVE: Limit SSH on nsg-admin to the office range. Allow inbound TCP 443 from the internet on nsg-portal.
+  Remove the route that drops internet traffic in rt-app.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
+  apply at once and only the behaviours this lab needs are modelled.'
+objectives:
+- Limit SSH on nsg-admin to the office range.
+- Allow inbound TCP 443 from the internet on nsg-portal.
+- Remove the route that drops internet traffic in rt-app.
+initial_state: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on
+  the public portal. Hosts in the app subnet lost all internet access after a change.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nsg: network security groups and their rules.'
+  content: Where to look. (1) Network security groups > nsg-admin, Inbound rules. (2) Network security groups >
+    nsg-portal, Inbound rules. (3) Route tables > rt-app, Routes.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `az network nsg list -o table`. Read everything it shows.'
+  content: What is wrong. (1) The rule allow-ssh-any on nsg-admin allows 22 from any source. (2) nsg-portal has
+    no rule for 443, so DenyAllInBound drops it. (3) The route drop-internet sends 0.0.0.0/0 to next hop None.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `az network nic list -o table`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Edit allow-ssh-any (az network nsg rule update). (2) Add an inbound rule
+    (az network nsg rule create). (3) Delete that route.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `az vm list -o table`. Put the three results together.'
+  content: Target state. (1) Source of allow-ssh-any is 198.51.100.0/24. (2) Allow TCP 443 from any source, priority
+    free below 4096; do not open other ports. (3) rt-app has no 0.0.0.0/0 route to None; keep the on-premises route.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `az network nsg list -o table`
+    1. SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is
+    198.51.100.0/24.
 
-    2. In the terminal, run `az network nic list -o table`
+    2. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports.
 
-    3. In the terminal, run `az vm list -o table`
-
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (117 of 147 academy-azure-*
-  had no validation, 15 required the same unattached disk and 15 the same NSG fix); replaced by the graded
-  az-* labs, see docs/implementation-progress.md
+    3. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
+    on-premises route.'
 solution:
-  summary: 'Practice walkthrough for Nsg (not scored): look at network security groups and their rules.'
+  summary: 'SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any
+    is 198.51.100.0/24. The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443
+    from any source, priority free below 4096; do not open other ports. A route black-holes outbound traffic: Delete
+    that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises route.'
   files_changed: []
   commands_run:
-  - az network nsg list -o table
-  - az network nic list -o table
-  - az vm list -o table
+  - update_nsg_rule(nsg_name='nsg-admin', name='allow-ssh-any', source='198.51.100.0/24')
+  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
+  - delete_route(route_table='rt-app', name='drop-internet')
   reference_docs: azure-fundamentals
-solution_explanation: 'Work through these, looking at network security groups and their rules:
+solution_explanation: '1. The rule allow-ssh-any on nsg-admin allows 22 from any source. Edit allow-ssh-any (az
+  network nsg rule update). Source of allow-ssh-any is 198.51.100.0/24.
 
-  1. In the terminal, run `az network nsg list -o table`
+  2. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network nsg rule create).
+  Allow TCP 443 from any source, priority free below 4096; do not open other ports.
 
-  2. In the terminal, run `az network nic list -o table`
-
-  3. In the terminal, run `az vm list -o table`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nsg (not scored): look at network security groups and their rules.'
+  3. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
+  to None; keep the on-premises route.'
+what_you_will_learn:
+- The rule allow-ssh-any on nsg-admin allows 22 from any source.
+- nsg-portal has no rule for 443, so DenyAllInBound drops it.
+- The route drop-internet sends 0.0.0.0/0 to next hop None.
+summary: 'Fix 3 problems: SSH is open to the internet; the portal refuses HTTPS; a route black-holes outbound traffic.'
+estimated_minutes: 36
+graded_family: azure_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: nsg_ssh
+    command: '# task:nsg_ssh'
+    next_on: task_check
+    title: Limit SSH on nsg-admin to the office range.
+    instruction: Edit allow-ssh-any (az network nsg rule update). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Limit SSH on nsg-admin to the office range.
+  - step: 2
+    task: nsg_https
+    command: '# task:nsg_https'
+    next_on: task_check
+    title: Allow inbound TCP 443 from the internet on nsg-portal.
+    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+  - step: 3
+    task: route_blackhole
+    command: '# task:route_blackhole'
+    next_on: task_check
+    title: Remove the route that drops internet traffic in rt-app.
+    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Remove the route that drops internet traffic in rt-app.
+tasks:
+- id: task_1
+  title: 'Nsg: SSH is open to the internet, the portal refuses HTTPS and a route black-holes outbound traffic'
+  description: 'Fix 3 problems: SSH is open to the internet; the portal refuses HTTPS; a route black-holes outbound
+    traffic.'
+  background: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on
+    the public portal. Hosts in the app subnet lost all internet access after a change.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of the Azure portal and CLI: it was never compared with a real subscription, changes apply at
+  once and only the behaviours this lab needs are modelled.'

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Fail-closed grading — learner must apply the documented fix in the lab.
-MARKER="${FIX_MARKER:-/tmp/scenario-fixed}"
-if [[ -f "$MARKER" ]] && grep -q FIXED-OK "$MARKER" 2>/dev/null; then
-  exit 0
-fi
-exit 1
+# Network-scanning lab: validation runs in-process through apps.vmware_sim.nmap_labs
+# (validate_nmap_lab -> nmap_labs.LABS.validate), graded on the evidence of the scans the learner ran and the findings they
+# recorded: every task true and every constraint (scope, no false findings, no incident) holding.
+# This stub only satisfies the scenario file contract.
+exit 0

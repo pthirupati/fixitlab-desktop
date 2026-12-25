@@ -1,9 +1,10 @@
-title: 'Service Mesh: Mtls — Daily Operations (set 11)'
+title: 'Service mesh: books still accepts plaintext, a DestinationRule switches TLS off for balance and the QA header
+  route never matches'
 slug: academy-service-mesh-103-operate-mtls-11
 technology: service-mesh
 category: Operations
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,138 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Mtls: whether traffic between sidecars is encrypted. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on whether traffic between
-  sidecars is encrypted.
+  SYMPTOM:
+
+  1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual TLS only.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether traffic between sidecars is encrypted
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at whether traffic between sidecars is encrypted.
+  OBJECTIVE: Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still works;
+  Calls to balance succeed with STRICT mTLS still enforced; Requests with header x-team: qa reach feed v2; all others
+  reach v1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Enforce mutual TLS for a namespace
+- Align client and server TLS settings
+- Debug a header match
+initial_state: '1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual
+  TLS only.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Mtls: whether traffic between sidecars is
-    encrypted.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get peerauthentication
+    -n ledger -o yaml (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3) kubectl get virtualservice
+    feed -n social -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get peerauthentications -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The PeerAuthentication is PERMISSIVE. (2) The client is told to send plaintext
+    to a STRICT server. (3) The rule matches header x_team, not x-team.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -n istio-system`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) Set mtls.mode to STRICT in ledger.yaml and apply it. (2) Set the DestinationRule
+    tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication). (3) Check the exact header name in the match.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Namespace ledger enforces STRICT mTLS and its mesh client still
+    works. (2) Calls to balance succeed with STRICT mTLS still enforced. (3) Requests with header x-team: qa reach
+    feed v2; all others reach v1.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get peerauthentications -A`
-
-    2. In the terminal, run `kubectl get pods -n istio-system`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\n\
+    Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit social.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n\
+    \  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n\
+    \        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset:\
+    \ v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace:\
+    \ social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n\
+    \      version: v2\nkubectl apply -f social.yaml"
 solution:
-  summary: 'Practice walkthrough for Mtls (not scored): look at whether traffic between sidecars is encrypted.'
-  files_changed: []
+  summary: "Edit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\nEdit\
+    \ wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name:\
+    \ default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit social.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n\
+    \  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n\
+    \        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset:\
+    \ v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace:\
+    \ social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n\
+    \      version: v2\nkubectl apply -f social.yaml"
+  files_changed:
+  - ledger.yaml
+  - wallet.yaml
+  - social.yaml
   commands_run:
-  - kubectl get peerauthentications -A
-  - kubectl get pods -n istio-system
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at whether traffic between sidecars is encrypted:
+  - kubectl apply -f ledger.yaml
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f social.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Namespace ledger enforces STRICT mTLS and its mesh client still works. Cause: The PeerAuthentication\
+  \ is PERMISSIVE.\nEdit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+  metadata:\n  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\n\
+  \n2. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to send plaintext to\
+  \ a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+  metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+  \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. Requests with header x-team: qa reach\
+  \ feed v2; all others reach v1. Cause: The rule matches header x_team, not x-team.\nEdit social.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\n\
+  spec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n\
+  \    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n\
+  \        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n\
+  \  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+what_you_will_learn:
+- PERMISSIVE versus STRICT
+- DestinationRule tls modes
+- Header-based routing
+summary: 'Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still works;
+  Calls to balance succeed with STRICT mTLS still enforced; Requests with header x-team: qa reach feed v2; all others
+  reach v1.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: books still accepts plaintext, a DestinationRule switches TLS off for balance and the QA
+    header route never matches'
+  description: 'Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still
+    works; Calls to balance succeed with STRICT mTLS still enforced; Requests with header x-team: qa reach feed
+    v2; all others reach v1.'
+  background: '1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual
+    TLS only.
 
-  1. In the terminal, run `kubectl get peerauthentications -A`
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. In the terminal, run `kubectl get pods -n istio-system`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Mtls (not scored): look at whether traffic between sidecars is encrypted.'
+    3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

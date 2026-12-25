@@ -11,7 +11,7 @@ function isSafeExternalUrl(url) {
 
 /** Must match frontend/src/desktop/support.js. */
 const SUPPORT_ADDRESSES = new Set([
-  'fixitlab.techsupport@gmail.com', 'fixitlab.admin@gmail.com', 'piracy.fixitlab@gmail.com',
+  'fixitlab.techsupport@gmail.com', 'fixitlab.admin@gmail.com',
 ])
 
 /** mailto: to one of our addresses, with at most a subject and body. No cc, bcc or attachments. */

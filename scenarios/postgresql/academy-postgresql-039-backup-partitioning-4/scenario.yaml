@@ -1,104 +1,285 @@
-title: Partitioning — Backup Lab (set 4)
 slug: academy-postgresql-039-backup-partitioning-4
-technology: postgresql
-category: Fix
+title: The monthly reading report scans a whole year because the date is wrapped in a function / The order log was
+  split by month but the application still writes to one name
+summary: '2 tickets at once: A: Rewrite v_readings_events_month so it is answered by a range search on an index
+  B: Present the monthly tables as one orders_log that routes every insert to the right month'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The monthly reading report scans a whole year because the date is wrapped in a function): v_readings_events_month filters with strftime('%Y-%m', at), so no index on at can be used and every run scans readings_events.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The order log was split by month but the application still writes to one name): Three monthly tables (orders_log_2023_02, orders_log_2023_03, orders_log_2023_04) exist; the application inserts into and reads from 'orders_log', which does not exist.
 
+  OBJECTIVE: A: Replace the view v_readings_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2024-10. B: Create a view orders_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Rewrite v_readings_events_month so it is answered by a range search on an index
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Present the monthly tables as one orders_log that routes every insert to the right month
+initial_state: 'A: v_readings_events_month filters with strftime(''%Y-%m'', at), so no index on at can be used and
+  every run scans readings_events. B: Three monthly tables (orders_log_2023_02, orders_log_2023_03, orders_log_2023_04)
+  exist; the application inserts into and reads from ''orders_log'', which does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN SELECT * FROM v_readings_events_month: why can the function result not be looked up in an index?
+    Ticket B: Check the CHECK constraints of orders_log_2023_02, orders_log_2023_03, orders_log_2023_04: they tell
+    you each month''s half-open range.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite v_readings_events_month so it is answered by
+    a range search on an index (Rewrite v_readings_events_month so it is answered by a range search on an index;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Present the monthly tables
+    as one orders_log that routes every insert to the right month (Present the monthly tables as one orders_log
+    that routes every insert to the right month; Pass Check Solution: hidden tests cover rows and cases you have
+    not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Express the month as a half-open range on the raw column: >= first day, < first
+    day of the next month. Ticket B: Check the CHECK constraints of orders_log_2023_02, orders_log_2023_03, orders_log_2023_04:
+    they tell you each month''s half-open range.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A UNION ALL view reads the partitions; a view becomes writable with
+    one INSTEAD OF INSERT trigger per range, each with a WHEN clause. Ticket A: Express the month as a half-open
+    range on the raw column: >= first day, < first day of the next month.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE INDEX ix_readings_events_at ON readings_events(at); then DROP VIEW v_readings_events_month and recreate it with at >= '2024-10-01' AND at < '2024-11-01'. Ticket B: Add a last trigger WHEN NEW.day is outside 2023-02-01 .. 2023-05-01 that does SELECT RAISE(ABORT, 'no partition for this day'). Start with CREATE VIEW orders_log AS SELECT id, day, amount FROM orders_log_2023_02 UNION ALL SELECT id, day, amount FROM orders_log_2023_03 UNION ALL SELECT id, day, amount FROM orders_log_2023_04;
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The monthly reading report scans a whole year because the date is wrapped in a function =====
+    CREATE INDEX ix_readings_events_at ON readings_events(at);
+    DROP VIEW v_readings_events_month;
+    CREATE VIEW v_readings_events_month AS SELECT id, at, amount FROM readings_events WHERE at >= '2024-10-01' AND at < '2024-11-01';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: The order log was split by month but the application still writes to one name =====
+    CREATE VIEW orders_log AS SELECT id, day, amount FROM orders_log_2023_02 UNION ALL SELECT id, day, amount FROM orders_log_2023_03 UNION ALL SELECT id, day, amount FROM orders_log_2023_04;
+    CREATE TRIGGER orders_log_to_0 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-02-01' AND NEW.day < '2023-03-01'
+    BEGIN INSERT INTO orders_log_2023_02(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_to_1 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-03-01' AND NEW.day < '2023-04-01'
+    BEGIN INSERT INTO orders_log_2023_03(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_to_2 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-04-01' AND NEW.day < '2023-05-01'
+    BEGIN INSERT INTO orders_log_2023_04(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_reject INSTEAD OF INSERT ON orders_log WHEN NEW.day < '2023-02-01' OR NEW.day >= '2023-05-01'
+    BEGIN SELECT RAISE(ABORT, 'no partition for this day'); END;
+what_you_will_learn:
+- write sargable date filters as half-open ranges
+- route rows into range partitions and refuse rows that fit none
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Rewrite v_readings_events_month so it is answered by a range search on an index B: Present the monthly
+    tables as one orders_log that routes every insert to the right month'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The monthly reading report scans a whole year because the date is wrapped in a function): An index orders the stored value; a range on the bare column can seek, a function of the column cannot.
+
+  Ticket B (The order log was split by month but the application still writes to one name): The view hides the split; each trigger's range mirrors the CHECK of its table and the fourth makes gaps visible.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The monthly reading report scans a whole year because the date is wrapped in a function
+  description: Rewrite v_readings_events_month so it is answered by a range search on an index
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rewrite v_readings_events_month so it is answered by a range search on an index
+- id: task_2
+  title: The order log was split by month but the application still writes to one name
+  description: Present the monthly tables as one orders_log that routes every insert to the right month
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Present the monthly tables as one orders_log that routes every insert to the right month
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_sargable_4.sql
+    content: |
+      CREATE TABLE readings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2070)
+      SELECT n, datetime('2024-01-01', '+' || ((n * 11 * 61) % 525000) || ' minutes'), n % 59 + 1 FROM seq;
+      CREATE VIEW v_readings_events_month AS SELECT id, at, amount FROM readings_events WHERE strftime('%Y-%m', at) = '2024-10';
+    readonly: true
+  - path: ticket_b_schema_part_route_5.sql
+    content: |
+      CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);
+      CREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);
+      CREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);
+      INSERT INTO orders_log_2023_02 (id, day, amount) VALUES
+        (1, '2023-02-05', 40),
+        (2, '2023-02-19', 26);
+      INSERT INTO orders_log_2023_03 (id, day, amount) VALUES
+        (3, '2023-03-02', 57);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The monthly reading report scans a whole year because the date is wrapped in a function =====
+      -- The monthly reading report scans a whole year because the date is wrapped in a function
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The order log was split by month but the application still writes to one name =====
+      -- The order log was split by month but the application still writes to one name
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view searches an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2070)\nSELECT n, datetime('2024-01-01', '+' || ((n * 11 * 61) % 525000) || ' minutes'), n % 59 + 1 FROM seq;\nCREATE VIEW v_readings_events_month AS SELECT id, at, amount FROM readings_events WHERE strftime('%Y-%m', at) = '2024-10';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan('SELECT * FROM v_readings_events_month')
+      assert 'SEARCH' in p and 'INDEX' in p, p
+  - name: 'B: the view shows the existing rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM orders_log ORDER BY id') == [(1,), (2,), (3,)]
+  hidden_tests:
+  - name: 'A: exactly the rows of the month'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2070)\nSELECT n, datetime('2024-01-01', '+' || ((n * 11 * 61) % 525000) || ' minutes'), n % 59 + 1 FROM seq;\nCREATE VIEW v_readings_events_month AS SELECT id, at, amount FROM readings_events WHERE strftime('%Y-%m', at) = '2024-10';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = orig().execute('SELECT id FROM v_readings_events_month ORDER BY id').fetchall()
+      assert rows('SELECT id FROM v_readings_events_month ORDER BY id') == want
+  - name: 'A: the month edges are right for new rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2070)\nSELECT n, datetime('2024-01-01', '+' || ((n * 11 * 61) % 525000) || ' minutes'), n % 59 + 1 FROM seq;\nCREATE VIEW v_readings_events_month AS SELECT id, at, amount FROM readings_events WHERE strftime('%Y-%m', at) = '2024-10';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO readings_events VALUES (900001, '2024-10-01 00:00:00', 1), (900002, '2024-11-01 00:00:00', 1), (900003, '2024-10-28 23:59:59', 1)")
+      assert rows('SELECT id FROM v_readings_events_month WHERE id > 900000 ORDER BY id') == [(900001,), (900003,)]
+  - name: 'B: inserts land in the right month, including both edges'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_log VALUES (10, '2023-02-01', 1)")
+      db.execute("INSERT INTO orders_log VALUES (11, '2023-03-28', 2)")
+      db.execute("INSERT INTO orders_log VALUES (12, '2023-04-01', 3)")
+      assert rows('SELECT id FROM orders_log_2023_02 WHERE id >= 10') == [(10,)]
+      assert rows('SELECT id FROM orders_log_2023_03 WHERE id >= 10') == [(11,)]
+      assert rows('SELECT id FROM orders_log_2023_04 WHERE id >= 10') == [(12,)]
+  - name: 'B: a day with no partition is refused loudly'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO orders_log VALUES (20, '2023-05-01', 1)"), 'silently lost'
+      assert raises("INSERT INTO orders_log VALUES (21, '2022-12-31', 1)"), 'silently lost'
+  timeout: 24
+  instructions: |-
+    Ticket A: Replace the view v_readings_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2024-10.
+    Ticket B: Create a view orders_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

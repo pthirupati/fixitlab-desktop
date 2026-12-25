@@ -41,25 +41,24 @@ initial_state: The queue worker polls every 100 ms. 99% of jobs are 'done', so t
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - EXPLAIN QUERY PLAN the poll. Is the index being used to avoid the sort, or only to
-    find the status?
+  content: ORIENT - Run EXPLAIN QUERY PLAN on the poll. idx_jobs_status finds status = 'queued', but what happens
+    for ORDER BY run_at, id, and how much of that index is 'done' rows?
 - order: 2
   cost: 10
-  content: APPROACH - An index on status stores 40,000 entries to answer questions about 400 rows. Think
-    about an index that stores only those 400.
+  content: 'APPROACH - The worker only ever looks at queued jobs. An index can contain just those rows if it carries
+    a WHERE clause: a partial index.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A partial index has a WHERE clause: CREATE INDEX name ON table(columns) WHERE
-    condition. The planner uses it when the query''s WHERE implies that condition.'
+  content: WHICH TOOL - The planner may use a partial index when the query's WHERE implies its condition, here status
+    = 'queued'. Status then does not need to be an indexed column.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Index columns should match the ORDER BY: (run_at, id). The partial condition
-    replaces status as an index column.'
+  content: NARROW DOWN - Index (run_at, id) so entries are already in the order of the ORDER BY and the run_at <=
+    bound is a range on them. If the plan still picks idx_jobs_status, remove that index or run ANALYZE.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = ''queued'';  If
-    EXPLAIN still shows idx_jobs_status, the planner has no statistics telling it that index is useless:
-    ANALYZE, or drop that index.'
+  content: 'NEAR-SOLUTION - In solution.sql: DROP INDEX idx_jobs_status; CREATE INDEX idx_jobs_ready ON jobs(run_at,
+    id) WHERE status = ''queued'';'
 summary: Replace a low-selectivity index with a small partial index that serves the worker's poll query
   without a sort.
 estimated_minutes: 20

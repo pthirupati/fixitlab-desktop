@@ -1,106 +1,185 @@
-title: Cron And Systemd Timers — Observability Lab (set 2)
+title: 'Scheduling: report schedule of mosaic, signal-cleanup timer and upload ownership for vector'
 slug: academy-linux-018-observability-cron-timers-2
 technology: linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Cron And Systemd Timers: scheduled jobs and when they next run.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-38 was handed over with open items: (1) The report from /usr/local/bin/mosaic-report.sh
+  never arrives: /etc/cron.d/mosaic-report has an impossible minute field; it should run every 20 minutes. (2) signal-cleanup.timer
+  never fires; it should start signal-cleanup.service every day at 05:00. (3) Uploads fail with EACCES: after a
+  restore as root, /var/www-vector/uploads is no longer owned by the web account vectoweb.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-38). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on scheduled jobs and when they next run.
+  SYMPTOM: The report from /usr/local/bin/mosaic-report.sh never arrives: /etc/cron.d/mosaic-report has an impossible
+  minute field; it should run every 20 minutes. signal-cleanup.timer never fires; it should start signal-cleanup.service
+  every day at 05:00. Uploads fail with EACCES: after a restore as root, /var/www-vector/uploads is no longer owned
+  by the web account vectoweb.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify scheduled jobs and when they next run
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at scheduled jobs and when they next run.
+  OBJECTIVE: Repair the schedule in /etc/cron.d/mosaic-report. Fix, enable and start signal-cleanup.timer. Restore
+  ownership of the upload tree to vectoweb.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Repair the schedule in /etc/cron.d/mosaic-report
+- Fix, enable and start signal-cleanup.timer
+- Restore ownership of the upload tree to vectoweb
+initial_state: 'The report from /usr/local/bin/mosaic-report.sh never arrives: /etc/cron.d/mosaic-report has an
+  impossible minute field; it should run every 20 minutes. signal-cleanup.timer never fires; it should start signal-cleanup.service
+  every day at 05:00. Uploads fail with EACCES: after a restore as root, /var/www-vector/uploads is no longer owned
+  by the web account vectoweb.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Cron And Systemd Timers: scheduled jobs and
-    when they next run.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `cat /etc/cron.d/mosaic-report`
+    and check the minute field. (2) `systemctl list-timers --all`, `cat /etc/systemd/system/signal-cleanup.timer`.
+    (3) `ls -lR /var/www-vector`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl list-timers --all`. Read everything it shows.'
+  content: (1) Minute values are 0-59; */N means every N minutes. (2) A timer with an unparsable OnCalendar is refused;
+    enable and start the .timer, not the service. (3) Ownership must be fixed recursively, but only on the writable
+    tree.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `crontab -l`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) rewrite the line with a valid minute field (2) edit OnCalendar; daemon-reload;
+    systemctl enable --now name.timer (3) chown -R user:group dir'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: echo ''*/20 * * * * root /usr/local/bin/mosaic-report.sh'' > /etc/cron.d/mosaic-report;
+    sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now signal-cleanup.timer'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl list-timers --all`
-
-    2. In the terminal, run `crontab -l`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Cron And Systemd Timers (not scored): look at scheduled jobs and when
-  they next run.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: echo ''*/20 * * * * root /usr/local/bin/mosaic-report.sh'' > /etc/cron.d/mosaic-report;
+    sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now signal-cleanup.timer; chown -R vectoweb:vectoweb /var/www-vector/uploads'
+summary: Repair the schedule in /etc/cron.d/mosaic-report. Fix, enable and start signal-cleanup.timer. Restore ownership
+  of the upload tree to vectoweb.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- cron
+- ownership
+- timers
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Repair the schedule in /etc/cron.d/mosaic-report
+- Fix, enable and start signal-cleanup.timer
+- Restore ownership of the upload tree to vectoweb
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-38
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Scheduling: report schedule of mosaic, signal-cleanup timer and upload ownership for vector'
+  description: Repair the schedule in /etc/cron.d/mosaic-report. Fix, enable and start signal-cleanup.timer. Restore
+    ownership of the upload tree to vectoweb.
+  background: 'The report from /usr/local/bin/mosaic-report.sh never arrives: /etc/cron.d/mosaic-report has an impossible
+    minute field; it should run every 20 minutes. signal-cleanup.timer never fires; it should start signal-cleanup.service
+    every day at 05:00. Uploads fail with EACCES: after a restore as root, /var/www-vector/uploads is no longer
+    owned by the web account vectoweb.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Cron And Systemd Timers (not scored): look at scheduled jobs and
-    when they next run.'
+  summary: '(1) Minute values are 0-59; */N means every N minutes. (2) A timer with an unparsable OnCalendar is
+    refused; enable and start the .timer, not the service. (3) Ownership must be fixed recursively, but only on
+    the writable tree. Commands: echo ''*/20 * * * * root /usr/local/bin/mosaic-report.sh'' > /etc/cron.d/mosaic-report;
+    sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now signal-cleanup.timer; chown -R vectoweb:vectoweb /var/www-vector/uploads'
   files_changed: []
   commands_run:
-  - systemctl list-timers --all
-  - crontab -l
-  - systemctl list-units --failed
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of 4 copies of the same lab with a byte-identical check.sh (systemctl
-  is-active crond (a timers lab that grades crond)), single-line grader, templated hints. Replaced by
-  the state-graded lx-* labs (lx-unit-bad-execstart, lx-fw-zone-persist, lx-cron-job-not-running, lx-acl-shared-dir)
-  and linux-* storage labs.'
-solution_explanation: 'Work through these, looking at scheduled jobs and when they next run:
-
-  1. In the terminal, run `systemctl list-timers --all`
-
-  2. In the terminal, run `crontab -l`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down the signal and threshold you would use.'
+  - '(1) Minute values are 0-59; */N means every N minutes. (2) A timer with an unparsable OnCalendar is refused;
+    enable and start the .timer, not the service. (3) Ownership must be fixed recursively, but only on the writable
+    tree. Commands: echo ''*/20 * * * * root /usr/local/bin/mosaic-report.sh'' > /etc/cron.d/mosaic-report; sed
+    -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now signal-cleanup.timer; chown -R vectoweb:vectoweb /var/www-vector/uploads'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /usr/local/bin/mosaic-report.sh runs every 20 minutes
+    instruction: /usr/local/bin/mosaic-report.sh runs every 20 minutes. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/mosaic-report.sh runs every 20 minutes
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: signal-cleanup.timer fires daily at 05:00
+    instruction: signal-cleanup.timer fires daily at 05:00. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: signal-cleanup.timer fires daily at 05:00
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: signal-cleanup.timer is enabled and active
+    instruction: signal-cleanup.timer is enabled and active. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: signal-cleanup.timer is enabled and active
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /var/www-vector/uploads and everything in it belongs to vectoweb:vectoweb
+    instruction: /var/www-vector/uploads and everything in it belongs to vectoweb:vectoweb. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: /var/www-vector/uploads and everything in it belongs to vectoweb:vectoweb
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: vectoweb can create files in /var/www-vector/uploads
+    instruction: vectoweb can create files in /var/www-vector/uploads. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: vectoweb can create files in /var/www-vector/uploads
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Minute values are 0-59; */N means every N minutes. (2) A timer with an unparsable OnCalendar
+  is refused; enable and start the .timer, not the service. (3) Ownership must be fixed recursively, but only on
+  the writable tree. Commands: echo ''*/20 * * * * root /usr/local/bin/mosaic-report.sh'' > /etc/cron.d/mosaic-report;
+  sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+  systemctl enable --now signal-cleanup.timer; chown -R vectoweb:vectoweb /var/www-vector/uploads'

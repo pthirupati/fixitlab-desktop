@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from django.test import TestCase
 
+from tests.composite_labs import all_composites
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import baremetal_engine as bm
@@ -86,8 +87,8 @@ class BaremetalSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="baremetal", is_active=True).values_list("slug", flat=True))
         self.assertTrue(set(SLUGS) <= active)
         retired = Scenario.objects.filter(technology__slug="baremetal", is_active=False)
-        self.assertEqual(retired.count(), 94 + 40 + 11)  # (vmware-guest-down now lives under vmware) + 40 FIXED-OK placeholders (D-001) + 12 forgeable legacy labs retired 2026-10-26
-        self.assertEqual(sum(1 for s in retired if s.slug.startswith("academy-baremetal-")), 94)
-        # the 12 legacy labs retired on 2026-10-26 keep their own prefixes (maas-, lxd-, kvm-, ...); none may be a graded slug
-        self.assertFalse({s.slug for s in retired if not s.slug.startswith("academy-baremetal-")} & set(SLUGS))
-        self.assertFalse(any(s.startswith("academy-baremetal-") for s in active))
+        self.assertEqual(retired.count(), 0)
+        from apps.vmware_sim.baremetal_labs import LABS as REGISTRY
+        former = [s for s in active if s.startswith("academy-baremetal-")]
+        self.assertGreaterEqual(len(former), 94)
+        self.assertEqual([s for s in former if not (REGISTRY.has_lab(s) or s in all_composites())], [])

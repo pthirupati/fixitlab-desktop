@@ -39,7 +39,7 @@ class RHELShellCommandTests(SimpleTestCase):
         self.assertIn("failed", out.lower())
 
     def test_fix_nginx_and_start(self):
-        self.shell.run("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default")
+        self.shell.run("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf")
         out = self.shell.run("nginx -t")
         self.assertIn("successful", out)
         self.shell.run("systemctl start nginx")
@@ -73,7 +73,7 @@ class RHELShellCommandTests(SimpleTestCase):
         apply_scenario_preset("sim-rhel-broken-nginx", state)
         companion = state.clone_for_host("web1")
         self.assertEqual(companion.hostname, "web1")
-        self.assertIn("/etc/nginx/sites-enabled/default", companion.vfs)
+        self.assertIn("/etc/nginx/conf.d/default.conf", companion.vfs)
 
     def test_standalone_kubectl_uses_full_cluster_engine(self):
         shell = RHELShell(scenario_slug="pod-crashloop")
@@ -120,7 +120,7 @@ exit 0
         sim = BaseRHELSimulator(scenario_slug="sim-rhel-broken-nginx")
         passed, _ = validate_simulation_state(sim.state, self.NGINX_CHECK)
         self.assertFalse(passed)
-        sim.shell.run("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default")
+        sim.shell.run("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf")
         sim.shell.run("systemctl start nginx")
         passed, msg = validate_simulation_state(sim.state, self.NGINX_CHECK)
         self.assertTrue(passed, msg)
@@ -148,7 +148,7 @@ exit 0
         sim = BaseRHELSimulator(scenario_slug="sim-rhel-broken-nginx")
         passed, msg = validate_simulation_state(sim.state, check_sh)
         self.assertFalse(passed)
-        sim.shell.run("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default")
+        sim.shell.run("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf")
         sim.shell.run("systemctl start nginx")
         passed, msg = validate_simulation_state(sim.state, check_sh)
         self.assertTrue(passed, msg)
@@ -837,7 +837,7 @@ class ProvisionerTests(TestCase):
             "apps.labs.provisioner.simulation.shell",
             fromlist=["get_sim_session"],
         ).get_sim_session("test-session-uuid")
-        entry["state"]["engine"].shell.run("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default")
+        entry["state"]["engine"].shell.run("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf")
         entry["state"]["engine"].shell.run("systemctl start nginx")
         passed, msg = prov.run_validation(resource_id, session.scenario.validation_script)
         self.assertTrue(passed, msg)

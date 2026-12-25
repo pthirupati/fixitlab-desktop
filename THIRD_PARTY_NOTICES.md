@@ -161,5 +161,4 @@ The models marked "downloaded" are not in the installer; the app fetches them wh
 
 | Component | License | Notes |
 |---|---|---|
-| Natural Earth 5.1.2 | Public domain | World map on the home page (`site/map/world.json`) |
 | Mermaid | MIT | Self-hosted in `site/vendor/` |

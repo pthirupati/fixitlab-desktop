@@ -64,6 +64,8 @@ function Terminal({ devices, exec, session, setSession }) {
   )
 }
 
+const REDFISH_ID = { Dell: 'System.Embedded.1', HPE: '1', NVIDIA: 'DGX', AMD: 'system' }
+
 /** The web page a BMC serves. Every request goes over the simulated out-of-band network. */
 function BmcConsole({ hall, exec }) {
   const nodes = hall.devices.filter((d) => d.bmc_ip)
@@ -76,6 +78,12 @@ function BmcConsole({ hall, exec }) {
   const quote = (v) => `'${v.replace(/'/g, '')}'`
   const ipmi = (command) => exec(`ipmitool -I lanplus -H ${ip} -U ${quote(user)} -P ${quote(password)} ${command}`, 'workstation')
 
+  const node = nodes.find((s) => s.bmc_ip === ip)
+  const vendorName = node?.bmc_name || 'BMC'
+  const redfish = async (title, path) => {
+    const res = await exec(`curl -k -u ${quote(`${user}:${password}`)} https://${ip}/redfish/v1${path}`, 'workstation')
+    setPage({ title, text: res.ok ? res.output : res.error })
+  }
   const show = async (title, command) => {
     const res = await ipmi(command)
     const text = res.ok ? res.output : res.error
@@ -93,7 +101,8 @@ function BmcConsole({ hall, exec }) {
   }
 
   return (
-    <div className="aih-bmc">
+    <div className="aih-bmc" data-vendor={node?.vendor}>
+      <h3 className="aih-bmc-title" data-testid="aih-bmc-title">{vendorName} · {node?.model}</h3>
       <label>BMC address
         <select value={ip} onChange={(e) => { setIp(e.target.value); setSignedIn(false); setError('') }}>
           {nodes.map((s) => <option key={s.id} value={s.bmc_ip}>{s.bmc_ip} ({s.id})</option>)}
@@ -117,6 +126,10 @@ function BmcConsole({ hall, exec }) {
             <button type="button" onClick={() => show('Event log (SEL)', 'sel list')}>Event log</button>
             <button type="button" onClick={() => show('Event log', 'sel clear')}>Clear log</button>
             <button type="button" onClick={() => show('Inventory', 'fru')}>Inventory</button>
+            <button type="button" onClick={() => show('Virtual console (serial over LAN)', 'sol activate')}>Virtual console</button>
+            <button type="button" onClick={() => show('Boot from virtual media next', 'chassis bootdev cdrom')}>Boot from media</button>
+            <button type="button" onClick={() => redfish('Redfish: system', `/Systems/${REDFISH_ID[node.vendor]}`)}>Redfish system</button>
+            <button type="button" onClick={() => redfish('Redfish: thermal', `/Chassis/${REDFISH_ID[node.vendor]}/Thermal`)}>Redfish thermal</button>
           </div>
           <h4>{page.title}</h4>
           <pre data-testid="aih-bmc-output">{page.text}</pre>

@@ -1,107 +1,364 @@
-title: Kubernetes Storage — Observability Lab (set 4)
+title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days
+  / The old shipment volume is full: plan which tables move'
 slug: academy-database-038-observability-storage-4
 technology: database
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days): metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from nothing.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The old shipment volume is full: plan which tables move): shipments_space lists each object with its volume and size in GB. vol_old must hold at most 317 GB; vol_new has 500 GB in total.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  OBJECTIVE: A: Aggregate old raw samples into metrics_daily and delete exactly those raw rows, losing no information and never touching the recent 7 days.
+  Task: 'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19 00:00:00 are 'old'.
 
+  In solution.sql, in this order and as one atomic unit (use a transaction):
+    1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;
+    2. delete from metrics_raw exactly the old samples;
+  After your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number of deleted rows.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: UPDATE the volume column of shipments_space so that vol_old holds at most 317 GB and vol_new at most 500 GB. Do not delete or resize anything, and leave shipment_wal on vol_new.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: roll up before you delete, in one transaction'
+- Reassign objects so both volumes are within capacity
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages
+  beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from
+  nothing. solution.sql contains the starting point; the tests fail until you finish it. B: shipments_space lists
+  each object with its volume and size in GB. vol_old must hold at most 317 GB; vol_new has 500 GB in total.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Order
+    matters: roll up first, delete second, otherwise there is nothing left to aggregate. Wrap both in BEGIN; ...
+    COMMIT; so a failure cannot leave half the work done. Ticket B: SELECT volume, SUM(gb) FROM shipments_space
+    GROUP BY volume.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Aggregate old raw samples into metrics_daily and delete
+    exactly those raw rows, losing no information and never touching the recent 7 days. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: roll up before you delete, in one transaction). Ticket B: Reassign objects so both volumes are within capacity
+    (Reassign objects so both volumes are within capacity; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host, date(ts),
+    COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host, date(ts); Ticket B:
+    SELECT volume, SUM(gb) FROM shipments_space GROUP BY volume.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move the largest objects first; check both sums after each UPDATE.
+    Ticket A: INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host, date(ts), COUNT(*),
+    AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host, date(ts);'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM metrics_raw WHERE ts < <cutoff>; Verify SUM(samples) in metrics_daily equals the number of deleted rows. Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE shipments_space SET volume = 'vol_new' WHERE name IN ('shipment_data', 'shipment_history'); then see whether one more object has to move.
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days =====
+    BEGIN;
+    INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+      SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+      WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+    DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+    COMMIT;
 
-    2. In the terminal, run `kubectl get pv`
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
+    -- ===== Ticket B: The old shipment volume is full: plan which tables move =====
+    UPDATE shipments_space SET volume = 'vol_new' WHERE name IN ('shipment_data', 'shipment_history');
+    UPDATE shipments_space SET volume = 'vol_new' WHERE name = 'shipment_blob' AND (SELECT SUM(gb) FROM shipments_space WHERE volume = 'vol_old') > 317;
+summary: '2 tickets at once: A: Aggregate old raw samples into metrics_daily and delete exactly those raw rows,
+  losing no information and never touching the recent 7 days. B: Reassign objects so both volumes are within capacity'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- storage
+- retention
+- rollup
+- transaction
+- purge
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Roll up before you delete, in one transaction
+- Choose a cutoff that keeps rolled-up days complete
+- Verify that the rollup accounts for every purged row
+- plan a data move against capacity limits on both sides
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'The old shipment volume is full: plan which tables move'
+  description: Reassign objects so both volumes are within capacity
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reassign objects so both volumes are within capacity
 solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reassign objects so both volumes
+    are within capacity'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `kubectl get pvc -A`
+  BEGIN;
+  INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+    SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+    WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+  DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+  COMMIT;
 
-  2. In the terminal, run `kubectl get pv`
+  Reference solution (solution.sql):
+  BEGIN;
+  INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+    SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+    WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+  DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+  COMMIT;
 
-  3. In the terminal, run `kubectl get storageclass`
+  Ticket B (The old shipment volume is full: plan which tables move): Both constraints are on sums, so the plan is verified by the sums, whichever objects were chosen.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT NOT NULL, ts TEXT NOT NULL, cpu_pct REAL NOT NULL);
+      INSERT INTO metrics_raw (host, ts, cpu_pct) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2400)
+        SELECT 'h' || (n % 4), datetime('2026-10-01 00:00:00', '+' || (n * 15) || ' minutes'), 10 + (n % 50) FROM seq;
+      CREATE TABLE metrics_daily (host TEXT NOT NULL, day TEXT NOT NULL, samples INTEGER NOT NULL, avg_cpu REAL NOT NULL, max_cpu REAL NOT NULL, PRIMARY KEY (host, day));
+      CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT);
+      INSERT INTO settings VALUES ('today', '2026-10-26'), ('keep_raw_days', '7');
+    readonly: true
+  - path: ticket_b_schema_store_volumes_0.sql
+    content: |
+      CREATE TABLE shipments_space (name TEXT PRIMARY KEY, volume TEXT NOT NULL CHECK (volume IN ('vol_old', 'vol_new')), gb INTEGER NOT NULL);
+      INSERT INTO shipments_space (name, volume, gb) VALUES
+        ('shipment_data', 'vol_old', 173),
+        ('shipment_index', 'vol_old', 61),
+        ('shipment_history', 'vol_old', 224),
+        ('shipment_blob', 'vol_old', 129),
+        ('shipment_temp', 'vol_old', 48),
+        ('shipment_wal', 'vol_new', 52);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days =====
+      -- BEGIN;
+      -- INSERT INTO metrics_daily ... SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) ... WHERE ts < ... GROUP BY ...;
+      -- DELETE FROM metrics_raw WHERE ts < ...;
+      -- COMMIT;
 
-  Write down the signal and threshold you would use.'
+
+      -- ===== Ticket B: The old shipment volume is full: plan which tables move =====
+      -- The old shipment volume is full: plan which tables move
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no old samples remain and recent ones are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00'") == 0
+      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts >= '2026-10-19 00:00:00'") > 0
+  - name: 'B: the old volume is within its limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_space (name TEXT PRIMARY KEY, volume TEXT NOT NULL CHECK (volume IN ('vol_old', 'vol_new')), gb INTEGER NOT NULL);\nINSERT INTO shipments_space (name, volume, gb) VALUES\n  ('shipment_data', 'vol_old', 173),\n  ('shipment_index', 'vol_old', 61),\n  ('shipment_history', 'vol_old', 224),\n  ('shipment_blob', 'vol_old', 129),\n  ('shipment_temp', 'vol_old', 48),\n  ('shipment_wal', 'vol_new', 52);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COALESCE(SUM(gb),0) FROM shipments_space WHERE volume = 'vol_old'") <= 317
+  hidden_tests:
+  - name: 'A: the daily table accounts for every deleted sample'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      deleted = 2400 - scalar('SELECT COUNT(*) FROM metrics_raw')
+      assert scalar('SELECT SUM(samples) FROM metrics_daily') == deleted > 0, (scalar('SELECT SUM(samples) FROM metrics_daily'), deleted)
+  - name: 'A: daily averages are correct'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript("CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT, ts TEXT, cpu_pct REAL);")
+      for n in range(1, 2401):
+          c.execute("INSERT INTO metrics_raw (host, ts, cpu_pct) VALUES (?, datetime('2026-10-01 00:00:00', ?), ?)", ('h' + str(n % 4), '+' + str(n * 15) + ' minutes', 10 + (n % 50)))
+      want = c.execute("SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00' GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
+      got = rows('SELECT host, day, samples, avg_cpu, max_cpu FROM metrics_daily ORDER BY host, day')
+      assert len(got) == len(want) and all(g[:3] == w[:3] and abs(g[3] - w[3]) < 1e-9 and g[4] == w[4] for g, w in zip(got, want))
+  - name: 'A: days at the boundary are whole'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT MIN(day), MAX(day) FROM metrics_daily") == [('2026-10-01', '2026-10-18')]
+  - name: 'A: recent days were not rolled up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM metrics_daily WHERE day >= '2026-10-19'") == 0
+  - name: 'A: the settings table is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT k, v FROM settings ORDER BY k') == [('keep_raw_days','7'),('today','2026-10-26')]
+  - name: 'B: the new volume is not overfilled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_space (name TEXT PRIMARY KEY, volume TEXT NOT NULL CHECK (volume IN ('vol_old', 'vol_new')), gb INTEGER NOT NULL);\nINSERT INTO shipments_space (name, volume, gb) VALUES\n  ('shipment_data', 'vol_old', 173),\n  ('shipment_index', 'vol_old', 61),\n  ('shipment_history', 'vol_old', 224),\n  ('shipment_blob', 'vol_old', 129),\n  ('shipment_temp', 'vol_old', 48),\n  ('shipment_wal', 'vol_new', 52);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT SUM(gb) FROM shipments_space WHERE volume = 'vol_new'") <= 500
+  - name: 'B: sizes and objects are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_space (name TEXT PRIMARY KEY, volume TEXT NOT NULL CHECK (volume IN ('vol_old', 'vol_new')), gb INTEGER NOT NULL);\nINSERT INTO shipments_space (name, volume, gb) VALUES\n  ('shipment_data', 'vol_old', 173),\n  ('shipment_index', 'vol_old', 61),\n  ('shipment_history', 'vol_old', 224),\n  ('shipment_blob', 'vol_old', 129),\n  ('shipment_temp', 'vol_old', 48),\n  ('shipment_wal', 'vol_new', 52);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, gb FROM shipments_space')) == sorted(orig().execute('SELECT name, gb FROM shipments_space').fetchall())
+  - name: 'B: the log stayed where it was'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_space (name TEXT PRIMARY KEY, volume TEXT NOT NULL CHECK (volume IN ('vol_old', 'vol_new')), gb INTEGER NOT NULL);\nINSERT INTO shipments_space (name, volume, gb) VALUES\n  ('shipment_data', 'vol_old', 173),\n  ('shipment_index', 'vol_old', 61),\n  ('shipment_history', 'vol_old', 224),\n  ('shipment_blob', 'vol_old', 129),\n  ('shipment_temp', 'vol_old', 48),\n  ('shipment_wal', 'vol_new', 52);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT volume FROM shipments_space WHERE name = 'shipment_wal'") == 'vol_new'
+  timeout: 30
+  instructions: |-
+    Ticket A: 'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19 00:00:00 are 'old'.
+
+    In solution.sql, in this order and as one atomic unit (use a transaction):
+      1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;
+      2. delete from metrics_raw exactly the old samples;
+    After your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number of deleted rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: UPDATE the volume column of shipments_space so that vol_old holds at most 317 GB and vol_new at most 500 GB. Do not delete or resize anything, and leave shipment_wal on vol_new.

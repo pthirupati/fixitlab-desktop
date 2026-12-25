@@ -9,6 +9,7 @@ from apps.jira_integration.team_bots import (
     looks_like_failed_team_mention,
     parse_team_mentions,
 )
+from tests.engine_fixture import use_engine_preset
 
 
 class SubscriptionManagerTests(SimpleTestCase):
@@ -20,6 +21,7 @@ class SubscriptionManagerTests(SimpleTestCase):
         self.assertEqual(sh.state.last_exit_code, 0)
 
     def test_broken_entitlement_then_refresh(self):
+        use_engine_preset(self, "rhel-subscription-manager-config")
         sh = RHELShell(scenario_slug="rhel-subscription-manager-config", hostname="rhel9")
         before = sh.run("subscription-manager status")
         self.assertIn("Invalid", before)

@@ -1,9 +1,9 @@
-title: Kubernetes Pods — Learn Lab (set 9)
+title: 'Kubernetes: products cannot pull its image, encoder matches no node and parser may run as root'
 slug: academy-kubernetes-081-learn-pods-9
 technology: kubernetes
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,50 +11,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Pods: pod phase, restarts and events. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on pod phase, restarts and events.
+  SYMPTOM:
+
+  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  2. `encoder` pods in namespace `media` are Pending.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify pod phase, restarts and events
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at pod phase, restarts and events.
+  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+  an image tag that exists; encoder in namespace media runs 2 ready replicas; parser enforces a non-root user and
+  runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Diagnose an image pull failure
+- Fix a node selector
+- Enforce a non-root security context
+initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+  is 1.1.
+
+  2. `encoder` pods in namespace `media` are Pending.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Pods: pod phase, restarts and
-    events.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
+    (Events section) (2) kubectl describe pod -n media; kubectl get nodes --show-labels (3) kubectl get deploy parser
+    -n intake -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A -o wide`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The pods require
+    the label accel=fast, which no node has. (3) No securityContext is set.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (2) No node is labelled accel=fast. Remove the nodeSelector (or label a worker). (3) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
+    from an image tag that exists. (2) encoder in namespace media runs 2 ready replicas. (3) parser enforces a non-root
+    user and runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
 
-    3. In the terminal, run `kubectl describe pods`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
+  image tag that exists; encoder in namespace media runs 2 ready replicas; parser enforces a non-root user and runs
+  2 ready replicas.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -64,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ImagePullBackOff and set image
+- nodeSelector and labels
+- runAsNonRoot
 environment:
   nodes:
   - role: primary
@@ -82,23 +113,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A -o wide
-  - kubectl get events -A
-  - kubectl describe pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at pod phase, restarts and events:
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
+  exists. Cause: The Deployment names tag 1.9, which was never pushed.
 
-  1. In the terminal, run `kubectl get pods -A -o wide`
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-  2. In the terminal, run `kubectl get events -A`
 
-  3. In the terminal, run `kubectl describe pods`
+  2. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
 
-  Write down what normal looks like.'
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+
+  3. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
+
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: products cannot pull its image, encoder matches no node and parser may run as root'
+  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+    an image tag that exists; encoder in namespace media runs 2 ready replicas; parser enforces a non-root user
+    and runs 2 ready replicas.'
+  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+    is 1.1.
+
+    2. `encoder` pods in namespace `media` are Pending.
+
+    3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -1,9 +1,9 @@
-title: Promql Queries — Build Lab (set 10)
+title: 'Prometheus: payments route never matching, request metrics thrown away and per-user series flooding storage'
 slug: academy-prometheus-092-build-promql-10
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,51 +11,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Promql Queries: instant and range queries. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on instant and range queries.
+  SYMPTOM:
+
+  1. The payments team never receives its warnings.
+
+  2. nginx is up but it has no request metrics at all.
+
+  3. Series count jumped: the search service exports one series per user id.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify instant and range queries
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at instant and range queries.
+  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
+  counters are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time,
+  the other metrics stay.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Test routing with real labels
+- Drop only the unwanted series
+- Control label cardinality
+initial_state: '1. The payments team never receives its warnings.
+
+  2. nginx is up but it has no request metrics at all.
+
+  3. Series count jumped: the search service exports one series per user id.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Promql Queries: instant and range queries.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
+    route (2) metric_relabel_configs of job nginx (3) count by (__name__) ({job="search"})
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the drop regex also matches http_requests_total.
+    (3) http_requests_by_user_total has a user_id label.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Only the go_ runtime metrics
+    were meant to be dropped. (3) Drop http_requests_by_user_total with metric_relabel_configs.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) nginx
+    request counters are stored while its go_ series stay dropped. (3) The per-user series of search are dropped
+    at scrape time, the other metrics stay.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    Correct the matcher to team="payments" and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/metrics`
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request counters
+  are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time, the other
+  metrics stay.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -65,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- matchers
+- metric_relabel_configs
+- dropping series at ingestion
 environment:
   nodes:
   - role: primary
@@ -83,23 +107,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+
+    Make the drop regex of job nginx `go_.*`, then reload.
+
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
   files_changed: []
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:9090/metrics
-  - curl -s http://localhost:9090/api/v1/targets
+  - Correct the matcher to team="payments" and reload Alertmanager.
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at instant and range queries:
+solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  Correct the matcher to team="payments" and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/metrics`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
 
-  Write down the pieces you would add.'
+  Make the drop regex of job nginx `go_.*`, then reload.
+
+
+  3. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
+
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: payments route never matching, request metrics thrown away and per-user series flooding storage'
+  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
+    counters are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time,
+    the other metrics stay.'
+  background: '1. The payments team never receives its warnings.
+
+    2. nginx is up but it has no request metrics at all.
+
+    3. Series count jumped: the search service exports one series per user id.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

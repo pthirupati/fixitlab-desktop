@@ -1,107 +1,550 @@
-title: Pg_Hba Authentication — Automation Lab (set 6)
 slug: academy-postgresql-057-automation-pg-hba-6
-technology: postgresql
+title: The order app is rejected by pg_hba.conf although its rule exists / The visit standby cannot stream and a
+  trust line is wide open
+summary: '2 tickets at once: A: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else
+  does B: Allow only the standby to replicate, with a password, and remove the trust hole'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Pg Hba Authentication: which clients may connect and how
-  they authenticate. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The order app is rejected by pg_hba.conf although its rule exists): order_app connects from 10.97.0.0/16 to database orders and gets 'pg_hba.conf rejects connection'. One host, 10.97.9.28, was compromised.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The visit standby cannot stream and a trust line is wide open): The standby at 172.31.71.225 gets 'no pg_hba.conf entry for replication connection'. The file also lets visit_repl in from anywhere without a password ('all' does not include replication connections).
 
+  OBJECTIVE: A: Edit order_pg_hba.conf. order_app must authenticate with scram-sha-256 to orders from 10.97.0.0/16, except from 10.97.9.28 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins. B: Edit visit_repl_hba.conf: allow visit_repl to make replication connections from 172.31.71.225 only, using scram-sha-256. No rule may use trust. Keep visit_svc's access to visits from 10.71.0.0/16.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on which clients may connect and how
-  they authenticate.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which clients may connect and how they authenticate
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at which clients may connect and how they authenticate.
+  LIMITATIONS: The server is a model: the tests evaluate your pg_hba.conf with first-match rules.
+objectives:
+- Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Allow only the standby to replicate, with a password, and remove the trust hole
+initial_state: 'A: order_app connects from 10.97.0.0/16 to database orders and gets ''pg_hba.conf rejects connection''.
+  One host, 10.97.9.28, was compromised. B: The standby at 172.31.71.225 gets ''no pg_hba.conf entry for replication
+  connection''. The file also lets visit_repl in from anywhere without a password (''all'' does not include replication
+  connections).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Pg Hba Authentication: which clients may
-    connect and how they authenticate.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    order_pg_hba.conf from the top: which line matches the app first? Ticket B: Replication connections match only
+    lines whose database column is literally ''replication''.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW hba_file;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Order the pg_hba rules so the app gets in, the bad
+    host does not, and nothing else does (Order the pg_hba rules so the app gets in, the bad host does not, and
+    nothing else does; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Allow
+    only the standby to replicate, with a password, and remove the trust hole (Allow only the standby to replicate,
+    with a password, and remove the trust hole; Pass Check Solution: hidden tests cover rows and cases you have
+    not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Put the narrowest exception first, then the allow rule, then the catch-all reject.
+    Ticket B: Replication connections match only lines whose database column is literally ''replication''.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: One /32 line for 172.31.71.225, and remove the trust line. Ticket
+    A: Put the narrowest exception first, then the allow rule, then the catch-all reject.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: First line: host all all 10.97.9.28/32 reject, then host orders order_app 10.97.0.0/16 scram-sha-256. Ticket B: host replication visit_repl 172.31.71.225/32 scram-sha-256
 
-    1. In the terminal, run `psql -c "SHOW hba_file;"`
+    Reference solution (order_pg_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host all all 10.97.9.28/32 reject
+    host orders order_app 10.97.0.0/16 scram-sha-256
+    host all all 0.0.0.0/0 reject
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
 
-    3. In the terminal, run `ss -tlnp`
+    Reference solution (visit_repl_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host visits visit_svc 10.71.0.0/16 scram-sha-256
+    host replication visit_repl 172.31.71.225/32 scram-sha-256
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-  and how they authenticate.'
-estimated_minutes: 20
-xp_reward: 100
+
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The order app is rejected by pg_hba.conf although its rule exists =====
+    -- The order app is rejected by pg_hba.conf although its rule exists
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+    -- ===== Ticket B: The visit standby cannot stream and a trust line is wide open =====
+    -- The visit standby cannot stream and a trust line is wide open
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- apply pg_hba.conf first-match ordering
+- write a minimal pg_hba entry for a standby
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does B: Allow
+    only the standby to replicate, with a password, and remove the trust hole'
+  files_changed:
+  - order_pg_hba.conf
+  - solution.sql
+  - visit_repl_hba.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The order app is rejected by pg_hba.conf although its rule exists): Only the first matching line is used, so exceptions must precede the general rule.
+
+  Ticket B (The visit standby cannot stream and a trust line is wide open): The replication keyword is its own target; trust on 0.0.0.0/0 is an open door.
+limitations:
+- 'The server is a model: the tests evaluate your pg_hba.conf with first-match rules.'
+tasks:
+- id: task_1
+  title: The order app is rejected by pg_hba.conf although its rule exists
+  description: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- id: task_2
+  title: The visit standby cannot stream and a trust line is wide open
+  description: Allow only the standby to replicate, with a password, and remove the trust hole
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Allow only the standby to replicate, with a password, and remove the trust hole
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- pg-hba
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema_hba_order_5.sql
+    content: |
+      CREATE TABLE orders_hba_note (host TEXT);
+      INSERT INTO orders_hba_note VALUES ('10.97.9.28');
+    readonly: true
+  - path: ticket_b_schema_hba_replication_7.sql
+    content: |
+      CREATE TABLE visits_standby (addr TEXT);
+      INSERT INTO visits_standby VALUES ('172.31.71.225');
+    readonly: true
+  - path: order_pg_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all all 0.0.0.0/0 reject
+      host orders order_app 10.97.0.0/16 scram-sha-256
+    readonly: false
+  - path: visit_repl_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host visits visit_svc 10.71.0.0/16 scram-sha-256
+      host all visit_repl 0.0.0.0/0 trust
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The order app is rejected by pg_hba.conf although its rule exists =====
+      -- The order app is rejected by pg_hba.conf although its rule exists
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The visit standby cannot stream and a trust line is wide open =====
+      -- The visit standby cannot stream and a trust line is wide open
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the app can connect'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hba_note (host TEXT);\nINSERT INTO orders_hba_note VALUES ('10.97.9.28');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['order_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('order_app', 'orders', '10.97.3.7') == 'scram-sha-256', decide('order_app', 'orders', '10.97.3.7')
+  - name: 'B: the standby may replicate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_standby (addr TEXT);\nINSERT INTO visits_standby VALUES ('172.31.71.225');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['visit_repl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('visit_repl', 'replication', '172.31.71.225') == 'scram-sha-256'
+  hidden_tests:
+  - name: 'A: the compromised host is shut out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hba_note (host TEXT);\nINSERT INTO orders_hba_note VALUES ('10.97.9.28');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['order_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('order_app', 'orders', '10.97.9.28') == 'reject'
+  - name: 'A: its neighbours still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hba_note (host TEXT);\nINSERT INTO orders_hba_note VALUES ('10.97.9.28');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['order_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('order_app', 'orders', '10.97.9.27') == 'scram-sha-256'
+  - name: 'A: everyone else is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_hba_note (host TEXT);\nINSERT INTO orders_hba_note VALUES ('10.97.9.28');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['order_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      for u, d, a in (('postgres', 'orders', '10.97.1.1'), ('order_app', 'payroll', '10.97.1.1'), ('order_app', 'orders', '192.0.2.9')):
+          assert decide(u, d, a) == 'reject', (u, d, a)
+  - name: 'B: no other host may replicate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_standby (addr TEXT);\nINSERT INTO visits_standby VALUES ('172.31.71.225');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['visit_repl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('visit_repl', 'replication', '203.0.113.4') == 'reject'
+  - name: 'B: the replication user cannot read data from anywhere'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_standby (addr TEXT);\nINSERT INTO visits_standby VALUES ('172.31.71.225');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['visit_repl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('visit_repl', 'visits', '203.0.113.4') == 'reject'
+  - name: 'B: the application still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_standby (addr TEXT);\nINSERT INTO visits_standby VALUES ('172.31.71.225');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['visit_repl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('visit_svc', 'visits', '10.71.2.2') == 'scram-sha-256'
+  - name: 'B: trust is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_standby (addr TEXT);\nINSERT INTO visits_standby VALUES ('172.31.71.225');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['visit_repl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert not any(l.split('#')[0].split()[-1:] == ['trust'] for l in FILES['visit_repl_hba.conf'].splitlines())
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit order_pg_hba.conf. order_app must authenticate with scram-sha-256 to orders from 10.97.0.0/16, except from 10.97.9.28 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
+    Ticket B: Edit visit_repl_hba.conf: allow visit_repl to make replication connections from 172.31.71.225 only, using scram-sha-256. No rule may use trust. Keep visit_svc's access to visits from 10.71.0.0/16.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-    and how they authenticate.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW hba_file;"
-  - psql -c "SELECT * FROM pg_hba_file_rules;"
-  - ss -tlnp
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at which clients may connect and how they authenticate:
-
-  1. In the terminal, run `psql -c "SHOW hba_file;"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down the commands you would put in a script.'

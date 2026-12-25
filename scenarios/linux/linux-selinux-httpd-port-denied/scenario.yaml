@@ -1,151 +1,156 @@
 title: SELinux Blocks nginx on a Custom Port
 slug: linux-selinux-httpd-port-denied
-difficulty: medium
+technology: linux
 category: Fix
-description: 'CONTEXT: SELinux Blocks nginx on a Custom Port. RHEL 9 server. getenforce returns Enforcing.
-  nginx.conf listens on 8080. systemctl start nginx fails and the audit log shows: type=AVC msg=audit(...):
-  avc: denied { name_bind } for pid=... comm="nginx" src=8080 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0.
-
-
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Confirm SELinux is in Enforcing mode with getenforce / sestatus; Identify port 8080 is not
-  labelled http_port_t (semanage port -l | grep http_port_t); Add the port label with semanage port -a
-  -t http_port_t -p tcp 8080; Start nginx with systemctl start nginx and confirm it is running; Leave
-  SELinux in Enforcing mode — do not disable it.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'RHEL 9 server. getenforce returns Enforcing. nginx.conf listens on 8080.
-
-  systemctl start nginx fails and the audit log shows:
-
-  type=AVC msg=audit(...): avc:  denied  { name_bind } for  pid=... comm="nginx"
-
-  src=8080 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0
-
-  '
-objectives: &id001
-- Confirm SELinux is in Enforcing mode with getenforce / sestatus
-- Identify port 8080 is not labelled http_port_t (semanage port -l | grep http_port_t)
-- Add the port label with semanage port -a -t http_port_t -p tcp 8080
-- Start nginx with systemctl start nginx and confirm it is running
-- Leave SELinux in Enforcing mode — do not disable it
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 900
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-84 was handed over with open items: (1) A service must bind tcp/8200 and SELinux only
+  allows it for ports of type http_port_t. (2) A new application listens on 8128/tcp and is unreachable. (3) Load
+  is very high: an unauthorised binary from /tmp burns a CPU (name it from `ps`).
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-84). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
+
+
+  SYMPTOM: A service must bind tcp/8200 and SELinux only allows it for ports of type http_port_t. A new application
+  listens on 8128/tcp and is unreachable. Load is very high: an unauthorised binary from /tmp burns a CPU (name
+  it from `ps`).
+
+
+  OBJECTIVE: Label tcp/8200 as http_port_t. Open 8128/tcp permanently. Find and terminate the runaway process.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Label tcp/8200 as http_port_t
+- Open 8128/tcp permanently
+- Find and terminate the runaway process
+initial_state: 'A service must bind tcp/8200 and SELinux only allows it for ports of type http_port_t. A new application
+  listens on 8128/tcp and is unreachable. Load is very high: an unauthorised binary from /tmp burns a CPU (name
+  it from `ps`).'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: RHEL 9 server. getenforce returns Enforcing. nginx.conf listens on 8080. systemctl
-    start nginx fails and the audit log shows: type=AVC msg=audit(...): avc: denied { name_bind } for
-    pid=... comm="nginx" src=8080 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0.
-    Look before changing anything.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `semanage port -l`. (2) `firewall-cmd
+    --list-ports`. (3) `ps aux --sort=-%cpu | head`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ss -tlnp`. In the terminal, run `ip -br addr`.
+  content: (1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) Ports need
+    the protocol (tcp or udp); save them with --permanent. (3) Identify by CPU use and path; kill only that process.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm SELinux is in Enforcing mode with getenforce / sestatus.'
+  content: 'Commands to work with: (1) semanage port -a -t TYPE -p tcp PORT (2) firewall-cmd --permanent --add-port=N/proto;
+    --reload (3) pkill -f name'
 - order: 4
   cost: 40
-  content: 'Then: Identify port 8080 is not labelled http_port_t (semanage port -l | grep http_port_t);
-    Add the port label with semanage port -a -t http_port_t -p tcp 8080; Start nginx with systemctl start
-    nginx and confirm it is running; Leave SELinux in Enforcing mode — do not disable it.'
+  content: 'Exact commands for the first part: semanage port -a -t http_port_t -p tcp 8200; firewall-cmd --permanent
+    --add-port=8128/tcp; firewall-cmd --reload'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `ip -br addr`
-
-    3. In the terminal, run `firewall-cmd --list-all`
-
-    4. In the terminal, run `cat /proc/version`
-
-    Then: Identify port 8080 is not labelled http_port_t (semanage port -l | grep http_port_t); Add the
-    port label with semanage port -a -t http_port_t -p tcp 8080; Start nginx with systemctl start nginx
-    and confirm it is running; Leave SELinux in Enforcing mode — do not disable it.'
-requires_companion_hosts: false
-dual_terminal: false
-jira_priority: High
-technology: linux
-summary: 'SELinux Blocks nginx on a Custom Port (practice, not scored): Confirm SELinux is in Enforcing
-  mode with getenforce / sestatus; Identify port 8080 is not labelled http_port_t (semanage port -l |
-  grep http_port_t); Add the port label with semanage port -a -t http_port_t -p tcp 8080; Start nginx
-  with systemctl start nginx and confirm it is running; Leave SELinux in Enforcing mode — do not disable
-  it.'
-estimated_minutes: 15
-xp_reward: 100
+  content: 'Full sequence: semanage port -a -t http_port_t -p tcp 8200; firewall-cmd --permanent --add-port=8128/tcp;
+    firewall-cmd --reload; pkill -f stressor'
+summary: Label tcp/8200 as http_port_t. Open 8128/tcp permanently. Find and terminate the runaway process.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- firewalld
+- processes
+- selinux
+- semanage
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Label tcp/8200 as http_port_t
+- Open 8128/tcp permanently
+- Find and terminate the runaway process
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-84
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: SELinux Blocks nginx on a Custom Port
+  description: Label tcp/8200 as http_port_t. Open 8128/tcp permanently. Find and terminate the runaway process.
+  background: 'A service must bind tcp/8200 and SELinux only allows it for ports of type http_port_t. A new application
+    listens on 8128/tcp and is unreachable. Load is very high: an unauthorised binary from /tmp burns a CPU (name
+    it from `ps`).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'SELinux Blocks nginx on a Custom Port (practice, not scored): Confirm SELinux is in Enforcing
-    mode with getenforce / sestatus; Identify port 8080 is not labelled http_port_t (semanage port -l
-    | grep http_port_t); Add the port label with semanage port -a -t http_port_t -p tcp 8080; Start nginx
-    with systemctl start nginx and confirm it is running; Leave SELinux in Enforcing mode — do not disable
-    it.'
+  summary: '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) Ports need
+    the protocol (tcp or udp); save them with --permanent. (3) Identify by CPU use and path; kill only that process.
+    Commands: semanage port -a -t http_port_t -p tcp 8200; firewall-cmd --permanent --add-port=8128/tcp; firewall-cmd
+    --reload; pkill -f stressor'
   files_changed: []
   commands_run:
-  - ss -tlnp
-  - ip -br addr
-  - firewall-cmd --list-all
-  - cat /proc/version
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'RHEL 9 server. getenforce returns Enforcing. nginx.conf listens on 8080. systemctl
-  start nginx fails and the audit log shows: type=AVC msg=audit(...): avc: denied { name_bind } for pid=...
-  comm="nginx" src=8080 scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `ip -br addr`
-
-  3. In the terminal, run `firewall-cmd --list-all`
-
-  4. In the terminal, run `cat /proc/version`
-
-
-  Goals:
-
-  1. Confirm SELinux is in Enforcing mode with getenforce / sestatus
-
-  2. Identify port 8080 is not labelled http_port_t (semanage port -l | grep http_port_t)
-
-  3. Add the port label with semanage port -a -t http_port_t -p tcp 8080
-
-  4. Start nginx with systemctl start nginx and confirm it is running
-
-  5. Leave SELinux in Enforcing mode — do not disable it'
+  - '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2) Ports need the protocol
+    (tcp or udp); save them with --permanent. (3) Identify by CPU use and path; kill only that process. Commands:
+    semanage port -a -t http_port_t -p tcp 8200; firewall-cmd --permanent --add-port=8128/tcp; firewall-cmd --reload;
+    pkill -f stressor'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: tcp/8200 is labelled http_port_t
+    instruction: tcp/8200 is labelled http_port_t. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: tcp/8200 is labelled http_port_t
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Port 8128/tcp is open now and after a reload (public zone)
+    instruction: Port 8128/tcp is open now and after a reload (public zone). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: Port 8128/tcp is open now and after a reload (public zone)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The unauthorised process stressor is gone
+    instruction: The unauthorised process stressor is gone. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The unauthorised process stressor is gone
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Port types are policy data; add the port to the type instead of disabling SELinux. (2)
+  Ports need the protocol (tcp or udp); save them with --permanent. (3) Identify by CPU use and path; kill only
+  that process. Commands: semanage port -a -t http_port_t -p tcp 8200; firewall-cmd --permanent --add-port=8128/tcp;
+  firewall-cmd --reload; pkill -f stressor'

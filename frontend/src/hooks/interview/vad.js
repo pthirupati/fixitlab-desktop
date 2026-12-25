@@ -73,6 +73,9 @@ export const TURN_DEFAULTS = Object.freeze({
 // sentences, so these are a little longer than the caption-based defaults.
 export const RECORDED_WINDOWS = Object.freeze({ completeMs: 1800, unknownMs: 2100, openMs: 3200 })
 
+// A first sentence of only a few words is often followed by a pause to think, not the end.
+const BRIEF_ANSWER = Object.freeze({ words: 8, waitMs: 2900 })
+
 /**
  * Decides when to send a piece for recognition and when the answer is over.
  * Feed mic frames with ``observe`` and recognised pieces with ``addText``.
@@ -91,10 +94,15 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
   let noWords = false
   let peak = -100           // loudest speech so far, to judge how far above the noise it is
   let confirming = false    // the closing check on a voice barely above the noise
-  const window = () => computeSilenceWindow({
-    text, mode: (mode && mode()) || 'normal', paceFactor: paceTracker?.factor() ?? 1,
-    cfg: { ...RECORDED_WINDOWS, ...(windows || {}) },
-  })
+  let forced = false        // a piece was cut while they were still talking, so a word may be split
+  const window = () => {
+    const pace = (mode && mode()) || 'normal'
+    const ms = computeSilenceWindow({
+      text, mode: pace, paceFactor: paceTracker?.factor() ?? 1, cfg: { ...RECORDED_WINDOWS, ...(windows || {}) },
+    })
+    const count = text ? text.split(/\s+/).length : 0
+    return count && count < BRIEF_ANSWER.words && pace !== 'quick' ? Math.max(ms, BRIEF_ANSWER.waitMs) : ms
+  }
   return {
     observe(now, db, { canEnd = true } = {}) {
       const was = speaking
@@ -115,6 +123,7 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
       let cut = false
       if ((unsent && quiet >= c.cutPauseMs && age >= c.minPieceMs) || age >= c.maxPieceMs) {
         cut = true
+        if (speaking) forced = true
         pending += 1
         unsent = false
         pieceStart = now
@@ -154,6 +163,7 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
       return text
     },
     hasUnsentSpeech: () => unsent,
+    forcedCut: () => forced,
     /** The voice stood barely above the noise, so where the pauses fell is uncertain. */
     faint: () => peak > -100 && peak - vad.floor() < c.clearVoiceDb,
     hadSpeech: () => hadSpeech,

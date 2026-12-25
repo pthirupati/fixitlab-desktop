@@ -1,0 +1,184 @@
+title: Script Leaves Temp Files on Exit
+slug: shell-trap-cleanup
+technology: shell-script
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The team script trap_cleanup.sh has defects reported by its users. `checksum`: temporary
+  files pile up after every run. `stage`: one of the two temporary files stays behind. `report`: after one failure
+  every later run says the job is locked.
+
+
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `checksum`: temporary files pile up after every run. `stage`: one of the two temporary files stays behind.
+  `report`: after one failure every later run says the job is locked.
+
+
+  OBJECTIVE: Repair the subcommands `checksum`, `stage`, `report` of trap_cleanup.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'checksum: copy FILE to a temporary file under $TMPDIR, print its line count, and leave no temporary file behind,
+  also on failure.'
+- 'stage: create two temporary files under $TMPDIR, print `staged`, and remove both on exit (files of others stay).'
+- 'report: refuse to run (exit 1) while job.lock exists; otherwise create it, print the line count of FILE, and
+  always remove it afterwards, even when FILE is unreadable.'
+initial_state: '`checksum`: temporary files pile up after every run. `stage`: one of the two temporary files stays
+  behind. `report`: after one failure every later run says the job is locked.'
+hints:
+- order: 1
+  cost: 0
+  content: Read README.txt, then try `checksum`, `stage`, `report` of trap_cleanup.sh by hand with awkward input
+    (spaces, empty values, failing helpers) and compare with the contract.
+- order: 2
+  cost: 10
+  content: 'checksum: A trap on EXIT runs however the script ends. stage: A second trap on the same signal replaces
+    the first; clean everything in one handler. report: Release a lock in an EXIT trap, and only the lock you created.'
+- order: 3
+  cost: 25
+  content: 'Constructs to use in trap_cleanup.sh: checksum: tmp=$(mktemp); trap ''rm -f "$tmp"'' EXIT  stage: trap
+    ''rm -f "$a" "$b"'' EXIT  report: [ -e job.lock ] && exit 1; : > job.lock; trap ''rm -f job.lock'' EXIT'
+- order: 4
+  cost: 40
+  content: "A correct version of the `checksum` part of trap_cleanup.sh:\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\"\
+    )\n  trap 'rm -f \"$tmp\"' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}"
+- order: 5
+  cost: 60
+  content: "Correct versions of the other parts of trap_cleanup.sh:\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\nreport_cmd()\
+    \ {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n  trap 'rm -f job.lock' EXIT\n  wc\
+    \ -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}"
+summary: Repair the subcommands `checksum`, `stage`, `report` of trap_cleanup.sh so each behaves as README.txt says.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic shell script literacy
+tags:
+- bash
+- checksum
+- stage
+- report
+linked_tutorial: bash-shell-zero-hero
+what_you_will_learn:
+- 'temporary file cleanup: A trap on EXIT runs however the script ends.'
+- 'overwritten EXIT trap: A second trap on the same signal replaces the first; clean everything in one handler.'
+- 'stale lock file: Release a lock in an EXIT trap, and only the lock you created.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - awk
+  - sed
+  - grep
+  - find
+  credentials:
+  - user: student
+    password: lab123
+tasks:
+- id: task_1
+  title: Script Leaves Temp Files on Exit
+  description: Repair the subcommands `checksum`, `stage`, `report` of trap_cleanup.sh so each behaves as README.txt
+    says.
+  background: '`checksum`: temporary files pile up after every run. `stage`: one of the two temporary files stays
+    behind. `report`: after one failure every later run says the job is locked.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: "checksum: A trap on EXIT runs however the script ends. stage: A second trap on the same signal replaces\
+    \ the first; clean everything in one handler. report: Release a lock in an EXIT trap, and only the lock you\
+    \ created.\n\n#!/usr/bin/env bash\n# trap_cleanup.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand\
+    \ is in README.txt)\n\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n  trap 'rm -f \"$tmp\"\
+    ' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nstage_cmd() {\n  a=$(mktemp \"\
+    ${TMPDIR:-/tmp}/a.XXXXXX\")\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n\
+    \  echo staged\n}\n\nreport_cmd() {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n \
+    \ trap 'rm -f job.lock' EXIT\n  wc -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n   \
+    \ stage) stage_cmd \"$@\" ;;\n    report) report_cmd \"$@\" ;;\n    *) echo \"usage: trap_cleanup.sh {checksum|stage|report}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
+  commands_run:
+  - "checksum: A trap on EXIT runs however the script ends. stage: A second trap on the same signal replaces the\
+    \ first; clean everything in one handler. report: Release a lock in an EXIT trap, and only the lock you created.\n\
+    \n#!/usr/bin/env bash\n# trap_cleanup.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\
+    \nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n  trap 'rm -f \"$tmp\"' EXIT\n  cp \"$1\"\
+    \ \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nreport_cmd()\
+    \ {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n  trap 'rm -f job.lock' EXIT\n  wc\
+    \ -l < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $#\
+    \ -gt 0 ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n    stage) stage_cmd \"$@\" ;;\n \
+    \   report) report_cmd \"$@\" ;;\n    *) echo \"usage: trap_cleanup.sh {checksum|stage|report} ...\" >&2; exit\
+    \ 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`checksum` behaves as described (temporary file cleanup)'
+    instruction: '`checksum` behaves as described (temporary file cleanup). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`checksum` behaves as described (temporary file cleanup)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`stage` behaves as described (overwritten EXIT trap)'
+    instruction: '`stage` behaves as described (overwritten EXIT trap). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`stage` behaves as described (overwritten EXIT trap)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`report` behaves as described (stale lock file)'
+    instruction: '`report` behaves as described (stale lock file). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`report` behaves as described (stale lock file)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "checksum: A trap on EXIT runs however the script ends. stage: A second trap on the same signal\
+  \ replaces the first; clean everything in one handler. report: Release a lock in an EXIT trap, and only the lock\
+  \ you created.\n\n#!/usr/bin/env bash\n# trap_cleanup.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand\
+  \ is in README.txt)\n\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n  trap 'rm -f \"$tmp\"\
+  ' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+  )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nreport_cmd()\
+  \ {\n  [ -e job.lock ] && { echo locked >&2; exit 1; }\n  touch job.lock\n  trap 'rm -f job.lock' EXIT\n  wc -l\
+  \ < \"$1\" >/dev/null || exit 2\n  wc -l < \"$1\" | tr -d ' '\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0\
+  \ ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n    stage) stage_cmd \"$@\" ;;\n    report)\
+  \ report_cmd \"$@\" ;;\n    *) echo \"usage: trap_cleanup.sh {checksum|stage|report} ...\" >&2; exit 64 ;;\n \
+  \ esac\n}\nmain \"$@\"\n"

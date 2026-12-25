@@ -1,132 +1,447 @@
-is_active: false
-title: Harden sqlite storage (lab 35)
+title: A deleted customer can never sign up again / The orders page sorts thousands of rows on every request
 slug: sqlite-lab-35
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite storage: file size and free pages. Nothing is marked pass or
-  fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on file size and free
-  pages.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2700
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify file size and free pages
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at file size and free pages.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (A deleted customer can never sign up again): A deleted customer can never sign up again. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Support deletes accounts by setting deleted_at. When the same person returns, signup fails with a duplicate-email error, because the deleted row still holds the UNIQUE slot.
+
+  TICKET B (The orders page sorts thousands of rows on every request): The orders page sorts thousands of rows on every request. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The customer orders page is slow. EXPLAIN QUERY PLAN shows the query finds the customer through idx_orders_customer and then builds a temporary b-tree to sort what it found.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with the same email.
+  Task: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+    - an email may be reused once its previous owner is soft-deleted;
+    - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+    - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+  SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make the 'open orders for a customer, newest first' query use an index for both filtering and ordering.
+  Task: The page runs exactly this query (customer 42 here, any customer in production):
+
+    SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+
+  Today it uses idx_orders_customer and then 'USE TEMP B-TREE FOR ORDER BY'. Run it with EXPLAIN QUERY PLAN in the editor to see that.
+
+  Add the index (or indexes) so the same query is answered by walking an index in order: no temporary sort, and the plan must search on BOTH customer_id and status. Do not change the data or the query, and do not index every column - every index slows down inserts.
+
+  schema.sql is the read-only fixture (40,000 orders). Write your statements in solution.sql.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column for the same effect. SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: scope a uniqueness rule to active rows with a partial unique index'
+- 'Learn to: read EXPLAIN QUERY PLAN and recognise a temporary sort'
+initial_state: 'A: Support deletes accounts by setting deleted_at. When the same person returns, signup fails with
+  a duplicate-email error, because the deleted row still holds the UNIQUE slot. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The customer orders page is slow. EXPLAIN QUERY PLAN shows the query
+  finds the customer through idx_orders_customer and then builds a temporary b-tree to sort what it found. solution.sql
+  contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: file size and free pages.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Look
+    at the users definition: email TEXT NOT NULL UNIQUE. Does that constraint know anything about deleted_at? Ticket
+    B: EXPLAIN QUERY PLAN the page query on orders. One line shows how idx_orders_customer finds rows, another shows
+    ''USE TEMP B-TREE FOR ORDER BY''. Why does that index not help with the order?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Keep soft-deleted rows but let their email be reused,
+    while still refusing two ACTIVE users with the same email. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: scope a uniqueness
+    rule to active rows with a partial unique index). Ticket B: Make the ''open orders for a customer, newest first''
+    query use an index for both filtering and ordering. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: read EXPLAIN QUERY PLAN and recognise
+    a temporary sort).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: SQLite cannot drop the inline UNIQUE from a column, so rebuild: create users_new
+    without it, copy id, email, name, deleted_at, drop users, rename. Ticket B: EXPLAIN QUERY PLAN the page query
+    on orders. One line shows how idx_orders_customer finds rows, another shows ''USE TEMP B-TREE FOR ORDER BY''.
+    Why does that index not help with the order?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `du -sh app.db`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The columns compared with = (customer_id, status) must come first
+    so they pin down one contiguous slice; the ORDER BY column comes right after them. Ticket A: SQLite cannot drop
+    the inline UNIQUE from a column, so rebuild: create users_new without it, copy id, email, name, deleted_at,
+    drop users, rename.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT); INSERT INTO users_new SELECT id, email, name, deleted_at FROM users; DROP TABLE users; ALTER TABLE users_new RENAME TO users; CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL; Ticket B: In solution.sql: CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at); then re-run the plan and check it searches on customer_id=? AND status=?.
 
-    1. In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: A deleted customer can never sign up again =====
+    CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+    INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+    DROP TABLE users;
+    ALTER TABLE users_new RENAME TO users;
+    CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`
 
-    3. In the terminal, run `du -sh app.db`
-
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: harden storage on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for storage (not scored): look at file size and free pages.'
-estimated_minutes: 20
+    -- ===== Ticket B: The orders page sorts thousands of rows on every request =====
+    CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
+summary: '2 tickets at once: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE
+  users with the same email. B: Make the ''open orders for a customer, newest first'' query use an index for both
+  filtering and ordering.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Scope a uniqueness rule to active rows with a partial unique index
+- Rebuild a table to remove an inline constraint
+- Verify that migrations keep all data
+- Read EXPLAIN QUERY PLAN and recognise a temporary sort
+- 'Order composite index columns: equality columns first, ordering column last'
+- Prove an optimisation did not change results or data
+limitations:
+- Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column
+  for the same effect.
+- SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Harden sqlite storage (lab 35)
-  description: Restore healthy behavior for Harden sqlite storage (lab 35) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: A deleted customer can never sign up again
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The orders page sorts thousands of rows on every request
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at file size and free pages.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "PRAGMA page_count;"
-  - sqlite3 app.db "PRAGMA freelist_count;"
-  - du -sh app.db
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at file size and free pages:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (A deleted customer can never sign up again): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`
+  Reference solution (solution.sql):
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  3. In the terminal, run `du -sh app.db`
+  Ticket B (The orders page sorts thousands of rows on every request): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down anything you would tighten.'
+  CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)
+      SELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        total_cents INTEGER NOT NULL
+      );
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 40000)
+      SELECT n, 1 + (n * 7919 + n / 7) % 500,
+             CASE (n * 13 + n / 11) % 5 WHEN 0 THEN 'open' WHEN 1 THEN 'paid' ELSE 'shipped' END,
+             datetime('2026-01-01', '+' || n || ' minutes'),
+             1000 + (n * 31) % 9000
+      FROM seq;
+      CREATE INDEX idx_orders_customer ON orders(customer_id);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: A deleted customer can never sign up again =====
+      -- users exists (see schema.sql).
+
+
+      -- ===== Ticket B: The orders page sorts thousands of rows on every request =====
+      -- schema.sql has already created and filled `orders`.
+      -- Try:  EXPLAIN QUERY PLAN SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+      -- then add the missing index below.
+    readonly: false
+  visible_tests:
+  - name: 'A: a deleted user''s email can be reused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert scalar("SELECT COUNT(*) FROM users WHERE email = 'person7@mail.test'") == 2
+  - name: 'A: two active users still cannot share an email'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES ('person8@mail.test', 'Clash')")
+  - name: 'B: the query no longer sorts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'TEMP B-TREE' not in plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10"), plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+  - name: 'B: the plan searches on customer_id and status'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert 'customer_id=? AND status=?' in p, p
+  hidden_tests:
+  - name: 'A: undeleting into a clash is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert raises("UPDATE users SET deleted_at = NULL WHERE id = 7")
+  - name: 'A: an email cannot be reused twice among active users'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Again')")
+      assert raises("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Third')")
+  - name: 'A: deleting the new owner frees the email again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'A')")
+      db.execute("UPDATE users SET deleted_at = '2026-06-01' WHERE name = 'A'")
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'B')")
+  - name: 'A: no user was lost or altered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)\nSELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute('SELECT id, email, name, deleted_at FROM users ORDER BY id').fetchall()
+      got = rows('SELECT id, email, name, deleted_at FROM users ORDER BY id')
+      assert got == want, len(got)
+  - name: 'A: the uniqueness is a partial unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ix = [r for r in rows('PRAGMA index_list(users)') if r[2] == 1 and r[4] == 1]
+      assert ix, rows('PRAGMA index_list(users)')
+  - name: 'A: ids stay stable and new rows get new ids'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('fresh@mail.test', 'Fresh')")
+      assert scalar('SELECT MAX(id) FROM users') == 201
+  - name: 'A: emails are still required'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES (NULL, 'x')")
+  - name: 'B: same rows as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      want = rows("SELECT id, created_at, total_cents FROM orders NOT INDEXED WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert len(got) == 10 and got == want, (got[:2], want[:2])
+  - name: 'B: another customer and status behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 7 AND status = 'paid' ORDER BY created_at DESC LIMIT 10")
+      assert 'TEMP B-TREE' not in p and 'USING INDEX' in p, p
+  - name: 'B: no data was changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 40000
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 219752000
+  - name: 'B: new rows are still found through the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders(customer_id, status, created_at, total_cents) VALUES (42, 'open', '2099-01-01 00:00:00', 1)")
+      r = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert r[0][1] == '2099-01-01 00:00:00', r[:1]
+  - name: 'B: it did not index every column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('orders')) <= 3, indexes('orders')
+  timeout: 30
+  instructions: |
+    Ticket A: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+      - an email may be reused once its previous owner is soft-deleted;
+      - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+      - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+    SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The page runs exactly this query (customer 42 here, any customer in production):
+
+      SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+
+    Today it uses idx_orders_customer and then 'USE TEMP B-TREE FOR ORDER BY'. Run it with EXPLAIN QUERY PLAN in the editor to see that.
+
+    Add the index (or indexes) so the same query is answered by walking an index in order: no temporary sort, and the plan must search on BOTH customer_id and status. Do not change the data or the query, and do not index every column - every index slows down inserts.
+
+    schema.sql is the read-only fixture (40,000 orders). Write your statements in solution.sql.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

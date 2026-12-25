@@ -1,107 +1,162 @@
-title: Patching — Integration Lab (set 7)
+title: The Public firewall profile switched off, a temporary firewall block that was left behind and a DNS forwarder
+  that no longer exists
 slug: academy-windows-070-integration-patching-7
 technology: windows
-category: Build
+category: Fix
 difficulty: hard
 scenario_type: do
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Windows Server Patching: installed updates and the update service.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A scan shows the Windows firewall
+  disabled for the Public profile on DC01. (2) Users cannot reach the application on tcp/8443 since a test last
+  week. (3) Internet names such as www.contoso.com do not resolve; the approved resolver is 10.0.0.2. Fix all of
+  them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on installed updates and the update
-  service.
+  SYMPTOM: A scan shows the Windows firewall disabled for the Public profile on DC01. Users cannot reach the application
+  on tcp/8443 since a test last week. Internet names such as www.contoso.com do not resolve; the approved resolver
+  is 10.0.0.2.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify installed updates and the update service
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at installed updates and the update service.
+  OBJECTIVE: All three firewall profiles are enabled. The rule blocking tcp/8443 is gone or disabled and the allow
+  rule stays. DC01 forwards only to the approved resolver 10.0.0.2.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+objectives:
+- All three firewall profiles are enabled.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+- DC01 forwards only to the approved resolver 10.0.0.2.
+- Leave everything that already works exactly as it was.
+initial_state: A scan shows the Windows firewall disabled for the Public profile on DC01. Users cannot reach the
+  application on tcp/8443 since a test last week. Internet names such as www.contoso.com do not resolve; the approved
+  resolver is 10.0.0.2.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Patching: installed updates and the update
-    service.'
+  content: 'Several separate faults are present. Start here: (1) Get-NetFirewallProfile lists Enabled per profile.
+    (2) Look for Block rules: a block always beats an allow. (3) Read the server''s forwarder list.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Windows Server console, open Windows Update and read the installed update history.
-    Read everything it shows.'
+  content: 'What shows each one: (1) the Public firewall profile switched off: `Get-NetFirewallProfile`. (2) a temporary
+    firewall block that was left behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`. (3) a DNS forwarder
+    that no longer exists: `Get-DnsServerForwarder`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `Get-Service wuauserv`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The Public profile is disabled. Still to find after that: a temporary firewall block
+    that was left behind, a DNS forwarder that no longer exists.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systeminfo`. Put the three results together.'
+  content: 'All the causes: (1) The Public profile is disabled. (2) A rule called ''TEMP block 8443'' is still active.
+    (3) The only forwarder, 10.0.1.250, was retired.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Windows Server console, open Windows Update and read the installed update history
-
-    2. In the terminal, run `Get-Service wuauserv`
-
-    3. In the terminal, run `systeminfo`
-
-    Write down each dependency you can see.'
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True` (2)
+    In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''` (3) In PowerShell on DC01
+    run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`'
 cross_technology: true
-summary: 'Practice walkthrough for Patching (not scored): look at installed updates and the update service.'
-estimated_minutes: 20
+summary: All three firewall profiles are enabled. The rule blocking tcp/8443 is gone or disabled and the allow rule
+  stays. DC01 forwards only to the approved resolver 10.0.0.2.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- do
-- hands-on
+- dns
+- harden
+- integration
+- patching
+- security
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- A disabled profile removes all filtering whenever the network is classified that way.
+- Block rules take precedence over allow rules in Windows Firewall.
+- A server that is not authoritative for a name has to ask someone who answers.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Practice walkthrough for Patching (not scored): look at installed updates and the update service.'
+  summary: 'In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True` In PowerShell on DC01
+    run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''` In PowerShell on DC01 run: `Set-DnsServerForwarder
+    -IPAddress 10.0.0.2`'
   files_changed: []
   commands_run:
-  - Get-Service wuauserv
-  - systeminfo
-  console_steps:
-  - open Windows Update and read the installed update history
+  - Set-NetFirewallProfile -Profile Public -Enabled True
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
+  - Set-DnsServerForwarder -IPAddress 10.0.0.2
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at installed updates and the update service:
+solution_explanation: '1. The Public firewall profile switched off: A disabled profile removes all filtering whenever
+  the network is classified that way. In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled
+  True`
 
-  1. In the Windows Server console, open Windows Update and read the installed update history
+  2. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`
 
-  2. In the terminal, run `Get-Service wuauserv`
-
-  3. In the terminal, run `systeminfo`
-
-  Write down each dependency you can see.'
+  3. A DNS forwarder that no longer exists: A server that is not authoritative for a name has to ask someone who
+  answers. In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: fw-profile
+    command: '# task:fw-profile'
+    next_on: task_check
+    title: All three firewall profiles are enabled
+    instruction: Get-NetFirewallProfile lists Enabled per profile. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: All three firewall profiles are enabled
+  - step: 2
+    task: fw-block
+    command: '# task:fw-block'
+    next_on: task_check
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+  - step: 3
+    task: dns-forwarder
+    command: '# task:dns-forwarder'
+    next_on: task_check
+    title: DC01 forwards only to the approved resolver 10.0.0.2
+    instruction: Read the server's forwarder list. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: DC01 forwards only to the approved resolver 10.0.0.2
+tasks:
+- id: task_1
+  title: The Public firewall profile switched off, a temporary firewall block that was left behind and a DNS forwarder
+    that no longer exists
+  description: All three firewall profiles are enabled. The rule blocking tcp/8443 is gone or disabled and the allow
+    rule stays. DC01 forwards only to the approved resolver 10.0.0.2.
+  background: 3 problems have been reported. (1) A scan shows the Windows firewall disabled for the Public profile
+    on DC01. (2) Users cannot reach the application on tcp/8443 since a test last week. (3) Internet names such
+    as www.contoso.com do not resolve; the approved resolver is 10.0.0.2. Fix all of them without breaking or loosening
+    anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: the Public firewall profile switched off; a temporary firewall block that was
+      left behind; a DNS forwarder that no longer exists.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

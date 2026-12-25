@@ -1,6 +1,4 @@
-#!/bin/bash
-# Cross-tech hung guest: only a VMware reset of web-prod-01 un-wedges the guest;
-# the terminal cannot recover a hung kernel by itself. Pass once nginx is active.
-systemctl is-active nginx
-pgrep -x nginx
+#!/usr/bin/env bash
+# linux-server-hung-needs-vmware-reset: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

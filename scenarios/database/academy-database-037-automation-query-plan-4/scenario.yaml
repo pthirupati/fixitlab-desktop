@@ -1,102 +1,286 @@
-title: Query Plans — Automation Lab (set 4)
 slug: academy-database-037-automation-query-plan-4
-technology: database
-category: Optimize
+title: The invoice totals report reads every wide row to add up two columns / The monthly booking report scans a
+  whole year because the date is wrapped in a function
+summary: '2 tickets at once: A: Make the totals query on invoices_wide answer from a covering index alone B: Rewrite
+  v_bookings_events_month so it is answered by a range search on an index'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Optimize
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Query Plans: the plan and cost of a query. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The invoice totals report reads every wide row to add up two columns): The finance dashboard runs SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id; and reads the 200-byte note column of every row although it never asks for it.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The monthly booking report scans a whole year because the date is wrapped in a function): v_bookings_events_month filters with strftime('%Y-%m', at), so no index on at can be used and every run scans bookings_events.
 
+  OBJECTIVE: A: Create an index on invoices_wide from which this query is answered without touching the table: EXPLAIN QUERY PLAN must say COVERING INDEX. The totals must not change. B: Replace the view v_bookings_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2025-03.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on the plan and cost of a query.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the plan and cost of a query
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at the plan and cost of a query.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Make the totals query on invoices_wide answer from a covering index alone
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Rewrite v_bookings_events_month so it is answered by a range search on an index
+initial_state: 'A: The finance dashboard runs SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = ''open''
+  AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id; and reads the 200-byte note column of every row although it
+  never asks for it. B: v_bookings_events_month filters with strftime(''%Y-%m'', at), so no index on at can be used
+  and every run scans bookings_events.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Query Plans: the plan and cost of a query.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Which
+    columns does the query actually read? Count the ones in WHERE, GROUP BY and SUM. Ticket B: EXPLAIN QUERY PLAN
+    SELECT * FROM v_bookings_events_month: why can the function result not be looked up in an index?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "EXPLAIN SELECT 1;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make the totals query on invoices_wide answer from
+    a covering index alone (Make the totals query on invoices_wide answer from a covering index alone; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen). Ticket B: Rewrite v_bookings_events_month so
+    it is answered by a range search on an index (Rewrite v_bookings_events_month so it is answered by a range search
+    on an index; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dt"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: An index that contains every column the query needs is ''covering''; equality column
+    first, then the range column, then the summed one. Ticket B: EXPLAIN QUERY PLAN SELECT * FROM v_bookings_events_month:
+    why can the function result not be looked up in an index?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW work_mem;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Express the month as a half-open range on the raw column: >= first
+    day, < first day of the next month. Ticket A: An index that contains every column the query needs is ''covering'';
+    equality column first, then the range column, then the summed one.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE INDEX ix_invoices_wide_cover ON invoices_wide(state, owner_id, amount); Ticket B: CREATE INDEX ix_bookings_events_at ON bookings_events(at); then DROP VIEW v_bookings_events_month and recreate it with at >= '2025-03-01' AND at < '2025-04-01'.
 
-    1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The invoice totals report reads every wide row to add up two columns =====
+    CREATE INDEX ix_invoices_wide_cover ON invoices_wide(state, owner_id, amount);
 
-    2. In the terminal, run `psql -c "\dt"`
 
-    3. In the terminal, run `psql -c "SHOW work_mem;"`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: The monthly booking report scans a whole year because the date is wrapped in a function =====
+    CREATE INDEX ix_bookings_events_at ON bookings_events(at);
+    DROP VIEW v_bookings_events_month;
+    CREATE VIEW v_bookings_events_month AS SELECT id, at, amount FROM bookings_events WHERE at >= '2025-03-01' AND at < '2025-04-01';
+what_you_will_learn:
+- design a covering index so a report never touches the table
+- write sargable date filters as half-open ranges
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Make the totals query on invoices_wide answer from a covering index alone B: Rewrite v_bookings_events_month
+    so it is answered by a range search on an index'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The invoice totals report reads every wide row to add up two columns): With state, owner_id and amount in the index the wide rows are never read.
+
+  Ticket B (The monthly booking report scans a whole year because the date is wrapped in a function): An index orders the stored value; a range on the bare column can seek, a function of the column cannot.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The invoice totals report reads every wide row to add up two columns
+  description: Make the totals query on invoices_wide answer from a covering index alone
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make the totals query on invoices_wide answer from a covering index alone
+- id: task_2
+  title: The monthly booking report scans a whole year because the date is wrapped in a function
+  description: Rewrite v_bookings_events_month so it is answered by a range search on an index
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rewrite v_bookings_events_month so it is answered by a range search on an index
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- query-plan
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_covering_1.sql
+    content: |
+      CREATE TABLE invoices_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);
+      INSERT INTO invoices_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1211)
+      SELECT n, n % 59, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 30) % 186 + 1,
+             printf('%.200c', 'x') FROM seq;
+    readonly: true
+  - path: ticket_b_schema_plan_sargable_2.sql
+    content: |
+      CREATE TABLE bookings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO bookings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2082)
+      SELECT n, datetime('2025-01-01', '+' || ((n * 15 * 61) % 525000) || ' minutes'), n % 97 + 1 FROM seq;
+      CREATE VIEW v_bookings_events_month AS SELECT id, at, amount FROM bookings_events WHERE strftime('%Y-%m', at) = '2025-03';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The invoice totals report reads every wide row to add up two columns =====
+      -- The invoice totals report reads every wide row to add up two columns
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The monthly booking report scans a whole year because the date is wrapped in a function =====
+      -- The monthly booking report scans a whole year because the date is wrapped in a function
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan uses a covering index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO invoices_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1211)\nSELECT n, n % 59, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 30) % 186 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id")
+      assert 'COVERING INDEX' in p, p
+  - name: 'B: the view searches an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2082)\nSELECT n, datetime('2025-01-01', '+' || ((n * 15 * 61) % 525000) || ' minutes'), n % 97 + 1 FROM seq;\nCREATE VIEW v_bookings_events_month AS SELECT id, at, amount FROM bookings_events WHERE strftime('%Y-%m', at) = '2025-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan('SELECT * FROM v_bookings_events_month')
+      assert 'SEARCH' in p and 'INDEX' in p, p
+  hidden_tests:
+  - name: 'A: the totals are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO invoices_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1211)\nSELECT n, n % 59, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 30) % 186 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id") == orig().execute("SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id").fetchall()
+  - name: 'A: the filter is a search, not a walk of the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO invoices_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1211)\nSELECT n, n % 59, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 30) % 186 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT owner_id, SUM(amount) FROM invoices_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id")
+      assert 'SEARCH' in p, p
+  - name: 'A: the long column is not copied into the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO invoices_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1211)\nSELECT n, n % 59, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 30) % 186 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for i in indexes('invoices_wide'):
+          cols = [r[2] for r in db.execute('PRAGMA index_info(%s)' % i)]
+          assert 'note' not in cols, cols
+  - name: 'B: exactly the rows of the month'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2082)\nSELECT n, datetime('2025-01-01', '+' || ((n * 15 * 61) % 525000) || ' minutes'), n % 97 + 1 FROM seq;\nCREATE VIEW v_bookings_events_month AS SELECT id, at, amount FROM bookings_events WHERE strftime('%Y-%m', at) = '2025-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = orig().execute('SELECT id FROM v_bookings_events_month ORDER BY id').fetchall()
+      assert rows('SELECT id FROM v_bookings_events_month ORDER BY id') == want
+  - name: 'B: the month edges are right for new rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2082)\nSELECT n, datetime('2025-01-01', '+' || ((n * 15 * 61) % 525000) || ' minutes'), n % 97 + 1 FROM seq;\nCREATE VIEW v_bookings_events_month AS SELECT id, at, amount FROM bookings_events WHERE strftime('%Y-%m', at) = '2025-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_events VALUES (900001, '2025-03-01 00:00:00', 1), (900002, '2025-04-01 00:00:00', 1), (900003, '2025-03-28 23:59:59', 1)")
+      assert rows('SELECT id FROM v_bookings_events_month WHERE id > 900000 ORDER BY id') == [(900001,), (900003,)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Create an index on invoices_wide from which this query is answered without touching the table: EXPLAIN QUERY PLAN must say COVERING INDEX. The totals must not change.
+    Ticket B: Replace the view v_bookings_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2025-03.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-  files_changed: []
-  commands_run:
-  - psql -c "EXPLAIN SELECT 1;"
-  - psql -c "\dt"
-  - psql -c "SHOW work_mem;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the plan and cost of a query:
-
-  1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
-
-  2. In the terminal, run `psql -c "\dt"`
-
-  3. In the terminal, run `psql -c "SHOW work_mem;"`
-
-  Write down the commands you would put in a script.'

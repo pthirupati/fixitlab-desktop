@@ -1,108 +1,556 @@
-title: Locks And Contention — Backup Lab (set 2)
+title: Money left one account and never arrived in the other / Two teams booked the same meeting room at the same
+  time
 slug: academy-database-019-backup-locks-2
 technology: database
 category: Fix
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Locks And Contention: blocked sessions and the locks they
-  wait for. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Money left one account and never arrived in the other): Money left one account and never arrived in the other. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The transfer service runs four statements. A crash between them left 40.00 debited from Ana with no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Two teams booked the same meeting room at the same time): Two teams booked the same meeting room at the same time. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Two teams turned up for room 1 at 10:00. The booking form checked availability and then inserted; a second request slipped in between the check and the insert.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on blocked sessions
-  and the locks they wait for.
+  OBJECTIVE: A: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances, or nothing at all.
+  Task: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
 
+      INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify blocked sessions and the locks they wait for
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at blocked sessions and the locks they wait
-  for.
+  Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+    - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+    - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+  Any statement that fails must leave accounts and ledger exactly as they were.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make overlapping reservations of the same room impossible in the database, for inserts and for moves, with back-to-back bookings allowed.
+  Task: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+    - ends_at must be later than starts_at;
+    - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+    - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+    - different rooms never conflict, and existing rows are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside a transaction. PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking protocol.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: make a multi-step business operation one atomic statement'
+- 'Learn to: state the interval-overlap test precisely (half-open intervals)'
+initial_state: 'A: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with
+  no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+  solution.sql contains the starting point; the tests fail until you finish it. B: Two teams turned up for room
+  1 at 10:00. The booking form checked availability and then inserted; a second request slipped in between the check
+  and the insert. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Locks And Contention: blocked sessions and
-    the locks they wait for.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    service debits accounts.balance_cents, credits it and writes two ledger rows as four separate statements, so
+    a crash or a failed check can fall between any two. What would the database guarantee if the whole transfer
+    were one statement? Ticket B: The booking form checks and then inserts, leaving a window between the two. The
+    rule has to be checked by the database as part of the write to reservations. Which writes can create a clash?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_locks;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make a funds transfer a single all-or-nothing statement
+    that writes both ledger legs and both balances, or nothing at all. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: make a multi-step
+    business operation one atomic statement). Ticket B: Make overlapping reservations of the same room impossible
+    in the database, for inserts and for moves, with back-to-back bookings allowed. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    state the interval-overlap test precisely (half-open intervals)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: There is no transfers table to fill: make transfers a view with columns from_id,
+    to_id, amount_cents (it can be empty) and put an INSTEAD OF INSERT trigger on it. Ticket B: The booking form
+    checks and then inserts, leaving a window between the two. The rule has to be checked by the database as part
+    of the write to reservations. Which writes can create a clash?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW deadlock_timeout;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A BEFORE INSERT trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS
+    (an overlapping row with room_id = NEW.room_id). Add a separate guard for ends_at <= starts_at. Ticket A: There
+    is no transfers table to fill: make transfers a view with columns from_id, to_id, amount_cents (it can be empty)
+    and put an INSTEAD OF INSERT trigger on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0; then CREATE TRIGGER ... INSTEAD OF INSERT ON transfers BEGIN <three RAISE guards>; INSERT INTO ledger(transfer_id, account_id, delta_cents) VALUES (next_id, NEW.from_id, -NEW.amount_cents); INSERT ... (same id, NEW.to_id, NEW.amount_cents); UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id; UPDATE ... + NEW.amount_cents WHERE id = NEW.to_id; END; Ticket B: In solution.sql create reservations_valid_insert (BEFORE INSERT) and reservations_valid_update (BEFORE UPDATE), each with two statements: RAISE when NEW.ends_at <= NEW.starts_at, and RAISE when EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at), adding r.id <> OLD.id in the update trigger.
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Money left one account and never arrived in the other =====
+    CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-    2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
+    CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+    BEGIN
+      SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+      SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+      SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+      INSERT INTO ledger(transfer_id, account_id, delta_cents)
+        VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+      UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+      UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+    END;
 
-    3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
 
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-  locks they wait for.'
-estimated_minutes: 20
+    -- ===== Ticket B: Two teams booked the same meeting room at the same time =====
+    CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
+
+    CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
+summary: '2 tickets at once: A: Make a funds transfer a single all-or-nothing statement that writes both ledger
+  legs and both balances, or nothing at all. B: Make overlapping reservations of the same room impossible in the
+  database, for inserts and for moves, with back-to-back bookings allowed.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
 tags:
 - database
-- do
+- fix
 - hands-on
+- locks
+- transactions
+- atomicity
+- triggers
+- ledger
+- constraints
+- intervals
+- concurrency
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Make a multi-step business operation one atomic statement
+- Use INSTEAD OF triggers on a view as an API
+- Prove conservation of money with ledger invariants
+- State the interval-overlap test precisely (half-open intervals)
+- Enforce a cross-row rule with triggers on every write path
+- Exclude the row itself when validating an update
+limitations:
+- SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside
+  a transaction.
+- PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking
+  protocol.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Money left one account and never arrived in the other
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Two teams booked the same meeting room at the same time
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-    locks they wait for.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_locks;"
-  - psql -c "SELECT pid, state, query FROM pg_stat_activity;"
-  - psql -c "SHOW deadlock_timeout;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at blocked sessions and the locks they wait for:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Money left one account and never arrived in the other): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
 
-  3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
+  Reference solution (solution.sql):
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
 
-  Write down what you would save and how you would restore it.'
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;
+
+  Ticket B (Two teams booked the same meeting room at the same time): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0));
+      CREATE TABLE ledger (id INTEGER PRIMARY KEY, transfer_id INTEGER NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), delta_cents INTEGER NOT NULL);
+      INSERT INTO accounts VALUES (1, 'ana', 10000), (2, 'ben', 500), (3, 'cat', 0);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE reservations (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, booked_by TEXT NOT NULL);
+      INSERT INTO reservations VALUES
+       (1, 1, '2026-06-01 09:00', '2026-06-01 10:00', 'ana'),
+       (2, 1, '2026-06-01 10:00', '2026-06-01 11:30', 'ben'),
+       (3, 2, '2026-06-01 09:30', '2026-06-01 10:30', 'cat');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Money left one account and never arrived in the other =====
+      -- accounts and ledger exist (see schema.sql). Create the transfers view and its INSTEAD OF trigger.
+
+
+      -- ===== Ticket B: Two teams booked the same meeting room at the same time =====
+      -- reservations exists (see schema.sql). Add the triggers.
+    readonly: false
+  visible_tests:
+  - name: 'A: a transfer writes both legs and both balances'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500)')
+      assert rows('SELECT id, balance_cents FROM accounts ORDER BY id') == [(1, 7500), (2, 3000), (3, 0)]
+      r = rows('SELECT transfer_id, account_id, delta_cents FROM ledger ORDER BY id')
+      assert len(r) == 2 and r[0][0] == r[1][0] and sorted(x[2] for x in r) == [-2500, 2500], r
+  - name: 'A: an overdraft is rejected and leaves nothing behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 1, 501)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (500,), (0,)]
+  - name: 'B: an overlapping booking is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:30', '2026-06-01 10:30', 'x')")
+  - name: 'B: back-to-back bookings are allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 11:30', '2026-06-01 12:00', 'x')")
+  hidden_tests:
+  - name: 'A: each transfer gets its own id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 100)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 50)')
+      assert scalar('SELECT COUNT(DISTINCT transfer_id) FROM ledger') == 2 and scalar('SELECT COUNT(*) FROM ledger') == 4
+  - name: 'A: zero and negative amounts are rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 0)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, -5)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: a transfer to the same account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: 'A: an unknown account is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 99, 10)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (98, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0 and scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+  - name: 'A: spending the exact balance is allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 500)')
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (0,), (500,)]
+  - name: 'A: money is conserved and the ledger nets to zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for a, b, c in ((1, 2, 3000), (2, 3, 1000), (3, 1, 200), (1, 3, 99)):
+          db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (?, ?, ?)', (a, b, c))
+      assert scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+      assert scalar('SELECT SUM(delta_cents) FROM ledger') == 0
+      assert rows('SELECT transfer_id FROM ledger GROUP BY transfer_id HAVING COUNT(*) <> 2 OR SUM(delta_cents) <> 0') == []
+  - name: 'A: balances equal the opening balance plus the ledger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 3, 1234)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 66)')
+      opening = {1: 10000, 2: 500, 3: 0}
+      for acc, bal in rows('SELECT id, balance_cents FROM accounts'):
+          assert bal == opening[acc] + scalar('SELECT COALESCE(SUM(delta_cents), 0) FROM ledger WHERE account_id = ?', (acc,)), acc
+  - name: 'B: the same room, a booking inside an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:15', '2026-06-01 09:45', 'x')")
+  - name: 'B: the same room, a booking that swallows an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 12:00', 'x')")
+  - name: 'B: a booking that ends exactly when another starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 09:00', 'x')")
+  - name: 'B: a different room is independent'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (3, '2026-06-01 09:00', '2026-06-01 10:00', 'x')")
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (2, '2026-06-01 10:30', '2026-06-01 11:00', 'x')")
+  - name: 'B: ends must be after starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 10:00', 'x')")
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 09:00', 'x')")
+  - name: 'B: lengthening a booking into its neighbour is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET ends_at = '2026-06-01 10:30' WHERE id = 1")
+      assert scalar('SELECT ends_at FROM reservations WHERE id = 1') == '2026-06-01 10:00'
+  - name: 'B: moving a booking to a free slot works and does not clash with itself'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE reservations SET starts_at = '2026-06-01 09:10', ends_at = '2026-06-01 09:50' WHERE id = 1")
+      assert rows('SELECT starts_at, ends_at FROM reservations WHERE id = 1') == [('2026-06-01 09:10', '2026-06-01 09:50')]
+  - name: 'B: moving a booking to another room''s busy slot is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET room_id = 2 WHERE id = 1")
+  - name: 'B: the existing reservations are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM reservations') == 3
+  timeout: 30
+  instructions: |
+    Ticket A: Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+        INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+    Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+      - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+      - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+    Any statement that fails must leave accounts and ledger exactly as they were.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+      - ends_at must be later than starts_at;
+      - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+      - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+      - different rooms never conflict, and existing rows are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

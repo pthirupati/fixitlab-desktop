@@ -1,106 +1,263 @@
-title: Grants And Privileges — Troubleshoot Lab (set 4)
 slug: academy-database-034-troubleshoot-grants-4
-technology: database
+title: The booking service accounts can read payroll and delete data / Who can really drop the tickets table? Roles
+  inside roles
+summary: '2 tickets at once: A: Reduce the grants to exactly what each login needs B: Build a view of effective
+  permissions through nested roles'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Grants And Privileges: roles and what they may do. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The booking service accounts can read payroll and delete data): bookings_grants is the catalogue of granted privileges. The application needs SELECT, INSERT, UPDATE on bookings; the reporting login only SELECT on bookings.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Who can really drop the tickets table? Roles inside roles): tickets_rolemap records role membership (roles can be members of roles). Audits only look at direct grants and miss inherited rights.
 
+  OBJECTIVE: A: Edit bookings_grants(grantee, object, privilege) so that booking_app has SELECT, INSERT, UPDATE on bookings, booking_report has SELECT on bookings, and nobody else has anything. Add what is missing and revoke everything beyond that. B: Create view v_effective_tickets_rolemap(user, perm, object) for the people (members that are never used as a role): every permission of every role they belong to directly or through other roles, without duplicates.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on roles and
-  what they may do.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify roles and what they may do
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at roles and what they may do.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Reduce the grants to exactly what each login needs
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Build a view of effective permissions through nested roles
+initial_state: 'A: bookings_grants is the catalogue of granted privileges. The application needs SELECT, INSERT,
+  UPDATE on bookings; the reporting login only SELECT on bookings. B: tickets_rolemap records role membership (roles
+  can be members of roles). Audits only look at direct grants and miss inherited rights.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Grants And Privileges: roles and what they
-    may do.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM bookings_grants ORDER BY grantee; mark each line needed or not. Ticket B: Follow maria through tickets_rolemap:
+    her role is itself a member of another role.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\du"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reduce the grants to exactly what each login needs
+    (Reduce the grants to exactly what each login needs; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Build a view of effective permissions through nested roles (Build a view of effective
+    permissions through nested roles; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dp"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Revoking is not enough: check that every needed line is actually there. Ticket B:
+    Follow maria through tickets_rolemap: her role is itself a member of another role.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT current_user;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A recursive CTE starts with direct memberships and repeatedly joins
+    role -> member. Ticket A: Revoking is not enough: check that every needed line is actually there.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE the rows outside the two allowed sets, then INSERT OR IGNORE the reporting SELECT for booking_report. Ticket B: WITH RECURSIVE r(user, role) AS (SELECT member, role FROM tickets_rolemap WHERE member NOT IN (SELECT role FROM tickets_rolemap) UNION SELECT r.user, m.role FROM r JOIN tickets_rolemap m ON m.member = r.role) joined to tickets_rolemap_perms.
 
-    1. In the terminal, run `psql -c "\du"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The booking service accounts can read payroll and delete data =====
+    DELETE FROM bookings_grants WHERE NOT ((grantee = 'booking_app' AND object = 'bookings' AND privilege IN ('SELECT','INSERT','UPDATE')) OR (grantee = 'booking_report' AND object = 'bookings' AND privilege = 'SELECT'));
+    INSERT OR IGNORE INTO bookings_grants VALUES ('booking_report', 'bookings', 'SELECT');
 
-    2. In the terminal, run `psql -c "\dp"`
 
-    3. In the terminal, run `psql -c "SELECT current_user;"`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Grants And Privileges (not scored): look at roles and what they may
-  do.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Who can really drop the tickets table? Roles inside roles =====
+    CREATE VIEW v_effective_tickets_rolemap AS WITH RECURSIVE r(user, role) AS (
+      SELECT member, role FROM tickets_rolemap WHERE member NOT IN (SELECT role FROM tickets_rolemap)
+      UNION SELECT r.user, m.role FROM r JOIN tickets_rolemap m ON m.member = r.role)
+    SELECT DISTINCT r.user, p.perm, p.object FROM r JOIN tickets_rolemap_perms p ON p.role = r.role;
+what_you_will_learn:
+- apply least privilege by comparing what is granted with what is needed
+- resolve inherited role permissions
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Reduce the grants to exactly what each login needs B: Build a view of effective permissions through
+    nested roles'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The booking service accounts can read payroll and delete data): Least privilege means no extra grant and no missing one.
+
+  Ticket B (Who can really drop the tickets table? Roles inside roles): Membership is transitive, so an audit must walk the whole chain.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The booking service accounts can read payroll and delete data
+  description: Reduce the grants to exactly what each login needs
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reduce the grants to exactly what each login needs
+- id: task_2
+  title: Who can really drop the tickets table? Roles inside roles
+  description: Build a view of effective permissions through nested roles
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build a view of effective permissions through nested roles
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- grants
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_grant_least_2.sql
+    content: |
+      CREATE TABLE bookings_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO bookings_grants (grantee, object, privilege) VALUES
+        ('booking_app', 'bookings', 'SELECT'),
+        ('booking_app', 'bookings', 'INSERT'),
+        ('booking_app', 'bookings', 'UPDATE'),
+        ('booking_app', 'bookings', 'DELETE'),
+        ('booking_app', 'payroll', 'SELECT'),
+        ('booking_report', 'bookings', 'UPDATE'),
+        ('booking_report', 'payroll', 'SELECT'),
+        ('public', 'payroll', 'SELECT'),
+        ('intern', 'bookings', 'DELETE');
+    readonly: true
+  - path: ticket_b_schema_grant_inherit_3.sql
+    content: |
+      CREATE TABLE tickets_rolemap (member TEXT NOT NULL, role TEXT NOT NULL);
+      INSERT INTO tickets_rolemap (member, role) VALUES
+        ('maria', 'billing_ticket'),
+        ('li', 'network_ticket'),
+        ('sam', 'storage_ticket'),
+        ('billing_ticket', 'network_ticket'),
+        ('network_ticket', 'storage_ticket');
+      CREATE TABLE tickets_rolemap_perms (role TEXT NOT NULL, perm TEXT NOT NULL, object TEXT NOT NULL);
+      INSERT INTO tickets_rolemap_perms (role, perm, object) VALUES
+        ('storage_ticket', 'read', 'tickets'),
+        ('network_ticket', 'write', 'tickets'),
+        ('billing_ticket', 'drop', 'tickets'),
+        ('login_ticket', 'admin', 'tickets');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The booking service accounts can read payroll and delete data =====
+      -- The booking service accounts can read payroll and delete data
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Who can really drop the tickets table? Roles inside roles =====
+      -- Who can really drop the tickets table? Roles inside roles
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nobody can touch payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO bookings_grants (grantee, object, privilege) VALUES\n  ('booking_app', 'bookings', 'SELECT'),\n  ('booking_app', 'bookings', 'INSERT'),\n  ('booking_app', 'bookings', 'UPDATE'),\n  ('booking_app', 'bookings', 'DELETE'),\n  ('booking_app', 'payroll', 'SELECT'),\n  ('booking_report', 'bookings', 'UPDATE'),\n  ('booking_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'bookings', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT * FROM bookings_grants WHERE object = 'payroll'") == []
+  - name: 'B: inherited rights appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_rolemap (member TEXT NOT NULL, role TEXT NOT NULL);\nINSERT INTO tickets_rolemap (member, role) VALUES\n  ('maria', 'billing_ticket'),\n  ('li', 'network_ticket'),\n  ('sam', 'storage_ticket'),\n  ('billing_ticket', 'network_ticket'),\n  ('network_ticket', 'storage_ticket');\nCREATE TABLE tickets_rolemap_perms (role TEXT NOT NULL, perm TEXT NOT NULL, object TEXT NOT NULL);\nINSERT INTO tickets_rolemap_perms (role, perm, object) VALUES\n  ('storage_ticket', 'read', 'tickets'),\n  ('network_ticket', 'write', 'tickets'),\n  ('billing_ticket', 'drop', 'tickets'),\n  ('login_ticket', 'admin', 'tickets');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert ('maria', 'read', 'tickets') in rows('SELECT * FROM v_effective_tickets_rolemap')
+  hidden_tests:
+  - name: 'A: the grants are exactly the required set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO bookings_grants (grantee, object, privilege) VALUES\n  ('booking_app', 'bookings', 'SELECT'),\n  ('booking_app', 'bookings', 'INSERT'),\n  ('booking_app', 'bookings', 'UPDATE'),\n  ('booking_app', 'bookings', 'DELETE'),\n  ('booking_app', 'payroll', 'SELECT'),\n  ('booking_report', 'bookings', 'UPDATE'),\n  ('booking_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'bookings', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM bookings_grants')) == [('booking_app', 'bookings', 'INSERT'), ('booking_app', 'bookings', 'SELECT'), ('booking_app', 'bookings', 'UPDATE'), ('booking_report', 'bookings', 'SELECT')]
+  - name: 'B: the full effective set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_rolemap (member TEXT NOT NULL, role TEXT NOT NULL);\nINSERT INTO tickets_rolemap (member, role) VALUES\n  ('maria', 'billing_ticket'),\n  ('li', 'network_ticket'),\n  ('sam', 'storage_ticket'),\n  ('billing_ticket', 'network_ticket'),\n  ('network_ticket', 'storage_ticket');\nCREATE TABLE tickets_rolemap_perms (role TEXT NOT NULL, perm TEXT NOT NULL, object TEXT NOT NULL);\nINSERT INTO tickets_rolemap_perms (role, perm, object) VALUES\n  ('storage_ticket', 'read', 'tickets'),\n  ('network_ticket', 'write', 'tickets'),\n  ('billing_ticket', 'drop', 'tickets'),\n  ('login_ticket', 'admin', 'tickets');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = sorted([('maria', p, 'tickets') for p in ('drop', 'write', 'read')] + [('li', p, 'tickets') for p in ('write', 'read')] + [('sam', 'read', 'tickets')])
+      assert sorted(rows('SELECT * FROM v_effective_tickets_rolemap')) == want
+  - name: 'B: a new membership is followed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_rolemap (member TEXT NOT NULL, role TEXT NOT NULL);\nINSERT INTO tickets_rolemap (member, role) VALUES\n  ('maria', 'billing_ticket'),\n  ('li', 'network_ticket'),\n  ('sam', 'storage_ticket'),\n  ('billing_ticket', 'network_ticket'),\n  ('network_ticket', 'storage_ticket');\nCREATE TABLE tickets_rolemap_perms (role TEXT NOT NULL, perm TEXT NOT NULL, object TEXT NOT NULL);\nINSERT INTO tickets_rolemap_perms (role, perm, object) VALUES\n  ('storage_ticket', 'read', 'tickets'),\n  ('network_ticket', 'write', 'tickets'),\n  ('billing_ticket', 'drop', 'tickets'),\n  ('login_ticket', 'admin', 'tickets');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_rolemap VALUES ('storage_ticket', 'login_ticket')")
+      assert ('sam', 'admin', 'tickets') in rows('SELECT * FROM v_effective_tickets_rolemap')
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit bookings_grants(grantee, object, privilege) so that booking_app has SELECT, INSERT, UPDATE on bookings, booking_report has SELECT on bookings, and nobody else has anything. Add what is missing and revoke everything beyond that.
+    Ticket B: Create view v_effective_tickets_rolemap(user, perm, object) for the people (members that are never used as a role): every permission of every role they belong to directly or through other roles, without duplicates.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Grants And Privileges (not scored): look at roles and what they may
-    do.'
-  files_changed: []
-  commands_run:
-  - psql -c "\du"
-  - psql -c "\dp"
-  - psql -c "SELECT current_user;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at roles and what they may do:
-
-  1. In the terminal, run `psql -c "\du"`
-
-  2. In the terminal, run `psql -c "\dp"`
-
-  3. In the terminal, run `psql -c "SELECT current_user;"`
-
-  Write down your theory and the one output that supports it.'

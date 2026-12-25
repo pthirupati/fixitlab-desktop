@@ -1,103 +1,357 @@
-title: Query Plans — Integration Lab (set 7)
+title: Wrapping the column in a function makes the index useless / Looking up one patient's visits reads every item
+  row
 slug: academy-postgresql-070-integration-query-plan-7
 technology: postgresql
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Query Plans: the plan and cost of a query. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Looking up one patient's visits reads every item row): The join between visits_owners and visits_items has no index on the joining column of visits_items: one patient costs a scan of 2996 rows.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the plan and cost of a query.
+  OBJECTIVE: A: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the plan and cost of a query
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the plan and cost of a query.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise a non-sargable predicate'
+- Index the join column of visits_items and clean up nothing else
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: ''Logins on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The join between visits_owners and visits_items
+  has no index on the joining column of visits_items: one patient costs a scan of 2996 rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Query Plans: the plan and cost of a query.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s
+    WHERE clause actually compare? Ticket B: EXPLAIN QUERY PLAN the join: which of visits_owners and visits_items
+    is scanned?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "EXPLAIN SELECT 1;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a day filter that applies a function to the
+    indexed column into a range the index can use, with identical results. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    a non-sargable predicate). Ticket B: Index the join column of visits_items and clean up nothing else (Index
+    the join column of visits_items and clean up nothing else; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dt"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A day is a range of strings: everything from the first possible text of the 14th
+    up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last moment. Ticket
+    B: EXPLAIN QUERY PLAN the join: which of visits_owners and visits_items is scanned?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW work_mem;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The parent side is found through its UNIQUE constraint; the child
+    side needs its own index on the column used in ON. Ticket A: A day is a range of strings: everything from the
+    first possible text of the 14th up to, but excluding, the first text of the 15th. A half-open range avoids guessing
+    the last moment.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'. Ticket B: CREATE INDEX ix_visits_items_owner ON visits_items(owner_code);
 
-    1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-    2. In the terminal, run `psql -c "\dt"`
 
-    3. In the terminal, run `psql -c "SHOW work_mem;"`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-estimated_minutes: 20
+    -- ===== Ticket B: Looking up one patient's visits reads every item row =====
+    CREATE INDEX ix_visits_items_owner ON visits_items(owner_code);
+summary: '2 tickets at once: A: Rewrite a day filter that applies a function to the indexed column into a range
+  the index can use, with identical results. B: Index the join column of visits_items and clean up nothing else'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- query-plan
+- database
+- index
+- sargable
+- ranges
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+- index the child side of a join
+limitations:
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Wrapping the column in a function makes the index useless
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Looking up one patient's visits reads every item row
+  description: Index the join column of visits_items and clean up nothing else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Index the join column of visits_items and clean up nothing else
 solution:
-  summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-  files_changed: []
-  commands_run:
-  - psql -c "EXPLAIN SELECT 1;"
-  - psql -c "\dt"
-  - psql -c "SHOW work_mem;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the plan and cost of a query:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Index the join column of visits_items
+    and clean up nothing else'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  2. In the terminal, run `psql -c "\dt"`
+  Reference solution (solution.sql):
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  3. In the terminal, run `psql -c "SHOW work_mem;"`
+  Ticket B (Looking up one patient's visits reads every item row): Without an index on the joining column the engine reads every child row for each parent.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
+    readonly: true
+  - path: ticket_b_schema_plan_join_index_7.sql
+    content: |
+      CREATE TABLE visits_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
+      CREATE TABLE visits_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO visits_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 125) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'cardio' ELSE 'other' END FROM seq;
+      INSERT INTO visits_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2996) SELECT n, 'C' || (n % 125 + 1), n % 58 + 1 FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
 
-  Write down each dependency you can see.'
+
+      -- ===== Ticket B: Looking up one patient's visits reads every item row =====
+      -- Looking up one patient's visits reads every item row
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the day filter searches the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'A: it still returns the rows of the day'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  - name: 'B: both sides of the join are searched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE visits_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO visits_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 125) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'cardio' ELSE 'other' END FROM seq;\nINSERT INTO visits_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2996) SELECT n, 'C' || (n % 125 + 1), n % 58 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT i.id, i.amount FROM visits_owners o JOIN visits_items i ON i.owner_code = o.code WHERE o.code = 'C12'")
+      assert 'SCAN' not in p, p
+  hidden_tests:
+  - name: 'A: exactly the same ids as the function version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'A: midnight is in, the next midnight is out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'A: the last moment of the day is in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'A: it does not use a function on the column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'A: the table and index are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'A: the view exposes the same columns'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  - name: 'B: same rows as before'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE visits_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO visits_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 125) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'cardio' ELSE 'other' END FROM seq;\nINSERT INTO visits_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2996) SELECT n, 'C' || (n % 125 + 1), n % 58 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows("SELECT i.id, i.amount FROM visits_owners o JOIN visits_items i ON i.owner_code = o.code WHERE o.code = 'C12'")) == sorted(orig().execute("SELECT i.id, i.amount FROM visits_owners o JOIN visits_items i ON i.owner_code = o.code WHERE o.code = 'C12'").fetchall())
+  - name: 'B: any owner is a search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE visits_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO visits_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 125) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'cardio' ELSE 'other' END FROM seq;\nINSERT INTO visits_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2996) SELECT n, 'C' || (n % 125 + 1), n % 58 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for code in ('C1', 'C125'):
+          p = plan('SELECT i.id FROM visits_owners o JOIN visits_items i ON i.owner_code = o.code WHERE o.code = ?', (code,))
+          assert 'SCAN' not in p, p
+  timeout: 30
+  instructions: |-
+    Ticket A: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.

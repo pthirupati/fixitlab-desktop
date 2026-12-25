@@ -1,22 +1,33 @@
-title: metrics_path wrong returns 404
+title: 'Prometheus: finance alerts skipping a receiver, alert reading a misnamed recording and request metrics thrown
+  away'
 slug: prometheus-metrics-path-wrong
 category: Fix
-description: 'CONTEXT: metrics_path wrong returns 404. metrics_path is /stats not /metrics, so scrapes
-  404. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — metrics_path is /stats not /metrics, so scrapes 404; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. Finance alerts are written to the audit log but never page finance.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. nginx is up but it has no request metrics at all.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+  fires from the recorded error ratio; nginx request counters are stored while its go_ series stay dropped.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,46 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — metrics_path is /stats not /metrics, so scrapes 404.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: metrics_path is /stats not /metrics, so scrapes 404. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Deliver to several receivers
+- Chain an alert onto a recording rule
+- Drop only the unwanted series
+initial_state: '1. Finance alerts are written to the audit log but never page finance.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. nginx is up but it has no request metrics at all.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: metrics_path is /stats not /metrics, so scrapes 404. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the two team="fin" routes (2)
+    recording.yml next to the LedgerSLOBurn expression (3) metric_relabel_configs of job nginx
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the first matching route stops evaluation. (2) the alert queries a series
+    name that is never recorded. (3) the drop regex also matches http_requests_total.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Sibling routes are only tried when the first match says to go on. (2)
+    Compare the name the alert queries with the name the recording rule writes. (3) Only the go_ runtime metrics
+    were meant to be dropped.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — metrics_path is /stats not /metrics, so scrapes 404; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) team=fin alerts reach both audit-log and finance-pager. (2)
+    LedgerSLOBurn fires from the recorded error ratio. (3) nginx request counters are stored while its go_ series
+    stay dropped.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Add `continue: true` to the audit-log route and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Then: Diagnose the fault — metrics_path is /stats not /metrics, so scrapes 404; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Make the drop regex of job nginx `go_.*`, then reload.'
 technology: prometheus
-summary: 'metrics_path wrong returns 404 (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — metrics_path is
-  /stats not /metrics, so scrapes 404; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-  documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+  fires from the recorded error ratio; nginx request counters are stored while its go_ series stay dropped.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- continue
+- recorded series names
+- metric_relabel_configs
 environment:
   nodes:
   - role: primary
@@ -94,36 +106,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'metrics_path wrong returns 404 (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — metrics_path is
-    /stats not /metrics, so scrapes 404; Edit /etc/prometheus/prometheus.yml in the terminal to apply
-    the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Add `continue: true` to the audit-log route and reload Alertmanager.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Make the drop regex of job nginx `go_.*`, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - Make the drop regex of job nginx `go_.*`, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-scrape-path-tls` (same topic).'
-solution_explanation: 'metrics_path is /stats not /metrics, so scrapes 404. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route
+  stops evaluation.
+
+  Add `continue: true` to the audit-log route and reload Alertmanager.
 
 
-  Walkthrough:
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
 
-  Goals:
+  3. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Make the drop regex of job nginx `go_.*`, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: finance alerts skipping a receiver, alert reading a misnamed recording and request metrics
+    thrown away'
+  description: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+    fires from the recorded error ratio; nginx request counters are stored while its go_ series stay dropped.'
+  background: '1. Finance alerts are written to the audit log but never page finance.
 
-  2. Diagnose the fault — metrics_path is /stats not /metrics, so scrapes 404.
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. nginx is up but it has no request metrics at all.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

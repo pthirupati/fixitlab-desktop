@@ -12,6 +12,7 @@ import importlib
 import re
 import sys
 import unittest
+from unittest import mock
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -24,7 +25,7 @@ for _p in (str(ROOT / "scripts"), str(ROOT / "scripts" / "coding_gen"), str(ROOT
 
 @dataclass
 class Solution:
-    kind: str                       # "engine" | "terminal" | "code" | "prompt"
+    kind: str                       # "engine" | "terminal" | "code" | "prompt" | "cross"
     source: str                     # module the recipe comes from
     console: str = ""               # engine URL segment ("" = vmware), for kind == "engine"
     apply: Callable | None = None   # engine: apply(sid)
@@ -92,6 +93,30 @@ def _run_lab(fix, lab):
     _settle(lab)
 
 
+def _topic_fault_recipes():
+    """Reference steps of the topic faults that are parts of combined-ticket labs (infra_fault_kit)."""
+    kit = _mod("apps.vmware_sim.infra_fault_kit")
+    for engine in ("netapp", "dellemc", "commvault", "datacenter"):
+        sim = _mod(f"apps.vmware_sim.{engine}_engine")
+        for key, f in kit.load(engine).items():
+            yield key, engine, "infra_fault_kit", (lambda s, f: lambda sid: kit.solve(s, sid, f))(sim, f)
+
+
+def _ai_hall_recipes():
+    """The walkable AI datacenter hall labs: the reference route lives with their tests. The hall runs on a clock
+    (vendor shipping, burn-in), so the route moves a patched one forward instead of sleeping."""
+    def apply(sid, slug):
+        hall = _mod("apps.vmware_sim.datacenter_ai_hall")
+        hall_tests = _mod("tests.test_datacenter_ai_hall_business")
+        case = hall_tests.GradedHallLabTests("test_gpu_rma")
+        case.sid, case.clock = sid, hall.now()
+        with mock.patch.object(hall, "now", lambda: case.clock):
+            case.solve(slug)
+
+    for slug in _mod("tests.test_datacenter_ai_hall_business").LABS:
+        yield slug, "datacenter", "tests.test_datacenter_ai_hall_business", (lambda s: lambda sid: apply(sid, s))(slug)
+
+
 def _engine_recipes():
     """Yield (slug, console, source, apply(sid))."""
     def table(mod, attr, console, make):
@@ -116,6 +141,24 @@ def _engine_recipes():
         yield from table(mod, "FIX", "baremetal",
                          lambda m, s, st: lambda sid: [_helper(m, "act", "start").act(sid, a, p) for a, p in st])
     yield from table("tests.test_datacenter_labs_hw", "FIX", "datacenter", run_steps("run_steps"))
+
+    yield from _topic_fault_recipes()
+    yield from _ai_hall_recipes()
+
+    cross = _mod("tests.test_crosstech_labs")
+    for slug, sides in cross.FIX.items():
+        yield slug, "cross", "tests.test_crosstech_labs", sides
+
+    fleet = _mod("tests.test_fleet_labs")
+
+    def fleet_solve(steps):
+        def apply(sid):
+            for action, payload in steps:
+                fleet.FleetDriver().act(sid, action, payload)
+        return apply
+    for table_, console in ((fleet.FIX, "baremetal"), (fleet.POWER_FIX, "datacenter")):
+        for slug, steps in table_.items():
+            yield slug, console, "tests.test_fleet_labs", fleet_solve(steps)
     yield from table("tests.test_datacenter_labs_net", "FIXES", "datacenter",
                      lambda m, s, st: lambda sid: _helper(m, "run_steps").run_steps(sid, st, must_ok=False))
     yield from table("tests.test_datacenter_labs_facility", "FIX", "datacenter",
@@ -146,6 +189,29 @@ def _engine_recipes():
     yield from table("tests.test_gcp_labs_wave2", "FIX2", "gcp", gcp2)
     for mod in ("tests.test_k8s_labs", "tests.test_k8s_labs_w2"):
         yield from table(mod, "FIX", "k8s", lambda m, s, st: lambda sid: _helper(m, "run_cmds").run_cmds(sid, st))
+    pc = _mod("tests.test_practice_containers")
+    for slug in pc.DOCKER_FIX:
+        yield slug, "docker", "tests.test_practice_containers", (
+            lambda s: lambda sid: pc._Docker("start").do(sid, pc.DOCKER_FIX[s]))(slug)
+    for slug in pc.K8S_FIX:
+        yield slug, "k8s", "tests.test_practice_containers", (lambda s: lambda sid: pc._K8s("run_cmds").run_cmds(sid, pc.K8S_FIX[s]))(slug)
+    for slug in pc.MESH_FIX:
+        yield slug, "mesh", "tests.test_practice_containers", (lambda s: lambda sid: pc._Mesh("run_fix").run_fix(sid, pc.MESH_FIX[s]))(slug)
+    for slug in pc.OTEL_FIX:
+        yield slug, "otel", "tests.test_practice_containers", (lambda s: lambda sid: pc._Otel("run_fix").run_fix(sid, pc.OTEL_FIX[s]))(slug)
+    def secret_mount(sid):
+        de = _mod("apps.vmware_sim.docker_engine")
+        target = {"container": de.LEAKED_SECRET_CONTAINER}
+        steps = [("mount_secret", {**target, "secret": de.LEAKED_SECRET_NAME}),
+                 ("unset_env", {**target, "key": de.LEAKED_SECRET_ENV}), ("unset_env", {**target, "key": "DATABASE_URL"})]
+        for action, payload in steps:
+            res = de.apply_action(sid, action, payload)
+            assert res.get("ok"), (action, res)
+    yield "docker-secrets-in-env", "docker", "tests.labsim.providers", secret_mount
+    for table_ in (pc.PROM_FIX, pc.GRAF_FIX):
+        for slug in table_:
+            yield slug, "monitoring", "tests.test_practice_containers", (
+                lambda t, s: lambda sid: pc.monitoring_fix(_bind(_mod("tests.monitoring_lab_helpers").Lab, s, sid), t[s]))(table_, slug)
     for mod in ("tests.test_docker_labs", "tests.test_docker_labs_w2"):
         yield from table(mod, "FIX", "docker", lambda m, s, st: lambda sid: _helper(m, "do", "start").do(sid, st))
     for mod in ("tests.test_terraform_labs", "tests.test_terraform_labs_w2"):
@@ -153,11 +219,17 @@ def _engine_recipes():
     for mod in ("tests.test_netlab_labs", "tests.netlab_fixtures"):
         yield from table(mod, "FIX", "netlab",
                          lambda m, s, st: lambda sid: _helper(_mod("tests.test_netlab_labs"), "do", "start").do(sid, st))
+    yield from table("tests.test_practice_network", "FIX_NET", "netlab",
+                     lambda m, s, st: lambda sid: _helper(_mod("tests.test_netlab_labs"), "do", "start").do(sid, st))
+    yield from table("tests.test_practice_network", "FIX_NMAP", "nmap",
+                     lambda m, s, st: lambda sid: _helper(_mod("tests.test_nmap_labs"), "solve").solve(sid, s, st))
     yield from table("tests.test_nmap_labs", "FIX", "nmap", lambda m, s, st: lambda sid: _helper(m, "solve").solve(sid, s))
     for mod in ("tests.test_soc_labs", "tests.test_soc_labs_more"):
         yield from table(mod, "FIX", "soc", lambda m, s, st: lambda sid: _helper(m, "solve").solve(sid, s))
     yield from table("tests.test_openstack_labs", "FIXES", "openstack",
                      lambda m, s, st: lambda sid: _helper(m, "fix", "cli").fix(sid, s))
+    yield from table("tests.test_practice_network", "FIX_WIN", "windows",
+                     lambda m, s, st: lambda sid: _helper(_mod("tests.test_windows_labs"), "fix", "ps").fix(sid, s, st))
     for mod in ("tests.test_windows_labs", "tests.test_windows_labs_ops"):
         yield from table(mod, "FIXES", "windows", lambda m, s, st: lambda sid: _helper(m, "fix", "ps").fix(sid, s))
 
@@ -195,6 +267,9 @@ def _engine_recipes():
             yield slug, "commvault", mod, (lambda f, s: lambda sid: _run_lab(f, _bind(_mod("tests.test_commvault_labs")._Lab, s, sid, True)))(fix, slug)
 
     ps = _mod("tests.test_peoplesoft_labs")
+    for slug, keys in ps.COMPOSED.items():
+        yield slug, "peoplesoft", "tests.test_peoplesoft_labs", (
+            lambda k: lambda sid: ps._run_steps(sid, ps.pc.reference(ps.pspr.POOL, k)))(keys)
     for slug in ps.SOL:
         yield slug, "peoplesoft", "tests.test_peoplesoft_labs", (lambda s: lambda sid: ps._run_steps(sid, ps._steps(sid, s)))(slug)
 
@@ -204,6 +279,30 @@ def _engine_recipes():
     s2 = _mod("tests.test_secops_labs_more")
     for slug in s2.NEW:
         yield slug, "secops", "tests.test_secops_labs_more", (lambda s: lambda sid: s2.apply_reference(sid, s))(slug)
+
+    pdso = _mod("apps.vmware_sim.practice_dso_labs")
+
+    def pdso_solve(sid, slug):
+        eng = _mod("apps.vmware_sim.secops_engine")
+        eng.get_state(sid, slug)
+        res = eng.apply_action(sid, "save_files", {"files": pdso.reference_files(slug)})
+        assert res.get("ok"), res
+    for slug in pdso.SLUGS:
+        yield slug, "secops", "apps.vmware_sim.practice_dso_labs", (lambda s: lambda sid: pdso_solve(sid, s))(slug)
+
+    pjava = _mod("apps.vmware_sim.practice_java_labs")
+
+    def pjava_solve(sid, slug):
+        eng = _mod("apps.vmware_sim.secops_engine")
+        eng.get_state(sid, slug)
+        ref = pjava.ALL[slug].reference()
+        res = eng.apply_action(sid, "save_files", {"files": {p: c for p, c in ref.items() if c is not None}})
+        assert res.get("ok"), res
+        for path in (p for p, c in ref.items() if c is None):
+            res = eng.apply_action(sid, "delete_file", {"path": path})
+            assert res.get("ok"), res
+    for slug in pjava.SLUGS:
+        yield slug, "secops", "apps.vmware_sim.practice_java_labs", (lambda s: lambda sid: pjava_solve(sid, s))(slug)
 
     ws = _mod("tests.test_wireshark_labs")
 
@@ -215,6 +314,13 @@ def _engine_recipes():
     for slug in ws.SLUGS:
         yield slug, "wireshark", "tests.test_wireshark_labs", (lambda s: lambda sid: wireshark(sid, s))(slug)
 
+    for slug, steps in _mod("tests.test_practice_network").FIX_WS.items():
+        def wireshark_composed(sid, st=steps):
+            we = _mod("apps.vmware_sim.wireshark_engine")
+            for action, payload in st:
+                res = we.apply_action(sid, action, payload)
+                assert res.get("ok"), (action, payload, res)
+        yield slug, "wireshark", "tests.test_practice_network", wireshark_composed
     mesh = _mod("apps.vmware_sim.mesh_labs")
     mesh.LABS._load()
 
@@ -245,6 +351,11 @@ def _engine_recipes():
 
     for mod_name in ("tests.test_cicd_labs", "tests.test_cicd_labs_w2"):
         yield from _cicd_recipes(mod_name)
+
+    cloud = _mod("tests.test_cloud_practice_labs")
+    for tech in cloud.TECHS:
+        for slug in _mod(f"apps.vmware_sim.{tech}_practice_map").MAP:
+            yield slug, tech, f"apps.vmware_sim.{tech}_practice_faults", (lambda t, s: lambda sid: cloud.solve(t, sid, s))(tech, slug)
 
 
 def _cicd_recipes(mod_name):
@@ -337,11 +448,19 @@ def collect(scenarios: dict) -> dict:
             if files:
                 out[slug] = Solution("code", "coding_lab_audit", data=files)
     for slug, console, source, apply in _engine_recipes():
-        out[slug] = Solution("engine", source, console=console, apply=apply)
+        if console == "cross":          # one ticket, several tools: `apply` is {side: steps}
+            out[slug] = Solution("cross", source, data=apply)
+        else:
+            out[slug] = Solution("engine", source, console=console, apply=apply)
     for slug, source, data in _terminal_recipes(scenarios):
         out[slug] = Solution("terminal", source, data=data)
     for slug, source, files in _code_recipes(scenarios):
         out[slug] = Solution("code", source, data=files)
+    own = _mod("build_coding_labs")                  # one task per lab, authored in scripts/coding_specs
+    for tech in own.techs():
+        for lab in own.load(tech):
+            if lab["slug"] in scenarios:
+                out[lab["slug"]] = Solution("code", "coding_specs", data=own.reference_files(tech, lab))
     from . import extra, gui, recipes
     out.update(extra.solutions(scenarios))
     for slug, solution in gui.solutions().items():
@@ -355,4 +474,54 @@ def collect(scenarios: dict) -> dict:
         if slug not in out and not data.get("coding_mode") and extra.documented_commands(data):
             out[slug] = Solution("terminal", "scenario.yaml solution.commands_run",
                                  data=("lines", extra.service_repair(extra.documented_commands(data))))
+    _composite_recipes(scenarios, out)
     return {s: v for s, v in out.items() if s in scenarios}
+
+
+def _composite_recipes(scenarios: dict, out: dict) -> None:
+    """Two-ticket labs (scripts/practice_infra_authoring.py): the reference is both parts' references, in order."""
+    import json
+
+    import practice_infra_lib as lib
+    path = ROOT / "backend" / "apps" / "vmware_sim" / "practice_composites.json"
+    for slug, entry in (json.loads(path.read_text()) if path.exists() else {}).items():
+        if slug not in scenarios:
+            continue
+        parts = entry["parts"]
+        if entry["engine"] == "bm_modules":
+            out[slug] = Solution("engine", "practice_composites", console="baremetal", apply=_bm_steps(parts))
+            continue
+        if any(p.startswith("t:") for p in parts) and entry["engine"] == "gpu":
+            from apps.vmware_sim import gpu_topics
+            out.update({p: Solution("terminal", "gpu_topics", data=("lines", gpu_topics.solution(p[2:])))
+                        for p in parts if p.startswith("t:")})
+        if entry["engine"] == "code" and any(p.startswith("topic:") for p in parts):   # scripts/practice_topic_authoring.py
+            import practice_topic_authoring as topic
+            out[slug] = Solution("code", "practice_topic", data=topic.reference(entry, scenarios, out))
+            continue
+        if any(p not in out for p in parts):
+            continue
+        if entry["engine"] == "code":
+            infos = [lib.part_info(scenarios[p], out[p].data) for p in parts]
+            out[slug] = Solution("code", "practice_composites", data=lib.compose(*infos)[1])
+        elif out[parts[0]].kind == "terminal":
+            out[slug] = Solution("terminal", "practice_composites", data=("lines", [x for p in parts for x in out[p].data[1]]))
+        else:
+            def apply(sid, fns=[out[p].apply for p in parts]):
+                for fn in fns:
+                    fn(sid)
+            out[slug] = Solution("engine", "practice_composites", console=out[parts[0]].console, apply=apply)
+
+
+def _bm_steps(parts):
+    def apply(sid):
+        from apps.vmware_sim import baremetal_engine as bm, baremetal_labs_modules as modules
+        for action, payload in modules.steps(parts):
+            if action == "__wait__":
+                entry = bm._load(sid)
+                bm._tick(entry["state"], now=bm._now() + 10_000, session_id=sid)
+                bm._save(sid, entry)
+                continue
+            res = bm.apply_action(sid, action, payload)
+            assert res.get("ok"), (action, payload, res)
+    return apply

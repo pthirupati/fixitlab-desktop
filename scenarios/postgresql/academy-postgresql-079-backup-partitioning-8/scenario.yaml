@@ -1,104 +1,326 @@
-title: Partitioning — Backup Lab (set 8)
 slug: academy-postgresql-079-backup-partitioning-8
-technology: postgresql
+title: 'Retention for the order partitions: drop old months without losing their totals / Payment rows sit in the
+  wrong range partition after a routing bug'
+summary: '2 tickets at once: A: Summarise, drop and unregister the partitions older than the retention window B:
+  Put every row of payments_range on the right side of the boundary 1000'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Retention for the order partitions: drop old months without losing their totals): Policy keeps the months 2023-06 and 2023-07 only. Older partitions of orders still use space, and finance needs their row count and sum.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Payment rows sit in the wrong range partition after a routing bug): payments_range_low must hold k < 1000 and payments_range_high k >= 1000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.
 
+  OBJECTIVE: A: For each partition listed in orders_parts with month before 2023-06: insert its month, row count and SUM(amount) into orders_parts_totals, DROP the table and remove its line from orders_parts. Newer partitions must stay untouched. B: Move rows between payments_range_low and payments_range_high until payments_range_low holds only k < 1000 and payments_range_high only k >= 1000. Lose nothing and copy nothing twice.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Summarise, drop and unregister the partitions older than the retention window
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Put every row of payments_range on the right side of the boundary 1000
+initial_state: 'A: Policy keeps the months 2023-06 and 2023-07 only. Older partitions of orders still use space,
+  and finance needs their row count and sum. B: payments_range_low must hold k < 1000 and payments_range_high k
+  >= 1000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM orders_parts: which months are older than 2023-06? Ticket B: SELECT MAX(k) FROM payments_range_low; SELECT
+    MIN(k) FROM payments_range_high: compare both with 1000.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Summarise, drop and unregister the partitions older
+    than the retention window (Summarise, drop and unregister the partitions older than the retention window; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Put every row of payments_range
+    on the right side of the boundary 1000 (Put every row of payments_range on the right side of the boundary 1000;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Order matters: write the summary while the table still exists, then drop it, then
+    delete its registry line. Ticket B: SELECT MAX(k) FROM payments_range_low; SELECT MIN(k) FROM payments_range_high:
+    compare both with 1000.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move in both directions: insert into the right partition, then delete
+    from the wrong one with the same condition. The boundary belongs to the high side. Ticket A: Order matters:
+    write the summary while the table still exists, then drop it, then delete its registry line.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For orders_p202304: INSERT INTO orders_parts_totals SELECT '2023-04', COUNT(*), SUM(amount) FROM orders_p202304; DROP TABLE orders_p202304; DELETE FROM orders_parts WHERE part = 'orders_p202304'; Ticket B: INSERT INTO payments_range_high SELECT * FROM payments_range_low WHERE k >= 1000; DELETE FROM payments_range_low WHERE k >= 1000; and the mirror image.
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Retention for the order partitions: drop old months without losing their totals =====
+    INSERT INTO orders_parts_totals SELECT '2023-04', COUNT(*), SUM(amount) FROM orders_p202304;
+    DROP TABLE orders_p202304;
+    DELETE FROM orders_parts WHERE part = 'orders_p202304';
+    INSERT INTO orders_parts_totals SELECT '2023-05', COUNT(*), SUM(amount) FROM orders_p202305;
+    DROP TABLE orders_p202305;
+    DELETE FROM orders_parts WHERE part = 'orders_p202305';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Payment rows sit in the wrong range partition after a routing bug =====
+    INSERT INTO payments_range_high SELECT * FROM payments_range_low WHERE k >= 1000;
+    DELETE FROM payments_range_low WHERE k >= 1000;
+    INSERT INTO payments_range_low SELECT * FROM payments_range_high WHERE k < 1000;
+    DELETE FROM payments_range_high WHERE k < 1000;
+what_you_will_learn:
+- apply retention to partitions by dropping whole tables after summarising them
+- repair rows that violate a range partition boundary
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Summarise, drop and unregister the partitions older than the retention window B: Put every row of
+    payments_range on the right side of the boundary 1000'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Retention for the order partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+
+  Ticket B (Payment rows sit in the wrong range partition after a routing bug): Pruning trusts the boundary, so a misplaced row is invisible to queries.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Retention for the order partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+- id: task_2
+  title: Payment rows sit in the wrong range partition after a routing bug
+  description: Put every row of payments_range on the right side of the boundary 1000
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Put every row of payments_range on the right side of the boundary 1000
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_retention_5.sql
+    content: |
+      CREATE TABLE orders_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO orders_p202304 (id, amount) VALUES
+        (1, 97),
+        (2, 217),
+        (3, 285);
+      CREATE TABLE orders_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO orders_p202305 (id, amount) VALUES
+        (101, 75),
+        (102, 52),
+        (103, 308),
+        (104, 292),
+        (105, 318);
+      CREATE TABLE orders_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO orders_p202306 (id, amount) VALUES
+        (201, 350),
+        (202, 197),
+        (203, 242),
+        (204, 430),
+        (205, 150);
+      CREATE TABLE orders_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO orders_p202307 (id, amount) VALUES
+        (301, 69),
+        (302, 20);
+      CREATE TABLE orders_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO orders_parts (part, month) VALUES
+        ('orders_p202304', '2023-04'),
+        ('orders_p202305', '2023-05'),
+        ('orders_p202306', '2023-06'),
+        ('orders_p202307', '2023-07');
+      CREATE TABLE orders_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: ticket_b_schema_part_boundary_6.sql
+    content: |
+      CREATE TABLE payments_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO payments_range_low (k, amount) VALUES
+        (56, 73),
+        (237, 20),
+        (324, 5),
+        (960, 83),
+        (987, 61),
+        (1000, 45),
+        (1026, 97);
+      CREATE TABLE payments_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO payments_range_high (k, amount) VALUES
+        (986, 49),
+        (1465, 77),
+        (1578, 59),
+        (1725, 59),
+        (1885, 22);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Retention for the order partitions: drop old months without losing their totals =====
+      -- Retention for the order partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Payment rows sit in the wrong range partition after a routing bug =====
+      -- Payment rows sit in the wrong range partition after a routing bug
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202304 (id, amount) VALUES\n  (1, 97),\n  (2, 217),\n  (3, 285);\nCREATE TABLE orders_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202305 (id, amount) VALUES\n  (101, 75),\n  (102, 52),\n  (103, 308),\n  (104, 292),\n  (105, 318);\nCREATE TABLE orders_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202306 (id, amount) VALUES\n  (201, 350),\n  (202, 197),\n  (203, 242),\n  (204, 430),\n  (205, 150);\nCREATE TABLE orders_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202307 (id, amount) VALUES\n  (301, 69),\n  (302, 20);\nCREATE TABLE orders_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO orders_parts (part, month) VALUES\n  ('orders_p202304', '2023-04'),\n  ('orders_p202305', '2023-05'),\n  ('orders_p202306', '2023-06'),\n  ('orders_p202307', '2023-07');\nCREATE TABLE orders_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'orders_p202304', 'orders_p202305'}, tables()
+  - name: 'B: the low partition holds only low keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE payments_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_low (k, amount) VALUES\n  (56, 73),\n  (237, 20),\n  (324, 5),\n  (960, 83),\n  (987, 61),\n  (1000, 45),\n  (1026, 97);\nCREATE TABLE payments_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_high (k, amount) VALUES\n  (986, 49),\n  (1465, 77),\n  (1578, 59),\n  (1725, 59),\n  (1885, 22);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM payments_range_low WHERE k >= 1000') == 0
+  hidden_tests:
+  - name: 'A: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202304 (id, amount) VALUES\n  (1, 97),\n  (2, 217),\n  (3, 285);\nCREATE TABLE orders_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202305 (id, amount) VALUES\n  (101, 75),\n  (102, 52),\n  (103, 308),\n  (104, 292),\n  (105, 318);\nCREATE TABLE orders_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202306 (id, amount) VALUES\n  (201, 350),\n  (202, 197),\n  (203, 242),\n  (204, 430),\n  (205, 150);\nCREATE TABLE orders_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202307 (id, amount) VALUES\n  (301, 69),\n  (302, 20);\nCREATE TABLE orders_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO orders_parts (part, month) VALUES\n  ('orders_p202304', '2023-04'),\n  ('orders_p202305', '2023-05'),\n  ('orders_p202306', '2023-06'),\n  ('orders_p202307', '2023-07');\nCREATE TABLE orders_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('orders_p202304', '2023-04'), ('orders_p202305', '2023-05')]]
+      assert rows('SELECT month, rows_n, amount FROM orders_parts_totals ORDER BY month') == want
+  - name: 'A: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202304 (id, amount) VALUES\n  (1, 97),\n  (2, 217),\n  (3, 285);\nCREATE TABLE orders_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202305 (id, amount) VALUES\n  (101, 75),\n  (102, 52),\n  (103, 308),\n  (104, 292),\n  (105, 318);\nCREATE TABLE orders_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202306 (id, amount) VALUES\n  (201, 350),\n  (202, 197),\n  (203, 242),\n  (204, 430),\n  (205, 150);\nCREATE TABLE orders_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202307 (id, amount) VALUES\n  (301, 69),\n  (302, 20);\nCREATE TABLE orders_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO orders_parts (part, month) VALUES\n  ('orders_p202304', '2023-04'),\n  ('orders_p202305', '2023-05'),\n  ('orders_p202306', '2023-06'),\n  ('orders_p202307', '2023-07');\nCREATE TABLE orders_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM orders_parts ORDER BY month') == [('2023-06',), ('2023-07',)]
+  - name: 'A: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_p202304 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202304 (id, amount) VALUES\n  (1, 97),\n  (2, 217),\n  (3, 285);\nCREATE TABLE orders_p202305 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202305 (id, amount) VALUES\n  (101, 75),\n  (102, 52),\n  (103, 308),\n  (104, 292),\n  (105, 318);\nCREATE TABLE orders_p202306 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202306 (id, amount) VALUES\n  (201, 350),\n  (202, 197),\n  (203, 242),\n  (204, 430),\n  (205, 150);\nCREATE TABLE orders_p202307 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO orders_p202307 (id, amount) VALUES\n  (301, 69),\n  (302, 20);\nCREATE TABLE orders_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO orders_parts (part, month) VALUES\n  ('orders_p202304', '2023-04'),\n  ('orders_p202305', '2023-05'),\n  ('orders_p202306', '2023-06'),\n  ('orders_p202307', '2023-07');\nCREATE TABLE orders_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['orders_p202306', 'orders_p202307']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  - name: 'B: the high partition holds only high keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE payments_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_low (k, amount) VALUES\n  (56, 73),\n  (237, 20),\n  (324, 5),\n  (960, 83),\n  (987, 61),\n  (1000, 45),\n  (1026, 97);\nCREATE TABLE payments_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_high (k, amount) VALUES\n  (986, 49),\n  (1465, 77),\n  (1578, 59),\n  (1725, 59),\n  (1885, 22);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM payments_range_high WHERE k < 1000') == 0
+  - name: 'B: every row survived exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE payments_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_low (k, amount) VALUES\n  (56, 73),\n  (237, 20),\n  (324, 5),\n  (960, 83),\n  (987, 61),\n  (1000, 45),\n  (1026, 97);\nCREATE TABLE payments_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO payments_range_high (k, amount) VALUES\n  (986, 49),\n  (1465, 77),\n  (1578, 59),\n  (1725, 59),\n  (1885, 22);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM payments_range_low') + rows('SELECT * FROM payments_range_high')) == [(56, 73), (237, 20), (324, 5), (960, 83), (986, 49), (987, 61), (1000, 45), (1026, 97), (1465, 77), (1578, 59), (1725, 59), (1885, 22)]
+  timeout: 24
+  instructions: |-
+    Ticket A: For each partition listed in orders_parts with month before 2023-06: insert its month, row count and SUM(amount) into orders_parts_totals, DROP the table and remove its line from orders_parts. Newer partitions must stay untouched.
+    Ticket B: Move rows between payments_range_low and payments_range_high until payments_range_low holds only k < 1000 and payments_range_high only k >= 1000. Lose nothing and copy nothing twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

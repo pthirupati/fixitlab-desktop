@@ -6,64 +6,66 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: OutOfMemoryError: Metaspace From Classloader Leak. JVM flags at /app/jvm.options
-  leave Metaspace unbounded; repeated redeploys leak classloaders until ''OutOfMemoryError: Metaspace''.
+description: 'CONTEXT: OutOfMemoryError: Metaspace From Classloader Leak.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Confirm the OOM is Metaspace (not heap) and that class count keeps rising; Set a Metaspace
-  size cap so the leak is bounded and visible; Identify the retained classloaders / static references
-  pinning old classes; Verify Metaspace stabilizes across redeploys.
+  TICKET: After a few dozen plugin reloads the service fails with ''OutOfMemoryError: Metaspace''. Cap Metaspace
+  between 256 and 512 MB, close each plugin class loader after use, and stop keeping loaded classes in a static
+  cache.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the OOM is Metaspace (not heap) and that class count keeps rising
-- Set a Metaspace size cap so the leak is bounded and visible
-- Identify the retained classloaders / static references pinning old classes
-- Verify Metaspace stabilizes across redeploys
-initial_state: 'JVM flags at /app/jvm.options leave Metaspace unbounded; repeated redeploys leak classloaders
-  until ''OutOfMemoryError: Metaspace''.
+  OBJECTIVE: Metaspace is capped between 256 and 512 MB; Each URLClassLoader is closed after use; No static collection
+  keeps loaded classes alive.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Metaspace is capped between 256 and 512 MB
+- Each URLClassLoader is closed after use
+- No static collection keeps loaded classes alive
+initial_state: 'After a few dozen plugin reloads the service fails with ''OutOfMemoryError: Metaspace''. Cap Metaspace
+  between 256 and 512 MB, close each plugin class loader after use, and stop keeping loaded classes in a static
+  cache.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: JVM flags at /app/jvm.options leave Metaspace unbounded; repeated redeploys leak
-    classloaders until ''OutOfMemoryError: Metaspace''. Look before changing anything.'
+  content: 'OutOfMemoryError: Metaspace From Classloader Leak: 3 requirements, listed in README.md; the first is
+    "Metaspace is capped between 256 and 512 MB". The evidence in logs/app.log includes: java.lang.OutOfMemoryError:
+    Metaspace Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: Where to look. In jvm.options, check the Metaspace limit option. In src/main/java/com/example/plugin/PluginRunner.java,
+    check URLClassLoader is AutoCloseable. In src/main/java/com/example/plugin/PluginRunner.java, check the static
+    field that holds Class objects; a class keeps its whole loader reachable.
 - order: 3
-  cost: 25
-  content: 'First goal: Confirm the OOM is Metaspace (not heap) and that class count keeps rising.'
+  cost: 20
+  content: Background. A class loader can be unloaded only when neither it nor any of its classes is reachable.
 - order: 4
-  cost: 40
-  content: 'Then: Set a Metaspace size cap so the leak is bounded and visible; Identify the retained classloaders
-    / static references pinning old classes; Verify Metaspace stabilizes across redeploys.'
+  cost: 35
+  content: 'Start with jvm.options: add -XX:MaxMetaspaceSize=384m. Then apply the same care to: Each URLClassLoader
+    is closed after use; No static collection keeps loaded classes alive.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Set a Metaspace size cap so the leak is bounded and visible; Identify the retained classloaders
-    / static references pinning old classes; Verify Metaspace stabilizes across redeploys.'
-summary: 'OutOfMemoryError: Metaspace From Classloader Leak (practice, not scored): Confirm the OOM is
-  Metaspace (not heap) and that class count keeps rising; Set a Metaspace size cap so the leak is bounded
-  and visible; Identify the retained classloaders / static references pinning old classes; Verify Metaspace
-  stabilizes across redeploys.'
+  cost: 50
+  content: "Full solution. (1) jvm.options: add -XX:MaxMetaspaceSize=384m. (2) src/main/java/com/example/plugin/PluginRunner.java:
+    declare the loader in try-with-resources: try (URLClassLoader loader = new URLClassLoader(new URL[] {jar}))
+    { ... }. (3) src/main/java/com/example/plugin/PluginRunner.java: delete the LOADED field, its add() call and
+    the unused imports.\n\nComplete corrected jvm.options:\n-Xmx1g\n-XX:MaxMetaspaceSize=384m\n-XX:+UseG1GC\n\nComplete
+    corrected src/main/java/com/example/plugin/PluginRunner.java:\npackage com.example.plugin;\n\nimport java.net.URL;\nimport
+    java.net.URLClassLoader;\n\npublic class PluginRunner {\n    public void run(URL jar) throws Exception {\n        try
+    (URLClassLoader loader = new URLClassLoader(new URL[] {jar})) {\n            Class<?> type = loader.loadClass(\"plugin.Main\");\n
+    \           Runnable task = (Runnable) type.getDeclaredConstructor().newInstance();\n            task.run();\n
+    \       }\n    }\n}\n\nRun `review` until every line passes, then press Check."
+summary: Metaspace is capped between 256 and 512 MB; Each URLClassLoader is closed after use; No static collection
+  keeps loaded classes alive.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,58 +75,81 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A class loader can be unloaded only when neither it nor any of its classes is reachable.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'OutOfMemoryError: Metaspace From Classloader Leak (practice, not scored): Confirm the OOM
-    is Metaspace (not heap) and that class count keeps rising; Set a Metaspace size cap so the leak is
-    bounded and visible; Identify the retained classloaders / static references pinning old classes; Verify
-    Metaspace stabilizes across redeploys.'
-  files_changed: []
+  summary: 'jvm.options: add -XX:MaxMetaspaceSize=384m. src/main/java/com/example/plugin/PluginRunner.java: declare
+    the loader in try-with-resources: try (URLClassLoader loader = new URLClassLoader(new URL[] {jar})) { ... }.
+    src/main/java/com/example/plugin/PluginRunner.java: delete the LOADED field, its add() call and the unused imports.'
+  files_changed:
+  - jvm.options
+  - src/main/java/com/example/plugin/PluginRunner.java
   commands_run:
-  - ps aux
-  - free -h
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'JVM flags at /app/jvm.options leave Metaspace unbounded; repeated redeploys leak
-  classloaders until ''OutOfMemoryError: Metaspace''.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. jvm.options: add -XX:MaxMetaspaceSize=384m.
+
+  2. src/main/java/com/example/plugin/PluginRunner.java: declare the loader in try-with-resources: try (URLClassLoader
+  loader = new URLClassLoader(new URL[] {jar})) { ... }.
+
+  3. src/main/java/com/example/plugin/PluginRunner.java: delete the LOADED field, its add() call and the unused
+  imports.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm the OOM is Metaspace (not heap) and that class count keeps rising
-
-  2. Set a Metaspace size cap so the leak is bounded and visible
-
-  3. Identify the retained classloaders / static references pinning old classes
-
-  4. Verify Metaspace stabilizes across redeploys'
+  Why: A class loader can be unloaded only when neither it nor any of its classes is reachable.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Metaspace is capped between 256 and 512 MB
+    instruction: 'Edit jvm.options: the Metaspace limit option. Press Check this task when you are done.'
+    expected_output: Metaspace is capped between 256 and 512 MB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Each URLClassLoader is closed after use
+    instruction: 'Edit src/main/java/com/example/plugin/PluginRunner.java: URLClassLoader is AutoCloseable. Press
+      Check this task when you are done.'
+    expected_output: Each URLClassLoader is closed after use
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: No static collection keeps loaded classes alive
+    instruction: 'Edit src/main/java/com/example/plugin/PluginRunner.java: the static field that holds Class objects;
+      a class keeps its whole loader reachable. Press Check this task when you are done.'
+    expected_output: No static collection keeps loaded classes alive
+tasks:
+- id: task_1
+  title: 'OutOfMemoryError: Metaspace From Classloader Leak'
+  description: Metaspace is capped between 256 and 512 MB; Each URLClassLoader is closed after use; No static collection
+    keeps loaded classes alive.
+  background: 'After a few dozen plugin reloads the service fails with ''OutOfMemoryError: Metaspace''. Cap Metaspace
+    between 256 and 512 MB, close each plugin class loader after use, and stop keeping loaded classes in a static
+    cache.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

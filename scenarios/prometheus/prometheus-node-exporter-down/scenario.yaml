@@ -1,22 +1,33 @@
-title: node_exporter service implied down
+title: 'Prometheus: critical route shadowed, database-down alert watching no job and recording rule losing the instance'
 slug: prometheus-node-exporter-down
 category: Build
-description: 'CONTEXT: node_exporter service implied down. The node_exporter job is DOWN; fix the target/port.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — The node_exporter job is DOWN; fix the target/port; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. Critical platform alerts only reach chat.
+
+  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+
+  3. The per-instance request panel shows a single nameless line for billing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in
+  team-slack; DatabaseDown would fire if pg-1 stopped answering; instance:http_requests:rate5m has one series per
+  billing instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,46 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — The node_exporter job is DOWN; fix the target/port.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: The node_exporter job is DOWN; fix the target/port. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Order a routing tree
+- Test that an alert can actually fire
+- Aggregate without losing labels
+initial_state: '1. Critical platform alerts only reach chat.
+
+  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+
+  3. The per-instance request panel shows a single nameless line for billing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The node_exporter job is DOWN; fix the target/port. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the order of the platform routes
+    (2) the matcher in DatabaseDown (3) query instance:http_requests:rate5m
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) a broad route stands before the specific one. (2) the rule selects a job
+    name that does not exist. (3) sum() without by (instance) removes the label.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) The first matching route wins: put the more specific one first. (2)
+    Compare the job matcher of the rule with the job name on the Targets page. (3) Keep the instance label in the
+    aggregation.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — The node_exporter job is DOWN; fix the target/port; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) Critical platform alerts page platform-pager while warnings
+    stay in team-slack. (2) DatabaseDown would fire if pg-1 stopped answering. (3) instance:http_requests:rate5m
+    has one series per billing instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Match job="payments-db" in DatabaseDown, then reload.
 
-    Then: Diagnose the fault — The node_exporter job is DOWN; fix the target/port; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.'
 technology: prometheus
-summary: 'node_exporter service implied down (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — The node_exporter
-  job is DOWN; fix the target/port; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in team-slack;
+  DatabaseDown would fire if pg-1 stopped answering; instance:http_requests:rate5m has one series per billing instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- first match wins
+- label matchers
+- by ()
 environment:
   nodes:
   - role: primary
@@ -94,37 +106,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'node_exporter service implied down (practice, not scored): Open the Prometheus console from
-    the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — The node_exporter
-    job is DOWN; fix the target/port; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload
+    Alertmanager.
+
+    Match job="payments-db" in DatabaseDown, then reload.
+
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  - Match job="payments-db" in DatabaseDown, then reload.
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-scrape-port-down` (same
-  topic).'
-solution_explanation: 'The node_exporter job is DOWN; fix the target/port. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause:
+  a broad route stands before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
 
 
-  Walkthrough:
+  2. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Match job="payments-db" in DatabaseDown, then reload.
 
 
-  Goals:
+  3. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
+  the label.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: critical route shadowed, database-down alert watching no job and recording rule losing the
+    instance'
+  description: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay
+    in team-slack; DatabaseDown would fire if pg-1 stopped answering; instance:http_requests:rate5m has one series
+    per billing instance.'
+  background: '1. Critical platform alerts only reach chat.
 
-  2. Diagnose the fault — The node_exporter job is DOWN; fix the target/port.
+    2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The per-instance request panel shows a single nameless line for billing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

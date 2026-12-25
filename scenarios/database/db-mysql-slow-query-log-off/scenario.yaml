@@ -1,119 +1,222 @@
-title: MySQL Slow Query Log Disabled
 slug: db-mysql-slow-query-log-off
-technology: database
+title: Nobody can see which queries are slow
+summary: Log statements slower than one second to a file
+difficulty: hard
+time_limit: 900
+estimated_minutes: 15
 category: Fix
-difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: MySQL Slow Query Log Disabled. A MySQL host with the slow query log turned off.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: The slow query log is disabled and the threshold is 10 seconds.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Log statements slower than one second to a file. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm the issue: No slow_query.log entries; Apply the documented fix in /etc/my.cnf; Verify
-  the configuration is corrected.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A MySQL host with the slow query log turned off.
-objectives: &id001
-- 'Confirm the issue: No slow_query.log entries'
-- Apply the documented fix in /etc/my.cnf
-- Verify the configuration is corrected
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Log statements slower than one second to a file
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The slow query log is disabled and the threshold is 10 seconds.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A MySQL host with the slow query log turned off. Look before changing anything.'
+  content: Where to look. Which log records only slow statements?
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/my.cnf`. In the terminal, run `systemctl status
-    mysqld`.
+  content: 'What has to be true when you are done: Log statements slower than one second to a file.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: No slow_query.log entries.'
+  content: Approach. Enable it, set the file and a realistic threshold; the general log records everything.
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
+  content: 'Read the failing check names: each states one behaviour that ''Nobody can see which queries are slow''
+    still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. long_query_time = 1, slow_query_log = ON.
 
-    1. In the terminal, run `cat /etc/my.cnf`
-
-    2. In the terminal, run `systemctl status mysqld`
-
-    3. In the terminal, run `journalctl -u mysqld -n 20`
-
-    Put this in /etc/my.cnf:
-
-    slow_query_log=ON
-
-    long_query_time=1'
-summary: 'MySQL Slow Query Log Disabled (practice, not scored): Confirm the issue: No slow_query.log entries;
-  Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    [mysqld]
+    slow_query_log = ON
+    slow_query_log_file = /var/log/mysql/slow.log
+    long_query_time = 1
+    general_log = OFF
+    """
+what_you_will_learn:
+- capture slow queries
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Log statements slower than one second to a file
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Capture slow queries.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: Nobody can see which queries are slow
+  description: Log statements slower than one second to a file
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Log statements slower than one second to a file
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Log statements slower than one second to a file. Edit the CONFIG text in solution.py; the checks
+    apply it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      [mysqld]
+      slow_query_log = OFF
+      slow_query_log_file =
+      long_query_time = 10
+      general_log = ON
+      """
+    readonly: false
+  visible_tests:
+  - name: the slow log is on
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['slow_query_log'].upper() in ('ON', '1'), 'the slow log is on'
+  hidden_tests:
+  - name: it has a file
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c.get('slow_query_log_file', '').startswith('/'), 'it has a file'
+  - name: the threshold catches 1s statements
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert 0 < num('long_query_time') <= 1, 'the threshold catches 1s statements'
+  - name: the expensive general log is off
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c.get('general_log', 'OFF').upper() in ('OFF', '0'), 'the expensive general log is off'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'MySQL Slow Query Log Disabled (practice, not scored): Confirm the issue: No slow_query.log
-    entries; Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/my.cnf
-  commands_run:
-  - cat /etc/my.cnf
-  - systemctl status mysqld
-  - journalctl -u mysqld -n 20
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A MySQL host with the slow query log turned off.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/my.cnf`
-
-  2. In the terminal, run `systemctl status mysqld`
-
-  3. In the terminal, run `journalctl -u mysqld -n 20`
-
-
-  Put this in /etc/my.cnf:
-
-  slow_query_log=ON
-
-  long_query_time=1'

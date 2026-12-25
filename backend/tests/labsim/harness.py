@@ -209,6 +209,25 @@ class Runner:
             code, body = self.client.call("post", f"/api/labs/{sid}/validate/")
         return bool(body.get("passed")), body, code
 
+    def apply_cross(self, sid, solution, sides):
+        """Play the named sides of a cross-technology lab through the same console APIs and terminal a learner uses."""
+        from tests.test_crosstech_labs import CrossDriver
+        driver = CrossDriver.__new__(CrossDriver)
+        driver.sid, driver.host = str(sid), None
+        for kind in sides:
+            steps = solution.data[kind]
+            if kind in ("linux", "k8s"):
+                solution.transcript = self.terminal(sid, ["true", *steps])[1:]   # "true" absorbs a power-cycle reconnect
+                continue
+            console = "" if kind == "vmware" else kind
+            self.client.call("get", console_url(console, sid))
+            login = _login(console)
+            if login is not None:
+                code, body = self.client.call("post", console_url(console, sid) + "action/", {"action": "login", "payload": login})
+                assert code == 200, f"sign in: HTTP {code} {body}"
+            with actions_over_http(self.client, sid):
+                driver.side(kind, steps)
+
     def apply(self, sid, solution):
         if solution.kind == "engine":
             self.client.call("get", console_url(solution.console, sid))
@@ -253,14 +272,22 @@ class Runner:
                 if "FAIL:" not in said:
                     result["failures"].append(f"check.sh in the terminal on the fresh lab: {said[-160:]!r}")
             # 2. the documented solution must pass
-            self.apply(sid, solution)
+            if solution.kind == "cross":
+                sides = list(solution.data)
+                self.apply_cross(sid, solution, sides[:1])
+                if self.check(sid, solution, scenario)[0]:
+                    result["failures"].append(f"passes with only the {sides[0]} side done")
+                    return result
+                self.apply_cross(sid, solution, sides[1:])
+            else:
+                self.apply(sid, solution)
             passed, body, code = self.check(sid, solution, scenario)
             if not passed:
                 why = body.get("output") or body.get("error") or body.get("message")
                 failed = [t for t in body.get("tests") or body.get("results") or [] if isinstance(t, dict) and not t.get("passed")]
                 todo = [i for i in body.get("checklist") or [] if isinstance(i, dict) and not (i.get("done") or i.get("passed"))]
                 result["failures"].append(f"solution does not pass: HTTP {code} {str(why)[:300]} {str(failed or todo)[:300]}")
-                if solution.kind == "terminal":
+                if solution.kind in ("terminal", "cross"):
                     result["transcript"] = [(line[:200], out[-400:]) for line, out in getattr(solution, "transcript", [])]
                 return result
             lab = LabSession.objects.get(pk=sid)

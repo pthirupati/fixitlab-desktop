@@ -1,4 +1,4 @@
-title: Docker Daemon Not Running
+title: 'Docker: renderer runs as root, gateway has no health check and the site image ships a secret file'
 slug: docker-daemon-down
 technology: docker
 category: Build
@@ -10,50 +10,87 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Docker Daemon Not Running. A host where the docker service is failed.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm docker is down (docker ps errors with daemon socket); Resolve the cause and start
-  docker; Verify docker is active.
+  SYMPTOM:
+
+  1. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host where the docker service is failed.
-objectives: &id001
-- Confirm docker is down (docker ps errors with daemon socket)
-- Resolve the cause and start docker
-- Verify docker is active
+  OBJECTIVE: Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+  `gateway` has a passing HTTP health check and serves port 9420; acme/site:1.1 is built from the project without
+  the .env file.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+objectives:
+- Run a service as an unprivileged user
+- Define a health check that exercises the service
+- Keep secrets out of the build context
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host where the docker service is failed. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker exec renderer id (2)
+    docker inspect -f '{{.State.Health}}' gateway (3) docker history acme/site:1.0; docker run --rm acme/site:1.0
+    ls -a /app
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker info`. In the terminal, run `systemctl status
-    docker`.
+  content: 'What is wrong underneath: (1) Neither the image nor the run command sets a user, so the process is uid
+    0. (2) No HEALTHCHECK is defined for `gateway`. (3) COPY . . copies the whole build context and there is no
+    .dockerignore.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm docker is down (docker ps errors with daemon socket).'
+  content: 'How to approach each repair: (1) docker rm -f renderer; docker run -d --name renderer --user 10001:10001
+    -p 9350:9350 acme/renderer:1.0 (2) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
+    || exit 1" --health-interval 5s (3) Create .dockerignore containing .env (Files tab), then docker build -t acme/site:1.1
+    .'
 - order: 4
   cost: 40
-  content: 'Then: Resolve the cause and start docker; Verify docker is active.'
+  content: 'What has to be true when you finish: (1) `renderer` runs as a non-root user and still answers on port
+    9350. (2) `gateway` has a passing HTTP health check and serves port 9420. (3) acme/site:1.1 is built from the
+    project without the .env file.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker info`
+    docker rm -f renderer
 
-    2. In the terminal, run `systemctl status docker`
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    3. In the terminal, run `journalctl -u docker -n 20`
+    docker rm -f gateway
 
-    Then: Resolve the cause and start docker; Verify docker is active.'
-summary: 'Docker Daemon Not Running (practice, not scored): Confirm docker is down (docker ps errors with
-  daemon socket); Resolve the cause and start docker; Verify docker is active.'
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
+summary: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350; `gateway`
+  has a passing HTTP health check and serves port 9420; acme/site:1.1 is built from the project without the .env
+  file.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +100,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The --user option
+- --health-cmd options
+- .dockerignore
 environment:
   nodes:
   - role: primary
@@ -80,34 +120,73 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Docker Daemon Not Running (practice, not scored): Confirm docker is down (docker ps errors
-    with daemon socket); Resolve the cause and start docker; Verify docker is active.'
-  files_changed: []
+  summary: 'docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
+  files_changed:
+  - .dockerignore
   commands_run:
-  - docker info
-  - systemctl status docker
-  - journalctl -u docker -n 20
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Weak service-down lab: graded by a generic Linux shell (systemctl is-active) while the
-  learner worked in the Docker console, with boilerplate hints. Replaced by the state-graded dock-daemon-json-invalid
-  on the Docker host model (real daemon.json validation, systemctl/journalctl, containerd), see docs/implementation-progress.md'
-solution_explanation: 'A host where the docker service is failed.
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker build -t acme/site:1.1 .
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the
+  image nor the run command sets a user, so the process is uid 0.
+
+  docker rm -f renderer
+
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  Walkthrough:
+  2. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  1. In the terminal, run `docker info`
+  docker rm -f gateway
 
-  2. In the terminal, run `systemctl status docker`
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
 
-  3. In the terminal, run `journalctl -u docker -n 20`
 
+  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
+  and there is no .dockerignore.
 
-  Goals:
+  Edit .dockerignore so that it reads:
 
-  1. Confirm docker is down (docker ps errors with daemon socket)
+  .env
 
-  2. Resolve the cause and start docker
+  docker build -t acme/site:1.1 .'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: renderer runs as root, gateway has no health check and the site image ships a secret file'
+  description: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+    `gateway` has a passing HTTP health check and serves port 9420; acme/site:1.1 is built from the project without
+    the .env file.'
+  background: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  3. Verify docker is active'
+    2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.
+
+    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

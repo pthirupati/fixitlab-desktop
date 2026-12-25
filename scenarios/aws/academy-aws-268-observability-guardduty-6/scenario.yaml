@@ -1,4 +1,4 @@
-title: Guardduty — Observability Lab
+title: 'Guardduty: the deploy role can do anything, uploads fail with AccessDenied and a KMS key is disabled'
 slug: academy-aws-268-observability-guardduty-6
 technology: aws
 category: Optimize
@@ -6,55 +6,69 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Guardduty: detectors and findings. Nothing is marked pass or fail,
-  so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on detectors and findings.
+  SYMPTOM: Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied when
+  it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify detectors and findings
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at detectors and findings.
+  OBJECTIVE: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+  Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader. Enable the
+  KMS key payments-data-key.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+- Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
+- Enable the KMS key payments-data-key.
+initial_state: 'Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied
+  when it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Guardduty: detectors and findings.'
+  content: Where to look. (1) IAM > Policies > CiDeployPolicy, JSON. (2) IAM > Roles > media-upload-role > Permissions.
+    (3) KMS > Customer managed keys, Status column.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws guardduty list-detectors`. Read everything it shows.'
+  content: What is wrong. (1) CiDeployPolicy allows Action * on Resource *. (2) media-upload-role has no policy
+    that allows s3:PutObject. (3) The key payments-data-key is Disabled.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws cloudtrail describe-trails`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Edit the policy document of CiDeployPolicy. (2) Add an inline policy to
+    media-upload-role. (3) Open payments-data-key and use Enable.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws iam list-users`. Put the three results together.'
+  content: Target state. (1) Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action. (2)
+    Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. (3) payments-data-key shows the status
+    Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws guardduty list-detectors`
+    1. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action.
 
-    2. In the terminal, run `aws cloudtrail describe-trails`
+    2. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
 
-    3. In the terminal, run `aws iam list-users`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Guardduty (not scored): look at detectors and findings.'
-estimated_minutes: 20
+    3. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
+summary: 'Fix 3 problems: the deploy role can do anything; uploads fail with AccessDenied; a KMS key is disabled.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -63,7 +77,10 @@ tags:
 - do
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- CiDeployPolicy allows Action * on Resource *.
+- media-upload-role has no policy that allows s3:PutObject.
+- The key payments-data-key is Disabled.
 environment:
   nodes:
   - role: primary
@@ -81,23 +98,68 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Guardduty (not scored): look at detectors and findings.'
+  summary: 'The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action. Uploads fail with AccessDenied: Add an inline policy to media-upload-role.
+    Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. A KMS key is disabled: Open payments-data-key
+    and use Enable. payments-data-key shows the status Active.'
   files_changed: []
   commands_run:
-  - aws guardduty list-detectors
-  - aws cloudtrail describe-trails
-  - aws iam list-users
+  - 'update_iam_policy(name=''CiDeployPolicy'', patch={''document'': {''Version'': ''2012-10-17'', ''Statement'':
+    [{''Effect'': ''Allow'', ''Action'': [''lambda:UpdateFunctionCode'', ''lambda:GetFunction''], ''Resource'':
+    ''*''}]}})'
+  - 'put_role_policy(role=''media-upload-role'', name=''put-incoming'', document={''Version'': ''2012-10-17'', ''Statement'':
+    [{''Effect'': ''Allow'', ''Action'': ''s3:PutObject'', ''Resource'': ''arn:aws:s3:::fixitlab-media-uploads/incoming/*''}]})'
+  - 'update_generic_resource(service=''kms'', resource=''keys'', id=''kms-payments-data-key'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at detectors and findings:
+solution_explanation: '1. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy.
+  Allow only lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.
 
-  1. In the terminal, run `aws guardduty list-detectors`
+  2. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
+  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
 
-  2. In the terminal, run `aws cloudtrail describe-trails`
-
-  3. In the terminal, run `aws iam list-users`
-
-  Write down the signal and threshold you would use.'
+  3. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key shows the status
+  Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: iam_wildcard
+    command: '# task:iam_wildcard'
+    next_on: task_check
+    title: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manag…
+    instruction: Edit the policy document of CiDeployPolicy. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete
+      buckets.
+  - step: 2
+    task: iam_missing
+    command: '# task:iam_missing'
+    next_on: task_check
+    title: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ a…
+    instruction: Add an inline policy to media-upload-role. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
+  - step: 3
+    task: kms_off
+    command: '# task:kms_off'
+    next_on: task_check
+    title: Enable the KMS key payments-data-key.
+    instruction: Open payments-data-key and use Enable. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the KMS key payments-data-key.
+tasks:
+- id: task_1
+  title: 'Guardduty: the deploy role can do anything, uploads fail with AccessDenied and a KMS key is disabled'
+  description: 'Fix 3 problems: the deploy role can do anything; uploads fail with AccessDenied; a KMS key is disabled.'
+  background: 'Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied
+    when it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

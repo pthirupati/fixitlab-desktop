@@ -1,4 +1,5 @@
-title: 'Service Mesh: Retries — Production Readiness (set 4)'
+title: 'Service mesh: a chaos experiment is still failing cart calls, invoices routes to a service that does not
+  exist and the shop site returns 404 at the gateway'
 slug: academy-service-mesh-035-production-retries-4
 technology: service-mesh
 category: Production
@@ -11,66 +12,128 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Retries: retry and timeout settings per route. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on retry and timeout settings per route.
+  SYMPTOM:
+
+  1. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify retry and timeout settings per route
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at retry and timeout settings per route.
+  OBJECTIVE: Resolve every reported problem: All requests to cart succeed; Requests to invoices succeed; http://shop.example.com/
+  answers through the ingress gateway.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Recognise injected faults
+- Fix a route destination
+- Expose a host through a Gateway
+initial_state: '1. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Retries: retry and timeout settings per route.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice cart
+    -n checkout -o yaml (2) istioctl analyze -n accounts (3) kubectl get gateway,virtualservice -n retail -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) A fault.abort block injects HTTP 500. (2) The route destination is `invoice`,
+    which is not a service. (3) The Gateway serves shop.example.org, not shop.example.com.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `istioctl analyze`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Remove the fault section from the VirtualService. (2) The route destination
+    must be the Kubernetes service name. (3) The Gateway server must list the host the VirtualService uses.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) All requests to cart succeed. (2) Requests to invoices succeed.
+    (3) http://shop.example.com/ answers through the ingress gateway.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `istioctl analyze`
-
-    3. In the terminal, run `kubectl get pods -A`
-
-    Write down what is missing before you would sign off.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n\
+    \        host: cart\nkubectl apply -f checkout.yaml\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+    \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\nEdit retail.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace:\
+    \ retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
+    \ http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
+    \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply\
+    \ -f retail.yaml"
 solution:
-  summary: 'Practice walkthrough for Retries (not scored): look at retry and timeout settings per route.'
-  files_changed: []
+  summary: "Edit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n \
+    \       host: cart\nkubectl apply -f checkout.yaml\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+    \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\nEdit retail.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace:\
+    \ retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
+    \ http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
+    \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply\
+    \ -f retail.yaml"
+  files_changed:
+  - checkout.yaml
+  - accounts.yaml
+  - retail.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - istioctl analyze
-  - kubectl get pods -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at retry and timeout settings per route:
+  - kubectl apply -f checkout.yaml
+  - kubectl apply -f accounts.yaml
+  - kubectl apply -f retail.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. All requests to cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+  \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply\
+  \ -f checkout.yaml\n\n2. Requests to invoices succeed. Cause: The route destination is `invoice`, which is not\
+  \ a service.\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    -\
+  \ destination:\n        host: invoices\nkubectl apply -f accounts.yaml\n\n3. http://shop.example.com/ answers\
+  \ through the ingress gateway. Cause: The Gateway serves shop.example.org, not shop.example.com.\nEdit retail.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace:\
+  \ retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
+  \ http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind:\
+  \ VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
+  \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply -f\
+  \ retail.yaml"
+what_you_will_learn:
+- The FI response flag
+- istioctl analyze
+- Gateway server hosts
+summary: 'Resolve every reported problem: All requests to cart succeed; Requests to invoices succeed; http://shop.example.com/
+  answers through the ingress gateway.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: a chaos experiment is still failing cart calls, invoices routes to a service that does not
+    exist and the shop site returns 404 at the gateway'
+  description: 'Resolve every reported problem: All requests to cart succeed; Requests to invoices succeed; http://shop.example.com/
+    answers through the ingress gateway.'
+  background: '1. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
-  2. In the terminal, run `istioctl analyze`
-
-  3. In the terminal, run `kubectl get pods -A`
-
-  Write down what is missing before you would sign off.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Retries (not scored): look at retry and timeout settings per route.'
+    3. http://shop.example.com/ returns 404 (namespace `retail`).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

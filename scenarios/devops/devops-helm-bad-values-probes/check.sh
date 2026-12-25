@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# devops-helm-bad-values-probes: CI/CD validation — fail-closed via DevOps engine health.
-helm history webapp
+# Workbench repair lab: validation runs in-process through apps.vmware_sim.secops_engine (validate_secops_lab ->
+# secops_labs.LABS.validate) over the learner's files; see apps/vmware_sim/practice_dso_labs.py.
+# This stub only satisfies the scenario file contract.
 exit 0

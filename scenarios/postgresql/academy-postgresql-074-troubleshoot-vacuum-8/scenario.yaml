@@ -1,106 +1,354 @@
-title: Vacuum And Bloat — Troubleshoot Lab (set 8)
 slug: academy-postgresql-074-troubleshoot-vacuum-8
-technology: postgresql
-category: Fix
+title: Which order tables are overdue for cleanup? / The ticket table bloats between autovacuum runs
+summary: '2 tickets at once: A: Build the overdue-table view from the autovacuum-style threshold B: Turn autovacuum
+  on and make it trigger early enough to control bloat'
 difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Vacuum And Bloat: dead rows and autovacuum settings. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which order tables are overdue for cleanup?): orders_tables has live and dead row counts. A table is overdue when dead rows exceed 40 + 0.2 x live rows; nobody has a report of them.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket table bloats between autovacuum runs): The table has 20,000,000 live rows. autovacuum is off, and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.
 
+  OBJECTIVE: A: Create view v_overdue_orders_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 40 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first. B: Edit ticket_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on dead rows
-  and autovacuum settings.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dead rows and autovacuum settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at dead rows and autovacuum settings.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Build the overdue-table view from the autovacuum-style threshold
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Turn autovacuum on and make it trigger early enough to control bloat
+initial_state: 'A: orders_tables has live and dead row counts. A table is overdue when dead rows exceed 40 + 0.2
+  x live rows; nobody has a report of them. B: The table has 20,000,000 live rows. autovacuum is off, and even when
+  it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vacuum And Bloat: dead rows and autovacuum
-    settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    limit is different for each table: it grows with the number of live rows. Ticket B: Autovacuum starts when dead
+    rows > threshold + scale_factor x live rows.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build the overdue-table view from the autovacuum-style
+    threshold (Build the overdue-table view from the autovacuum-style threshold; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Turn autovacuum on and make it trigger early enough to control
+    bloat (Turn autovacuum on and make it trigger early enough to control bloat; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW autovacuum;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Compare dead_rows with CAST(40 + 0.2 * live_rows AS INTEGER), strictly greater.
+    Ticket B: Autovacuum starts when dead rows > threshold + scale_factor x live rows.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "VACUUM;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Solve for the scale factor: 2,000,000 / 20,000,000 is the most it
+    may be. Ticket A: Compare dead_rows with CAST(40 + 0.2 * live_rows AS INTEGER), strictly greater.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_overdue_orders_tables AS SELECT name, dead_rows, CAST(40 + 0.2*live_rows AS INTEGER) AS threshold, ROUND(100.0*dead_rows/(live_rows+dead_rows),1) AS bloat_pct FROM orders_tables WHERE dead_rows > CAST(40 + 0.2*live_rows AS INTEGER) ORDER BY bloat_pct DESC; Ticket B: In ticket_autovacuum.conf: autovacuum = on, autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_limit = 2000.
 
-    1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+    Reference solution (ticket_autovacuum.conf):
+    autovacuum = on
+    autovacuum_vacuum_scale_factor = 0.01
+    autovacuum_vacuum_threshold = 1000
+    autovacuum_vacuum_cost_limit = 2000
 
-    2. In the terminal, run `psql -c "SHOW autovacuum;"`
 
-    3. In the terminal, run `psql -c "VACUUM;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which order tables are overdue for cleanup? =====
+    CREATE VIEW v_overdue_orders_tables AS SELECT name, dead_rows, CAST(40 + 0.2 * live_rows AS INTEGER) AS threshold,
+      ROUND(100.0 * dead_rows / (live_rows + dead_rows), 1) AS bloat_pct FROM orders_tables
+      WHERE dead_rows > CAST(40 + 0.2 * live_rows AS INTEGER) ORDER BY bloat_pct DESC;
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The ticket table bloats between autovacuum runs =====
+    -- The ticket table bloats between autovacuum runs
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- compute autovacuum-style thresholds instead of looking at raw dead row counts
+- tune the autovacuum trigger for large tables
 prerequisites:
-- Basic postgresql literacy
+- Basic SQL
+solution:
+  summary: 'A: Build the overdue-table view from the autovacuum-style threshold B: Turn autovacuum on and make it
+    trigger early enough to control bloat'
+  files_changed:
+  - solution.sql
+  - ticket_autovacuum.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which order tables are overdue for cleanup?): A fixed number of dead rows is meaningless without the table size.
+
+  Ticket B (The ticket table bloats between autovacuum runs): A percentage trigger grows with the table, so big tables need a much smaller factor.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: Which order tables are overdue for cleanup?
+  description: Build the overdue-table view from the autovacuum-style threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build the overdue-table view from the autovacuum-style threshold
+- id: task_2
+  title: The ticket table bloats between autovacuum runs
+  description: Turn autovacuum on and make it trigger early enough to control bloat
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Turn autovacuum on and make it trigger early enough to control bloat
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
+linked_tutorial: postgresql-dba-zero-hero
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
-linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+- vacuum
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_store_bloat_5.sql
+    content: |
+      CREATE TABLE orders_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);
+      INSERT INTO orders_tables (name, live_rows, dead_rows, size_mb) VALUES
+        ('order_main', 7800, 2000, 172),
+        ('order_history', 300, 101, 204),
+        ('order_queue', 1400, 720, 198),
+        ('order_audit', 2500, 541, 87),
+        ('order_cache', 6000, 1239, 478),
+        ('order_staging', 500, 140, 483),
+        ('order_archive', 6600, 1390, 414);
+    readonly: true
+  - path: ticket_b_schema_vac_autovacuum_3.sql
+    content: |
+      CREATE TABLE tickets_stats (live_rows INTEGER);
+      INSERT INTO tickets_stats VALUES (20000000);
+    readonly: true
+  - path: ticket_autovacuum.conf
+    content: |
+      autovacuum = off
+      autovacuum_vacuum_scale_factor = 0.2
+      autovacuum_vacuum_threshold = 50
+      autovacuum_vacuum_cost_limit = 200
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which order tables are overdue for cleanup? =====
+      -- Which order tables are overdue for cleanup?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The ticket table bloats between autovacuum runs =====
+      -- The ticket table bloats between autovacuum runs
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: only tables over their own threshold are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO orders_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('order_main', 7800, 2000, 172),\n  ('order_history', 300, 101, 204),\n  ('order_queue', 1400, 720, 198),\n  ('order_audit', 2500, 541, 87),\n  ('order_cache', 6000, 1239, 478),\n  ('order_staging', 500, 140, 483),\n  ('order_archive', 6600, 1390, 414);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {n for n, l, d in o.execute('SELECT name, live_rows, dead_rows FROM orders_tables') if d > int(40 + 0.2 * l)}
+      assert {r[0] for r in rows('SELECT name FROM v_overdue_orders_tables')} == want
+  - name: 'B: autovacuum is enabled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_stats (live_rows INTEGER);\nINSERT INTO tickets_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('autovacuum') == 'on'
+  hidden_tests:
+  - name: 'A: columns and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO orders_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('order_main', 7800, 2000, 172),\n  ('order_history', 300, 101, 204),\n  ('order_queue', 1400, 720, 198),\n  ('order_audit', 2500, 541, 87),\n  ('order_cache', 6000, 1239, 478),\n  ('order_staging', 500, 140, 483),\n  ('order_archive', 6600, 1390, 414);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = sorted(((n, d, int(40 + 0.2 * l), round(100 * d / (l + d), 1)) for n, l, d in orig().execute('SELECT name, live_rows, dead_rows FROM orders_tables') if d > int(40 + 0.2 * l)), key=lambda r: -r[3])
+      assert rows('SELECT * FROM v_overdue_orders_tables') == want
+  - name: 'A: a table exactly on the line is not overdue'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO orders_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('order_main', 7800, 2000, 172),\n  ('order_history', 300, 101, 204),\n  ('order_queue', 1400, 720, 198),\n  ('order_audit', 2500, 541, 87),\n  ('order_cache', 6000, 1239, 478),\n  ('order_staging', 500, 140, 483),\n  ('order_archive', 6600, 1390, 414);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_tables VALUES ('edge', 1000, 240, 1)")
+      assert rows("SELECT * FROM v_overdue_orders_tables WHERE name = 'edge'") == []
+  - name: 'B: it triggers before the limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_stats (live_rows INTEGER);\nINSERT INTO tickets_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr <= 2000000, thr
+  - name: 'B: it does not fire on every few rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_stats (live_rows INTEGER);\nINSERT INTO tickets_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
+      assert thr >= 1000, thr
+  - name: 'B: each run has enough budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_stats (live_rows INTEGER);\nINSERT INTO tickets_stats VALUES (20000000);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_autovacuum.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('autovacuum_vacuum_cost_limit')) >= 1000
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_overdue_orders_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 40 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first.
+    Ticket B: Edit ticket_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"
-  - psql -c "SHOW autovacuum;"
-  - psql -c "VACUUM;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at dead rows and autovacuum settings:
-
-  1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
-
-  2. In the terminal, run `psql -c "SHOW autovacuum;"`
-
-  3. In the terminal, run `psql -c "VACUUM;"`
-
-  Write down your theory and the one output that supports it.'

@@ -1,108 +1,268 @@
-title: Locks And Contention — Backup Lab (set 8)
 slug: academy-database-079-backup-locks-8
-technology: database
+title: Looking up one traveller's bookings reads every item row / Ticket tables still use MyISAM and break after
+  crashes
+summary: '2 tickets at once: A: Index the join column of bookings_items and clean up nothing else B: Convert the
+  tables that need transactions to InnoDB, and only those'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Locks And Contention: blocked sessions and the locks they
-  wait for. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Looking up one traveller's bookings reads every item row): The join between bookings_owners and bookings_items has no index on the joining column of bookings_items: one traveller costs a scan of 2108 rows.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Ticket tables still use MyISAM and break after crashes): tickets_engines lists tables with engine, transactional requirement (needs_tx) and size. MyISAM has no transactions or row locks.
 
+  OBJECTIVE: A: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables. B: UPDATE tickets_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in tickets_engines_log.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on blocked sessions
-  and the locks they wait for.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify blocked sessions and the locks they wait for
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at blocked sessions and the locks they wait
-  for.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Index the join column of bookings_items and clean up nothing else
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Convert the tables that need transactions to InnoDB, and only those
+initial_state: 'A: The join between bookings_owners and bookings_items has no index on the joining column of bookings_items:
+  one traveller costs a scan of 2108 rows. B: tickets_engines lists tables with engine, transactional requirement
+  (needs_tx) and size. MyISAM has no transactions or row locks.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Locks And Contention: blocked sessions and
-    the locks they wait for.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN the join: which of bookings_owners and bookings_items is scanned? Ticket B: SELECT engine, needs_tx,
+    name FROM tickets_engines.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_locks;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Index the join column of bookings_items and clean up
+    nothing else (Index the join column of bookings_items and clean up nothing else; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Convert the tables that need transactions to InnoDB,
+    and only those (Convert the tables that need transactions to InnoDB, and only those; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: The parent side is found through its UNIQUE constraint; the child side needs its
+    own index on the column used in ON. Ticket B: SELECT engine, needs_tx, name FROM tickets_engines.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW deadlock_timeout;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Record the candidates before changing their engine, then update
+    using that list. Ticket A: The parent side is found through its UNIQUE constraint; the child side needs its
+    own index on the column used in ON.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE INDEX ix_bookings_items_owner ON bookings_items(owner_code); Ticket B: INSERT INTO tickets_engines_log SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1; UPDATE tickets_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM tickets_engines_log);
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Looking up one traveller's bookings reads every item row =====
+    CREATE INDEX ix_bookings_items_owner ON bookings_items(owner_code);
 
-    2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
 
-    3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-  locks they wait for.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Ticket tables still use MyISAM and break after crashes =====
+    INSERT INTO tickets_engines_log SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1;
+    UPDATE tickets_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM tickets_engines_log);
+what_you_will_learn:
+- index the child side of a join
+- decide which tables need InnoDB
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Index the join column of bookings_items and clean up nothing else B: Convert the tables that need
+    transactions to InnoDB, and only those'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Looking up one traveller's bookings reads every item row): Without an index on the joining column the engine reads every child row for each parent.
+
+  Ticket B (Ticket tables still use MyISAM and break after crashes): Transactions and crash recovery come from the storage engine.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Looking up one traveller's bookings reads every item row
+  description: Index the join column of bookings_items and clean up nothing else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Index the join column of bookings_items and clean up nothing else
+- id: task_2
+  title: Ticket tables still use MyISAM and break after crashes
+  description: Convert the tables that need transactions to InnoDB, and only those
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Convert the tables that need transactions to InnoDB, and only those
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- locks
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_join_index_2.sql
+    content: |
+      CREATE TABLE bookings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
+      CREATE TABLE bookings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO bookings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 184) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'coach' ELSE 'other' END FROM seq;
+      INSERT INTO bookings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2108) SELECT n, 'C' || (n % 184 + 1), n % 87 + 1 FROM seq;
+    readonly: true
+  - path: ticket_b_schema_innodb_engine_3.sql
+    content: |
+      CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);
+      INSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES
+        ('ticket_main', 'MyISAM', 1, 505),
+        ('ticket_lines', 'InnoDB', 1, 876),
+        ('ticket_log', 'MyISAM', 0, 864),
+        ('ticket_ref', 'MyISAM', 1, 38),
+        ('ticket_tmp', 'MEMORY', 1, 359);
+      CREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Looking up one traveller's bookings reads every item row =====
+      -- Looking up one traveller's bookings reads every item row
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Ticket tables still use MyISAM and break after crashes =====
+      -- Ticket tables still use MyISAM and break after crashes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: both sides of the join are searched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE bookings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 184) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'coach' ELSE 'other' END FROM seq;\nINSERT INTO bookings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2108) SELECT n, 'C' || (n % 184 + 1), n % 87 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT i.id, i.amount FROM bookings_owners o JOIN bookings_items i ON i.owner_code = o.code WHERE o.code = 'C65'")
+      assert 'SCAN' not in p, p
+  - name: 'B: no transactional table is left on MyISAM'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1") == []
+  hidden_tests:
+  - name: 'A: same rows as before'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE bookings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 184) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'coach' ELSE 'other' END FROM seq;\nINSERT INTO bookings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2108) SELECT n, 'C' || (n % 184 + 1), n % 87 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows("SELECT i.id, i.amount FROM bookings_owners o JOIN bookings_items i ON i.owner_code = o.code WHERE o.code = 'C65'")) == sorted(orig().execute("SELECT i.id, i.amount FROM bookings_owners o JOIN bookings_items i ON i.owner_code = o.code WHERE o.code = 'C65'").fetchall())
+  - name: 'A: any owner is a search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE bookings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 184) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'coach' ELSE 'other' END FROM seq;\nINSERT INTO bookings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2108) SELECT n, 'C' || (n % 184 + 1), n % 87 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for code in ('C1', 'C184'):
+          p = plan('SELECT i.id FROM bookings_owners o JOIN bookings_items i ON i.owner_code = o.code WHERE o.code = ?', (code,))
+          assert 'SCAN' not in p, p
+  - name: 'B: only the required tables changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = dict(rows('SELECT name, engine FROM tickets_engines'))
+      assert got['ticket_log'] == 'MyISAM' and got['ticket_tmp'] == 'MEMORY', got
+  - name: 'B: the conversions are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name FROM tickets_engines_log')) == [('ticket_main',), ('ticket_ref',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+    Ticket B: UPDATE tickets_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in tickets_engines_log.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-    locks they wait for.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_locks;"
-  - psql -c "SELECT pid, state, query FROM pg_stat_activity;"
-  - psql -c "SHOW deadlock_timeout;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at blocked sessions and the locks they wait for:
-
-  1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
-
-  2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
-
-  3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
-
-  Write down what you would save and how you would restore it.'

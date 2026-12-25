@@ -41,24 +41,26 @@ initial_state: Support deletes accounts by setting deleted_at. When the same per
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Which constraint is rejecting the signup? Look at how users is declared: email TEXT
-    NOT NULL UNIQUE applies to every row, deleted or not.'
+  content: 'ORIENT - Look at the users definition: email TEXT NOT NULL UNIQUE. Does that constraint know anything
+    about deleted_at?'
 - order: 2
   cost: 10
-  content: 'APPROACH - You want uniqueness only among active rows. A partial unique index has a WHERE
-    clause: CREATE UNIQUE INDEX ... ON users(email) WHERE deleted_at IS NULL.'
+  content: APPROACH - The rule you want is 'unique among rows where deleted_at IS NULL'. A partial unique index
+    says exactly that, and it is also re-checked when a row is undeleted.
 - order: 3
   cost: 25
-  content: WHICH TOOL - SQLite cannot remove a column's inline UNIQUE. Build users_new without it, copy
-    all rows (keeping ids), drop users, rename users_new.
+  content: 'WHICH TOOL - SQLite cannot drop the inline UNIQUE from a column, so rebuild: create users_new without
+    it, copy id, email, name, deleted_at, drop users, rename.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Undeleting is an UPDATE that makes the row active again; the partial unique index
-    checks it automatically.
+  content: NARROW DOWN - Carry the ids over explicitly and keep NOT NULL on email and name. Create the index after
+    the rename; an index made on the old table disappears with it.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Recreate NOT NULL on email in the new table, and create the unique index AFTER
-    the rename.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL,
+    name TEXT NOT NULL, deleted_at TEXT); INSERT INTO users_new SELECT id, email, name, deleted_at FROM users; DROP
+    TABLE users; ALTER TABLE users_new RENAME TO users; CREATE UNIQUE INDEX users_active_email ON users(email) WHERE
+    deleted_at IS NULL;'
 summary: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with
   the same email.
 estimated_minutes: 25

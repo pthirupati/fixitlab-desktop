@@ -1,9 +1,10 @@
-title: Docker Compose — Operate Lab (set 4)
+title: 'Docker: mailer will not come back after a reboot, checkout is broken by release 2.1 and notify leaks its
+  SMTP password'
 slug: academy-docker-033-operate-compose-4
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,51 +12,83 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Docker Compose: services, their state and configuration. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on services, their state and
-  configuration.
+  SYMPTOM:
+
+  1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
+
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify services, their state and configuration
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at services, their state and configuration.
+  OBJECTIVE: Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; `checkout`
+  is rolled back to acme/checkout:2.0 and answers on port 9440; `notify` reads its password from a read-only mounted
+  file, not from the environment.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Give a long-running service a restart policy
+- Roll a service back to a known good image tag
+- Deliver a secret as a mounted file
+initial_state: '1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
+
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Compose: services, their state and
-    configuration.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer (2) docker ps -a; docker logs checkout; docker images acme/checkout (3) docker inspect -f '{{.Config.Env}}'
+    notify
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker compose ps`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) `mailer` was started without any restart policy. (2) Image 2.1 requires
+    a setting that was never provisioned. (3) The secret was passed with -e.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker compose config`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Restart policy is a runtime setting you can change in place: docker
+    update --restart unless-stopped mailer. (2) docker rm -f checkout, then run acme/checkout:2.0 with the same
+    port and restart policy. (3) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker compose logs`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `mailer` restarts by itself after a crash or host reboot. (2)
+    `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. (3) `notify` reads its password from
+    a read-only mounted file, not from the environment.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker compose ps`
+    docker update --restart unless-stopped mailer
 
-    2. In the terminal, run `docker compose config`
+    docker rm -f checkout
 
-    3. In the terminal, run `docker compose logs`
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Docker Compose (not scored): look at services, their state and configuration.'
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
+summary: 'Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; `checkout` is
+  rolled back to acme/checkout:2.0 and answers on port 9440; `notify` reads its password from a read-only mounted
+  file, not from the environment.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +98,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- How Docker restart policies behave
+- Why immutable version tags matter
+- Environment variables are visible to anyone with Docker access
 environment:
   nodes:
   - role: primary
@@ -82,23 +118,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Docker Compose (not scored): look at services, their state and configuration.'
+  summary: 'docker update --restart unless-stopped mailer
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
   files_changed: []
   commands_run:
-  - docker compose ps
-  - docker compose config
-  - docker compose logs
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at services, their state and configuration:
+  - docker update --restart unless-stopped mailer
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+  - docker rm -f notify
+  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started
+  without any restart policy.
 
-  1. In the terminal, run `docker compose ps`
+  docker update --restart unless-stopped mailer
 
-  2. In the terminal, run `docker compose config`
 
-  3. In the terminal, run `docker compose logs`
+  2. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  Write down which values you would watch.'
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
+
+  3. `notify` reads its password from a read-only mounted file, not from the environment. Cause: The secret was
+  passed with -e.
+
+  docker rm -f notify
+
+  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+  acme/notify:1.0'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: mailer will not come back after a reboot, checkout is broken by release 2.1 and notify leaks its
+    SMTP password'
+  description: 'Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; `checkout`
+    is rolled back to acme/checkout:2.0 and answers on port 9440; `notify` reads its password from a read-only mounted
+    file, not from the environment.'
+  background: '1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+    2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.
+
+    3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+    and the service accepts SMTP_PASSWORD_FILE.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

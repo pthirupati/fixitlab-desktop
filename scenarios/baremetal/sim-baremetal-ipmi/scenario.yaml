@@ -1,0 +1,138 @@
+scenario_type: fix
+lab_mode: simulation
+simulation_type: baremetal
+infrastructure_type: simulation
+max_score: 100
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+title: 'web-11: wrong BMC address / db-07: stale BMC password'
+summary: '2 tickets at once: A: web-11''s power queries time out. Its BMC is on the management VLAN at 10.20.0.<100
+  + machine id>. B: db-07 fails commissioning with ''unauthorized password''. The `maas` BMC account was rotated
+  to `Maas-Rotated-0426`.'
+difficulty: medium
+time_limit: 1200
+estimated_minutes: 20
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (web-11: wrong BMC address): web-11's power queries time out. Its BMC is on the management VLAN at 10.20.0.<100 + machine id>.
+
+  TICKET B (db-07: stale BMC password): db-07 fails commissioning with 'unauthorized password'. The `maas` BMC account was rotated to `Maas-Rotated-0426`.
+
+  ENVIRONMENT: A MAAS 3.x rack in the bare-metal console; keep-01 is a healthy machine that is not yours to change.
+
+  OBJECTIVE: A: MAAS can control power on web-11; web-11 is commissioned and Ready. B: MAAS can control power on db-07; db-07 is commissioned and Ready.
+
+  RULES: A: Work only on web-11. B: Work only on db-07. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of MAAS, IPMI and a server rack, not real hardware.
+initial_state: 'A: web-11''s power queries time out. Its BMC is on the management VLAN at 10.20.0.<100 + machine
+  id>. B: db-07 fails commissioning with ''unauthorized password''. The `maas` BMC account was rotated to `Maas-Rotated-0426`.'
+objectives:
+- MAAS can control power on web-11
+- web-11 is commissioned and Ready
+- MAAS can control power on db-07
+- db-07 is commissioned and Ready
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    web-11''s power address with the BMC address rule in the statement (the machine id is in the Machines list).
+    Ticket B: db-07 > Configuration > Check power and read the RMCP+ status.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: web-11''s power queries time out. Its BMC is on the
+    management VLAN at 10.20.0.<100 + machine id>. (MAAS can control power on web-11; web-11 is commissioned and
+    Ready). Ticket B: db-07 fails commissioning with ''unauthorized password''. The `maas` BMC account was rotated
+    to `Maas-Rotated-0426`. (MAAS can control power on db-07; db-07 is commissioned and Ready).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: The stored power address points at nobody: set it to 10.20.0.(100 + the machine
+    id of web-11). Ticket B: db-07 > Configuration > Check power and read the RMCP+ status.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: MAAS still stores the old password: update the power configuration
+    of db-07 with the rotated one. Ticket A: The stored power address points at nobody: set it to 10.20.0.(100 +
+    the machine id of web-11).'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: web-11 power configuration: address 10.20.0.(100 + id); then commission. Ticket
+    B: db-07 power configuration: password Maas-Rotated-0426; then commission.'
+what_you_will_learn:
+- Telling a timeout (wrong address) from an authentication error
+- Updating stored BMC credentials after a rotation
+prerequisites:
+- Basic server hardware and PXE concepts
+solution:
+  summary: 'A: web-11 power configuration: address 10.20.0.(100 + id); then commission. B: db-07 power configuration:
+    password Maas-Rotated-0426; then commission.'
+  files_changed: []
+  commands_run:
+  - 'web-11 power configuration: address 10.20.0.(100 + id); then commission.'
+  - 'db-07 power configuration: password Maas-Rotated-0426; then commission.'
+  reference_docs: bare-metal-datacenter-zero-hero
+solution_explanation: |-
+  Ticket A (web-11: wrong BMC address): The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11). web-11 power configuration: address 10.20.0.(100 + id); then commission.
+
+  Ticket B (db-07: stale BMC password): MAAS still stores the old password: update the power configuration of db-07 with the rotated one. db-07 power configuration: password Maas-Rotated-0426; then commission.
+tasks:
+- id: task_1
+  title: MAAS can control power on web-11
+  description: 'The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11).'
+  background: Telling a timeout (wrong address) from an authentication error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11).'
+- id: task_2
+  title: web-11 is commissioned and Ready
+  description: Commission it once Check power succeeds.
+  background: Telling a timeout (wrong address) from an authentication error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Commission it once Check power succeeds.
+- id: task_3
+  title: MAAS can control power on db-07
+  description: 'MAAS still stores the old password: update the power configuration of db-07 with the rotated one.'
+  background: Updating stored BMC credentials after a rotation
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'MAAS still stores the old password: update the power configuration of db-07 with the rotated
+      one.'
+- id: task_4
+  title: db-07 is commissioned and Ready
+  description: Commission it once Check power succeeds.
+  background: Updating stored BMC credentials after a rotation
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Commission it once Check power succeeds.
+slug: sim-baremetal-ipmi
+technology: baremetal
+category: Fix
+is_free: false
+xp_reward: 100
+linked_tutorial: bare-metal-datacenter-zero-hero
+tags:
+- fix
+- hands-on
+- baremetal
+- baremetal-ipmi
+jira_priority: Medium
+graded_family: practice_composite

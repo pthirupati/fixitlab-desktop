@@ -40,22 +40,26 @@ initial_state: The auditor needs every range of skipped invoice numbers. Marketi
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - A gap exists where the NEXT number is more than one higher than this one. The LEAD()
-    window function gives each row its successor.
+  content: 'ORIENT - Both views are about neighbouring rows. For invoices: how do you know from number 1002 that
+    1003 and 1004 are missing? For activity: what makes 2026-03-05 start a new streak for user 1?'
 - order: 2
   cost: 10
-  content: APPROACH - The missing range is (number + 1) to (next - 1), and it has next - number - 1 numbers.
+  content: 'APPROACH - invoice_gaps: give each invoice its successor with LEAD(number) OVER (ORDER BY number); only
+    rows where the successor is more than 1 away describe a gap.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Streaks: if you number each user''s active days 1, 2, 3, ... in order, then for
-    consecutive days (day - row_number) is constant; a gap makes it jump.'
+  content: WHICH TOOL - For such a row the range is number + 1 to next_number - 1, containing next_number - number
+    - 1 numbers. The last invoice has a NULL successor and drops out of the comparison by itself.
 - order: 4
   cost: 40
-  content: NARROW DOWN - Convert the text date to a number with julianday(day), subtract ROW_NUMBER()
-    OVER (PARTITION BY user_id ORDER BY day), and GROUP BY user_id and that difference.
+  content: 'NARROW DOWN - activity_streaks: within one user_id, julianday(day) minus ROW_NUMBER() OVER (PARTITION
+    BY user_id ORDER BY day) stays constant across consecutive dates and changes after a missed day, also across
+    the Feb/Mar boundary.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Take MIN(day), MAX(day) and COUNT(*) per group for the streak columns.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE VIEW activity_streaks AS SELECT user_id, MIN(day), MAX(day),
+    COUNT(*) FROM (subquery computing that difference AS grp) GROUP BY user_id, grp, with the column names start_day,
+    end_day, days; write invoice_gaps as a filtered SELECT over the LEAD() subquery.'
 summary: Find ranges of missing invoice numbers and runs of consecutive active days with window functions.
 estimated_minutes: 25
 xp_reward: 170

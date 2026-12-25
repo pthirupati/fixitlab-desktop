@@ -1,4 +1,5 @@
-title: Pod Stuck Terminating on Finalizer
+title: 'Kubernetes: display pods carry an API token they never use, exporter crash loops on a bad command and the
+  doorman rollout is paused'
 slug: k8s-pod-stuck-terminating
 technology: kubernetes
 category: Fix
@@ -10,50 +11,74 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pod Stuck Terminating on Finalizer. A Kubernetes pod stuck in Terminating due to
-  a finalizer that never clears, wedging a rollout.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the pod is stuck Terminating on a finalizer; Resolve or remove the finalizer; Verify
-  the cluster is healthy.
+  SYMPTOM:
+
+  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes pod stuck in Terminating due to a finalizer that never clears, wedging a rollout.
-objectives: &id001
-- Confirm the pod is stuck Terminating on a finalizer
-- Resolve or remove the finalizer
-- Verify the cluster is healthy
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; Deployment
+  exporter in namespace reports is running (2 ready replicas); doorman has rolled out release 1.1 on all replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+  yet its pods mount a token.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+objectives:
+- Remove unused API credentials from pods
+- Fix a container command
+- Resume a paused rollout
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes pod stuck in Terminating due to a finalizer that never clears, wedging
-    a rollout. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
+    kiosk -o yaml (2) kubectl describe pod -n reports (3) kubectl rollout status deployment/doorman -n gate
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) The command override points
+    at /app/serv, which is not in the image. (3) The Deployment rollout is paused.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the pod is stuck Terminating on a finalizer.'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) The
+    image already has the right entrypoint: remove the command override from the Deployment. (3) kubectl rollout
+    resume deployment/doorman -n gate'
 - order: 4
   cost: 40
-  content: 'Then: Resolve or remove the finalizer; Verify the cluster is healthy.'
+  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
+    Deployment exporter in namespace reports is running (2 ready replicas). (3) doorman has rolled out release 1.1
+    on all replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
 
-    Then: Resolve or remove the finalizer; Verify the cluster is healthy.'
-summary: 'Pod Stuck Terminating on Finalizer (practice, not scored): Confirm the pod is stuck Terminating
-  on a finalizer; Resolve or remove the finalizer; Verify the cluster is healthy.'
+    kubectl rollout resume deployment/doorman -n gate'
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; Deployment exporter
+  in namespace reports is running (2 ready replicas); doorman has rolled out release 1.1 on all replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +88,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- automountServiceAccountToken
+- command versus the image entrypoint
+- rollout pause and resume
 environment:
   nodes:
   - role: primary
@@ -81,33 +109,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pod Stuck Terminating on Finalizer (practice, not scored): Confirm the pod is stuck Terminating
-    on a finalizer; Resolve or remove the finalizer; Verify the cluster is healthy.'
+  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+    kubectl rollout resume deployment/doorman -n gate'
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes pod stuck in Terminating due to a finalizer that never clears, wedging
-  a rollout.
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl rollout resume deployment/doorman -n gate
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
+  left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
 
-  Walkthrough:
+  2. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
+  at /app/serv, which is not in the image.
 
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
 
 
-  Goals:
+  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
 
-  1. Confirm the pod is stuck Terminating on a finalizer
+  kubectl rollout resume deployment/doorman -n gate'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: display pods carry an API token they never use, exporter crash loops on a bad command and
+    the doorman rollout is paused'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; Deployment
+    exporter in namespace reports is running (2 ready replicas); doorman has rolled out release 1.1 on all replicas.'
+  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+    yet its pods mount a token.
 
-  2. Resolve or remove the finalizer
+    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
-  3. Verify the cluster is healthy'
+    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

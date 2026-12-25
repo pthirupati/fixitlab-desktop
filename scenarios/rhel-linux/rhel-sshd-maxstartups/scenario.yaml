@@ -3,113 +3,153 @@ slug: rhel-sshd-maxstartups
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL SSH Refusing Connections Under Load. A RHEL host with a too-low sshd MaxStartups.
+description: 'CONTEXT: rhel-29 was handed over with open items: (1) Automation gets ''Connection reset'' under load:
+  only one unauthenticated connection is allowed; use 20:30:100. (2) The kernel parameter net.core.somaxconn is
+  128; this workload needs 4096, also after reboot.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-29). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: SSH drops bursts of connections; Apply the documented fix in /etc/ssh/sshd_config.d/limits.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: Automation gets ''Connection reset'' under load: only one unauthenticated connection is allowed; use
+  20:30:100. The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host with a too-low sshd MaxStartups.
-objectives: &id001
-- 'Confirm the issue: SSH drops bursts of connections'
-- Apply the documented fix in /etc/ssh/sshd_config.d/limits.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Set MaxStartups to 20:30:100 and apply it. Set net.core.somaxconn to 4096 now and persistently.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set MaxStartups to 20:30:100 and apply it
+- Set net.core.somaxconn to 4096 now and persistently
+- Verify the result on the live host before closing the ticket
+initial_state: 'Automation gets ''Connection reset'' under load: only one unauthenticated connection is allowed;
+  use 20:30:100. The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host with a too-low sshd MaxStartups. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `grep -i MaxStartups /etc/ssh/sshd_config`.
+    (2) `sysctl net.core.somaxconn`, `ls /etc/sysctl.d`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/ssh/sshd_config.d/limits.conf`. In the terminal,
-    run `systemctl status sshd`.
+  content: (1) MaxStartups throttles concurrent unauthenticated connections. (2) sysctl -w is temporary; a file
+    in /etc/sysctl.d is applied at boot.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: SSH drops bursts of connections.'
+  content: 'Commands to work with: (1) edit the directive; sshd -t; systemctl restart sshd (2) write key = value
+    into /etc/sysctl.d/NAME.conf; sysctl --system'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/ssh/sshd_config.d/limits.conf; Verify the configuration
-    is corrected.'
+  content: 'Exact commands for the first part: sed -i ''s/^MaxStartups .*/MaxStartups 20:30:100/'' /etc/ssh/sshd_config;
+    systemctl restart sshd'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/ssh/sshd_config.d/limits.conf`
-
-    2. In the terminal, run `systemctl status sshd`
-
-    3. In the terminal, run `journalctl -u sshd -n 20`
-
-    Put this in /etc/ssh/sshd_config.d/limits.conf:
-
-    MaxStartups 30:30:100'
-summary: 'RHEL SSH Refusing Connections Under Load (practice, not scored): Confirm the issue: SSH drops
-  bursts of connections; Apply the documented fix in /etc/ssh/sshd_config.d/limits.conf; Verify the configuration
-  is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^MaxStartups .*/MaxStartups 20:30:100/'' /etc/ssh/sshd_config; systemctl restart
+    sshd; echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf; sysctl --system'
+summary: Set MaxStartups to 20:30:100 and apply it. Set net.core.somaxconn to 4096 now and persistently.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- ssh
+- sysctl
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set MaxStartups to 20:30:100 and apply it
+- Set net.core.somaxconn to 4096 now and persistently
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-29
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL SSH Refusing Connections Under Load
+  description: Set MaxStartups to 20:30:100 and apply it. Set net.core.somaxconn to 4096 now and persistently.
+  background: 'Automation gets ''Connection reset'' under load: only one unauthenticated connection is allowed;
+    use 20:30:100. The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL SSH Refusing Connections Under Load (practice, not scored): Confirm the issue: SSH drops
-    bursts of connections; Apply the documented fix in /etc/ssh/sshd_config.d/limits.conf; Verify the
-    configuration is corrected.'
-  files_changed:
-  - /etc/ssh/sshd_config.d/limits.conf
+  summary: '(1) MaxStartups throttles concurrent unauthenticated connections. (2) sysctl -w is temporary; a file
+    in /etc/sysctl.d is applied at boot. Commands: sed -i ''s/^MaxStartups .*/MaxStartups 20:30:100/'' /etc/ssh/sshd_config;
+    systemctl restart sshd; echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf; sysctl --system'
+  files_changed: []
   commands_run:
-  - cat /etc/ssh/sshd_config.d/limits.conf
-  - systemctl status sshd
-  - journalctl -u sshd -n 20
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about ssh; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host with a too-low sshd MaxStartups.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/ssh/sshd_config.d/limits.conf`
-
-  2. In the terminal, run `systemctl status sshd`
-
-  3. In the terminal, run `journalctl -u sshd -n 20`
-
-
-  Put this in /etc/ssh/sshd_config.d/limits.conf:
-
-  MaxStartups 30:30:100'
+  - '(1) MaxStartups throttles concurrent unauthenticated connections. (2) sysctl -w is temporary; a file in /etc/sysctl.d
+    is applied at boot. Commands: sed -i ''s/^MaxStartups .*/MaxStartups 20:30:100/'' /etc/ssh/sshd_config; systemctl
+    restart sshd; echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf; sysctl --system'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: sshd_config sets MaxStartups 20:30:100
+    instruction: sshd_config sets MaxStartups 20:30:100. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: sshd_config sets MaxStartups 20:30:100
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The running sshd uses MaxStartups 20:30:100
+    instruction: The running sshd uses MaxStartups 20:30:100. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The running sshd uses MaxStartups 20:30:100
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: net.core.somaxconn is 4096 in the running kernel
+    instruction: net.core.somaxconn is 4096 in the running kernel. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: net.core.somaxconn is 4096 in the running kernel
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: net.core.somaxconn=4096 is persisted for the next boot
+    instruction: net.core.somaxconn=4096 is persisted for the next boot. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: net.core.somaxconn=4096 is persisted for the next boot
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) MaxStartups throttles concurrent unauthenticated connections. (2) sysctl -w is temporary;
+  a file in /etc/sysctl.d is applied at boot. Commands: sed -i ''s/^MaxStartups .*/MaxStartups 20:30:100/'' /etc/ssh/sshd_config;
+  systemctl restart sshd; echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf; sysctl --system'

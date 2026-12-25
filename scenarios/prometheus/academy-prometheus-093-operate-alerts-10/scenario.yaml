@@ -1,9 +1,10 @@
-title: Alert Rules — Operate Lab (set 10)
+title: 'Prometheus: recording rule losing the instance, overload alert waiting for hours and alert reading a misnamed
+  recording'
 slug: academy-prometheus-093-operate-alerts-10
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,52 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alert Rules: loaded rules and which are firing. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on loaded rules and which are
-  firing.
+  SYMPTOM:
+
+  1. The per-instance request panel shows a single nameless line for billing.
+
+  2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+
+  3. The ledger error budget burned down and LedgerSLOBurn never fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify loaded rules and which are firing
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at loaded rules and which are firing.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  WorkerOverloaded fires after between 1 and 15 minutes; LedgerSLOBurn fires from the recorded error ratio.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Aggregate without losing labels
+- Tune the pending period
+- Chain an alert onto a recording rule
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+
+  2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+
+  3. The ledger error budget burned down and LedgerSLOBurn never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alert Rules: loaded rules and which are firing.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) the Alerts page: WorkerOverloaded (3) recording.yml next to the LedgerSLOBurn expression'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) for: is six hours.
+    (3) the alert queries a series name that is never recorded.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Look at the for: duration
+    of the rule. (3) Compare the name the alert queries with the name the recording rule writes.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) WorkerOverloaded fires after between 1 and 15 minutes. (3) LedgerSLOBurn fires from the recorded error ratio.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set `for: 5m` on WorkerOverloaded, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; WorkerOverloaded
+  fires after between 1 and 15 minutes; LedgerSLOBurn fires from the recorded error ratio.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- by ()
+- 'for:'
+- recorded series names
 environment:
   nodes:
   - role: primary
@@ -84,23 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+    Set `for: 5m` on WorkerOverloaded, then reload.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
-  - curl -s http://localhost:9090/api/v1/targets
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at loaded rules and which are firing:
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
 
-  Write down which values you would watch.'
+  Set `for: 5m` on WorkerOverloaded, then reload.
+
+
+  3. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
+
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: recording rule losing the instance, overload alert waiting for hours and alert reading a misnamed
+    recording'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    WorkerOverloaded fires after between 1 and 15 minutes; LedgerSLOBurn fires from the recorded error ratio.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
+
+    2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+
+    3. The ledger error budget burned down and LedgerSLOBurn never fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

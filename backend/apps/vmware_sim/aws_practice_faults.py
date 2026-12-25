@@ -1,0 +1,763 @@
+"""Independent AWS faults for the composed labs (see `practice_kit`). Every fault owns its resources, so any two or
+three of them can be planted in one account without interfering."""
+
+from __future__ import annotations
+
+from . import aws_labs as L
+from . import aws_labs_model as m
+from .practice_kit import Fault, all_of, catalogue, check
+
+FAULTS: list[Fault] = []
+OFFICE = L.OFFICE_CIDR
+WORLD = "0.0.0.0/0"
+
+
+def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None):
+    def wrap(setup):
+        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix)))
+        return setup
+    return wrap
+
+
+def rows(state, key, name, field="name"):
+    return m.find(state.get(key), field, name) or {}
+
+
+def res(state, service, kind, name):
+    return m.find(((state.get("genericResources") or {}).get(service) or {}).get(kind), "name", name) or {}
+
+
+def add_res(state, service, kind, name, **extra):
+    row = {"id": f"{service}-{name}", "name": name, "region": L.REGION, "status": "Active", "created": L.NOW, **extra}
+    state["genericResources"].setdefault(service, {}).setdefault(kind, []).append(row)
+    return row
+
+
+def empty_res(state, service, kind):
+    state["genericResources"].setdefault(service, {})[kind] = []
+
+
+def _rules(state, sg_id):
+    return (m.sg(state, sg_id) or {}).get("inbound") or []
+
+
+def _open_to_world(state, sg_id, port):
+    return any(r.get("source") == WORLD and str(r.get("protocol")).lower() in ("tcp", "all", "-1")
+               and int(r.get("from", 0)) <= port <= int(r.get("to", 0)) for r in _rules(state, sg_id))
+
+
+def _from(state, sg_id, port, source):
+    return any(r.get("source") == source and int(r.get("from", 0)) <= port <= int(r.get("to", 0)) for r in _rules(state, sg_id))
+
+
+def _sg_add(group, port, source):
+    return ("add_sg_rule", {"group_id": group, "direction": "inbound", "type": "Custom TCP", "protocol": "TCP",
+                            "from_port": port, "to_port": port, "source": source})
+
+
+def _sg_del(group, port, source):
+    return ("remove_sg_rule", {"group_id": group, "direction": "inbound", "port": port, "source": source})
+
+
+# ═══ EC2 and VPC ═════════════════════════════════════════════════════════════
+STORE_SG = "sg-0a11storefront001"
+
+
+@fault("web_https", "security-groups vpc cloudfront nlb elb-alb sg",
+       "storefront refuses HTTPS", "Customers cannot open the storefront: connections to port 443 time out.",
+       "Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.",
+       "EC2 > Security Groups > storefront-sg, Inbound rules.", "storefront-sg only has a port 80 rule, so port 443 is dropped.",
+       "Edit inbound rules on storefront-sg.", "Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.",
+       [_sg_add(STORE_SG, 443, WORLD)],
+       lambda s: check(_open_to_world(s, STORE_SG, 443), "storefront-sg still does not allow 443 from the internet"),
+       lambda s: check(not _open_to_world(s, STORE_SG, 22) and not _open_to_world(s, STORE_SG, 3389),
+                       "storefront-sg now exposes SSH or RDP to the internet"))
+def _(state):
+    L.add_sg(state, STORE_SG, "storefront-sg", "Storefront web tier", [L.rule("TCP", 80, WORLD, "HTTP")])
+
+
+JUMP_SG = "sg-0a11jumphost00002"
+
+
+@fault("ssh_open", "security-groups ec sg vpc guardduty config",
+       "jump host SSH is open to the world", "A scanner reports SSH on the jump host reachable from any address.",
+       "Restrict SSH on jumphost-sg to the office range only.",
+       "EC2 > Security Groups > jumphost-sg, Inbound rules.", "jumphost-sg allows TCP 22 from 0.0.0.0/0.",
+       "Delete the world rule on jumphost-sg and add a scoped one.", f"SSH (22) is allowed from {OFFICE} and from nowhere wider.",
+       [_sg_del(JUMP_SG, 22, WORLD), _sg_add(JUMP_SG, 22, OFFICE)],
+       lambda s: all_of((not _open_to_world(s, JUMP_SG, 22), "jumphost-sg still allows SSH from the internet"),
+                        (_from(s, JUMP_SG, 22, OFFICE), f"the office range {OFFICE} can no longer SSH to the jump host")),
+       lambda s: check(m.sg(s, JUMP_SG), "jumphost-sg was deleted"))
+def _(state):
+    L.add_sg(state, JUMP_SG, "jumphost-sg", "Administrative jump host", [L.rule("TCP", 22, WORLD, "SSH")])
+
+
+LEDGER_SG, API_SG = "sg-0a11ledgerdb00003", "sg-0a11ledgerapi0004"
+
+
+@fault("db_open", "rds security-groups aurora sg",
+       "ledger database accepts the whole internet", "Audit finding: the ledger database port is reachable from any address.",
+       "Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.",
+       "EC2 > Security Groups > ledger-db-sg, Inbound rules.", "ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.",
+       "Replace the rule on ledger-db-sg.", "5432 is allowed from the security group ledger-api-sg and from no CIDR.",
+       [_sg_del(LEDGER_SG, 5432, WORLD), _sg_add(LEDGER_SG, 5432, API_SG)],
+       lambda s: all_of((_from(s, LEDGER_SG, 5432, API_SG), "ledger-api-sg cannot reach 5432"),
+                        (all(str(r.get("source")) == API_SG for r in _rules(s, LEDGER_SG)), "ledger-db-sg still has a source other than ledger-api-sg")),
+       lambda s: check(m.sg(s, API_SG), "ledger-api-sg was deleted"))
+def _(state):
+    L.add_sg(state, API_SG, "ledger-api-sg", "Ledger API tier", [])
+    L.add_sg(state, LEDGER_SG, "ledger-db-sg", "Ledger PostgreSQL", [L.rule("TCP", 5432, WORLD, "temporary")])
+
+
+ACL = "acl-0a11intranet00005"
+
+
+@fault("nacl_deny", "vpc vpc-peering transit-gateway nlb",
+       "a network ACL drops the intranet portal", "The office cannot load the intranet portal although its security group looks right.",
+       "Make intranet-acl stop denying HTTPS from the office while keeping its other rules.",
+       "VPC > Network ACLs > intranet-acl, Inbound rules (lowest rule number wins).",
+       f"Inbound rule 80 of intranet-acl denies TCP 443 from {OFFICE} before rule 100 can allow it.",
+       "Delete the deny entry from intranet-acl.", "Inbound rule 80 is gone; rule 100 and the default deny stay.",
+       [("delete_nacl_entry", {"acl_id": ACL, "rule": 80})],
+       lambda s: check(m.nacl_eval(rows(s, "networkAcls", ACL, "id"), "inbound", "tcp", 443, "198.51.100.20")[0],
+                       "HTTPS from the office is still denied by intranet-acl"),
+       lambda s: check(not m.nacl_eval(rows(s, "networkAcls", ACL, "id"), "inbound", "tcp", 3389, "203.0.113.9")[0],
+                       "intranet-acl now lets the internet in on other ports"))
+def _(state):
+    state["networkAcls"].append({
+        "id": ACL, "name": "intranet-acl", "region": L.REGION, "vpcId": L.VPC, "default": False, "associations": [],
+        "inbound": [{"rule": 80, "protocol": "6", "action": "deny", "cidr": OFFICE, "from": 443, "to": 443},
+                    {"rule": 100, "protocol": "6", "action": "allow", "cidr": OFFICE, "from": 443, "to": 443},
+                    {"rule": 32767, "protocol": "-1", "action": "deny", "cidr": WORLD, "from": 0, "to": 65535}],
+        "outbound": [{"rule": 100, "protocol": "-1", "action": "allow", "cidr": WORLD, "from": 0, "to": 65535},
+                     {"rule": 32767, "protocol": "-1", "action": "deny", "cidr": WORLD, "from": 0, "to": 65535}]})
+    L.move_subnet_nacl(state, L.SUBNET_B, ACL)
+
+
+BATCH_RTB, NAT = "rtb-0a11batch00000006", "nat-0a11egress0000007"
+
+
+@fault("nat_route", "nat-gateway vpc route transit-gateway vpc-peering",
+       "the batch subnet has no way out", "Batch hosts in the private subnet cannot download anything from the internet.",
+       "Give batch-private-rtb a default route through the existing NAT gateway.",
+       "VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways.", "batch-private-rtb has only the local route.",
+       "Add a route to batch-private-rtb.", f"Destination 0.0.0.0/0, target the NAT gateway {NAT} (not the internet gateway).",
+       [("create_route", {"rtb_id": BATCH_RTB, "dest": WORLD, "target": NAT})],
+       lambda s: check(any(r.get("dest") == WORLD and r.get("target") == NAT for r in rows(s, "routeTables", BATCH_RTB, "id").get("routes") or []),
+                       "batch-private-rtb still has no default route through the NAT gateway"),
+       lambda s: check(not any(r.get("target") == L.IGW for r in rows(s, "routeTables", BATCH_RTB, "id").get("routes") or []),
+                       "the private route table now routes straight to the internet gateway"))
+def _(state):
+    state["natGateways"].append({"id": NAT, "region": L.REGION, "vpcId": L.VPC, "subnetId": L.SUBNET_A, "state": "available",
+                                 "connectivityType": "public", "publicIp": "52.20.10.7", "name": "egress-nat"})
+    state["routeTables"].append({"id": BATCH_RTB, "name": "batch-private-rtb", "region": L.REGION, "vpcId": L.VPC, "main": False,
+                                 "associations": [L.SUBNET_C], "routes": [{"dest": "172.31.0.0/16", "target": "local"}]})
+    for rtb in state["routeTables"]:
+        if rtb.get("id") == L.MAIN_RTB:
+            rtb["associations"] = [x for x in rtb.get("associations") or [] if x != L.SUBNET_C]
+
+
+PAY = "i-0a11payments000008"
+
+
+@fault("term_protection", "ec ec2 cloudformation",
+       "the payments host can be terminated by accident", "A runbook typo nearly terminated the production payments host.",
+       "Turn on termination protection for payments-01.",
+       "EC2 > Instances > payments-01, Actions > Instance settings.", "payments-01 has disableApiTermination set to false.",
+       "Change termination protection on payments-01.", "Termination protection is enabled and the instance keeps running.",
+       [("set_termination_protection", {"instance_id": PAY, "value": True})],
+       lambda s: check(L.inst(s, PAY).get("disableApiTermination"), "payments-01 can still be terminated"),
+       lambda s: check(L.inst(s, PAY).get("state") == "running", "payments-01 is no longer running"))
+def _(state):
+    L.add_instance(state, PAY, "payments-01", sgs=[L.DEFAULT_SG], ip="172.31.10.8", tags={"Environment": "production"})
+
+
+REPORT = "i-0a11reportgen00009"
+
+
+@fault("tags", "ec ec2 cost-explorer organizations config",
+       "a host is missing from the cost report", "Finance cannot attribute the cost of the report generator.",
+       "Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.",
+       "EC2 > Instances > report-gen-01, Tags.", "report-gen-01 has no CostCenter tag.",
+       "Manage tags on report-gen-01.", "Key CostCenter with the value FIN-204; Owner stays as it is.",
+       [("set_tags", {"instance_id": REPORT, "tags": {"CostCenter": "FIN-204"}})],
+       lambda s: check((L.inst(s, REPORT).get("tags") or {}).get("CostCenter") == "FIN-204", "report-gen-01 still lacks CostCenter=FIN-204"),
+       lambda s: check((L.inst(s, REPORT).get("tags") or {}).get("Owner") == "finance-data", "the Owner tag was changed or removed"))
+def _(state):
+    L.add_instance(state, REPORT, "report-gen-01", sgs=[L.DEFAULT_SG], ip="172.31.10.9", tags={"Owner": "finance-data"})
+
+
+BASTION = "i-0a11bastion0000010"
+
+
+@fault("bastion_stopped", "ec ec2 ssm-session-manager ssm",
+       "the bastion is stopped", "Nobody can reach the private hosts because the bastion does not answer.",
+       "Start the existing bastion-01 instance (do not launch a new one).",
+       "EC2 > Instances, state column.", "bastion-01 is in the stopped state.",
+       "Instance state > Start instance on bastion-01.", "bastion-01 reaches the running state.",
+       [("instance_action", {"op": "start", "instance_ids": [BASTION]})],
+       lambda s: check(L.inst(s, BASTION).get("state") == "running", "bastion-01 is not running"),
+       lambda s: check(len([i for i in s["instances"] if i.get("name") == "bastion-01"]) == 1 and L.inst(s, BASTION), "bastion-01 was replaced"))
+def _(state):
+    L.add_instance(state, BASTION, "bastion-01", sgs=[L.DEFAULT_SG], ip="172.31.10.10", state_="stopped")
+
+
+VPN, VPN_EIP = "i-0a11vpnnode0000011", "eipalloc-0a11vpn0000012"
+
+
+@fault("eip_attach", "ec ec2 route vpc",
+       "the VPN node lost its fixed address", "Partners whitelist a fixed address, and the VPN node no longer answers on it.",
+       "Associate the reserved Elastic IP 52.44.19.80 with vpn-01.",
+       "EC2 > Elastic IPs.", "The Elastic IP 52.44.19.80 is allocated but not associated with any instance.",
+       "Associate Elastic IP address.", "52.44.19.80 is associated with vpn-01; no new address is allocated.",
+       [("associate_eip", {"allocation_id": VPN_EIP, "instance_id": VPN})],
+       lambda s: check(rows(s, "elasticIps", VPN_EIP, "allocationId").get("instanceId") == VPN, "52.44.19.80 is still not on vpn-01"),
+       lambda s: check(rows(s, "elasticIps", VPN_EIP, "allocationId"), "the reserved Elastic IP was released"))
+def _(state):
+    L.add_instance(state, VPN, "vpn-01", sgs=[L.DEFAULT_SG], ip="172.31.10.11")
+    state["elasticIps"].append({"allocationId": VPN_EIP, "region": L.REGION, "publicIp": "52.44.19.80", "associationId": None,
+                                "instanceId": None, "domain": "vpc"})
+
+
+IDLE_EIP = "eipalloc-0a11idle000013"
+
+
+@fault("eip_release", "cost-explorer ec nat-gateway",
+       "an idle Elastic IP is being billed", "The bill shows an hourly charge for a public address nothing uses.",
+       "Release the unassociated Elastic IP 3.91.200.14.",
+       "EC2 > Elastic IPs, Association column.", "3.91.200.14 is allocated and associated with nothing.",
+       "Actions > Release Elastic IP address.", "The allocation for 3.91.200.14 no longer exists.",
+       [("release_eip", {"allocation_id": IDLE_EIP})],
+       lambda s: check(not rows(s, "elasticIps", IDLE_EIP, "allocationId"), "the idle Elastic IP is still allocated"))
+def _(state):
+    state["elasticIps"].append({"allocationId": IDLE_EIP, "region": L.REGION, "publicIp": "3.91.200.14", "associationId": None,
+                                "instanceId": None, "domain": "vpc"})
+
+
+# ═══ EBS ═════════════════════════════════════════════════════════════════════
+IDX, IDX_ROOT, IDX_DATA = "i-0a11indexer000014", "vol-0a11idxroot00015", "vol-0a11idxdata00016"
+
+
+def _idx_part(s):
+    return L.inst(s, IDX)["guest"]["disks"]["nvme1n1"]["partitions"][0]
+
+
+@fault("ebs_grow", "ebs efs ec",
+       "the search index volume is full", "Indexing fails with 'No space left on device' on /data of indexer-01.",
+       "Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.",
+       "EC2 > Volumes, then Run Command on indexer-01 (lsblk, df -h).", "The 30 GiB data volume of indexer-01 is almost full.",
+       "Modify volume, then run growpart and xfs_growfs with Run Command.",
+       "Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.",
+       [("modify_volume", {"volume_id": IDX_DATA, "size": 60}),
+        ("ssm_run_command", {"instance_id": IDX, "command": "sudo growpart /dev/nvme1n1 1"}),
+        ("ssm_run_command", {"instance_id": IDX, "command": "sudo xfs_growfs -d /data"})],
+       lambda s: all_of((int(rows(s, "volumes", IDX_DATA, "id").get("size") or 0) >= 60, "the data volume is still smaller than 60 GiB"),
+                        (float(_idx_part(s)["fs_size_gb"]) >= 59.9, "the /data filesystem has not been grown")),
+       lambda s: check(rows(s, "volumes", IDX_DATA, "id").get("attachedTo") == IDX, "the data volume was detached or replaced"))
+def _(state):
+    L.add_role(state, "indexer-ssm-role", "ec2.amazonaws.com", ["AmazonSSMManagedInstanceCore"])
+    L.add_volume(state, IDX_ROOT, 8, attached=IDX, device="/dev/xvda")
+    L.add_volume(state, IDX_DATA, 30, attached=IDX, device="/dev/sdf")
+    L.add_instance(state, IDX, "indexer-01", sgs=[L.DEFAULT_SG], ip="172.31.10.14", role="indexer-ssm-role", root_vol=IDX_ROOT,
+                   guest={"disks": {
+                       "nvme0n1": {"volume": IDX_ROOT, "partitions": [{"name": "nvme0n1p1", "size_gb": 8, "fs": "xfs", "fs_size_gb": 8, "mount": "/", "used_gb": 2.9}]},
+                       "nvme1n1": {"volume": IDX_DATA, "partitions": [{"name": "nvme1n1p1", "size_gb": 30, "fs": "xfs", "fs_size_gb": 30, "mount": "/data", "used_gb": 29.3}]}}})
+
+
+MAIL_VOL = "vol-0a11mailstore0017"
+
+
+@fault("ebs_snapshot", "ebs aws-backup backup efs",
+       "the mail store has never been backed up", "The restore drill failed: there is no snapshot of the mail store volume.",
+       f"Create a snapshot of the mail store volume {MAIL_VOL}.",
+       "EC2 > Volumes and EC2 > Snapshots.", f"No snapshot exists for {MAIL_VOL}.",
+       "Actions > Create snapshot on the volume.", f"A completed snapshot of {MAIL_VOL} exists and the volume is kept.",
+       [("create_snapshot", {"volume_id": MAIL_VOL, "description": "mail store backup"})],
+       lambda s: check(any(x.get("volumeId") == MAIL_VOL for x in s.get("snapshots") or []), "there is still no snapshot of the mail store volume"),
+       lambda s: check(rows(s, "volumes", MAIL_VOL, "id"), "the mail store volume was deleted"))
+def _(state):
+    L.add_volume(state, MAIL_VOL, 200)
+
+
+ORPHAN_VOL, KEEP_VOL = "vol-0a11orphan000018", "vol-0a11archive00019"
+
+
+@fault("ebs_orphan", "ebs cost-explorer ec",
+       "a leftover test volume is being billed", "A 500 GiB volume tagged as a finished load test still appears on the bill.",
+       f"Delete the leftover load-test volume {ORPHAN_VOL} and keep the archive volume.",
+       "EC2 > Volumes, filter by state available; compare the tags.",
+       f"{ORPHAN_VOL} (tag Purpose=loadtest) is unattached; {KEEP_VOL} is unattached too but holds the archive.",
+       "Delete volume on the load-test volume only.", f"{ORPHAN_VOL} is deleted; {KEEP_VOL} stays.",
+       [("delete_volume", {"volume_id": ORPHAN_VOL})],
+       lambda s: check(not rows(s, "volumes", ORPHAN_VOL, "id"), "the load-test volume still exists"),
+       lambda s: check(rows(s, "volumes", KEEP_VOL, "id"), "the archive volume was deleted"))
+def _(state):
+    L.add_volume(state, ORPHAN_VOL, 500)["tags"] = {"Purpose": "loadtest", "Name": "loadtest-scratch"}
+    L.add_volume(state, KEEP_VOL, 100)["tags"] = {"Purpose": "archive", "Name": "archive-2025"}
+
+
+# ═══ RDS ═════════════════════════════════════════════════════════════════════
+def add_db(state, name, **extra):
+    row = {"id": f"db-{name}", "name": name, "engine": "PostgreSQL 15.4", "class": "db.t3.medium", "storage": 100, "multiAz": False,
+           "status": "available", "region": L.REGION, "subnetId": L.SUBNET_C, "privateIp": "172.31.40.20",
+           "vpcSecurityGroups": [L.DEFAULT_SG], "endpoint": f"{name}.abc123.us-east-1.rds.amazonaws.com:5432", **extra}
+    state["genericResources"]["rds"]["databases"].append(row)
+    return row
+
+
+def _db(s, name):
+    return res(s, "rds", "databases", name)
+
+
+@fault("rds_multiaz", "rds aurora",
+       "the orders database has no standby", "The availability review found the orders database runs in a single zone.",
+       "Make orders-db a Multi-AZ deployment.",
+       "RDS > Databases > orders-db, Configuration.", "orders-db is Single-AZ.",
+       "Modify orders-db.", "Multi-AZ enabled; engine, class and storage unchanged.",
+       [("modify_rds", {"id": "db-orders-db", "name": "orders-db", "patch": {"multiAz": True}})],
+       lambda s: check(_db(s, "orders-db").get("multiAz") is True, "orders-db is still Single-AZ"),
+       lambda s: check(int(_db(s, "orders-db").get("storage") or 0) >= 100 and _db(s, "orders-db").get("class") == "db.t3.medium",
+                       "orders-db class or storage was changed"))
+def _(state):
+    add_db(state, "orders-db")
+
+
+@fault("rds_storage", "rds aurora redshift",
+       "the analytics database is out of space", "Loads into the analytics database fail: it is nearly out of allocated storage.",
+       "Raise the allocated storage of analytics-db to at least 200 GiB.",
+       "RDS > Databases > analytics-db.", "analytics-db has only 50 GiB allocated.",
+       "Modify analytics-db and change allocated storage.", "200 GiB or more; the instance class stays db.t3.medium.",
+       [("modify_rds", {"id": "db-analytics-db", "name": "analytics-db", "patch": {"storage": 200}})],
+       lambda s: check(int(_db(s, "analytics-db").get("storage") or 0) >= 200, "analytics-db storage is still below 200 GiB"),
+       lambda s: check(_db(s, "analytics-db").get("class") == "db.t3.medium", "analytics-db class was changed"))
+def _(state):
+    add_db(state, "analytics-db", storage=50)
+
+
+@fault("rds_snapshot", "rds aws-backup backup aurora",
+       "no restore point before the CRM upgrade", "The CRM database is upgraded tonight and has no manual snapshot.",
+       "Create a manual RDS snapshot named crm-db-pre-upgrade.",
+       "RDS > Snapshots.", "There is no snapshot called crm-db-pre-upgrade.",
+       "Create snapshot under RDS > Snapshots.", "A snapshot named exactly crm-db-pre-upgrade exists.",
+       [("create_rds_snapshot", {"service": "rds", "resource": "snapshots", "name": "crm-db-pre-upgrade"})],
+       lambda s: check(res(s, "rds", "snapshots", "crm-db-pre-upgrade"), "there is no snapshot named crm-db-pre-upgrade"),
+       lambda s: check(_db(s, "crm-db"), "crm-db was deleted"))
+def _(state):
+    add_db(state, "crm-db")
+
+
+# ═══ S3 ══════════════════════════════════════════════════════════════════════
+PAYROLL = "fixitlab-payroll-exports"
+
+
+@fault("s3_pab", "s s3 config guardduty",
+       "the payroll bucket allows public access", "Block Public Access is off on the bucket holding payroll exports.",
+       f"Turn on all four Block Public Access settings on {PAYROLL}.",
+       f"S3 > {PAYROLL} > Permissions.", f"All Block Public Access settings of {PAYROLL} are off.",
+       "Edit Block public access.", "Block all public access: all four settings on.",
+       [("put_public_access_block", {"bucket": PAYROLL, **{k: True for k in m.PAB_KEYS}})],
+       lambda s: check(all((rows(s, "s3Buckets", PAYROLL).get("publicAccessBlock") or {}).get(k) for k in m.PAB_KEYS),
+                       f"{PAYROLL} does not block all public access yet"),
+       lambda s: check(len(rows(s, "s3Buckets", PAYROLL).get("objects") or []) == 2, "payroll objects were removed"))
+def _(state):
+    L.add_bucket(state, PAYROLL, [("2026/09/pay.csv", 9000), ("2026/10/pay.csv", 9100)], pab=False)
+
+
+INVOICES = "fixitlab-invoice-archive"
+
+
+@fault("s3_policy", "s s3 iam",
+       "invoices are readable by anyone", "A customer found invoices downloadable without signing in.",
+       f"Remove the public read access from the bucket policy of {INVOICES}.",
+       f"S3 > {INVOICES} > Permissions > Bucket policy.", f"A statement in the {INVOICES} policy allows s3:GetObject to Principal '*'.",
+       "Delete (or rewrite) the bucket policy.", "No statement allows a public principal; the objects stay.",
+       [("delete_bucket_policy", {"bucket": INVOICES})],
+       lambda s: check(not m.policy_is_public(m.policy_of(rows(s, "s3Buckets", INVOICES))), f"the {INVOICES} policy is still public"),
+       lambda s: check(len(rows(s, "s3Buckets", INVOICES).get("objects") or []) == 1, "invoices were deleted"))
+def _(state):
+    L.add_bucket(state, INVOICES, [("inv/8812.pdf", 4000)], pab=False, policy={"Version": "2012-10-17", "Statement": [
+        {"Sid": "Open", "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": f"arn:aws:s3:::{INVOICES}/*"}]})
+
+
+def _bucket_flag(key, name, topics, title_, symptom, task, look, cause, control, target, field, broken, good, pred):
+    @fault(key, topics, title_, symptom, task, look, cause, control, target,
+           [("update_bucket", {"name": name, "patch": {field: good}})], pred,
+           lambda s: check(rows(s, "s3Buckets", name).get("objects"), f"objects of {name} were deleted"))
+    def _(state):
+        L.add_bucket(state, name, [("data/current.bin", 100)])[field] = broken
+
+
+_bucket_flag("s3_versioning", "fixitlab-contract-store", "s s3 aws-backup backup", "signed contracts can be overwritten",
+             "A contract was overwritten and the previous copy was gone.", "Enable versioning on fixitlab-contract-store.",
+             "S3 > fixitlab-contract-store > Properties.", "Versioning is off on fixitlab-contract-store.", "Edit Bucket Versioning.",
+             "Versioning: Enabled.", "versioning", False, True,
+             lambda s: check(rows(s, "s3Buckets", "fixitlab-contract-store").get("versioning"), "versioning is still disabled"))
+_bucket_flag("s3_encryption", "fixitlab-health-records", "s s3 kms", "records bucket is not using KMS encryption",
+             "Compliance requires KMS keys for health records; the bucket uses the S3 managed key.",
+             "Set default encryption of fixitlab-health-records to SSE-KMS.", "S3 > fixitlab-health-records > Properties > Default encryption.",
+             "Default encryption of fixitlab-health-records is SSE-S3.", "Edit default encryption.", "Encryption type SSE-KMS.",
+             "encryption", "SSE-S3", "SSE-KMS",
+             lambda s: check(rows(s, "s3Buckets", "fixitlab-health-records").get("encryption") == "SSE-KMS", "default encryption is not SSE-KMS"))
+_bucket_flag("s3_logging", "fixitlab-board-papers", "s s3 cloudtrail", "board papers access is not logged",
+             "An investigation cannot tell who downloaded board papers: access logging is off.",
+             "Enable server access logging on fixitlab-board-papers.", "S3 > fixitlab-board-papers > Properties.",
+             "Server access logging is disabled on fixitlab-board-papers.", "Edit server access logging.", "Server access logging: enabled.",
+             "logging", False, True,
+             lambda s: check(rows(s, "s3Buckets", "fixitlab-board-papers").get("logging"), "access logging is still off"))
+
+
+# ═══ load balancing and scaling ══════════════════════════════════════════════
+def _tg(s, tg_id):
+    return rows(s, "targetGroups", tg_id, "id")
+
+
+def add_tg(state, tg_id, name, port, path, targets):
+    state["targetGroups"].append({"id": tg_id, "name": name, "protocol": "HTTP", "port": port, "vpcId": L.VPC, "targetType": "instance",
+                                  "region": L.REGION, "healthCheckPath": path, "healthCheckPort": "traffic-port", "matcher": "200",
+                                  "created": L.NOW, "targets": targets})
+
+
+@fault("tg_path", "elb-alb nlb elb alb",
+       "the portal target group probes a dead path", "The load balancer marks every portal server unhealthy although the app answers on /ready.",
+       "Point the health check of portal-tg at /ready.",
+       "EC2 > Target Groups > portal-tg, Health checks.", "portal-tg probes /old-status, which the app no longer serves.",
+       "Edit health check settings of portal-tg.", "Health check path /ready.",
+       [("modify_target_group", {"id": "tg-0a11portal", "healthCheckPath": "/ready"})],
+       lambda s: check(_tg(s, "tg-0a11portal").get("healthCheckPath") == "/ready", "portal-tg still probes the wrong path"),
+       lambda s: check(_tg(s, "tg-0a11portal").get("matcher") == "200", "the success codes were widened"))
+def _(state):
+    add_tg(state, "tg-0a11portal", "portal-tg", 8080, "/old-status", [])
+
+
+@fault("tg_register", "elb-alb nlb elb alb",
+       "a new checkout server takes no traffic", "checkout-02 was built for the sale but the load balancer never sends it requests.",
+       "Register checkout-02 in checkout-tg on port 8080.",
+       "EC2 > Target Groups > checkout-tg, Targets.", "checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.",
+       "Register targets on checkout-tg.", "checkout-02 registered on port 8080 next to checkout-01.",
+       [("register_target", {"target_group_id": "tg-0a11checkout", "instance_id": "i-0a11checkout00022", "port": 8080})],
+       lambda s: check(any(t.get("id") == "i-0a11checkout00022" and int(t.get("port") or 0) == 8080 for t in _tg(s, "tg-0a11checkout").get("targets") or []),
+                       "checkout-02 is not registered on port 8080"),
+       lambda s: check(any(t.get("id") == "i-0a11checkout00021" for t in _tg(s, "tg-0a11checkout").get("targets") or []),
+                       "checkout-01 was deregistered"))
+def _(state):
+    for n, iid in ((1, "i-0a11checkout00021"), (2, "i-0a11checkout00022")):
+        L.add_instance(state, iid, f"checkout-0{n}", sgs=[L.DEFAULT_SG], ip=f"172.31.11.{n}")
+    add_tg(state, "tg-0a11checkout", "checkout-tg", 8080, "/", [{"id": "i-0a11checkout00021", "port": 8080, "health": "healthy"}])
+
+
+@fault("asg_capacity", "autoscaling ec",
+       "the API scaling group cannot scale out", "api-asg is capped at one instance and the API queues requests at peak.",
+       "Give api-asg a minimum of 2, desired 2 and maximum 6.",
+       "EC2 > Auto Scaling Groups > api-asg.", "api-asg has min, desired and max all set to 1.",
+       "Edit the group size of api-asg.", "Minimum 2, desired capacity 2, maximum 6.",
+       [("scale_asg", {"name": "api-asg", "id": "asg-0a11api", "min": 2, "desired": 2, "max": 6})],
+       lambda s: check(all(rows(s, "autoScalingGroups", "api-asg").get(k) == v for k, v in (("min", 2), ("desired", 2), ("max", 6))),
+                       "api-asg is not at min 2 / desired 2 / max 6"),
+       lambda s: check(rows(s, "autoScalingGroups", "api-asg"), "api-asg was deleted"))
+def _(state):
+    state["autoScalingGroups"].append({"id": "asg-0a11api", "name": "api-asg", "region": L.REGION, "min": 1, "desired": 1, "max": 1,
+                                       "instanceIds": [], "launchTemplate": "api-lt", "vpcId": L.VPC, "status": "active", "created": L.NOW})
+
+
+# ═══ Lambda ══════════════════════════════════════════════════════════════════
+def add_fn(state, name, **extra):
+    row = {"id": f"fn-{name}", "name": name, "runtime": "Python 3.12", "handler": "lambda_function.lambda_handler", "memory": 512,
+           "timeout": 60, "env": {}, "region": L.REGION, "status": "Active", "role": "", "code": "", **extra}
+    state["genericResources"]["lambda"]["functions"].append(row)
+    return row
+
+
+def _fn(s, name):
+    return res(s, "lambda", "functions", name)
+
+
+@fault("lambda_timeout", "lambda step-functions states",
+       "the thumbnail function times out", "make-thumbnails stops after 3 seconds; large images need up to 40 seconds.",
+       "Raise the timeout of make-thumbnails to between 45 and 300 seconds.",
+       "Lambda > make-thumbnails > Configuration.", "make-thumbnails has a 3 second timeout.",
+       "Edit the general configuration.", "Timeout between 45 and 300 seconds; memory unchanged.",
+       [("update_lambda_config", {"name": "make-thumbnails", "timeout": 60})],
+       lambda s: check(45 <= int(_fn(s, "make-thumbnails").get("timeout") or 0) <= 300, "the timeout is not between 45 and 300 seconds"),
+       lambda s: check(int(_fn(s, "make-thumbnails").get("memory") or 0) == 512, "the memory size was changed"))
+def _(state):
+    add_fn(state, "make-thumbnails", timeout=3)
+
+
+@fault("lambda_env", "lambda dynamodb ssm-parameter-store secrets-manager",
+       "the signup function writes to the old table", "New signups vanish: signup-handler still writes to users-old.",
+       "Set TABLE_NAME of signup-handler to users-v2 and keep LOG_LEVEL.",
+       "Lambda > signup-handler > Configuration > Environment variables.", "TABLE_NAME is users-old.",
+       "Edit the environment variables.", "TABLE_NAME=users-v2 and LOG_LEVEL=INFO.",
+       [("update_lambda_env", {"name": "signup-handler", "env": {"TABLE_NAME": "users-v2", "LOG_LEVEL": "INFO"}})],
+       lambda s: check((_fn(s, "signup-handler").get("env") or {}).get("TABLE_NAME") == "users-v2", "TABLE_NAME does not point at users-v2"),
+       lambda s: check((_fn(s, "signup-handler").get("env") or {}).get("LOG_LEVEL") == "INFO", "LOG_LEVEL was lost"))
+def _(state):
+    add_fn(state, "signup-handler", env={"TABLE_NAME": "users-old", "LOG_LEVEL": "INFO"})
+
+
+# ═══ CloudWatch ══════════════════════════════════════════════════════════════
+WEB = "i-0a11webfront000030"
+
+
+def _alarm(s, name):
+    return rows(s, "cwAlarms", name)
+
+
+@fault("alarm_create", "cloudwatch ec",
+       "nobody is paged when the web host saturates", "web-front-01 ran at 100% CPU for an hour and no alarm exists for it.",
+       "Create the alarm web-front-cpu-high on web-front-01 CPUUtilization above 80 that notifies the ops SNS topic.",
+       "CloudWatch > Alarms (none covers web-front-01).", "There is no alarm on web-front-01.",
+       "Create alarm.",
+       "Name web-front-cpu-high, namespace AWS/EC2, metric CPUUtilization, InstanceId i-0a11webfront000030, GreaterThanThreshold 80, "
+       "action arn:aws:sns:us-east-1:123456789012:ops.",
+       [("put_metric_alarm", {"name": "web-front-cpu-high", "namespace": "AWS/EC2", "metric": "CPUUtilization",
+                              "dimensions": {"InstanceId": WEB}, "comparison": "GreaterThanThreshold", "thresholdValue": 80,
+                              "alarmActions": ["arn:aws:sns:us-east-1:123456789012:ops"]})],
+       lambda s: all_of((_alarm(s, "web-front-cpu-high").get("metric") == "CPUUtilization"
+                         and (_alarm(s, "web-front-cpu-high").get("dimensions") or {}).get("InstanceId") == WEB,
+                         "web-front-cpu-high does not watch CPUUtilization of web-front-01"),
+                        (float(_alarm(s, "web-front-cpu-high").get("thresholdValue") or 0) == 80
+                         and str(_alarm(s, "web-front-cpu-high").get("comparison")).startswith("GreaterThan"), "the threshold is not above 80"),
+                        ("arn:aws:sns:us-east-1:123456789012:ops" in (_alarm(s, "web-front-cpu-high").get("alarmActions") or []),
+                         "the alarm does not notify the ops topic")),
+       lambda s: check(L.inst(s, WEB).get("state") == "running", "web-front-01 was stopped"))
+def _(state):
+    L.add_instance(state, WEB, "web-front-01", sgs=[L.DEFAULT_SG], ip="172.31.12.30")
+
+
+@fault("alarm_tune", "cloudwatch sns",
+       "the queue backlog alarm can never fire in time", "The backlog alarm waits for 100000 messages for 24 periods and tells nobody.",
+       "Make queue-backlog fire above 500 messages after at most 3 periods and notify the ops topic.",
+       "CloudWatch > Alarms > queue-backlog.", "Threshold 100000, 24 evaluation periods and no action.",
+       "Edit the alarm queue-backlog.", "Threshold 500, 3 or fewer evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.",
+       [("put_metric_alarm", {"name": "queue-backlog", "thresholdValue": 500, "evaluationPeriods": 3,
+                              "alarmActions": ["arn:aws:sns:us-east-1:123456789012:ops"]})],
+       lambda s: all_of((float(_alarm(s, "queue-backlog").get("thresholdValue") or 0) == 500, "the threshold is not 500"),
+                        (1 <= int(_alarm(s, "queue-backlog").get("evaluationPeriods") or 0) <= 3, "it still waits more than 3 periods"),
+                        (_alarm(s, "queue-backlog").get("alarmActions"), "the alarm still notifies nobody")),
+       lambda s: check(_alarm(s, "queue-backlog").get("metric") == "ApproximateNumberOfMessagesVisible", "the alarm watches a different metric"))
+def _(state):
+    L.add_alarm(state, name="queue-backlog", metric="ApproximateNumberOfMessagesVisible", namespace="AWS/SQS",
+                dimensions={"QueueName": "orders"}, comparison="GreaterThanThreshold", thresholdValue=100000.0, period=300,
+                evaluationPeriods=24, statistic="Maximum", alarmActions=[])
+
+
+# ═══ IAM ═════════════════════════════════════════════════════════════════════
+UPLOAD_ARN = "arn:aws:s3:::fixitlab-media-uploads/incoming/photo.jpg"
+
+
+def _decide(s, who, action, resource="*"):
+    return m.iam_decide(s, who, action, resource).get("decision") == "allowed"
+
+
+def _policy(state, name, statements):
+    state["iamPolicies"].append({"name": name, "arn": f"arn:aws:iam::{L.ACCOUNT}:policy/{name}", "type": "Customer managed",
+                                 "description": "", "attached": 1, "document": {"Version": "2012-10-17", "Statement": statements}})
+
+
+@fault("iam_wildcard", "iam organizations config guardduty",
+       "the deploy role can do anything", "Security review: ci-deploy-role is an account administrator.",
+       "Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.",
+       "IAM > Policies > CiDeployPolicy, JSON.", "CiDeployPolicy allows Action * on Resource *.",
+       "Edit the policy document of CiDeployPolicy.", "Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action.",
+       [("update_iam_policy", {"name": "CiDeployPolicy", "patch": {"document": {"Version": "2012-10-17", "Statement": [
+           {"Effect": "Allow", "Action": ["lambda:UpdateFunctionCode", "lambda:GetFunction"], "Resource": "*"}]}}})],
+       lambda s: all_of((_decide(s, "ci-deploy-role", "lambda:UpdateFunctionCode"), "the role can no longer deploy Lambda code"),
+                        (not _decide(s, "ci-deploy-role", "iam:CreateUser"), "the role can still manage IAM"),
+                        (not _decide(s, "ci-deploy-role", "s3:DeleteBucket"), "the role can still delete buckets")),
+       lambda s: check(m.role(s, "ci-deploy-role"), "ci-deploy-role was deleted"))
+def _(state):
+    state.setdefault("iamPolicies", [])
+    _policy(state, "CiDeployPolicy", [{"Effect": "Allow", "Action": "*", "Resource": "*"}])
+    L.add_role(state, "ci-deploy-role", "codebuild.amazonaws.com", ["CiDeployPolicy"])
+
+
+@fault("iam_trust", "iam sts-assume-role sts ecs-fargate eks",
+       "the task role cannot be assumed", "The nightly ECS task fails with 'unable to assume role'.",
+       "Let ECS tasks assume nightly-task-role.",
+       "IAM > Roles > nightly-task-role > Trust relationships.", "The trust policy of nightly-task-role names ec2.amazonaws.com.",
+       "Edit trust policy.", "Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.",
+       [("update_assume_role_policy", {"role": "nightly-task-role", "policy": {"Version": "2012-10-17", "Statement": [
+           {"Effect": "Allow", "Principal": {"Service": "ecs-tasks.amazonaws.com"}, "Action": "sts:AssumeRole"}]}})],
+       lambda s: check(m.role_trusts(s, "nightly-task-role", "ecs-tasks.amazonaws.com"), "ECS tasks still cannot assume the role"),
+       lambda s: check("*" not in str((m.role(s, "nightly-task-role") or {}).get("trust_policy")), "the role can be assumed by anyone"))
+def _(state):
+    L.add_role(state, "nightly-task-role", "ec2.amazonaws.com", [])
+
+
+@fault("iam_missing", "iam s s3 sts-assume-role",
+       "uploads fail with AccessDenied", "The media service gets AccessDenied when it uploads a photo.",
+       "Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.",
+       "IAM > Roles > media-upload-role > Permissions.", "media-upload-role has no policy that allows s3:PutObject.",
+       "Add an inline policy to media-upload-role.", "Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.",
+       [("put_role_policy", {"role": "media-upload-role", "name": "put-incoming", "document": {"Version": "2012-10-17", "Statement": [
+           {"Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::fixitlab-media-uploads/incoming/*"}]}})],
+       lambda s: check(_decide(s, "media-upload-role", "s3:PutObject", UPLOAD_ARN), "the role still cannot upload to incoming/"),
+       lambda s: check(not _decide(s, "media-upload-role", "s3:DeleteObject", UPLOAD_ARN)
+                       and not _decide(s, "media-upload-role", "s3:PutObject", "arn:aws:s3:::fixitlab-payroll-exports/x"),
+                       "the role now has far broader S3 rights than the upload needs"))
+def _(state):
+    L.add_role(state, "media-upload-role", "ec2.amazonaws.com", [])
+
+
+# ═══ services managed through the generic console pages ══════════════════════
+def _disabled(key, topics, service, kind, rname, title_, symptom, task, console, what):
+    @fault(key, topics, title_, symptom, task, f"{console}, Status column.", f"{what} {rname} is Disabled.",
+           f"Open {rname} and use Enable.", f"{rname} shows the status Active.",
+           [("update_generic_resource", {"service": service, "resource": kind, "id": f"{service}-{rname}", "patch": {"status": "Active"}})],
+           lambda s: check(str(res(s, service, kind, rname).get("status")).lower() in ("active", "enabled", "available", "deployed"),
+                           f"{rname} is still disabled"),
+           lambda s: check(res(s, service, kind, rname), f"{rname} was deleted"))
+    def _(state):
+        empty_res(state, service, kind)
+        add_res(state, service, kind, rname, status="Disabled")
+
+
+_disabled("trail_off", "cloudtrail guardduty", "cloudtrail", "trails", "org-audit-trail", "the audit trail is switched off",
+          "No API activity has been recorded since last week.", "Re-enable the CloudTrail trail org-audit-trail.", "CloudTrail > Trails", "The trail")
+_disabled("rule_off", "eventbridge", "eventbridge", "rules", "nightly-export", "the nightly export rule is disabled",
+          "The nightly export has not run for three days.", "Enable the EventBridge rule nightly-export.", "EventBridge > Rules", "The rule")
+_disabled("kms_off", "kms secrets-manager", "kms", "keys", "payments-data-key", "a KMS key is disabled",
+          "Services fail to decrypt payment data with KMS DisabledException.", "Enable the KMS key payments-data-key.", "KMS > Customer managed keys", "The key")
+_disabled("config_off", "config", "config", "rules", "encrypted-volumes", "a compliance rule is not evaluating",
+          "Unencrypted volumes are no longer reported.", "Enable the AWS Config rule encrypted-volumes.", "AWS Config > Rules", "The rule")
+_disabled("waf_off", "waf cloudfront api-gateway", "waf", "web-acls", "edge-web-acl", "the web ACL is disabled",
+          "Injection probes reach the application again.", "Enable the WAF web ACL edge-web-acl.", "WAF > Web ACLs", "The web ACL")
+_disabled("pool_off", "cognito", "cognito", "user-pools", "customer-pool", "customer sign-in is disabled",
+          "Every customer sign-in fails.", "Enable the Cognito user pool customer-pool.", "Cognito > User pools", "The user pool")
+_disabled("sm_off", "step-functions states", "states", "state-machines", "order-fulfilment", "the order workflow is disabled",
+          "Orders are accepted but never fulfilled.", "Enable the Step Functions state machine order-fulfilment.",
+          "Step Functions > State machines", "The state machine")
+
+
+def _create(key, topics, service, kind, rname, action, fields, title_, symptom, task, console, cause, target):
+    """A resource the workload needs does not exist yet; every listed field is checked."""
+    def pred(s):
+        row = res(s, service, kind, rname)
+        if not row:
+            return False, f"{rname} does not exist yet"
+        for k, v in fields.items():
+            if str(row.get(k)) != str(v):
+                return False, f"{rname} has {k}={row.get(k)!r}, the ticket needs {v!r}"
+        return True, ""
+
+    @fault(key, topics, title_, symptom, task, f"{console}.", cause, f"Create it from {console}.", target,
+           [(action, {"service": service, "resource": kind, "name": rname, **fields})], pred)
+    def _(state):
+        empty_res(state, service, kind)
+
+
+_create("sns_sub", "sns ses", "sns", "subscriptions", "oncall@fixitlab.example", "create_sns_subscription", {"protocol": "Email"},
+        "alerts reach no inbox", "Alarms publish to SNS but the on-call inbox receives nothing.",
+        "Subscribe oncall@fixitlab.example to alerts by Email.", "SNS > Subscriptions", "No subscription exists for the on-call address.",
+        "Endpoint oncall@fixitlab.example, protocol Email.")
+_create("sqs_dlq", "sqs sns", "sqs", "queues", "orders-dlq.fifo", "create_sqs_queue", {"type": "FIFO"},
+        "failed orders have nowhere to go", "The orders pipeline needs a FIFO dead-letter queue that was never created.",
+        "Create the FIFO queue orders-dlq.fifo.", "SQS > Queues", "There is no dead-letter queue.", "Name orders-dlq.fifo, type FIFO.")
+_create("ddb_table", "dynamodb", "dynamodb", "tables", "session-store", "create_dynamodb_table",
+        {"partitionKey": "session_id", "billingMode": "On-demand"},
+        "the session table is missing", "The web tier errors with ResourceNotFoundException for session-store.",
+        "Create the DynamoDB table session-store with partition key session_id and on-demand capacity.", "DynamoDB > Tables",
+        "The table session-store does not exist.", "Partition key session_id, billing mode On-demand.")
+_create("ecr_repo", "ecr eks ecs-fargate", "ecr", "repositories", "billing-api", "create_ecr_repository",
+        {"tagMutability": "Immutable", "scanOnPush": "Enabled", "visibility": "Private"},
+        "the billing image has no hardened repository", "The release policy needs a private, immutable, scanned repository for billing-api.",
+        "Create the ECR repository billing-api: private, immutable tags, scan on push.", "ECR > Repositories",
+        "No repository named billing-api exists.", "Visibility Private, tag immutability Immutable, scan on push Enabled.")
+_create("apigw_stage", "api-gateway", "apigateway", "apis", "partner-api", "create_api", {"type": "REST", "stage": "v1"},
+        "the partner API was never published", "Partners get 404 because the REST API has not been created.",
+        "Create the REST API partner-api with stage v1.", "API Gateway > APIs", "There is no API called partner-api.",
+        "Type REST, stage v1.")
+_create("cache_cluster", "elasticache", "elasticache", "clusters", "catalog-cache", "create_elasticache_cluster",
+        {"engine": "Redis OSS", "nodeType": "cache.t3.medium", "nodes": 2},
+        "the catalogue has no cache", "Every catalogue page hits the database; the planned cache was never built.",
+        "Create the ElastiCache cluster catalog-cache (Redis OSS, 2 x cache.t3.medium).", "ElastiCache > Clusters",
+        "No cache cluster exists.", "Engine Redis OSS, node type cache.t3.medium, 2 nodes.")
+_create("stream_shards", "kinesis", "kinesis", "streams", "clickstream", "create_kinesis_stream", {"mode": "Provisioned", "shards": 4},
+        "click events have no stream", "The collector drops events because the stream it writes to does not exist.",
+        "Create the Kinesis stream clickstream in provisioned mode with 4 shards.", "Kinesis > Data streams",
+        "There is no stream named clickstream.", "Capacity mode Provisioned, 4 shards.")
+_create("warehouse", "redshift athena glue", "redshift", "clusters", "finance-dw", "create_redshift_cluster",
+        {"nodeType": "ra3.xlplus", "nodes": 2},
+        "the finance warehouse is missing", "Month-end queries have no warehouse to run on.",
+        "Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.", "Redshift > Clusters", "No cluster called finance-dw exists.",
+        "Node type ra3.xlplus, 2 nodes.")
+_create("athena_wg", "athena glue", "athena", "workgroups", "analyst-queries", "create_athena_workgroup", {},
+        "analysts share the default workgroup", "Analyst query costs cannot be separated from production queries.",
+        "Create the Athena workgroup analyst-queries.", "Athena > Workgroups", "No workgroup analyst-queries exists.", "Name analyst-queries.")
+_create("glue_db", "glue athena", "glue", "databases", "sales_catalog", "create_glue_database", {},
+        "the data catalogue lacks the sales database", "The ETL job fails with EntityNotFoundException for sales_catalog.",
+        "Create the Glue database sales_catalog.", "Glue > Databases", "The Glue database sales_catalog does not exist.", "Name sales_catalog.")
+_create("stack", "cloudformation", "cloudformation", "stacks", "network-baseline", "create_cfn_stack", {},
+        "the network baseline stack is missing", "The account was opened without the standard network baseline stack.",
+        "Create the CloudFormation stack network-baseline.", "CloudFormation > Stacks", "No stack named network-baseline exists.",
+        "Stack name network-baseline.")
+_create("cdn", "cloudfront acm", "cloudfront", "distributions", "static-assets", "create_cloudfront_distribution",
+        {"priceClass": "Use only North America and Europe"},
+        "static assets are served without a CDN", "Images are slow for European users and no distribution exists.",
+        "Create the CloudFront distribution static-assets limited to North America and Europe.", "CloudFront > Distributions",
+        "There is no distribution for static assets.", "Price class: Use only North America and Europe.")
+_create("org_account", "organizations", "organizations", "accounts", "sandbox-research", "create_org_account", {},
+        "research has no isolated account", "Research experiments run in the production account.",
+        "Create the member account sandbox-research.", "Organizations > Accounts", "The account sandbox-research does not exist.",
+        "Account name sandbox-research.")
+_create("certificate", "acm route", "acm", "certificates", "api.fixitlab.example", "request_certificate", {},
+        "the API has no certificate", "The new API hostname serves a certificate error.",
+        "Request an ACM certificate for api.fixitlab.example.", "Certificate Manager > Certificates",
+        "No certificate exists for api.fixitlab.example.", "Domain name api.fixitlab.example.")
+
+
+@fault("ecs_down", "ecs-fargate ecs",
+       "the worker service runs no tasks", "Jobs pile up: the ECS service worker-svc runs zero tasks.",
+       "Scale worker-svc to 3 tasks.",
+       "ECS > Services > worker-svc.", "worker-svc has a desired count of 0.",
+       "Update the desired count.", "Desired count 3 (running 3).",
+       [("scale_ecs", {"name": "worker-svc", "id": "ecs-worker-svc", "desired": 3})],
+       lambda s: check(res(s, "ecs", "services", "worker-svc").get("desired") == 3, "worker-svc does not have 3 desired tasks"),
+       lambda s: check(res(s, "ecs", "services", "worker-svc"), "worker-svc was deleted"))
+def _(state):
+    empty_res(state, "ecs", "services")
+    add_res(state, "ecs", "services", "worker-svc", desired=0, running=0, launchType="FARGATE")
+
+
+@fault("eks_nodes", "eks",
+       "pods stay pending for lack of nodes", "The cluster's node group has a single node and pods cannot be scheduled.",
+       "Scale the node group general-ng to 4 nodes.",
+       "EKS > Node groups > general-ng.", "general-ng has a desired size of 1.",
+       "Change the desired size of the node group.", "Desired size 4.",
+       [("scale_eks", {"name": "general-ng", "id": "eks-general-ng", "desired": 4})],
+       lambda s: check(res(s, "eks", "node-groups", "general-ng").get("desired") == 4, "general-ng does not have a desired size of 4"),
+       lambda s: check(res(s, "eks", "node-groups", "general-ng"), "the node group was deleted"))
+def _(state):
+    empty_res(state, "eks", "node-groups")
+    add_res(state, "eks", "node-groups", "general-ng", desired=1, instanceType="t3.large")
+
+
+@fault("secret_rotate", "secrets-manager kms",
+       "a database password has not rotated", "The audit found the billing database secret was never rotated.",
+       "Rotate the secret billing/db-password.",
+       "Secrets Manager > Secrets > billing/db-password.", "Rotation is disabled and the secret is still version 1.",
+       "Use Rotate secret.", "Rotation enabled and a new secret version.",
+       [("rotate_secret", {"id": "secretsmanager-billing/db-password", "name": "billing/db-password"})],
+       lambda s: check(int(res(s, "secretsmanager", "secrets", "billing/db-password").get("versions") or 1) > 1, "the secret was not rotated"),
+       lambda s: check(res(s, "secretsmanager", "secrets", "billing/db-password"), "the secret was deleted"))
+def _(state):
+    empty_res(state, "secretsmanager", "secrets")
+    add_res(state, "secretsmanager", "secrets", "billing/db-password", rotation="Disabled", versions=1)
+
+
+@fault("poison_queue", "sqs ses",
+       "a queue is blocked by poison messages", "The invoice mailer loops on thousands of malformed messages from a bad release.",
+       "Purge the queue invoice-mail without deleting it.",
+       "SQS > Queues > invoice-mail.", "invoice-mail holds 4182 messages that can never be processed.",
+       "Purge the queue.", "0 available messages; the queue still exists.",
+       [("purge_sqs", {"name": "invoice-mail", "id": "sqs-invoice-mail"})],
+       lambda s: check(res(s, "sqs", "queues", "invoice-mail") and not res(s, "sqs", "queues", "invoice-mail").get("messages"),
+                       "invoice-mail still holds the poison messages"),
+       lambda s: check(res(s, "sqs", "queues", "invoice-mail"), "the queue was deleted instead of purged"))
+def _(state):
+    state["genericResources"].setdefault("sqs", {}).setdefault("queues", [])
+    add_res(state, "sqs", "queues", "invoice-mail", messages=4182, type="Standard")
+
+
+BY_KEY = catalogue(FAULTS)

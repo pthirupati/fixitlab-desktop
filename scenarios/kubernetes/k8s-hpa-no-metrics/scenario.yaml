@@ -1,4 +1,5 @@
-title: HPA Not Scaling Without Metrics
+title: 'Kubernetes: sender is missing its ConfigMap, a quota blocks the workers and keeper is cut off by a network
+  policy'
 slug: k8s-hpa-no-metrics
 technology: kubernetes
 category: Fix
@@ -10,51 +11,74 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: HPA Not Scaling Without Metrics. A Kubernetes HPA stuck at <unknown> because the
-  target Deployment has no CPU requests for the metrics server.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the HPA targets show unknown; Add CPU requests so the metrics resolve; Verify the
-  cluster/HPA is healthy.
+  SYMPTOM:
+
+  1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes HPA stuck at <unknown> because the target Deployment has no CPU requests for
-  the metrics server.
-objectives: &id001
-- Confirm the HPA targets show unknown
-- Add CPU requests so the metrics resolve
-- Verify the cluster/HPA is healthy
+  OBJECTIVE: Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and
+  sender runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10); The toolbox
+  pod can call http://keeper.vault:8080/ through an additional, specific allow policy.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+  smtp.internal.example.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.'
+objectives:
+- Supply configuration through a ConfigMap
+- Adjust a namespace quota
+- Open exactly one path through a default deny
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes HPA stuck at <unknown> because the target Deployment has no CPU requests
-    for the metrics server. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n mail
+    (2) kubectl describe quota -n team; kubectl get events -n team (3) kubectl get networkpolicy -n vault -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get events -A`. In the terminal, run `kubectl
-    get nodes`.
+  content: 'What is wrong underneath: (1) The Deployment reads key smtp_host from a ConfigMap that does not exist.
+    (2) ResourceQuota team-quota allows only 2 pods. (3) A default-deny ingress policy selects keeper and nothing
+    allows the caller.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the HPA targets show unknown.'
+  content: 'How to approach each repair: (1) kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+    (2) Raise the pods quota to 6, then restart the rollout so the missing pods are created. (3) Apply a NetworkPolicy
+    that selects app=keeper and allows ingress from app=toolbox on TCP 8080. Leave default-deny in place.'
 - order: 4
   cost: 40
-  content: 'Then: Add CPU requests so the metrics resolve; Verify the cluster/HPA is healthy.'
+  content: 'What has to be true when you finish: (1) ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas. (2) workers runs 4 ready replicas and team-quota still limits pods (4 to 10).
+    (3) The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get events -A`
-
-    2. In the terminal, run `kubectl get nodes`
-
-    Then: Add CPU requests so the metrics resolve; Verify the cluster/HPA is healthy.'
-summary: 'HPA Not Scaling Without Metrics (practice, not scored): Confirm the HPA targets show unknown;
-  Add CPU requests so the metrics resolve; Verify the cluster/HPA is healthy.'
+  content: "Full solution:\nkubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example\n\
+    kubectl patch resourcequota team-quota -n team --type=merge -p '{\"spec\": {\"hard\": {\"pods\": \"6\"}}}'\n\
+    kubectl rollout restart deployment/workers -n team\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\n\
+    kind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n  \
+    \  matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n\
+    \        matchLabels:\n          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF"
+summary: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and sender
+  runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10); The toolbox pod
+  can call http://keeper.vault:8080/ through an additional, specific allow policy.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +88,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- configMapKeyRef
+- ResourceQuota
+- Network policies are additive
 environment:
   nodes:
   - role: primary
@@ -82,32 +109,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'HPA Not Scaling Without Metrics (practice, not scored): Confirm the HPA targets show unknown;
-    Add CPU requests so the metrics resolve; Verify the cluster/HPA is healthy.'
+  summary: "kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example\nkubectl\
+    \ patch resourcequota team-quota -n team --type=merge -p '{\"spec\": {\"hard\": {\"pods\": \"6\"}}}'\nkubectl\
+    \ rollout restart deployment/workers -n team\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind:\
+    \ NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n\
+    \      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n\
+    \          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF"
   files_changed: []
   commands_run:
-  - kubectl get events -A
-  - kubectl get nodes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Grader is a boolean cleared by applying ANY manifest of that kind: a junk `kind` + `metadata.name`
-  only manifest made the cluster healthy (probe 2026-10-26), so the real fix is never checked. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A Kubernetes HPA stuck at <unknown> because the target Deployment has no CPU requests
-  for the metrics server.
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - "kubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n\
+    \  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n\
+    \  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    -\
+    \ port: 8080\n      protocol: TCP\nEOF"
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready\
+  \ replicas. Cause: The Deployment reads key smtp_host from a ConfigMap that does not exist.\nkubectl create configmap\
+  \ sender-config -n mail --from-literal=smtp_host=smtp.internal.example\n\n2. workers runs 4 ready replicas and\
+  \ team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows only 2 pods.\nkubectl patch resourcequota\
+  \ team-quota -n team --type=merge -p '{\"spec\": {\"hard\": {\"pods\": \"6\"}}}'\nkubectl rollout restart deployment/workers\
+  \ -n team\n\n3. The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow policy.\
+  \ Cause: A default-deny ingress policy selects keeper and nothing allows the caller.\nkubectl apply -f - <<EOF\n\
+  apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace: vault\n\
+  spec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n\
+  \    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    - port: 8080\n      protocol:\
+  \ TCP\nEOF"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: sender is missing its ConfigMap, a quota blocks the workers and keeper is cut off by a network
+    policy'
+  description: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+    The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow policy.'
+  background: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+    smtp.internal.example.
 
+    2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
+    pods.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get events -A`
-
-  2. In the terminal, run `kubectl get nodes`
-
-
-  Goals:
-
-  1. Confirm the HPA targets show unknown
-
-  2. Add CPU requests so the metrics resolve
-
-  3. Verify the cluster/HPA is healthy'
+    3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

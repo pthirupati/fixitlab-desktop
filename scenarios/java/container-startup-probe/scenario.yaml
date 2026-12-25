@@ -6,64 +6,63 @@ difficulty: medium
 time_limit: 900
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Spring Boot Pod Killed by an Aggressive Startup Probe. Deployment manifest at /app/k8s/deployment.yaml
-  sets a startupProbe with failureThreshold 3 and periodSeconds 3 (~9s) while the app needs ~40s to boot.
+description: 'CONTEXT: Spring Boot Pod Killed by an Aggressive Startup Probe.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Read the deployment''s startupProbe and compare its budget to real boot time; Increase failureThreshold/periodSeconds
-  to cover the warm-up window; Point the probe at /actuator/health/readiness; Confirm the pod reaches
-  Ready instead of CrashLoopBackOff.
+  TICKET: New pods restart in a loop. A cold start takes up to 60 seconds but the startup probe gives up after about
+  9. Allow at least 60 seconds (no more than 5 minutes), and point liveness and readiness at their own actuator
+  probe paths.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Read the deployment's startupProbe and compare its budget to real boot time
-- Increase failureThreshold/periodSeconds to cover the warm-up window
-- Point the probe at /actuator/health/readiness
-- Confirm the pod reaches Ready instead of CrashLoopBackOff
-initial_state: 'Deployment manifest at /app/k8s/deployment.yaml sets a startupProbe with failureThreshold
-  3 and periodSeconds 3 (~9s) while the app needs ~40s to boot.
+  OBJECTIVE: The startup probe allows between 60 and 300 seconds; Liveness and readiness use their own probe paths.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The startup probe allows between 60 and 300 seconds
+- Liveness and readiness use their own probe paths
+initial_state: New pods restart in a loop. A cold start takes up to 60 seconds but the startup probe gives up after
+  about 9. Allow at least 60 seconds (no more than 5 minutes), and point liveness and readiness at their own actuator
+  probe paths.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Deployment manifest at /app/k8s/deployment.yaml sets a startupProbe with failureThreshold
-    3 and periodSeconds 3 (~9s) while the app needs ~40s to boot. Look before changing anything.'
+  content: 'Spring Boot Pod Killed by an Aggressive Startup Probe: 2 requirements, listed in README.md; the first
+    is "The startup probe allows between 60 and 300 seconds". The evidence in logs/events.txt includes: Warning  Unhealthy  Startup
+    probe failed: connection refused Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `ss -tlnp`.
+  content: Where to look. In k8s/deployment.yaml, check failureThreshold multiplied by periodSeconds. In k8s/deployment.yaml,
+    check the path of each probe; liveness must not depend on the database.
 - order: 3
-  cost: 25
-  content: 'First goal: Read the deployment''s startupProbe and compare its budget to real boot time.'
+  cost: 20
+  content: Background. The startup probe holds back liveness until the application is up. Its budget must exceed
+    the worst cold start.
 - order: 4
-  cost: 40
-  content: 'Then: Increase failureThreshold/periodSeconds to cover the warm-up window; Point the probe
-    at /actuator/health/readiness; Confirm the pod reaches Ready instead of CrashLoopBackOff.'
+  cost: 35
+  content: 'Start with k8s/deployment.yaml: set periodSeconds: 5 and failureThreshold: 24 on startupProbe. Then
+    apply the same care to: Liveness and readiness use their own probe paths.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `ss -tlnp`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Increase failureThreshold/periodSeconds to cover the warm-up window; Point the probe at /actuator/health/readiness;
-    Confirm the pod reaches Ready instead of CrashLoopBackOff.'
-summary: 'Spring Boot Pod Killed by an Aggressive Startup Probe (practice, not scored): Read the deployment''s
-  startupProbe and compare its budget to real boot time; Increase failureThreshold/periodSeconds to cover
-  the warm-up window; Point the probe at /actuator/health/readiness; Confirm the pod reaches Ready instead
-  of CrashLoopBackOff.'
+  cost: 50
+  content: "Full solution. (1) k8s/deployment.yaml: set periodSeconds: 5 and failureThreshold: 24 on startupProbe.
+    (2) k8s/deployment.yaml: set livenessProbe path /actuator/health/liveness and readinessProbe path /actuator/health/readiness.\n\nComplete
+    corrected k8s/deployment.yaml:\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders\nspec:\n  replicas:
+    3\n  selector:\n    matchLabels: {app: orders}\n  template:\n    metadata:\n      labels: {app: orders}\n    spec:\n
+    \     containers:\n      - name: orders\n        image: registry.example.com/orders:2.0.3\n        startupProbe:\n
+    \         httpGet: {path: /actuator/health, port: 8080}\n          periodSeconds: 5\n          failureThreshold:
+    24\n        livenessProbe:\n          httpGet: {path: /actuator/health/liveness, port: 8080}\n          periodSeconds:
+    10\n        readinessProbe:\n          httpGet: {path: /actuator/health/readiness, port: 8080}\n          periodSeconds:
+    5\n\nRun `review` until every line passes, then press Check."
+summary: The startup probe allows between 60 and 300 seconds; Liveness and readiness use their own probe paths.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -73,58 +72,68 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The startup probe holds back liveness until the application is up. Its budget must exceed the worst cold start.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Spring Boot Pod Killed by an Aggressive Startup Probe (practice, not scored): Read the deployment''s
-    startupProbe and compare its budget to real boot time; Increase failureThreshold/periodSeconds to
-    cover the warm-up window; Point the probe at /actuator/health/readiness; Confirm the pod reaches Ready
-    instead of CrashLoopBackOff.'
-  files_changed: []
+  summary: 'k8s/deployment.yaml: set periodSeconds: 5 and failureThreshold: 24 on startupProbe. k8s/deployment.yaml:
+    set livenessProbe path /actuator/health/liveness and readinessProbe path /actuator/health/readiness.'
+  files_changed:
+  - k8s/deployment.yaml
   commands_run:
-  - ps aux
-  - ss -tlnp
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Deployment manifest at /app/k8s/deployment.yaml sets a startupProbe with failureThreshold
-  3 and periodSeconds 3 (~9s) while the app needs ~40s to boot.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. k8s/deployment.yaml: set periodSeconds: 5 and failureThreshold: 24 on startupProbe.
+
+  2. k8s/deployment.yaml: set livenessProbe path /actuator/health/liveness and readinessProbe path /actuator/health/readiness.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `ss -tlnp`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Read the deployment''s startupProbe and compare its budget to real boot time
-
-  2. Increase failureThreshold/periodSeconds to cover the warm-up window
-
-  3. Point the probe at /actuator/health/readiness
-
-  4. Confirm the pod reaches Ready instead of CrashLoopBackOff'
+  Why: The startup probe holds back liveness until the application is up. Its budget must exceed the worst cold
+  start.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The startup probe allows between 60 and 300 seconds
+    instruction: 'Edit k8s/deployment.yaml: failureThreshold multiplied by periodSeconds. Press Check this task
+      when you are done.'
+    expected_output: The startup probe allows between 60 and 300 seconds
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Liveness and readiness use their own probe paths
+    instruction: 'Edit k8s/deployment.yaml: the path of each probe; liveness must not depend on the database. Press
+      Check this task when you are done.'
+    expected_output: Liveness and readiness use their own probe paths
+tasks:
+- id: task_1
+  title: Spring Boot Pod Killed by an Aggressive Startup Probe
+  description: The startup probe allows between 60 and 300 seconds; Liveness and readiness use their own probe paths.
+  background: New pods restart in a loop. A cold start takes up to 60 seconds but the startup probe gives up after
+    about 9. Allow at least 60 seconds (no more than 5 minutes), and point liveness and readiness at their own actuator
+    probe paths.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

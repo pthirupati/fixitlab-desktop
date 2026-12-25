@@ -1,9 +1,10 @@
-title: 'Service Mesh: Observability — Automation Practice (set 4)'
+title: 'Service mesh: shadow traffic doubles the load on live ranking, books still accepts plaintext and anyone
+  can modify audit records'
 slug: academy-service-mesh-037-automation-observability-4
 technology: service-mesh
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,59 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Observability: proxy sync status and metrics. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on proxy sync status and metrics.
+  SYMPTOM:
+
+  1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
+
+  2. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual TLS only.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify proxy sync status and metrics
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at proxy sync status and metrics.
+  OBJECTIVE: Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to v2;
+  Namespace ledger enforces STRICT mTLS and its mesh client still works; audit accepts GET only; POST and DELETE
+  get 403.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Mirror traffic to the right version
+- Enforce mutual TLS for a namespace
+- Write a least-privilege policy
+initial_state: '1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started;
+  v2 receives nothing.
+
+  2. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual TLS only.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Observability: proxy sync status and metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice ranking
+    -n discovery -o yaml (2) kubectl get peerauthentication -n ledger -o yaml (3) kubectl get authorizationpolicy
+    -n records
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -n istio-system`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The mirror destination is the live subset v1. (2) The PeerAuthentication
+    is PERMISSIVE. (3) No authorization policy exists.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Point mirror.subset at v2. (2) Set mtls.mode to STRICT in ledger.yaml
+    and apply it. (3) Add an ALLOW AuthorizationPolicy selecting app=audit whose only operation is GET (write it
+    in records.yaml).'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -n istio-system`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: 'What has to be true when you finish: (1) ranking v1 serves users and a copy of the traffic is mirrored
+    to v2. (2) Namespace ledger enforces STRICT mTLS and its mesh client still works. (3) audit accepts GET only;
+    POST and DELETE get 403.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    -\
+    \ destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n\
+    \    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n  \
+    \    version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit ledger.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
+    \  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\nEdit records.yaml so that\
+    \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n\
+    \  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n \
+    \ - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
 solution:
-  summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
-  files_changed: []
+  summary: "Edit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n\
+    \        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n\
+    \      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit ledger.yaml so that it\
+    \ reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n  namespace:\
+    \ ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\nEdit records.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace:\
+    \ records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    -\
+    \ operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+  files_changed:
+  - discovery.yaml
+  - ledger.yaml
+  - records.yaml
   commands_run:
-  - kubectl get pods -n istio-system
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at proxy sync status and metrics:
+  - kubectl apply -f discovery.yaml
+  - kubectl apply -f ledger.yaml
+  - kubectl apply -f records.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. ranking v1 serves users and a copy of the traffic is mirrored to v2. Cause: The mirror\
+  \ destination is the live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+  \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+  \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+  \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\n\n2. Namespace\
+  \ ledger enforces STRICT mTLS and its mesh client still works. Cause: The PeerAuthentication is PERMISSIVE.\n\
+  Edit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name:\
+  \ default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\n\n3. audit accepts\
+  \ GET only; POST and DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml so that it reads:\n\
+  apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace: records\n\
+  spec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    - operation:\n\
+  \        methods:\n        - GET\nkubectl apply -f records.yaml"
+what_you_will_learn:
+- Traffic mirroring
+- PERMISSIVE versus STRICT
+- An ALLOW policy denies everything it does not list
+summary: 'Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to v2; Namespace
+  ledger enforces STRICT mTLS and its mesh client still works; audit accepts GET only; POST and DELETE get 403.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: shadow traffic doubles the load on live ranking, books still accepts plaintext and anyone
+    can modify audit records'
+  description: 'Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to
+    v2; Namespace ledger enforces STRICT mTLS and its mesh client still works; audit accepts GET only; POST and
+    DELETE get 403.'
+  background: '1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started;
+    v2 receives nothing.
 
-  1. In the terminal, run `kubectl get pods -n istio-system`
+    2. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual TLS only.
 
-  2. In the terminal, run `kubectl get events -A`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
+    3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

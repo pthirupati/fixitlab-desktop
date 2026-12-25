@@ -1,132 +1,565 @@
-is_active: false
-title: Scale mysql permissions (lab 29)
+title: Splitting one name column into first and last without mangling anyone / The app works from a laptop but not
+  from the app servers
 slug: mysql-lab-29
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL permissions: grants and data directory ownership. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on grants and data directory
-  ownership.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify grants and data directory ownership
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at grants and data directory ownership.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Splitting one name column into first and last without mangling anyone): Splitting one name column into first and last without mangling anyone. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A quick split on the first space made 'Grace Brewster Hopper' into first 'Grace', last 'Brewster' and could not handle 'van der Berg, Anna'. Mailing labels went out wrong.
+
+  TICKET B (The app works from a laptop but not from the app servers): The app works from a laptop but not from the app servers. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts fail with 'command denied' only from the 10.0.x.x app servers, yet the same user works from a laptop. The analytics user lost access to the shop schema after someone created a subnet account for it.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Backfill first_name and last_name from messy full names (middle names, 'Last, First', spaces, NULL) and make them NOT NULL.
+  Task: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+    - names are trimmed of leading and trailing whitespace first;
+    - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+    - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+    - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+    - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+  SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Untangle MySQL's 'most specific host wins, privileges are not merged' rule: fix two shadowed accounts and close an over-broad one.
+  Task: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+  Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+    - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+    - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+    - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+    - backup@localhost is unchanged.
+  Do not edit the connection_privileges view.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules and edge cases are the point. The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: parse messy text with explicit rules and test every shape'
+- 'Learn to: explain how MySQL selects one account per connection'
+initial_state: 'A: A quick split on the first space made ''Grace Brewster Hopper'' into first ''Grace'', last ''Brewster''
+  and could not handle ''van der Berg, Anna''. Mailing labels went out wrong. solution.sql contains the starting
+  point; the tests fail until you finish it. B: Inserts fail with ''command denied'' only from the 10.0.x.x app
+  servers, yet the same user works from a laptop. The analytics user lost access to the shop schema after someone
+  created a subnet account for it. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: grants and data directory ownership.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    id, quote(full_name) FROM contacts and list the shapes: two words, three words (''Grace Brewster Hopper''),
+    one (''Cher''), ''Last, First'', padded with spaces, NULL, empty and blank. Ticket B: SELECT * FROM connection_privileges
+    WHERE user = ''app''. Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW GRANTS;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Backfill first_name and last_name from messy full names
+    (middle names, ''Last, First'', spaces, NULL) and make them NOT NULL. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: parse messy
+    text with explicit rules and test every shape). Ticket B: Untangle MySQL''s ''most specific host wins, privileges
+    are not merged'' rule: fix two shadowed accounts and close an over-broad one. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    explain how MySQL selects one account per connection).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: For the comma form, instr(s, '','') gives the cut: trim the left part into last_name
+    and the right part into first_name. Ticket B: SELECT * FROM connection_privileges WHERE user = ''app''. Compare
+    10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib/mysql`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Put the rights on the account that is actually used: add INSERT
+    and UPDATE on shop to ''app''@''10.0.%'' (GRANT is modelled as INSERT INTO db_grants). Ticket A: For the comma
+    form, instr(s, '','') gives the cut: trim the left part into last_name and the right part into first_name.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: create contacts_new(id INTEGER PRIMARY KEY, full_name TEXT, first_name TEXT NOT NULL, last_name TEXT NOT NULL), INSERT ... SELECT with a CASE for each part built on the CTE, DROP TABLE contacts, ALTER TABLE contacts_new RENAME TO contacts. Ticket B: In solution.sql: INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE'), ('report','10.0.5.%','shop','SELECT'); DELETE FROM db_grants WHERE user = 'app' AND host = '%'; DELETE FROM accounts WHERE user = 'app' AND host = '%';
 
-    1. In the terminal, run `mysql -e "SHOW GRANTS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+    CREATE TABLE contacts_new (
+      id INTEGER PRIMARY KEY,
+      full_name TEXT,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL);
 
-    2. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+    WITH RECURSIVE
+    t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+    -- pos walks along the string and remembers the position of the last space seen so far
+    scan(id, full_name, s, i, last_space) AS (
+      SELECT id, full_name, s, 1, 0 FROM t
+      UNION ALL
+      SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+    done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+    INSERT INTO contacts_new
+    SELECT id, full_name,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+           WHEN last_space = 0 THEN s
+           ELSE trim(substr(s, 1, last_space - 1)) END,
+      CASE WHEN s = '' THEN ''
+           WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+           WHEN last_space = 0 THEN ''
+           ELSE substr(s, last_space + 1) END
+    FROM done;
 
-    3. In the terminal, run `ls -ld /var/lib/mysql`
+    DROP TABLE contacts;
+    ALTER TABLE contacts_new RENAME TO contacts;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: scale permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at grants and data directory ownership.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+    -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+    INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+    DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+    DELETE FROM accounts WHERE user = 'app' AND host = '%';
+    -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+    INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+summary: '2 tickets at once: A: Backfill first_name and last_name from messy full names (middle names, ''Last, First'',
+  spaces, NULL) and make them NOT NULL. B: Untangle MySQL''s ''most specific host wins, privileges are not merged''
+  rule: fix two shadowed accounts and close an over-broad one.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Parse messy text with explicit rules and test every shape
+- Find the last occurrence of a character with a recursive CTE
+- Make a migration lossless and verifiable
+- Explain how MySQL selects one account per connection
+- Find privileges hidden by a more specific host pattern
+- Fix the account that is used and remove the over-broad one
+limitations:
+- String functions differ between engines (substring_index in MySQL, split_part / regexp in PostgreSQL); the rules
+  and edge cases are the point.
+- The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal
+  length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Scale mysql permissions (lab 29)
-  description: Restore healthy behavior for Scale mysql permissions (lab 29) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Splitting one name column into first and last without mangling anyone
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The app works from a laptop but not from the app servers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at grants and data directory ownership.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW GRANTS;"
-  - mysql -e "SELECT user, host FROM mysql.user;"
-  - ls -ld /var/lib/mysql
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at grants and data directory ownership:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Splitting one name column into first and last without mangling anyone): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW GRANTS;"`
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
 
-  2. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
 
-  3. In the terminal, run `ls -ld /var/lib/mysql`
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
 
-  Write down which values you would watch.'
+  Reference solution (solution.sql):
+  CREATE TABLE contacts_new (
+    id INTEGER PRIMARY KEY,
+    full_name TEXT,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL);
+
+  WITH RECURSIVE
+  t(id, full_name, s) AS (SELECT id, full_name, trim(COALESCE(full_name, '')) FROM contacts),
+  -- pos walks along the string and remembers the position of the last space seen so far
+  scan(id, full_name, s, i, last_space) AS (
+    SELECT id, full_name, s, 1, 0 FROM t
+    UNION ALL
+    SELECT id, full_name, s, i + 1, CASE WHEN substr(s, i, 1) = ' ' THEN i ELSE last_space END FROM scan WHERE i <= length(s)),
+  done AS (SELECT id, full_name, s, MAX(last_space) AS last_space FROM scan GROUP BY id)
+  INSERT INTO contacts_new
+  SELECT id, full_name,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, instr(s, ',') + 1))
+         WHEN last_space = 0 THEN s
+         ELSE trim(substr(s, 1, last_space - 1)) END,
+    CASE WHEN s = '' THEN ''
+         WHEN instr(s, ',') > 0 THEN trim(substr(s, 1, instr(s, ',') - 1))
+         WHEN last_space = 0 THEN ''
+         ELSE substr(s, last_space + 1) END
+  FROM done;
+
+  DROP TABLE contacts;
+  ALTER TABLE contacts_new RENAME TO contacts;
+
+  Ticket B (The app works from a laptop but not from the app servers): One correct solution (others pass too: the grader tests behaviour):
+
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+
+  Reference solution (solution.sql):
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);
+      INSERT INTO contacts VALUES
+       (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),
+       (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.
+      CREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));
+      CREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));
+      CREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));
+      INSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');
+      INSERT INTO db_grants VALUES
+       ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),
+       ('app','10.0.%','shop','SELECT'),
+       ('report','%','shop','SELECT'),
+       ('report','10.0.5.%','analytics','SELECT'),
+       ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');
+      INSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');
+      -- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.
+      CREATE VIEW connection_privileges AS
+      WITH match AS (
+        SELECT c.user, c.client_host, a.host,
+               ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn
+        FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)
+      SELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Splitting one name column into first and last without mangling anyone =====
+      -- contacts exists (see schema.sql).
+
+
+      -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+      -- GRANT = INSERT INTO db_grants(user, host, db, priv); REVOKE = DELETE FROM db_grants.
+    readonly: false
+  visible_tests:
+  - name: 'A: the columns exist'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('contacts') == ['id', 'full_name', 'first_name', 'last_name'], columns('contacts')
+  - name: 'A: a middle name stays with the first name'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT first_name, last_name FROM contacts WHERE id = 2") == [('Grace Brewster', 'Hopper')]
+  - name: 'B: the app servers can read and write shop'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'app' AND client_host = '10.0.3.7'"))
+      assert got == [('shop', 'INSERT'), ('shop', 'SELECT'), ('shop', 'UPDATE')], got
+  - name: 'B: a client outside the subnet gets nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE client_host = '192.168.1.9'") == []
+  hidden_tests:
+  - name: 'A: every original name splits as specified'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      def expected(name):
+          if name is None: return ('', '')
+          s = name.strip()
+          if not s: return ('', '')
+          if ',' in s:
+              last, first = s.split(',', 1)
+              return (first.strip(), last.strip())
+          if ' ' not in s: return (s, '')
+          first, last = s.rsplit(' ', 1)
+          return (first.strip(), last)
+      o = orig()
+      for cid, name in o.execute('SELECT id, full_name FROM contacts'):
+          got = rows('SELECT first_name, last_name FROM contacts WHERE id = ?', (cid,))
+          assert got == [expected(name)], (cid, name, got, expected(name))
+  - name: 'A: Last, First is reversed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (5, 9) ORDER BY id') == [('Anna', 'van der Berg'), ('Chinedu Emeka', 'Okafor')]
+  - name: 'A: NULL, empty and blank names give empty parts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT first_name, last_name FROM contacts WHERE id IN (6, 7, 11) ORDER BY id') == [('', ''), ('', ''), ('', '')]
+  - name: 'A: full_name is preserved byte for byte'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE contacts (id INTEGER PRIMARY KEY, full_name TEXT);\nINSERT INTO contacts VALUES\n (1,'Ada Lovelace'),(2,'Grace Brewster Hopper'),(3,'Cher'),(4,'  Alan Turing  '),(5,'van der Berg, Anna'),(6,NULL),(7,''),\n (8,'Margaret Hamilton'),(9,'Okafor, Chinedu Emeka'),(10,'Jean-Luc Picard'),(11,'   '),(12,'Linus Benedict Torvalds');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, full_name FROM contacts ORDER BY id') == o.execute('SELECT id, full_name FROM contacts ORDER BY id').fetchall()
+  - name: 'A: the new columns are NOT NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', NULL, 'y')")
+      assert raises("INSERT INTO contacts(full_name, first_name, last_name) VALUES ('x', 'y', NULL)")
+  - name: 'A: no contact was lost'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM contacts') == 12
+  - name: 'B: report keeps shop and gains analytics in the subnet'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '10.0.5.20'"))
+      assert got == [('analytics', 'SELECT'), ('shop', 'SELECT')], got
+  - name: 'B: report from elsewhere is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '172.16.0.4'"))
+      assert got == [('shop', 'SELECT')], got
+  - name: 'B: backup is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.\nCREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));\nCREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));\nCREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));\nINSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');\nINSERT INTO db_grants VALUES\n ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),\n ('app','10.0.%','shop','SELECT'),\n ('report','%','shop','SELECT'),\n ('report','10.0.5.%','analytics','SELECT'),\n ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');\nINSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');\n-- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.\nCREATE VIEW connection_privileges AS\nWITH match AS (\n  SELECT c.user, c.client_host, a.host,\n         ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn\n  FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)\nSELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT db, priv FROM connection_privileges WHERE user = 'backup'").fetchall())
+      assert sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'backup'")) == want and want, want
+  - name: 'B: there is no world-open app account'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM accounts WHERE user = 'app' AND host = '%'") == []
+      assert rows("SELECT 1 FROM db_grants WHERE user = 'app' AND host = '%'") == []
+  - name: 'B: app cannot delete anywhere'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE user = 'app' AND priv = 'DELETE'") == []
+  - name: 'B: nothing was granted to the whole world'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM db_grants WHERE host = '%' AND priv NOT IN ('SELECT')") == []
+  - name: 'B: the view that models the server was not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'ROW_NUMBER() OVER' in scalar("SELECT sql FROM sqlite_master WHERE name = 'connection_privileges'")
+      assert scalar('SELECT COUNT(*) FROM clients') == 5
+  timeout: 30
+  instructions: |
+    Ticket A: contacts(id, full_name) has messy names. After your migration contacts has the columns id, full_name, first_name, last_name, where:
+
+      - names are trimmed of leading and trailing whitespace first;
+      - 'Last, First' (contains a comma): last_name is the text before the first comma, first_name the text after it (each trimmed);
+      - otherwise the last_name is the LAST space-separated word and first_name is everything before it ('Grace Brewster Hopper' -> 'Grace Brewster' / 'Hopper');
+      - a single word is the first_name and last_name is the empty string; NULL, empty and blank names give '' and '';
+      - first_name and last_name are NOT NULL; full_name keeps its original text (even NULL or blank) and every contact keeps its id.
+
+    SQLite cannot add NOT NULL to a new column without a default, so build the final table and copy into it. There is no 'last index of' string function: a recursive CTE, or replace()/length() arithmetic, will find the last space.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+    Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+      - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+      - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+      - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+      - backup@localhost is unchanged.
+    Do not edit the connection_privileges view.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

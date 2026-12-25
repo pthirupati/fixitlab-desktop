@@ -1,107 +1,356 @@
-title: Database Indexes — Learn Lab (set 5)
+title: Finding a customer's refunds scans every JSON document / After the restore, new tickets collide with old
+  numbers
 slug: academy-mysql-041-learn-indexes-5
 technology: mysql
 category: Learn
-difficulty: easy
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on MySQL Database Indexes: indexes and whether queries use them. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (After the restore, new tickets collide with old numbers): tickets_docs_ids.next_id says 572, but rows up to 704 were restored. New rows fail with a duplicate key.
 
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on indexes and whether queries use
-  them.
+  OBJECTIVE: A: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
 
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Set tickets_docs_ids.next_id to one more than the highest id in tickets_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: index an extracted value instead of the whole document'
+- Reset the counter and make it follow the data from now on
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains
+  the starting point; the tests fail until you finish it. B: tickets_docs_ids.next_id says 572, but rows up to 704
+  were restored. New rows fail with a duplicate key.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what
+    could an ordinary column index sort on? Ticket B: Compare tickets_docs_ids.next_id with MAX(id) of tickets_docs.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW DATABASES;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Index a field inside a JSON document column so the
+    lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden
+    tests run your SQL against data you have not seen; Learn to: index an extracted value instead of the whole document).
+    Ticket B: Reset the counter and make it follow the data from now on (Reset the counter and make it follow the
+    data from now on; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: The planner uses it only if the query''s expression matches the indexed one exactly:
+    same function, same column, same path ''$.customer.id''. Ticket B: Compare tickets_docs_ids.next_id with MAX(id)
+    of tickets_docs.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Fix the value once, then keep it right with an AFTER INSERT trigger
+    that takes the larger of the two numbers. Ticket A: The planner uses it only if the query''s expression matches
+    the indexed one exactly: same function, same column, same path ''$.customer.id''.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id')); Ticket B: UPDATE tickets_docs_ids SET next_id = (SELECT MAX(id)+1 FROM tickets_docs); CREATE TRIGGER tickets_docs_bump AFTER INSERT ON tickets_docs BEGIN UPDATE tickets_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
 
-    1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
 
-    3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 15
+    -- ===== Ticket B: After the restore, new tickets collide with old numbers =====
+    UPDATE tickets_docs_ids SET next_id = (SELECT MAX(id) + 1 FROM tickets_docs);
+    CREATE TRIGGER tickets_docs_bump AFTER INSERT ON tickets_docs BEGIN UPDATE tickets_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
+summary: '2 tickets at once: A: Index a field inside a JSON document column so the lookup stops scanning 30,000
+  rows. B: Reset the counter and make it follow the data from now on'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- indexes
+- postgresql
+- json
+- expression-index
+- jsonb
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+- reset sequences after a restore
+limitations:
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: After the restore, new tickets collide with old numbers
+  description: Reset the counter and make it follow the data from now on
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reset the counter and make it follow the data from now on
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW DATABASES;"
-  - mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"
-  - mysql -e "EXPLAIN SELECT 1;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reset the counter and make it
+    follow the data from now on'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-  2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-  3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
+  Ticket B (After the restore, new tickets collide with old numbers): A restore brings rows but not necessarily the sequence that produced them.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: ticket_b_schema_restore_sequence_3.sql
+    content: |
+      CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO tickets_docs (id, label) VALUES
+        (530, 'ticket-530'),
+        (540, 'ticket-540'),
+        (572, 'ticket-572'),
+        (628, 'ticket-628'),
+        (664, 'ticket-664'),
+        (677, 'ticket-677'),
+        (694, 'ticket-694'),
+        (704, 'ticket-704');
+      CREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);
+      INSERT INTO tickets_docs_ids VALUES (572);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
 
-  Write down what normal looks like.'
+
+      -- ===== Ticket B: After the restore, new tickets collide with old numbers =====
+      -- After the restore, new tickets collide with old numbers
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'A: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  - name: 'B: the counter is past the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT next_id FROM tickets_docs_ids') == 705
+  hidden_tests:
+  - name: 'A: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'A: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'A: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'A: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'A: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'A: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  - name: 'B: an imported higher id moves the counter'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_docs VALUES (754, 'x')")
+      assert scalar('SELECT next_id FROM tickets_docs_ids') == 755
+  - name: 'B: a lower id does not move it back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_docs VALUES (1, 'low')")
+      assert scalar('SELECT next_id FROM tickets_docs_ids') == 705
+  timeout: 30
+  instructions: |-
+    Ticket A: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Set tickets_docs_ids.next_id to one more than the highest id in tickets_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.

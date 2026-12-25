@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Slos — Integration Lab (set 2)'
+title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the memory limiter refuses everything and checkout
+  breaks the trace context'
 slug: academy-opentelemetry-020-integration-slos-2
 technology: opentelemetry
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,138 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Slos: the indicators behind each objective. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the indicators behind each objective.
+  SYMPTOM:
+
+  1. Every service logs ''connection refused'' when exporting telemetry.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. One request shows up in Tempo as several unconnected traces.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the indicators behind each objective
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the indicators behind each objective.
+  OBJECTIVE: Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; The Collector
+  accepts data again while keeping a memory limiter; Each request is one complete trace across the services.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Bind receivers so that clients can connect
+- Size the memory limiter
+- Keep context propagation consistent
+initial_state: '1. Every service logs ''connection refused'' when exporting telemetry.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. One request shows up in Tempo as several unconnected traces.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slos: the indicators behind each objective.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) receivers.otlp.protocols (2)
+    processors.memory_limiter and the container limit in environment.txt (3) OTEL_PROPAGATORS in services.yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) The receivers are bound to localhost. (2) limit_mib is below what the
+    Collector uses when idle. (3) checkout propagates B3 while the others use W3C tracecontext.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:8888/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Listen on 0.0.0.0 so other pods can connect. (2) The limit must leave
+    headroom above the baseline: 400 MiB with a 100 MiB spike suits a 512 MiB container. (3) All services must use
+    the same propagation format, tracecontext.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Applications can reach the Collector''s OTLP receivers. (2)
+    The Collector accepts data again while keeping a memory limiter. (3) Each request is one complete trace across
+    the services.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
-    2. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-    3. In the terminal, run `systemctl status prometheus`
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    Write down each dependency you can see.'
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
-  files_changed: []
+  summary: 'In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:8888/metrics
-  - systemctl status prometheus
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the indicators behind each objective:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound
+  to localhost.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
-  2. In the terminal, run `curl -s http://localhost:8888/metrics`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
 
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+
+  3. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
+  W3C tracecontext.
+
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Receiver endpoints
+- limit_mib and spike_limit_mib
+- OTEL_PROPAGATORS
+summary: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; The Collector
+  accepts data again while keeping a memory limiter; Each request is one complete trace across the services.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the memory limiter refuses everything and
+    checkout breaks the trace context'
+  description: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; The Collector
+    accepts data again while keeping a memory limiter; Each request is one complete trace across the services.'
+  background: '1. Every service logs ''connection refused'' when exporting telemetry.
+
+    2. The Collector is up but logs that data is refused due to high memory usage.
+
+    3. One request shows up in Tempo as several unconnected traces.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

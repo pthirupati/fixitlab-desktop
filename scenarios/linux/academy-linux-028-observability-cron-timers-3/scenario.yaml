@@ -1,106 +1,175 @@
-title: Cron And Systemd Timers — Observability Lab (set 3)
+title: 'Scheduling: cron access for kofi-batch, one-off job at 02:30 and run permission on forge-rotate.sh'
 slug: academy-linux-028-observability-cron-timers-3
 technology: linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Cron And Systemd Timers: scheduled jobs and when they next run.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-40 was handed over with open items: (1) `crontab -e` as kofi-batch says ''You are not
+  allowed to use this program''. (2) /usr/local/bin/courier-migrate.sh must run once tonight at 02:30, but at jobs
+  cannot be queued. (3) Running /usr/local/sbin/forge-rotate.sh fails with ''Permission denied''; the standard for
+  admin scripts is mode 0750.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-40). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on scheduled jobs and when they next run.
+  SYMPTOM: `crontab -e` as kofi-batch says ''You are not allowed to use this program''. /usr/local/bin/courier-migrate.sh
+  must run once tonight at 02:30, but at jobs cannot be queued. Running /usr/local/sbin/forge-rotate.sh fails with
+  ''Permission denied''; the standard for admin scripts is mode 0750.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify scheduled jobs and when they next run
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at scheduled jobs and when they next run.
+  OBJECTIVE: Allow kofi-batch to use cron. Queue /usr/local/bin/courier-migrate.sh with at. Make /usr/local/sbin/forge-rotate.sh
+  executable with mode 0750.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Allow kofi-batch to use cron
+- Queue /usr/local/bin/courier-migrate.sh with at
+- Make /usr/local/sbin/forge-rotate.sh executable with mode 0750
+initial_state: '`crontab -e` as kofi-batch says ''You are not allowed to use this program''. /usr/local/bin/courier-migrate.sh
+  must run once tonight at 02:30, but at jobs cannot be queued. Running /usr/local/sbin/forge-rotate.sh fails with
+  ''Permission denied''; the standard for admin scripts is mode 0750.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Cron And Systemd Timers: scheduled jobs and
-    when they next run.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `cat /etc/cron.deny /etc/cron.allow`.
+    (2) `atq`, `systemctl status atd`. (3) `ls -l /usr/local/sbin/forge-rotate.sh`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl list-timers --all`. Read everything it shows.'
+  content: (1) If cron.allow exists only listed users may schedule; otherwise everyone not in cron.deny. (2) at
+    queues a one-off job; atd executes the queue. (3) A script needs the execute bit; 0750 keeps it away from others.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `crontab -l`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) remove the name from cron.deny (2) systemctl enable --now atd; at -f SCRIPT
+    TIME (3) chmod 750 file'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''/^kofi-batch$/d'' /etc/cron.deny; systemctl enable --now
+    atd; at -f /usr/local/bin/courier-migrate.sh 02:30'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl list-timers --all`
-
-    2. In the terminal, run `crontab -l`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Cron And Systemd Timers (not scored): look at scheduled jobs and when
-  they next run.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''/^kofi-batch$/d'' /etc/cron.deny; systemctl enable --now atd; at -f /usr/local/bin/courier-migrate.sh
+    02:30; chmod 750 /usr/local/sbin/forge-rotate.sh'
+summary: Allow kofi-batch to use cron. Queue /usr/local/bin/courier-migrate.sh with at. Make /usr/local/sbin/forge-rotate.sh
+  executable with mode 0750.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- at
+- cron
+- permissions
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Allow kofi-batch to use cron
+- Queue /usr/local/bin/courier-migrate.sh with at
+- Make /usr/local/sbin/forge-rotate.sh executable with mode 0750
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-40
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Scheduling: cron access for kofi-batch, one-off job at 02:30 and run permission on forge-rotate.sh'
+  description: Allow kofi-batch to use cron. Queue /usr/local/bin/courier-migrate.sh with at. Make /usr/local/sbin/forge-rotate.sh
+    executable with mode 0750.
+  background: '`crontab -e` as kofi-batch says ''You are not allowed to use this program''. /usr/local/bin/courier-migrate.sh
+    must run once tonight at 02:30, but at jobs cannot be queued. Running /usr/local/sbin/forge-rotate.sh fails
+    with ''Permission denied''; the standard for admin scripts is mode 0750.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Cron And Systemd Timers (not scored): look at scheduled jobs and
-    when they next run.'
+  summary: '(1) If cron.allow exists only listed users may schedule; otherwise everyone not in cron.deny. (2) at
+    queues a one-off job; atd executes the queue. (3) A script needs the execute bit; 0750 keeps it away from others.
+    Commands: sed -i ''/^kofi-batch$/d'' /etc/cron.deny; systemctl enable --now atd; at -f /usr/local/bin/courier-migrate.sh
+    02:30; chmod 750 /usr/local/sbin/forge-rotate.sh'
   files_changed: []
   commands_run:
-  - systemctl list-timers --all
-  - crontab -l
-  - systemctl list-units --failed
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of 4 copies of the same lab with a byte-identical check.sh (systemctl
-  is-active crond (a timers lab that grades crond)), single-line grader, templated hints. Replaced by
-  the state-graded lx-* labs (lx-unit-bad-execstart, lx-fw-zone-persist, lx-cron-job-not-running, lx-acl-shared-dir)
-  and linux-* storage labs.'
-solution_explanation: 'Work through these, looking at scheduled jobs and when they next run:
-
-  1. In the terminal, run `systemctl list-timers --all`
-
-  2. In the terminal, run `crontab -l`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down the signal and threshold you would use.'
+  - '(1) If cron.allow exists only listed users may schedule; otherwise everyone not in cron.deny. (2) at queues
+    a one-off job; atd executes the queue. (3) A script needs the execute bit; 0750 keeps it away from others. Commands:
+    sed -i ''/^kofi-batch$/d'' /etc/cron.deny; systemctl enable --now atd; at -f /usr/local/bin/courier-migrate.sh
+    02:30; chmod 750 /usr/local/sbin/forge-rotate.sh'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: kofi-batch is allowed to use crontab
+    instruction: kofi-batch is allowed to use crontab. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: kofi-batch is allowed to use crontab
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: atd is running and enabled
+    instruction: atd is running and enabled. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: atd is running and enabled
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /usr/local/bin/courier-migrate.sh is queued once for 02:30
+    instruction: /usr/local/bin/courier-migrate.sh is queued once for 02:30. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/courier-migrate.sh is queued once for 02:30
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: root can execute /usr/local/sbin/forge-rotate.sh
+    instruction: root can execute /usr/local/sbin/forge-rotate.sh. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: root can execute /usr/local/sbin/forge-rotate.sh
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /usr/local/sbin/forge-rotate.sh is mode 0750
+    instruction: /usr/local/sbin/forge-rotate.sh is mode 0750. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /usr/local/sbin/forge-rotate.sh is mode 0750
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) If cron.allow exists only listed users may schedule; otherwise everyone not in cron.deny.
+  (2) at queues a one-off job; atd executes the queue. (3) A script needs the execute bit; 0750 keeps it away from
+  others. Commands: sed -i ''/^kofi-batch$/d'' /etc/cron.deny; systemctl enable --now atd; at -f /usr/local/bin/courier-migrate.sh
+  02:30; chmod 750 /usr/local/sbin/forge-rotate.sh'

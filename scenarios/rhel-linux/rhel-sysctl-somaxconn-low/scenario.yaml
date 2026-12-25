@@ -3,110 +3,160 @@ slug: rhel-sysctl-somaxconn-low
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL Connection Backlog Too Small. A RHEL host with a tiny somaxconn.
+description: 'CONTEXT: rhel-46 was handed over with open items: (1) The kernel parameter net.core.somaxconn is 128;
+  this workload needs 4096, also after reboot. (2) forge-ingest logs ''Too many open files''; services need 32768
+  descriptors and limits.conf does not apply to units.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-46). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: SYN backlog overflows; Apply the documented fix in /etc/sysctl.d/99-net.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot. forge-ingest
+  logs ''Too many open files''; services need 32768 descriptors and limits.conf does not apply to units.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host with a tiny somaxconn.
-objectives: &id001
-- 'Confirm the issue: SYN backlog overflows'
-- Apply the documented fix in /etc/sysctl.d/99-net.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Set net.core.somaxconn to 4096 now and persistently. Raise the descriptor limit of forge-ingest to
+  32768.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set net.core.somaxconn to 4096 now and persistently
+- Raise the descriptor limit of forge-ingest to 32768
+- Verify the result on the live host before closing the ticket
+initial_state: The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot. forge-ingest
+  logs 'Too many open files'; services need 32768 descriptors and limits.conf does not apply to units.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host with a tiny somaxconn. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `sysctl net.core.somaxconn`,
+    `ls /etc/sysctl.d`. (2) `systemctl cat forge-ingest`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/sysctl.d/99-net.conf`. In the terminal, run
-    `sysctl -a`.
+  content: (1) sysctl -w is temporary; a file in /etc/sysctl.d is applied at boot. (2) systemd units take limits
+    from LimitNOFILE=, not from /etc/security/limits.conf.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: SYN backlog overflows.'
+  content: 'Commands to work with: (1) write key = value into /etc/sysctl.d/NAME.conf; sysctl --system (2) edit
+    LimitNOFILE=; daemon-reload; restart'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/sysctl.d/99-net.conf; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf;
+    sysctl --system'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/sysctl.d/99-net.conf`
-
-    2. In the terminal, run `sysctl -a`
-
-    3. In the terminal, run `free -h`
-
-    Put this in /etc/sysctl.d/99-net.conf:
-
-    net.core.somaxconn = 4096'
-summary: 'RHEL Connection Backlog Too Small (practice, not scored): Confirm the issue: SYN backlog overflows;
-  Apply the documented fix in /etc/sysctl.d/99-net.conf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf; sysctl --system;
+    sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/forge-ingest.service; systemctl daemon-reload;
+    systemctl restart forge-ingest'
+summary: Set net.core.somaxconn to 4096 now and persistently. Raise the descriptor limit of forge-ingest to 32768.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- limits
+- sysctl
+- systemd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set net.core.somaxconn to 4096 now and persistently
+- Raise the descriptor limit of forge-ingest to 32768
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-46
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL Connection Backlog Too Small
+  description: Set net.core.somaxconn to 4096 now and persistently. Raise the descriptor limit of forge-ingest to
+    32768.
+  background: The kernel parameter net.core.somaxconn is 128; this workload needs 4096, also after reboot. forge-ingest
+    logs 'Too many open files'; services need 32768 descriptors and limits.conf does not apply to units.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL Connection Backlog Too Small (practice, not scored): Confirm the issue: SYN backlog overflows;
-    Apply the documented fix in /etc/sysctl.d/99-net.conf; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/sysctl.d/99-net.conf
+  summary: '(1) sysctl -w is temporary; a file in /etc/sysctl.d is applied at boot. (2) systemd units take limits
+    from LimitNOFILE=, not from /etc/security/limits.conf. Commands: echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf;
+    sysctl --system; sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/forge-ingest.service; systemctl
+    daemon-reload; systemctl restart forge-ingest'
+  files_changed: []
   commands_run:
-  - cat /etc/sysctl.d/99-net.conf
-  - sysctl -a
-  - free -h
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about tuning; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host with a tiny somaxconn.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/sysctl.d/99-net.conf`
-
-  2. In the terminal, run `sysctl -a`
-
-  3. In the terminal, run `free -h`
-
-
-  Put this in /etc/sysctl.d/99-net.conf:
-
-  net.core.somaxconn = 4096'
+  - '(1) sysctl -w is temporary; a file in /etc/sysctl.d is applied at boot. (2) systemd units take limits from
+    LimitNOFILE=, not from /etc/security/limits.conf. Commands: echo ''net.core.somaxconn = 4096'' > /etc/sysctl.d/90-somaxconn.conf;
+    sysctl --system; sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/forge-ingest.service; systemctl
+    daemon-reload; systemctl restart forge-ingest'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: net.core.somaxconn is 4096 in the running kernel
+    instruction: net.core.somaxconn is 4096 in the running kernel. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: net.core.somaxconn is 4096 in the running kernel
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: net.core.somaxconn=4096 is persisted for the next boot
+    instruction: net.core.somaxconn=4096 is persisted for the next boot. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: net.core.somaxconn=4096 is persisted for the next boot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: forge-ingest.service is loaded with LimitNOFILE=32768
+    instruction: forge-ingest.service is loaded with LimitNOFILE=32768. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: forge-ingest.service is loaded with LimitNOFILE=32768
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: forge-ingest.service was restarted with that limit and is active
+    instruction: forge-ingest.service was restarted with that limit and is active. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: forge-ingest.service was restarted with that limit and is active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) sysctl -w is temporary; a file in /etc/sysctl.d is applied at boot. (2) systemd units
+  take limits from LimitNOFILE=, not from /etc/security/limits.conf. Commands: echo ''net.core.somaxconn = 4096''
+  > /etc/sysctl.d/90-somaxconn.conf; sysctl --system; sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/forge-ingest.service;
+  systemctl daemon-reload; systemctl restart forge-ingest'

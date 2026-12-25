@@ -1,99 +1,161 @@
-title: 'AI Infrastructure Engineering: Awx / Tower — Security Practice (set 1)'
 slug: academy-ai-infra-016-security-awx-2
+title: 'Notifications: Slack on Failure, Email on Success / Probe Task Fails the Host and Always Reports Changed'
 technology: ai-infra
 category: Security
 difficulty: medium
 scenario_type: fix
+time_limit: 2700
+max_score: 100
 lab_mode: simulation
 simulation_type: ansible-awx
-time_limit: 1200
-max_score: 100
+awx_link: true
+consoles:
+- awx
+infrastructure_type: simulation
 is_free: false
-infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Awx / Tower: job templates, their inventory and the
-  last job status. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Notifications: Slack on Failure, Email on Success): The automation team has raised a ticket: Notifications: Slack on Failure, Email on Success. On-call wants Slack #ops-alerts on a failed 'Nightly backup' and an email to oncall@fixitlab.local on success. The 'Slack ops' template is wrong and the backup fails on an undefined variable.
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (Probe Task Fails the Host and Always Reports Changed): The automation team has raised a ticket: Probe Task Fails the Host and Always Reports Changed. 'Login banner' checks for the banner with grep, then installs it where missing. grep exits 1 when the banner is absent, which fails the host, and the check always shows as changed.
 
+  ENVIRONMENT: FixitLab's AWX controller console: a Production inventory (web01 to web03 and db01), Git projects served from git.fixitlab.local, machine, vault and source-control credentials, job templates and a job history. You work in the web console; its Terminal page is a model of the control node (ansible-playbook, ansible, ansible-inventory, ansible-vault, ansible-galaxy), with no access to the managed hosts.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on job templates, their
-  inventory and the last job status.
+  OBJECTIVE: A: Fix a Slack notification template, add an email one, attach each to the right event and prove both deliveries.
 
+  HOW IT IS GRADED: every task in the lab's checklist must be true on the live controller state (projects, inventory, credentials, templates, job history and the managed hosts' resulting state) and every constraint (no collateral changes) must hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file. B: Turn a grep check into a read-only probe with failed_when and changed_when, then converge idempotently.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify job templates, their inventory and the last job status
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at job templates, their inventory and the last
-  job status.
+  HOW IT IS GRADED: every task in the lab's checklist must be true on the live controller state (projects, inventory, credentials, templates, job history and the managed hosts' resulting state) and every constraint (no collateral changes) must hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of the AWX controller and of ansible-playbook, not the real products; the simplifications are listed here. Source control is a fixture: a few Git remotes with branches, files and accepted deploy tokens. Editing a project file commits it to the project's branch on that remote (stand-in for a git push from your workstation); the job still runs the last SYNCED checkout. Managed nodes are modelled (packages, services, files, users, sudo rules), not real machines, and a launch settles earlier jobs first. Launch pre-checks cover the fields AWX requires (inventory, project, playbook); a missing machine credential shows up as an unreachable host. Survey answers are applied over job-template extra variables and launch extra variables. A training model of ansible-playbook, not ansible-core: about thirty modules, local roles and a small Galaxy fixture, async runs to completion immediately, strategy free behaves like linear, and managed nodes are modelled (packages, services, files, users), not real machines. Notification delivery is a fixture: Slack, email and webhook targets are checked for required fields and for known lab endpoints, and each attempt is written to the notification log. Nothing is sent to a real service. A training model of the AWX controller and of ansible-playbook, not the real products; the simplifications are listed here. Source control is a fixture: a few Git remotes with branches, files and accepted deploy tokens. Editing a project file commits it to the project's branch on that remote (stand-in for a git push from your workstation); the job still runs the last SYNCED checkout. Managed nodes are modelled (packages, services, files, users, sudo rules), not real machines, and a launch settles earlier jobs first. Launch pre-checks cover the fields AWX requires (inventory, project, playbook); a missing machine credential shows up as an unreachable host. Survey answers are applied over job-template extra variables and launch extra variables. A training model of ansible-playbook, not ansible-core: about thirty modules, local roles and a small Galaxy fixture, async runs to completion immediately, strategy free behaves like linear, and managed nodes are modelled (packages, services, files, users), not real machines.
+objectives:
+- Repair the Slack notification (token and channel)
+- Create the email notification (smtp.fixitlab.local)
+- Attach each to its event
+- Run a failing and a succeeding backup
+- See why rc 1 fails the host
+- Say what a real failure is with failed_when
+- Make the probe never report changed
+- Converge and prove idempotence
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Awx / Tower: job templates, their inventory
-    and the last job status.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Notifications
+    lists ''Slack ops''. Use Test on it and read why delivery fails. Ticket B: The failing task is ''Check whether
+    the banner is already present'': read its result in the job output (rc: 1).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `awx job_templates list`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Fix a Slack notification template, add an email one,
+    attach each to the right event and prove both deliveries. (Repair the Slack notification (token and channel);
+    Create the email notification (smtp.fixitlab.local); Attach each to its event; Run a failing and a succeeding
+    backup). Ticket B: Turn a grep check into a read-only probe with failed_when and changed_when, then converge
+    idempotently. (See why rc 1 fails the host; Say what a real failure is with failed_when; Make the probe never
+    report changed; Converge and prove idempotence).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `awx inventory list`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Notifications attach per job template and per event: started, success, failure.
+    ''Slack ops'' is on success today. Ticket B: The failing task is ''Check whether the banner is already present'':
+    read its result in the job output (rc: 1).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `awx jobs list`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: register the result and add failed_when: banner_check.rc > 1 so
+    only real errors fail. Ticket A: Notifications attach per job template and per event: started, success, failure.
+    ''Slack ops'' is on success today.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `awx job_templates list`
-
-    2. In the terminal, run `awx inventory list`
-
-    3. In the terminal, run `awx jobs list`
-
-    Write down anything you would tighten.'
-consoles:
+  content: 'Near-solution. Ticket A: Slack ops on failure only, the email on success only. The backup fails until
+    the template''s extra variables define backup_target: /var/backups. Actions: Fix Slack ops (token, #ops-alerts),
+    create the email template, attach Slack to failure and email to success on Nightly backup, run it failing then
+    with backup_target: /var/backups. Ticket B: Add failed_when: banner_check.rc > 1 and changed_when: false to
+    the grep task in banner.yml, commit, sync, launch twice. Actions: Add failed_when: banner_check.rc > 1 and changed_when:
+    false to the grep task in banner.yml; commit, sync, launch twice.'
+summary: '2 tickets at once: A: Fix a Slack notification template, add an email one, attach each to the right event
+  and prove both deliveries. B: Turn a grep check into a read-only probe with failed_when and changed_when, then
+  converge idempotently.'
+estimated_minutes: 45
+xp_reward: 180
+tags:
+- fix
+- hands-on
+- ansible
 - awx
-- baremetal
-- lxd
-- terminal
-- datacenter
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: baremetal
-appears_in:
-- awx
-- baremetal
-- lxd
-- terminal
-- datacenter
-datacenter_link: true
-is_active: false
-retired_reason: Exact duplicate (same title, same grader) of another lab that is kept; see docs/implementation-progress.md
+- notifications
+- slack
+- email
+- job-template
+what_you_will_learn:
+- Notification templates and events
+- Testing a notification before relying on it
+- Proving alerting paths with real runs
+- Controlling failure and change with failed_when and changed_when
+- Read-only probe tasks
+- Why idempotence depends on probes
+tasks:
+- id: task_1
+  title: 'Notifications: Slack on Failure, Email on Success'
+  description: Fix a Slack notification template, add an email one, attach each to the right event and prove both
+    deliveries.
+  background: 'On-call wants Slack #ops-alerts on a failed ''Nightly backup'' and an email to oncall@fixitlab.local
+    on success. The ''Slack ops'' template is wrong and the backup fails on an undefined variable.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A notification template cannot deliver, is on the wrong event, or a failure/success delivery
+      has not been produced.
+- id: task_2
+  title: Probe Task Fails the Host and Always Reports Changed
+  description: Turn a grep check into a read-only probe with failed_when and changed_when, then converge idempotently.
+  background: '''Login banner'' checks for the banner with grep, then installs it where missing. grep exits 1 when
+    the banner is absent, which fails the host, and the check always shows as changed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The probe still fails the host or reports changed, the banner is not exactly once, or the second
+      run changes something.
 solution:
-  summary: 'Practice walkthrough for Awx / Tower (not scored): look at job templates, their inventory
-    and the last job status.'
+  summary: 'A: Fix Slack ops (token, #ops-alerts), create the email template, attach Slack to failure and email
+    to success on Nightly backup, run it failing then with backup_target: /var/backups. B: Add failed_when: banner_check.rc
+    > 1 and changed_when: false to the grep task in banner.yml; commit, sync, launch twice.'
   files_changed: []
   commands_run:
-  - awx job_templates list
-  - awx inventory list
-  - awx jobs list
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at job templates, their inventory and the last job
-  status:
+  - 'Fix Slack ops (token, #ops-alerts), create the email template, attach Slack to failure and email to success
+    on Nightly backup, run it failing then with backup_target: /var/backups.'
+  - 'Add failed_when: banner_check.rc > 1 and changed_when: false to the grep task in banner.yml; commit, sync,
+    launch twice.'
+  reference_docs: ansible-fundamentals
+jira_priority: Medium
+initial_state: 'A: On-call wants Slack #ops-alerts on a failed ''Nightly backup'' and an email to oncall@fixitlab.local
+  on success. The ''Slack ops'' template is wrong and the backup fails on an undefined variable. B: ''Login banner''
+  checks for the banner with grep, then installs it where missing. grep exits 1 when the banner is absent, which
+  fails the host, and the check always shows as changed.'
+limitations:
+- A training model of the AWX controller and of ansible-playbook, not the real products; the simplifications are
+  listed here.
+- 'Source control is a fixture: a few Git remotes with branches, files and accepted deploy tokens. Editing a project
+  file commits it to the project''s branch on that remote (stand-in for a git push from your workstation); the job
+  still runs the last SYNCED checkout.'
+- Managed nodes are modelled (packages, services, files, users, sudo rules), not real machines, and a launch settles
+  earlier jobs first.
+- Launch pre-checks cover the fields AWX requires (inventory, project, playbook); a missing machine credential shows
+  up as an unreachable host. Survey answers are applied over job-template extra variables and launch extra variables.
+- 'A training model of ansible-playbook, not ansible-core: about thirty modules, local roles and a small Galaxy
+  fixture, async runs to completion immediately, strategy free behaves like linear, and managed nodes are modelled
+  (packages, services, files, users), not real machines.'
+- 'Notification delivery is a fixture: Slack, email and webhook targets are checked for required fields and for
+  known lab endpoints, and each attempt is written to the notification log. Nothing is sent to a real service.'
+solution_explanation: |-
+  Ticket A (Notifications: Slack on Failure, Email on Success): Reference solution: Fix Slack ops (token, #ops-alerts), create the email template, attach Slack to failure and email to success on Nightly backup, run it failing then with backup_target: /var/backups.
 
-  1. In the terminal, run `awx job_templates list`
+  Commands:
+  1. Fix Slack ops (token, #ops-alerts), create the email template, attach Slack to failure and email to success on Nightly backup, run it failing then with backup_target: /var/backups.
 
-  2. In the terminal, run `awx inventory list`
+  Ticket B (Probe Task Fails the Host and Always Reports Changed): Reference solution: Add failed_when: banner_check.rc > 1 and changed_when: false to the grep task in banner.yml; commit, sync, launch twice.
 
-  3. In the terminal, run `awx jobs list`
-
-  Write down anything you would tighten.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Awx / Tower (not scored): look at job templates, their inventory and
-  the last job status.'
+  Commands:
+  1. Add failed_when: banner_check.rc > 1 and changed_when: false to the grep task in banner.yml; commit, sync, launch twice.
+graded_family: practice_composite
+prerequisites:
+- Basic familiarity with the console

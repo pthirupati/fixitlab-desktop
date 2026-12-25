@@ -1,9 +1,5 @@
-#!/bin/bash
-PERM=$(stat -c '%a' /opt/app/config.env 2>/dev/null)
-OWNER=$(stat -c '%U' /opt/app/config.env 2>/dev/null)
-if [ "$PERM" = "600" ] && [ "$OWNER" = "appuser" ]; then
-  echo "OK: config owned by appuser mode 600"
-  exit 0
-fi
-echo "FAIL: chown appuser /opt/app/config.env && chmod 600"
-exit 1
+#!/usr/bin/env bash
+# Workbench repair lab: validation runs in-process through apps.vmware_sim.secops_engine (validate_secops_lab ->
+# secops_labs.LABS.validate) over the learner's files; see apps/vmware_sim/practice_dso_labs.py.
+# This stub only satisfies the scenario file contract.
+exit 0

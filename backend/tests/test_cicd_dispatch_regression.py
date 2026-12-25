@@ -86,16 +86,16 @@ class CicdDispatchRegressionTests(TestCase):
     def test_devops_simulation_type_slug_not_intercepted(self):
         # Mirrors real hero-style scenarios: cicd-pipeline-broken,
         # gitlab-ci-runner-stuck (simulation_type: devops explicitly).
-        self._assert_routes_to_terminal_validator("cicd-pipeline-broken", "devops")
+        self._assert_routes_to_terminal_validator("cicd-terminal-demo", "devops")
 
     def test_generic_devops_prefixed_slug_not_intercepted(self):
         # Mirrors the academy catalog: devops-ci-pipeline-*, academy-devops-*
         # (simulation_type: generic; only the slug carries the devops- prefix).
-        self._assert_routes_to_terminal_validator("devops-ci-pipeline-artifact-missing", "generic")
+        self._assert_routes_to_terminal_validator("devops-terminal-demo-artifact", "generic")
 
     def test_pipeline_and_github_actions_prefixes_not_intercepted(self):
         self._assert_routes_to_terminal_validator("pipeline-broken-demo", "generic")
-        self._assert_routes_to_terminal_validator("devops-ci-pipeline-env-protection", "devops")
+        self._assert_routes_to_terminal_validator("devops-terminal-demo-env", "devops")
 
     def test_matches_direct_validate_simulation_state_call(self):
         """The dispatcher's answer must equal calling validate_simulation_state

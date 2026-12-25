@@ -1,9 +1,10 @@
-title: 'Service Mesh: Traffic Split — Build From Scratch (set 9)'
+title: 'Service mesh: the pricing canary takes too much traffic, invoices routes to a service that does not exist
+  and the shop site returns 404 at the gateway'
 slug: academy-service-mesh-082-build-traffic-split-9
 technology: service-mesh
 category: Build Lab
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,68 +12,139 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Service Mesh Traffic Split: weighted routes between subsets. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on weighted routes between
-  subsets.
+  SYMPTOM:
+
+  1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify weighted routes between subsets
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at weighted routes between subsets.
+  OBJECTIVE: Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests to
+  invoices succeed; http://shop.example.com/ answers through the ingress gateway.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Control a canary with route weights
+- Fix a route destination
+- Expose a host through a Gateway
+initial_state: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+  half.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Traffic Split: weighted routes between subsets.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    market -o yaml (2) istioctl analyze -n accounts (3) kubectl get gateway,virtualservice -n retail -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The weights are 50/50. (2) The route destination is `invoice`, which is
+    not a service. (3) The Gateway serves shop.example.org, not shop.example.com.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get destinationrules -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Set the route weights to 90 and 10. (2) The route destination must
+    be the Kubernetes service name. (3) The Gateway server must list the host the VirtualService uses.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) pricing sends about 90% of requests to v1 and 10% to v2. (2)
+    Requests to invoices succeed. (3) http://shop.example.com/ answers through the ingress gateway.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `kubectl get destinationrules -A`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n\
+    \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+    spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n \
+    \       host: storefront\nkubectl apply -f retail.yaml"
 solution:
-  summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
-  files_changed: []
+  summary: "Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n\
+    \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+    spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n \
+    \       host: storefront\nkubectl apply -f retail.yaml"
+  files_changed:
+  - market.yaml
+  - accounts.yaml
+  - retail.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - kubectl get destinationrules -A
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at weighted routes between subsets:
+  - kubectl apply -f market.yaml
+  - kubectl apply -f accounts.yaml
+  - kubectl apply -f retail.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. pricing sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\n\
+  Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n      \
+  \  host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset:\
+  \ v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n\
+  \  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\n\n2. Requests to invoices succeed. Cause:\
+  \ The route destination is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n\
+  \  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\n\
+  \n3. http://shop.example.com/ answers through the ingress gateway. Cause: The Gateway serves shop.example.org,\
+  \ not shop.example.com.\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+  metadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n \
+  \ - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+  spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n   \
+  \     host: storefront\nkubectl apply -f retail.yaml"
+what_you_will_learn:
+- Weighted routing
+- istioctl analyze
+- Gateway server hosts
+summary: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests to invoices
+  succeed; http://shop.example.com/ answers through the ingress gateway.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the pricing canary takes too much traffic, invoices routes to a service that does not exist
+    and the shop site returns 404 at the gateway'
+  description: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; Requests
+    to invoices succeed; http://shop.example.com/ answers through the ingress gateway.'
+  background: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+    half.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
-  2. In the terminal, run `kubectl get destinationrules -A`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
+    3. http://shop.example.com/ returns 404 (namespace `retail`).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

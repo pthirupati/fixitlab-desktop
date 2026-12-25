@@ -1,133 +1,418 @@
-is_active: false
-title: Monitor postgresql logging (lab 43)
+title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client / Finding
+  a customer''s refunds scans every JSON document'
 slug: postgresql-lab-43
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL logging: where statements and errors are logged. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on where statements and errors are logged.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify where statements and errors are logged
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at where statements and errors are logged.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): Four services, 21 instances, 200 connections: size every pool so the server never refuses a client. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections: clients get 'too many connections'. The platform team wants pool sizes derived from a budget.
+
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Compute a per-instance pool size from the server's connection budget, a headroom percentage, service weights and minimums, and prove the total fits.
+  Task: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+    - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+    - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+    - total_connections = instances * pool_per_instance.
+  Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: derive pool sizes from a connection budget with headroom'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections:
+  clients get ''too many connections''. The platform team wants pool sizes derived from a budget. solution.sql contains
+  the starting point; the tests fail until you finish it. B: The refunds lookup reads and parses all 30,000 documents
+  on every call. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: where statements and errors are
-    logged.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with the budget as a single number from the server row: (max_connections - reserved_superuser) * (100 - headroom_pct)
+    / 100, rounded down (integer arithmetic). Ticket B: EXPLAIN QUERY PLAN the refunds query: it says SCAN docs.
+    The customer id lives inside the JSON text in body, so what could an ordinary column index sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW log_min_duration_statement;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a per-instance pool size from the server''s
+    connection budget, a headroom percentage, service weights and minimums, and prove the total fits. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: derive pool sizes from a connection budget with headroom). Ticket B: Index a field inside
+    a JSON document column so the lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: index an extracted
+    value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW log_directory;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the
+    scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance. Ticket B: EXPLAIN QUERY PLAN
+    the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary
+    column index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u postgresql -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: Apply the floor of min_pool
+    with MAX(per_instance, min_pool) (in SQLite use the scalar MAX(a, b), or a CASE). total_connections = instances
+    * pool_per_instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Check SELECT SUM(total_connections) FROM pool_plan; <= 175 and that changing max_connections or instances in the tables changes the plan (the view must not hard-code numbers). Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+    CREATE VIEW pool_plan AS
+    WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+    w AS (SELECT SUM(weight) AS total_weight FROM services)
+    SELECT s.name AS service, s.instances AS instances,
+           MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+           s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+    FROM services s, b, w;
 
-    2. In the terminal, run `psql -c "SHOW log_directory;"`
 
-    3. In the terminal, run `journalctl -u postgresql -n 20`
-
-    Write down the signal and threshold you would use.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: monitor logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-estimated_minutes: 20
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Compute a per-instance pool size from the server''s connection budget, a headroom
+  percentage, service weights and minimums, and prove the total fits. B: Index a field inside a JSON document column
+  so the lookup stops scanning 30,000 rows.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Derive pool sizes from a connection budget with headroom
+- Allocate proportionally and round down so the total cannot exceed the budget
+- Keep minimums visible when the budget is impossible
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Monitor postgresql logging (lab 43)
-  description: Restore healthy behavior for Monitor postgresql logging (lab 43) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW log_min_duration_statement;"
-  - psql -c "SHOW log_directory;"
-  - journalctl -u postgresql -n 20
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at where statements and errors are logged:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  2. In the terminal, run `psql -c "SHOW log_directory;"`
+  Reference solution (solution.sql):
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  3. In the terminal, run `journalctl -u postgresql -n 20`
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down the signal and threshold you would use.'
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE servers (name TEXT PRIMARY KEY, max_connections INTEGER NOT NULL, reserved_superuser INTEGER NOT NULL, headroom_pct INTEGER NOT NULL);
+      INSERT INTO servers VALUES ('db-primary', 200, 5, 10);
+      CREATE TABLE services (name TEXT PRIMARY KEY, instances INTEGER NOT NULL, weight INTEGER NOT NULL, min_pool INTEGER NOT NULL);
+      INSERT INTO services VALUES ('orders-api', 12, 5, 2), ('billing', 4, 3, 2), ('reports', 2, 1, 1), ('admin-ui', 3, 1, 1);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+      -- CREATE VIEW pool_plan AS ...   (use the servers and services tables: do not hard-code 175)
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan fits the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175, rows('SELECT * FROM pool_plan')
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: per-instance pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert {r[0]: r[1] for r in rows('SELECT service, pool_per_instance FROM pool_plan')} == {'orders-api': 7, 'billing': 13, 'reports': 8, 'admin-ui': 5}
+  - name: 'A: proportional shares (by weight)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {s: t for s, t in rows('SELECT service, total_connections FROM pool_plan')}
+      assert r['orders-api'] >= r['billing'] >= r['reports'], r
+      assert r['orders-api'] <= 175 * 5 // 10 + 12, r
+  - name: 'A: minimum pools are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert all(p >= m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+  - name: 'A: it follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 100")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= int((100 - 5) * 90 / 100)
+  - name: 'A: adding an instance keeps the total inside the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE services SET instances = instances + 4 WHERE name = 'orders-api'")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175
+  - name: 'A: an impossible budget still returns the minimums'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 20")
+      assert all(p == m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+      assert rows('SELECT COUNT(*) FROM pool_plan')[0][0] == 4
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+      - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+      - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+      - total_connections = instances * pool_per_instance.
+    Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

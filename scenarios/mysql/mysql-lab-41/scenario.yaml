@@ -1,132 +1,566 @@
-is_active: false
-title: Secure mysql permissions (lab 41)
+title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? / Which
+  slow statements need an index, and which are just waiting for a lock?'
 slug: mysql-lab-41
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL permissions: grants and data directory ownership. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on grants and data directory
-  ownership.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify grants and data directory ownership
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at grants and data directory ownership.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
+
+  TICKET B (Which slow statements need an index, and which are just waiting for a lock?): Which slow statements need an index, and which are just waiting for a lock?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The slow log has thousands of lines. The team added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
+  Task: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+    - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+    - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+    - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+  Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+  Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Digest a slow query log into the statements that scan far more rows than they return, separating them from lock-bound ones.
+  Task: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+  Create in solution.sql:
+    index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+        digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+    lock_bound(digest, lock_share)
+        digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+  Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest to normalise statements.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
+- 'Learn to: rank slow statements by selectivity (rows examined per row sent)'
+initial_state: 'A: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full
+  and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is ''restore
+  the last full, apply incrementals, replay binlogs to the target'', but nobody has written the plan as data. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The slow log has thousands of lines. The team
+  added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row
+  lock, not scanning. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: grants and data directory ownership.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Break
+    it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND verified = 1 AND taken_at
+    < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it a view (chosen_full) so
+    the later pieces can use it. Ticket B: Total time alone mixes two diseases. In slow_log compare the stock UPDATE
+    (lock_ms close to query_ms) with the orders SELECT (480,000 rows examined to send about 10).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW GRANTS;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build the point-in-time restore plan from the backup
+    catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified
+    chain, then the binary logs that cover the rest, and report what makes the plan unsafe. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: choose the newest verified full backup and an unbroken incremental chain). Ticket B: Digest a slow query
+    log into the statements that scan far more rows than they return, separating them from lock-bound ones. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: rank slow statements by selectivity (rows examined per row sent)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: The binary logs start where the last restored backup ends: last_restored = the later
+    of the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
+    AND first_event_at < target. Ticket B: Total time alone mixes two diseases. In slow_log compare the stock UPDATE
+    (lock_ms close to query_ms) with the orders SELECT (480,000 rows examined to send about 10).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib/mysql`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: DELETE rows report rows_sent = 0, and SQLite returns NULL for division
+    by zero, silently dropping the digest. Use MAX(SUM(rows_sent), 1). Ticket A: The binary logs start where the
+    last restored backup ends: last_restored = the later of the full''s time and the last chained incremental''s
+    time. A log is needed when last_event_at > last_restored AND first_event_at < target.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: plan_problems has two sources: unverified incrementals between the full and the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent) GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING COUNT(*) >= 3 AND share >= 0.5.
 
-    1. In the terminal, run `mysql -e "SHOW GRANTS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+    CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
 
-    2. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+    CREATE VIEW chain AS
+    SELECT b.taken_at, b.file FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+       AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
 
-    3. In the terminal, run `ls -ld /var/lib/mysql`
+    CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: secure permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at grants and data directory ownership.'
-estimated_minutes: 20
+    CREATE VIEW restore_plan AS
+    WITH parts AS (
+      SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+      UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+      UNION ALL
+      SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+    )
+    SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+    CREATE VIEW plan_problems AS
+    SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+    UNION ALL
+    SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+     WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+       AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+
+    -- ===== Ticket B: Which slow statements need an index, and which are just waiting for a lock? =====
+    CREATE VIEW index_candidates AS
+    SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+           SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3
+       AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+       AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
+
+    CREATE VIEW lock_bound AS
+    SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+    FROM slow_log
+    GROUP BY digest
+    HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+summary: '2 tickets at once: A: Build the point-in-time restore plan from the backup catalogue: the newest verified
+  full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that
+  cover the rest, and report what makes the plan unsafe. B: Digest a slow query log into the statements that scan
+  far more rows than they return, separating them from lock-bound ones.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Choose the newest verified full backup and an unbroken incremental chain
+- Select the binary logs that overlap the interval to the target time
+- 'Report why a plan is unsafe: a broken chain or a gap in the logs'
+- Rank slow statements by selectivity (rows examined per row sent)
+- Separate scan-bound from lock-bound statements
+- Guard aggregates against division by zero
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest
+  to normalise statements.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Secure mysql permissions (lab 41)
-  description: Restore healthy behavior for Secure mysql permissions (lab 41) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which slow statements need an index, and which are just waiting for a lock?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at grants and data directory ownership.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW GRANTS;"
-  - mysql -e "SELECT user, host FROM mysql.user;"
-  - ls -ld /var/lib/mysql
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at grants and data directory ownership:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW GRANTS;"`
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
 
-  2. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
 
-  3. In the terminal, run `ls -ld /var/lib/mysql`
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
 
-  Write down anything you would tighten.'
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Reference solution (solution.sql):
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
+
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Ticket B (Which slow statements need an index, and which are just waiting for a lock?): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
+
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+
+  Reference solution (solution.sql):
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
+
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
+        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
+        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
+        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
+        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
+        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
+        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
+      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
+      INSERT INTO binlogs VALUES
+        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
+        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
+      CREATE TABLE restore_request (target_time TEXT NOT NULL);
+      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED slow query log rows (one row per logged execution), already normalised into digests.
+      CREATE TABLE slow_log (id INTEGER PRIMARY KEY, digest TEXT NOT NULL, user TEXT NOT NULL, query_ms INTEGER NOT NULL, lock_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL, rows_examined INTEGER NOT NULL);
+      INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1800, 0, 12, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2100, 0, 8, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1900, 0, 15, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2000, 0, 9, 480000),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 3000, 2900, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2500, 2400, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2800, 2700, 0, 1),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5000, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5200, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 4900, 0, 1, 2000000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 900, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 950, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 880, 0, 0, 60000),
+       ('SELECT id FROM users WHERE email = ?', 'app', 700, 0, 1, 30),
+       ('SELECT id FROM users WHERE email = ?', 'app', 650, 0, 1, 30),
+       ('SELECT * FROM report_big', 'report', 90000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 88000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 91000, 0, 500000, 500000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
+      -- CREATE VIEW plan_problems AS ...
+
+
+      -- ===== Ticket B: Which slow statements need an index, and which are just waiting for a lock? =====
+      -- Broken: every digest, ordered by nothing, and a division that blows up on zero rows sent.
+      CREATE VIEW index_candidates AS SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, AVG(query_ms) AS avg_ms,
+        SUM(rows_examined) * 1.0 / SUM(rows_sent) AS examined_per_sent FROM slow_log GROUP BY digest;
+      CREATE VIEW lock_bound AS SELECT digest, 0.0 AS lock_share FROM slow_log GROUP BY digest HAVING 0;
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan lists the right files in order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
+  - name: 'A: no problems for this target'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT problem FROM plan_problems') == []
+  - name: 'B: statements that scan much more than they return'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sorted(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      assert r == ['DELETE FROM sessions WHERE expires_at < ?', 'SELECT * FROM orders WHERE customer_id = ?', 'SELECT COUNT(*) FROM events WHERE kind = ?'], r
+  - name: 'B: the lock-bound statement is separated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT digest FROM lock_bound')] == ['UPDATE stock SET qty = qty - ? WHERE sku = ?']
+  hidden_tests:
+  - name: 'A: a broken chain stops at the unverified incremental and is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
+      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
+      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
+  - name: 'A: an unverified full is never chosen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
+      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
+  - name: 'A: steps are consecutive from 1'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
+      assert s == list(range(1, len(s) + 1)), s
+  - name: 'A: the plan follows restore_request, not a literal time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
+  - name: 'A: tables untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
+  - name: 'B: zero rows sent is judged, not skipped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT digest, examined_per_sent FROM index_candidates'))
+      assert r['DELETE FROM sessions WHERE expires_at < ?'] == 180000.0, r
+  - name: 'B: statements that return what they read are not candidates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT digest FROM index_candidates')]
+      assert 'SELECT * FROM report_big' not in r and 'SELECT id FROM users WHERE email = ?' not in r, r
+  - name: 'B: calls, total and average are right'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT calls, total_ms, avg_ms FROM index_candidates WHERE digest = 'SELECT * FROM orders WHERE customer_id = ?'")
+      assert r == [(4, 7800, 1950.0)], r
+  - name: 'B: a digest with fewer than 3 calls is ignored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'B: a third call makes it a candidate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: 'B: the lists are disjoint and lock share is a fraction'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = set(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      b = dict(rows('SELECT digest, lock_share FROM lock_bound'))
+      assert not (a & set(b)) and all(0.5 <= v <= 1.0 for v in b.values()), (a, b)
+  - name: 'B: exactly half lock time counts as lock-bound'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000)")
+      assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+    Create in solution.sql:
+      index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+          digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+      lock_bound(digest, lock_share)
+          digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+    Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

@@ -1,4 +1,4 @@
-title: fail2ban Setup — Protect SSH from Brute-Force Attacks
+title: Permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded
 slug: fail2ban-setup
 technology: security
 category: Fix
@@ -8,112 +8,150 @@ max_score: 100
 infrastructure_type: docker
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: fail2ban Setup — Protect SSH from Brute-Force Attacks. Ubuntu server with fail2ban
-  installed but unconfigured. SSH is running on port 22 with password authentication enabled. No jail.local
-  file exists yet.
+description: 'CONTEXT: Permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded.
 
 
-  ENVIRONMENT: The Security practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
+  audit. Offline and synthetic.
 
 
-  OBJECTIVE: Create /etc/fail2ban/jail.local with an [sshd] jail configured for port 22; Set bantime=3600,
-  findtime=600, and maxretry=5; Enable and start fail2ban, then verify the sshd jail is active.
+  TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
+  root. (2) Online guessing runs for hours with no lockout. (3) An account was added and nobody can say when or
+  by whom.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Create /etc/fail2ban/jail.local with an [sshd] jail configured for port 22
-- Set bantime=3600, findtime=600, and maxretry=5
-- Enable and start fail2ban, then verify the sshd jail is active
-initial_state: 'Ubuntu server with fail2ban installed but unconfigured. SSH is running on
+  OBJECTIVE: Repair permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded
+  in the project files.
 
-  port 22 with password authentication enabled. No jail.local file exists yet.
 
-  '
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- SSH allows key logins only, for members of sshusers, never as root
+- Accounts lock temporarily after a few failures and the events are audited
+- Identity, privilege and kernel-module changes are audited and the rules are locked
+initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
+  against root. (2) Online guessing runs for hours with no lockout. (3) An account was added and nobody can say
+  when or by whom.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu server with fail2ban installed but unconfigured. SSH is running on port 22
-    with password authentication enabled. No jail.local file exists yet. Look before changing anything.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
+    of password guesses against root. Online guessing runs for hours with no lockout. An account was added and nobody
+    can say when or by whom.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -u sshd -n 20`. In the terminal, run `ss
-    -tlnp`.
+  content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
+    wins). In etc/security/faillock.conf, check the lockout thresholds. In etc/audit/rules.d/hardening.rules, check
+    watch rules, syscall rules and the final enable flag.
 - order: 3
-  cost: 25
-  content: 'First goal: Create /etc/fail2ban/jail.local with an [sshd] jail configured for port 22.'
+  cost: 20
+  content: Background. Keys cannot be guessed the way passwords can. A temporary lock slows guessing without permanent
+    denial. -e 2 makes the rules immutable until reboot.
 - order: 4
-  cost: 40
-  content: 'Then: Set bantime=3600, findtime=600, and maxretry=5; Enable and start fail2ban, then verify
-    the sshd jail is active.'
+  cost: 35
+  content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. For etc/audit/rules.d/hardening.rules, apply the same thinking to watch rules, syscall rules
+    and the final enable flag.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `journalctl -u sshd -n 20`
-
-    2. In the terminal, run `ss -tlnp`
-
-    Then: Set bantime=3600, findtime=600, and maxretry=5; Enable and start fail2ban, then verify the sshd
-    jail is active.'
-summary: 'fail2ban Setup — Protect SSH from Brute-Force Attacks (practice, not scored): Create /etc/fail2ban/jail.local
-  with an [sshd] jail configured for port 22; Set bantime=3600, findtime=600, and maxretry=5; Enable and
-  start fail2ban, then verify the sshd jail is active.'
+  cost: 50
+  content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+    no, MaxAuthTries 4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers with -p wa and a key,
+    audit init_module and delete_module, end with -e 2. Run `audit` until all three pass, then press Check.'
+summary: Repair permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded
+  in the project files.
 estimated_minutes: 10
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
-- fix
-- hands-on
 - security
+- sshd
+- faillock
+- auditd
 linked_tutorial: cybersecurity-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Keys cannot be guessed the way passwords can.
+- A temporary lock slows guessing without permanent denial.
+- -e 2 makes the rules immutable until reboot.
 environment:
   nodes:
   - role: primary
-    os: FixitLab hardening lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - security
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'fail2ban Setup — Protect SSH from Brute-Force Attacks (practice, not scored): Create /etc/fail2ban/jail.local
-    with an [sshd] jail configured for port 22; Set bantime=3600, findtime=600, and maxretry=5; Enable
-    and start fail2ban, then verify the sshd jail is active.'
-  files_changed: []
+  summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
+    4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add
+    audit. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers with -p wa and a key, audit init_module
+    and delete_module, end with -e 2.'
+  files_changed:
+  - etc/ssh/sshd_config
+  - etc/security/faillock.conf
+  - etc/audit/rules.d/hardening.rules
   commands_run:
-  - journalctl -u sshd -n 20
-  - ss -tlnp
-  reference_docs: security-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader probes a service or state unrelated to the lab''s title (e.g.
-  `systemctl is-active auditd` for a TLS, IAM or supply-chain lab). Replaced by the graded sec-* / dso-*
-  labs (apps/vmware_sim/secops_labs*.py); see docs/implementation-progress.md.'
-solution_explanation: 'Ubuntu server with fail2ban installed but unconfigured. SSH is running on port
-  22 with password authentication enabled. No jail.local file exists yet.
+  - audit
+  reference_docs: cybersecurity-zero-hero
+solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+  no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
 
+  2. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. Why: A temporary
+  lock slows guessing without permanent denial.
 
-  Walkthrough:
-
-  1. In the terminal, run `journalctl -u sshd -n 20`
-
-  2. In the terminal, run `ss -tlnp`
-
-
-  Goals:
-
-  1. Create /etc/fail2ban/jail.local with an [sshd] jail configured for port 22
-
-  2. Set bantime=3600, findtime=600, and maxretry=5
-
-  3. Enable and start fail2ban, then verify the sshd jail is active'
+  3. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers with -p wa and a key, audit init_module
+  and delete_module, end with -e 2. Why: -e 2 makes the rules immutable until reboot.'
+lab_mode: simulation
+scenario_type: do
+simulation_type: secops
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: SSH allows key logins only, for members of sshusers, never as root
+    instruction: 'Edit etc/ssh/sshd_config: the authentication settings (the first occurrence of a keyword wins).
+      Press Check this task when you are done.'
+    expected_output: SSH allows key logins only, for members of sshusers, never as root
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Accounts lock temporarily after a few failures and the events are audited
+    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
+    expected_output: Accounts lock temporarily after a few failures and the events are audited
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Identity, privilege and kernel-module changes are audited and the rules are locked
+    instruction: 'Edit etc/audit/rules.d/hardening.rules: watch rules, syscall rules and the final enable flag.
+      Press Check this task when you are done.'
+    expected_output: Identity, privilege and kernel-module changes are audited and the rules are locked
+tasks:
+- id: task_1
+  title: Permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded
+  description: Repair permissive SSH logins, unlimited password guessing and changes to critical files left unrecorded
+    in the project files.
+  background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
+    against root. (2) Online guessing runs for hours with no lockout. (3) An account was added and nobody can say
+    when or by whom.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the host and service hardening audit with a deterministic model that reads your files; nothing
+  is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

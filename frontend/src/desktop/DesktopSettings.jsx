@@ -32,17 +32,19 @@ export default function DesktopSettings() {
   const [installing, setInstalling] = useState('')
   const [job, setJob] = useState(null)
   const [catalog, setCatalog] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error}
   const conn = useConnectivity()
   const [params, setParams] = useSearchParams()
   const alive = useRef(true)
 
   const load = useCallback(async () => {
+    setLoadError('')
     try {
       const [s, c, u, cat] = await Promise.all([desktopApi.status(), desktopApi.getSetup(), desktopApi.updates(), desktopApi.catalog()])
       if (!alive.current) return
       setStatus(s); setCfg(c); setUpd(u); setCatalog(cat)
-    } catch (e) { toast.error(errMsg(e)) }
+    } catch (e) { if (alive.current) setLoadError(errMsg(e)); toast.error(errMsg(e)) }
   }, [])
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false } }, [load])
 
@@ -98,6 +100,15 @@ export default function DesktopSettings() {
     try { setCfg(await desktopApi.saveSetup(patch)); toast.success('Saved') } catch (e) { toast.error(errMsg(e)) }
   }
 
+  if ((!status || !cfg) && loadError) {
+    return (
+      <div className="p-8">
+        <h1 className="text-xl font-bold text-white mt-0">Settings &amp; Updates</h1>
+        <p role="alert" className="text-sm text-amber-300">Settings could not be loaded. {loadError}</p>
+        <button type="button" className="btn-secondary text-sm" onClick={load}>Retry</button>
+      </div>
+    )
+  }
   if (!status || !cfg) {
     return <div className="p-8 text-surface-400 flex items-center gap-2"><Spinner /> Loading…</div>
   }
@@ -193,7 +204,7 @@ export default function DesktopSettings() {
             More natural wording from a free model running on this computer.
           </ChoiceCard>
         </div>
-        <OllamaPanel recommendedModel={cfg.ollama_model || 'qwen2.5:1.5b'} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+        <OllamaPanel recommendedModel={cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
       </Section>
 
       <BackupSection />

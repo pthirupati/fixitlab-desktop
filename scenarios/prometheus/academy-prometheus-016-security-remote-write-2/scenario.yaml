@@ -1,4 +1,5 @@
-title: Remote Write — Security Lab (set 2)
+title: 'Prometheus: finance alerts skipping a receiver, alert reading a misnamed recording and vault scraped in
+  plain HTTP'
 slug: academy-prometheus-016-security-remote-write-2
 technology: prometheus
 category: Harden
@@ -11,51 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Remote Write: where samples are forwarded. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on where samples are
-  forwarded.
+  SYMPTOM:
+
+  1. Finance alerts are written to the audit log but never page finance.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. The vault target returns HTTP 400 on every scrape.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify where samples are forwarded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at where samples are forwarded.
+  OBJECTIVE: Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+  fires from the recorded error ratio; vault-1 is scraped over verified HTTPS.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Deliver to several receivers
+- Chain an alert onto a recording rule
+- Scrape a TLS-only exporter
+initial_state: '1. Finance alerts are written to the audit log but never page finance.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. The vault target returns HTTP 400 on every scrape.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Remote Write: where samples are forwarded.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the two team="fin" routes (2)
+    recording.yml next to the LedgerSLOBurn expression (3) the scheme of job vault
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the first matching route stops evaluation. (2) the alert queries a series
+    name that is never recorded. (3) vault only serves TLS, and the job speaks plain HTTP.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u prometheus -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Sibling routes are only tried when the first match says to go on. (2)
+    Compare the name the alert queries with the name the recording rule writes. (3) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) team=fin alerts reach both audit-log and finance-pager. (2)
+    LedgerSLOBurn fires from the recorded error ratio. (3) vault-1 is scraped over verified HTTPS.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Add `continue: true` to the audit-log route and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+summary: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+  fires from the recorded error ratio; vault-1 is scraped over verified HTTPS.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- continue
+- recorded series names
+- scheme and tls_config
 environment:
   nodes:
   - role: primary
@@ -83,23 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Remote Write (not scored): look at where samples are forwarded.'
+  summary: 'Add `continue: true` to the audit-log route and reload Alertmanager.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
-  - systemctl status prometheus
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at where samples are forwarded:
+solution_explanation: '1. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route
+  stops evaluation.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Add `continue: true` to the audit-log route and reload Alertmanager.
 
-  2. In the terminal, run `journalctl -u prometheus -n 20`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Write down anything you would tighten.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
+
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: finance alerts skipping a receiver, alert reading a misnamed recording and vault scraped in
+    plain HTTP'
+  description: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; LedgerSLOBurn
+    fires from the recorded error ratio; vault-1 is scraped over verified HTTPS.'
+  background: '1. Finance alerts are written to the audit log but never page finance.
+
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+    3. The vault target returns HTTP 400 on every scrape.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

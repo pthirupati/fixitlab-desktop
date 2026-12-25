@@ -1,22 +1,32 @@
-title: Alert expression always true
+title: 'Prometheus: registry certificate distrusted, database alerts going to chat and gateway alert without severity'
 slug: prometheus-alert-expr-always-true
 category: Fix
-description: 'CONTEXT: Alert expression always true. Expression has no comparison, so the alert is always
-  firing. The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/alerts.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Expression has no comparison, so the alert is always firing; Edit /etc/prometheus/rules/alerts.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The registry target fails with an unknown-authority certificate error.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: registry-1 is scraped with its certificate verified; team=db alerts
+  are delivered to db-pager; GatewaySaturated is labelled severity=critical.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Expression has no comparison, so the alert is always firing.
-- Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Expression has no comparison, so the alert is always firing. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+objectives:
+- Trust the correct certificate authority
+- Route alerts to the owning team
+- Label alerts for routing
+initial_state: '1. The registry target fails with an unknown-authority certificate error.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Expression has no comparison, so the alert is always firing. The Prometheus console
-    renders the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the tls_config of job registry
+    (2) the team="db" route in alertmanager.yml (3) the labels of GatewaySaturated
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) the job trusts a decommissioned CA. (2) the route names the wrong receiver.
+    (3) the rule has no severity label, so no route matches it.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Point ca_file at the platform CA, do not switch verification off. (2)
+    Check the receiver of the team="db" route. (3) Routing decides by labels; give the rule a severity label.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Expression has no comparison, so the alert is always firing; Edit
-    /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) registry-1 is scraped with its certificate verified. (2) team=db
+    alerts are delivered to db-pager. (3) GatewaySaturated is labelled severity=critical.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    Then: Diagnose the fault — Expression has no comparison, so the alert is always firing; Edit /etc/prometheus/rules/alerts.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
 technology: prometheus
-summary: 'Alert expression always true (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Expression has no comparison,
-  so the alert is always firing; Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; team=db alerts are
+  delivered to db-pager; GatewaySaturated is labelled severity=critical.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +82,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ca_file
+- routes and receivers
+- alert labels
 environment:
   nodes:
   - role: primary
@@ -94,36 +103,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Alert expression always true (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Expression has
-    no comparison, so the alert is always firing; Edit /etc/prometheus/rules/alerts.yml in the terminal
-    to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/alerts.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Expression has no comparison, so the alert is always firing. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+solution_explanation: '1. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned
+  CA.
+
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
 
 
-  Walkthrough:
+  2. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
 
-  Goals:
+  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: registry certificate distrusted, database alerts going to chat and gateway alert without severity'
+  description: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; team=db alerts
+    are delivered to db-pager; GatewaySaturated is labelled severity=critical.'
+  background: '1. The registry target fails with an unknown-authority certificate error.
 
-  2. Diagnose the fault — Expression has no comparison, so the alert is always firing.
+    2. A critical database alert showed up in chat instead of paging the database on-call.
 
-  3. Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

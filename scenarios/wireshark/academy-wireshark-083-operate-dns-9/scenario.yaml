@@ -1,103 +1,183 @@
-title: Dns — Operate Lab (set 9)
+title: DNS queries nobody answers, a client that does not trust a certificate and a second DHCP server on the LAN
 slug: academy-wireshark-083-operate-dns-9
 technology: wireshark
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Dns: queries and responses. Nothing is marked pass or fail,
-  so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on queries and responses.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify queries and responses
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at queries and responses.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the TLS
+  alert of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record
+  its address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dns: queries and responses.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    Look for the fatal alert right after the handshake starts. (3) Two offers answer one discover. The documented
+    server is 10.0.16.1.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `dns`. Read everything it shows.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a client that does
+    not trust a certificate: `tls.alert_message`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `udp.port==53`. Compare it with
-    what the first step showed.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: a client that does not trust a certificate, a second DHCP server on the LAN.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `cat /etc/resolv.conf`. Put the three results together.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The handshake
+    ends with alert 48: the certificate chain leads to an unknown authority. (3) 10.0.16.200 offers leases and,
+    answering first, wins.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `dns`
-
-    2. In the Wireshark console, apply the display filter `udp.port==53`
-
-    3. In the terminal, run `cat /etc/resolv.conf`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Dns (not scored): look at queries and responses.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10`
+    and record ''Alert description number'' = 48. (3) Apply the display filter `dhcp.option.dhcp == 2 && ip.src
+    == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the TLS alert
+  of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record its
+  address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- dhcp
+- dns
+- latency
+- observability
+- production
+- security
+- tls
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Clients take the first offer, so a rogue server takes over the network settings.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Dns (not scored): look at queries and responses.'
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert
+    description number' = 48. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record
+    'Address of the rogue DHCP server' = 10.0.16.200.
   files_changed: []
   commands_run:
-  - cat /etc/resolv.conf
-  console_steps:
-  - apply the display filter `dns`
-  - apply the display filter `udp.port==53`
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at queries and responses:
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  1. In the Wireshark console, apply the display filter `dns`
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  2. In the Wireshark console, apply the display filter `udp.port==53`
-
-  3. In the terminal, run `cat /etc/resolv.conf`
-
-  Write down which values you would watch.'
+  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-noreply
+    command: '# task:dns-noreply'
+    next_on: task_check
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+  - step: 2
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+  - step: 3
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+tasks:
+- id: task_1
+  title: DNS queries nobody answers, a client that does not trust a certificate and a second DHCP server on the
+    LAN
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    TLS alert of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server
+    and record its address.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Some PCs on 10.0.16.0/24 get addresses
+    and gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: DNS queries nobody answers; a client that does not trust a certificate; a second
+      DHCP server on the LAN.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

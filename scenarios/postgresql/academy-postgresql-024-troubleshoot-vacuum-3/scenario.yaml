@@ -1,4 +1,5 @@
-title: Vacuum And Bloat — Troubleshoot Lab (set 3)
+title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back / Autovacuum is not
+  keeping up, but which tables are actually overdue?'
 slug: academy-postgresql-024-troubleshoot-vacuum-3
 technology: postgresql
 category: Fix
@@ -6,101 +7,525 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Vacuum And Bloat: dead rows and autovacuum settings. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for days. A manual VACUUM prints 'dead row versions cannot be removed yet, oldest xmin: 6100'. A 40-minute batch job and a short app transaction are also running.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Autovacuum is not keeping up, but which tables are actually overdue?): Autovacuum is not keeping up, but which tables are actually overdue?. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Queries on 'sessions' keep getting slower while 'events' (20 million rows) seems fine. The DBA wants a report of which tables autovacuum owes work to, using the real trigger formulas, including per-table overrides.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on dead rows
-  and autovacuum settings.
+  OBJECTIVE: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring.
+  Task: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
 
+  After your script (and after the settings were reloaded):
+    - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+    - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+    - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+    - autovacuum stays on and statement_timeout stays 0.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dead rows and autovacuum settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at dead rows and autovacuum settings.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Compute, from statistics and per-table overrides, which tables have crossed the autovacuum vacuum and analyze triggers.
+  Task: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+      dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+  and auto-analyzes it when
+
+      rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+  A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+  Create in solution.sql:
+    vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+    analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+  The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read pg_stat_activity to find the session that pins the xmin horizon'
+- 'Learn to: use the autovacuum trigger formulas (threshold + scale factor * live rows)'
+initial_state: 'A: The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for
+  days. A manual VACUUM prints ''dead row versions cannot be removed yet, oldest xmin: 6100''. A 40-minute batch
+  job and a short app transaction are also running. solution.sql contains the starting point; the tests fail until
+  you finish it. B: Queries on ''sessions'' keep getting slower while ''events'' (20 million rows) seems fine. The
+  DBA wants a report of which tables autovacuum owes work to, using the real trigger formulas, including per-table
+  overrides. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vacuum And Bloat: dead rows and autovacuum
-    settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+    three sessions hold a snapshot. Which one is oldest and doing nothing? Ticket B: Work ''sessions'' by hand from
+    table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its vacuum
+    trigger, and has it been crossed?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the idle-in-transaction session whose old snapshot
+    stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read pg_stat_activity to find the session that pins the xmin horizon). Ticket B: Compute, from statistics
+    and per-table overrides, which tables have crossed the autovacuum vacuum and analyze triggers. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: use the autovacuum trigger formulas (threshold + scale factor * live rows)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW autovacuum;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is
+    no running query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events; Ticket
+    B: Work ''sessions'' by hand from table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden
+    to 1,000. What is its vacuum trigger, and has it been crossed?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "VACUUM;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: LEFT JOIN table_reloptions so tables without overrides remain, and
+    use COALESCE(r.autovacuum_vacuum_threshold, value read from settings by name); same for the scale factor. Ticket
+    A: pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is no running query to cancel).
+    Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT relname, n_dead_tup, last_vacuum FROM pg_stat_user_tables; and SELECT name, setting, unit FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'; (setting in ms). Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: vacuum_due(relname, dead, trigger_at) compares n_dead_tup with the COALESCE(...) + COALESCE(...) * n_live_tup limit; analyze_due(relname, modified, trigger_at) compares n_mod_since_analyze with the two global analyze settings.
 
-    1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+    SELECT pg_terminate_backend(3342);
+    VACUUM (VERBOSE) events;
+    ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+    SELECT pg_reload_conf();
 
-    2. In the terminal, run `psql -c "SHOW autovacuum;"`
 
-    3. In the terminal, run `psql -c "VACUUM;"`
+    -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+    CREATE VIEW vacuum_due AS
+    SELECT s.relname,
+           s.n_dead_tup AS dead,
+           COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+             + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+             AS trigger_at
+    FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+    WHERE s.n_dead_tup > trigger_at;
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-estimated_minutes: 20
+    CREATE VIEW analyze_due AS
+    SELECT s.relname, s.n_mod_since_analyze AS modified,
+           (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+             + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+    FROM table_stats s
+    WHERE s.n_mod_since_analyze > trigger_at;
+summary: '2 tickets at once: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing
+  dead rows, terminate that one only, vacuum, and stop it recurring. B: Compute, from statistics and per-table overrides,
+  which tables have crossed the autovacuum vacuum and analyze triggers.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- vacuum
+- bloat
+- idle-in-transaction
+- pg_terminate_backend
+- xmin-horizon
+- autovacuum
+- statistics
+- capacity
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read pg_stat_activity to find the session that pins the xmin horizon
+- Terminate (not cancel) an idle-in-transaction backend, and only the right one
+- Prevent recurrence with idle_in_transaction_session_timeout and a reload
+- Use the autovacuum trigger formulas (threshold + scale factor * live rows)
+- Apply per-table reloptions over global settings
+- Write the report so it stays correct when statistics change
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from
+  a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Autovacuum is not keeping up, but which tables are actually overdue?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"
-  - psql -c "SHOW autovacuum;"
-  - psql -c "VACUUM;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at dead rows and autovacuum settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  2. In the terminal, run `psql -c "SHOW autovacuum;"`
+  Reference solution (solution.sql):
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  3. In the terminal, run `psql -c "VACUUM;"`
+  Ticket B (Autovacuum is not keeping up, but which tables are actually overdue?): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down your theory and the one output that supports it.'
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+
+  Reference solution (solution.sql):
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT);
+      INSERT INTO events (id, payload) VALUES (1, 'a'), (2, 'b'), (3, 'c');
+      INSERT INTO pg_catalog.pg_stat_user_tables (relid, relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count) VALUES (16401, 'events', 5000, 120000, now() - interval '3 days', 41);
+      INSERT INTO __lab.dead_xid VALUES ('events', 7000);
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('batch', 1);
+      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, backend_xmin, query) VALUES
+        ('lab', 3342, 'app',   'orders-api', '10.0.1.17', now() - interval '10 hours', now() - interval '9 hours', now() - interval '9 hours', 'idle in transaction', 6100, 'UPDATE events SET payload = ''x'' WHERE id = 1'),
+        ('lab', 3351, 'app',   'orders-api', '10.0.1.21', now() - interval '2 hours', now() - interval '20 seconds', now() - interval '19 seconds', 'idle in transaction', 7200, 'SELECT payload FROM events WHERE id = 2'),
+        ('lab', 3360, 'batch', 'nightly-etl', '10.0.2.7', now() - interval '3 hours', now() - interval '40 minutes', now() - interval '40 minutes', 'active', 7050, 'INSERT INTO events_archive SELECT * FROM events');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED snapshot in the shape of pg_stat_user_tables, pg_settings and per-table reloptions.
+      CREATE TABLE table_stats (relname TEXT PRIMARY KEY, n_live_tup INTEGER NOT NULL, n_dead_tup INTEGER NOT NULL, n_mod_since_analyze INTEGER NOT NULL);
+      CREATE TABLE table_reloptions (relname TEXT PRIMARY KEY, autovacuum_vacuum_scale_factor REAL, autovacuum_vacuum_threshold INTEGER);
+      CREATE TABLE settings (name TEXT PRIMARY KEY, setting REAL NOT NULL);
+      INSERT INTO settings VALUES ('autovacuum_vacuum_threshold', 50), ('autovacuum_vacuum_scale_factor', 0.2),
+                                  ('autovacuum_analyze_threshold', 50), ('autovacuum_analyze_scale_factor', 0.1);
+      INSERT INTO table_stats VALUES
+       ('orders',      1000000, 150000, 120000),
+       ('customers',      5000,    900,   400),
+       ('events',     20000000, 900000, 3000000),
+       ('lookup',          100,     49,    10),
+       ('sessions',      80000,  17500,  5000),
+       ('audit_log',   5000000,  60000, 400000);
+      INSERT INTO table_reloptions VALUES ('events', 0.01, NULL), ('sessions', NULL, 1000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+      -- SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+      -- VACUUM (VERBOSE) events;
+
+
+      -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+      -- Broken: a flat 20% rule that ignores the threshold and the per-table overrides.
+      CREATE VIEW vacuum_due AS SELECT relname, n_dead_tup AS dead, 0.2 * n_live_tup AS trigger_at FROM table_stats WHERE n_dead_tup > 0.2 * n_live_tup;
+      CREATE VIEW analyze_due AS SELECT relname, n_mod_since_analyze AS modified, 0.1 * n_live_tup AS trigger_at FROM table_stats WHERE n_mod_since_analyze > 0.1 * n_live_tup;
+    readonly: false
+  visible_tests:
+  - name: 'A: events no longer has dead rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] < 1000, rows('SELECT * FROM pg_stat_user_tables')
+  - name: 'A: the oldest snapshot holder is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 3342')[0][0] == 0
+  - name: 'B: tables due for vacuum'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')]
+      assert r == ['events', 'sessions'], r
+  - name: 'B: tables due for analyze'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM analyze_due ORDER BY relname')]
+      assert r == ['events', 'orders'], r
+  hidden_tests:
+  - name: 'A: the batch job and the short transaction survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT pid FROM pg_stat_activity WHERE pid IN (3351, 3360) ORDER BY pid') == [(3351,), (3360,)]
+  - name: 'A: the table was vacuumed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT last_vacuum IS NOT NULL, vacuum_count FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] == 1
+  - name: 'A: a session timeout is configured and loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'")[0][0])
+      assert 60000 <= v <= 3600000, 'effective idle_in_transaction_session_timeout is %d ms (did you reload?)' % v
+  - name: 'A: autovacuum is still on'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'autovacuum'")[0][0] == 'on'
+  - name: 'A: statement_timeout untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'")[0][0] == '0'
+  - name: 'A: no other session was terminated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0] == 3
+  - name: 'B: the computed limit is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT relname, trigger_at FROM vacuum_due'))
+      assert abs(r['events'] - 200050.0) < 1e-6 or abs(r['events'] - 200000.0) < 1e-6, r
+      assert abs(r['sessions'] - 1000 - 0.2 * 80000) < 1e-6, r
+  - name: 'B: a table exactly at the limit is not due'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('edge', 1000, 250, 0)")   # 50 + 0.2*1000 = 250
+      assert 'edge' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("UPDATE table_stats SET n_dead_tup = 251 WHERE relname = 'edge'")
+      assert 'edge' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: a NULL reloption falls back to the global value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('mix', 10000, 2100, 0)")
+      db.execute("INSERT INTO table_reloptions VALUES ('mix', NULL, NULL)")
+      assert 'mix' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]   # 50 + 0.2*10000 = 2050 < 2100
+  - name: 'B: an override can make a table due that the global rule would skip'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('hot', 1000000, 20000, 0)")
+      assert 'hot' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("INSERT INTO table_reloptions VALUES ('hot', 0.01, NULL)")   # 50 + 0.01*1e6 = 10050
+      assert 'hot' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: changing a global setting changes the answer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE settings SET setting = 0.5 WHERE name = 'autovacuum_vacuum_scale_factor'")
+      assert [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')] == ['events']
+  - name: 'B: tables without a statistics row never appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_reloptions VALUES ('ghost', 0.0, 0)")
+      assert 'ghost' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: the snapshot itself is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM table_stats') == 6
+  timeout: 30
+  instructions: |
+    Ticket A: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
+
+    After your script (and after the settings were reloaded):
+      - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+      - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+      - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+      - autovacuum stays on and statement_timeout stays 0.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+        dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+    and auto-analyzes it when
+
+        rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+    A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+    Create in solution.sql:
+      vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+      analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+    The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

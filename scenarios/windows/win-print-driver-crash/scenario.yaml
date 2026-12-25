@@ -1,117 +1,161 @@
-title: Windows Print Server Driver Crash Loop
+title: A service account in Domain Admins, a locked-out user and a new starter without their access group
 slug: win-print-driver-crash
 technology: windows
 category: Fix
+scenario_type: fix
 difficulty: medium
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Windows Print Server Driver Crash Loop. A Windows print server whose spooler crashes
-  repeatedly due to a faulty kernel-mode print driver.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The service account svc-legacy
+  is a member of Domain Admins without any need. (2) Dana Chen (dchen) typed an old password too many times and
+  cannot sign in. (3) Yara Martin (ymartin) joined Finance and cannot open the finance files. Fix all of them without
+  breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Confirm the spooler crashes from a specific driver; Isolate or remove the bad driver (driver
-  isolation); Verify the spooler stays up and printing works.
+  SYMPTOM: The service account svc-legacy is a member of Domain Admins without any need. Dana Chen (dchen) typed
+  an old password too many times and cannot sign in. Yara Martin (ymartin) joined Finance and cannot open the finance
+  files.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Windows print server whose spooler crashes repeatedly due to a faulty kernel-mode print
-  driver.
-objectives: &id001
-- Confirm the spooler crashes from a specific driver
-- Isolate or remove the bad driver (driver isolation)
-- Verify the spooler stays up and printing works
+  OBJECTIVE: svc-legacy is removed from Domain Admins and stays enabled. dchen is unlocked and can sign in. ymartin
+  is a member of Finance-RW.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+initial_state: The service account svc-legacy is a member of Domain Admins without any need. Dana Chen (dchen) typed
+  an old password too many times and cannot sign in. Yara Martin (ymartin) joined Finance and cannot open the finance
+  files.
+objectives:
+- svc-legacy is removed from Domain Admins and stays enabled.
+- dchen is unlocked and can sign in.
+- ymartin is a member of Finance-RW.
+- Leave everything that already works exactly as it was.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Windows print server whose spooler crashes repeatedly due to a faulty kernel-mode
-    print driver. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) List the members of Domain Admins. (2) Look at
+    the LockedOut property of the account. (3) Compare her group membership with what Finance staff need.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `Get-Service`. In the terminal, run `Get-EventLog -LogName
-    System -Newest 10`.
+  content: 'What shows each one: (1) a service account in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`.
+    (2) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (3) a new starter without their access
+    group: `Get-ADPrincipalGroupMembership ymartin`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the spooler crashes from a specific driver.'
+  content: 'Cause of fault 1: A service account was given domain-wide administrator rights. Still to find after
+    that: a locked-out user, a new starter without their access group.'
 - order: 4
   cost: 40
-  content: 'Then: Isolate or remove the bad driver (driver isolation); Verify the spooler stays up and
-    printing works.'
+  content: 'All the causes: (1) A service account was given domain-wide administrator rights. (2) The account hit
+    the lockout threshold and is still locked. (3) She was never added to Finance-RW.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `Get-Service`
-
-    2. In the terminal, run `Get-EventLog -LogName System -Newest 10`
-
-    Then: Isolate or remove the bad driver (driver isolation); Verify the spooler stays up and printing
-    works.'
-summary: 'Windows Print Server Driver Crash Loop (practice, not scored): Confirm the spooler crashes from
-  a specific driver; Isolate or remove the bad driver (driver isolation); Verify the spooler stays up
-  and printing works.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members
+    svc-legacy -Confirm:$false` (2) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (3) In PowerShell
+    on DC01 run: `Add-ADGroupMember -Identity Finance-RW -Members ymartin`'
+summary: svc-legacy is removed from Domain Admins and stays enabled. dchen is unlocked and can sign in. ymartin
+  is a member of Finance-RW.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- fix
-- hands-on
+- active
+- directory
+- file
+- groups
+- harden
+- powershell
+- security
+- troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- A compromised service in Domain Admins means a compromised domain.
+- Lockout protects against guessing; unlocking clears it without changing the password.
+- Access is granted to groups; users get it by membership.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Windows Print Server Driver Crash Loop (practice, not scored): Confirm the spooler crashes
-    from a specific driver; Isolate or remove the bad driver (driver isolation); Verify the spooler stays
-    up and printing works.'
+  summary: 'In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
+    In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Add-ADGroupMember
+    -Identity Finance-RW -Members ymartin`'
   files_changed: []
   commands_run:
-  - Get-Service
-  - Get-EventLog -LogName System -Newest 10
+  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
+  - Unlock-ADAccount -Identity dchen
+  - Add-ADGroupMember -Identity Finance-RW -Members ymartin
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'A Windows print server whose spooler crashes repeatedly due to a faulty kernel-mode
-  print driver.
+solution_explanation: '1. A service account in Domain Admins: A compromised service in Domain Admins means a compromised
+  domain. In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
 
+  2. A locked-out user: Lockout protects against guessing; unlocking clears it without changing the password. In
+  PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
-  Walkthrough:
-
-  1. In the terminal, run `Get-Service`
-
-  2. In the terminal, run `Get-EventLog -LogName System -Newest 10`
-
-
-  Goals:
-
-  1. Confirm the spooler crashes from a specific driver
-
-  2. Isolate or remove the bad driver (driver isolation)
-
-  3. Verify the spooler stays up and printing works'
+  3. A new starter without their access group: Access is granted to groups; users get it by membership. In PowerShell
+  on DC01 run: `Add-ADGroupMember -Identity Finance-RW -Members ymartin`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: admin-excess
+    command: '# task:admin-excess'
+    next_on: task_check
+    title: svc-legacy is removed from Domain Admins and stays enabled
+    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: svc-legacy is removed from Domain Admins and stays enabled
+  - step: 2
+    task: acct-locked
+    command: '# task:acct-locked'
+    next_on: task_check
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
+  - step: 3
+    task: group-missing
+    command: '# task:group-missing'
+    next_on: task_check
+    title: ymartin is a member of Finance-RW
+    instruction: Compare her group membership with what Finance staff need. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: ymartin is a member of Finance-RW
+tasks:
+- id: task_1
+  title: A service account in Domain Admins, a locked-out user and a new starter without their access group
+  description: svc-legacy is removed from Domain Admins and stays enabled. dchen is unlocked and can sign in. ymartin
+    is a member of Finance-RW.
+  background: 3 problems have been reported. (1) The service account svc-legacy is a member of Domain Admins without
+    any need. (2) Dana Chen (dchen) typed an old password too many times and cannot sign in. (3) Yara Martin (ymartin)
+    joined Finance and cannot open the finance files. Fix all of them without breaking or loosening anything that
+    works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a service account in Domain Admins; a locked-out user; a new starter without
+      their access group.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

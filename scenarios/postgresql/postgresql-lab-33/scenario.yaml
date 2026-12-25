@@ -1,132 +1,537 @@
-is_active: false
-title: Repair postgresql clustering (lab 33)
+title: Rename customers.fullname to display_name while the old app version is still deployed / Autovacuum is not
+  keeping up, but which tables are actually overdue?
 slug: postgresql-lab-33
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL clustering: primary and standby roles. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on primary
-  and standby roles.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify primary and standby roles
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at primary and standby roles.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Rename customers.fullname to display_name while the old app version is still deployed): Rename customers.fullname to display_name while the old app version is still deployed. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A plain ALTER TABLE ... RENAME COLUMN breaks the version of the app that is still running during the rolling deploy: its SELECT, INSERT and UPDATE statements use fullname. The team needs a migration both versions survive.
+
+  TICKET B (Autovacuum is not keeping up, but which tables are actually overdue?): Autovacuum is not keeping up, but which tables are actually overdue?. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Queries on 'sessions' keep getting slower while 'events' (20 million rows) seems fine. The DBA wants a report of which tables autovacuum owes work to, using the real trigger formulas, including per-table overrides.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Do the rename as expand then contract: the new column and the new table name for new code, a compatibility view with the old column name that still accepts inserts and updates for old code.
+  Task: After your script:
+    - the table customers has the column display_name (NOT NULL) holding the existing names, and no column called fullname;
+    - a view customers_v1(id, fullname, email) shows the same rows with display_name exposed as fullname, so the OLD application's SELECT still works;
+    - INSERT INTO customers_v1 (fullname, email) VALUES (...) and UPDATE customers_v1 SET fullname = ... WHERE id = ... write through to customers.display_name (use INSTEAD OF triggers);
+    - the 3 existing rows and the unique email constraint are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Compute, from statistics and per-table overrides, which tables have crossed the autovacuum vacuum and analyze triggers.
+  Task: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+      dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+  and auto-analyzes it when
+
+      rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+  A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+  Create in solution.sql:
+    vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+    analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+  The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: run a rename as expand then contract so old and new app versions both work'
+- 'Learn to: use the autovacuum trigger formulas (threshold + scale factor * live rows)'
+initial_state: 'A: A plain ALTER TABLE ... RENAME COLUMN breaks the version of the app that is still running during
+  the rolling deploy: its SELECT, INSERT and UPDATE statements use fullname. The team needs a migration both versions
+  survive. solution.sql contains the starting point; the tests fail until you finish it. B: Queries on ''sessions''
+  keep getting slower while ''events'' (20 million rows) seems fine. The DBA wants a report of which tables autovacuum
+  owes work to, using the real trigger formulas, including per-table overrides. solution.sql contains the starting
+  point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: primary and standby roles.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: A
+    direct RENAME COLUMN is fine for the database but not for the old app, which still says fullname. Expand/contract
+    keeps both vocabularies alive until every client has moved. Ticket B: Work ''sessions'' by hand from table_stats
+    and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its vacuum trigger, and
+    has it been crossed?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Do the rename as expand then contract: the new column
+    and the new table name for new code, a compatibility view with the old column name that still accepts inserts
+    and updates for old code. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests
+    run your SQL against data you have not seen; Learn to: run a rename as expand then contract so old and new app
+    versions both work). Ticket B: Compute, from statistics and per-table overrides, which tables have crossed the
+    autovacuum vacuum and analyze triggers. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: use the autovacuum trigger formulas (threshold
+    + scale factor * live rows)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Step 2 (compatibility): CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname,
+    email FROM customers; The old app''s SELECT now works against the view. Ticket B: Work ''sessions'' by hand
+    from table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its
+    vacuum trigger, and has it been crossed?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW wal_level;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: LEFT JOIN table_reloptions so tables without overrides remain, and
+    use COALESCE(r.autovacuum_vacuum_threshold, value read from settings by name); same for the scale factor. Ticket
+    A: Step 2 (compatibility): CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
+    The old app''s SELECT now works against the view.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: And one for updates: CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1 BEGIN UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id; END; Verify old-style INSERT and UPDATE statements against customers_v1. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: vacuum_due(relname, dead, trigger_at) compares n_dead_tup with the COALESCE(...) + COALESCE(...) * n_live_tup limit; analyze_due(relname, modified, trigger_at) compares n_mod_since_analyze with the two global analyze settings.
 
-    1. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Rename customers.fullname to display_name while the old app version is still deployed =====
+    ALTER TABLE customers RENAME COLUMN fullname TO display_name;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+    CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
 
-    3. In the terminal, run `psql -c "SHOW wal_level;"`
+    CREATE TRIGGER customers_v1_ins INSTEAD OF INSERT ON customers_v1
+    BEGIN
+      INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+    END;
 
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: repair clustering on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for clustering (not scored): look at primary and standby roles.'
-estimated_minutes: 20
+    CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+    BEGIN
+      UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id;
+    END;
+
+
+    -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+    CREATE VIEW vacuum_due AS
+    SELECT s.relname,
+           s.n_dead_tup AS dead,
+           COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+             + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+             AS trigger_at
+    FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+    WHERE s.n_dead_tup > trigger_at;
+
+    CREATE VIEW analyze_due AS
+    SELECT s.relname, s.n_mod_since_analyze AS modified,
+           (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+             + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+    FROM table_stats s
+    WHERE s.n_mod_since_analyze > trigger_at;
+summary: '2 tickets at once: A: Do the rename as expand then contract: the new column and the new table name for
+  new code, a compatibility view with the old column name that still accepts inserts and updates for old code. B:
+  Compute, from statistics and per-table overrides, which tables have crossed the autovacuum vacuum and analyze
+  triggers.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Run a rename as expand then contract so old and new app versions both work
+- Expose the old schema through a view
+- Make the view writable with INSTEAD OF triggers
+- Use the autovacuum trigger formulas (threshold + scale factor * live rows)
+- Apply per-table reloptions over global settings
+- Write the report so it stays correct when statistics change
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from
+  a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Repair postgresql clustering (lab 33)
-  description: Restore healthy behavior for Repair postgresql clustering (lab 33) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Rename customers.fullname to display_name while the old app version is still deployed
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Autovacuum is not keeping up, but which tables are actually overdue?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at primary and standby roles.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT pg_is_in_recovery();"
-  - psql -c "SELECT * FROM pg_stat_replication;"
-  - psql -c "SHOW wal_level;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at primary and standby roles:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Rename customers.fullname to display_name while the old app version is still deployed): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+  ALTER TABLE customers RENAME COLUMN fullname TO display_name;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+  CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
 
-  3. In the terminal, run `psql -c "SHOW wal_level;"`
+  CREATE TRIGGER customers_v1_ins INSTEAD OF INSERT ON customers_v1
+  BEGIN
+    INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+  END;
 
-  Write down your theory and the one output that supports it.'
+  CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+  BEGIN
+    UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id;
+  END;
+
+  Reference solution (solution.sql):
+  ALTER TABLE customers RENAME COLUMN fullname TO display_name;
+
+  CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
+
+  CREATE TRIGGER customers_v1_ins INSTEAD OF INSERT ON customers_v1
+  BEGIN
+    INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+  END;
+
+  CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+  BEGIN
+    UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id;
+  END;
+
+  Ticket B (Autovacuum is not keeping up, but which tables are actually overdue?): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+
+  Reference solution (solution.sql):
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, fullname TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      INSERT INTO customers (id, fullname, email) VALUES (1, 'Ada Lovelace', 'ada@x.com'), (2, 'Alan Turing', 'alan@x.com'), (3, 'Grace Hopper', 'grace@x.com');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED snapshot in the shape of pg_stat_user_tables, pg_settings and per-table reloptions.
+      CREATE TABLE table_stats (relname TEXT PRIMARY KEY, n_live_tup INTEGER NOT NULL, n_dead_tup INTEGER NOT NULL, n_mod_since_analyze INTEGER NOT NULL);
+      CREATE TABLE table_reloptions (relname TEXT PRIMARY KEY, autovacuum_vacuum_scale_factor REAL, autovacuum_vacuum_threshold INTEGER);
+      CREATE TABLE settings (name TEXT PRIMARY KEY, setting REAL NOT NULL);
+      INSERT INTO settings VALUES ('autovacuum_vacuum_threshold', 50), ('autovacuum_vacuum_scale_factor', 0.2),
+                                  ('autovacuum_analyze_threshold', 50), ('autovacuum_analyze_scale_factor', 0.1);
+      INSERT INTO table_stats VALUES
+       ('orders',      1000000, 150000, 120000),
+       ('customers',      5000,    900,   400),
+       ('events',     20000000, 900000, 3000000),
+       ('lookup',          100,     49,    10),
+       ('sessions',      80000,  17500,  5000),
+       ('audit_log',   5000000,  60000, 400000);
+      INSERT INTO table_reloptions VALUES ('events', 0.01, NULL), ('sessions', NULL, 1000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Rename customers.fullname to display_name while the old app version is still deployed =====
+      -- ALTER TABLE customers RENAME COLUMN fullname TO display_name;
+      -- CREATE VIEW customers_v1 ...;
+      -- CREATE TRIGGER ... INSTEAD OF INSERT / UPDATE ON customers_v1 ...;
+
+
+      -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+      -- Broken: a flat 20% rule that ignores the threshold and the per-table overrides.
+      CREATE VIEW vacuum_due AS SELECT relname, n_dead_tup AS dead, 0.2 * n_live_tup AS trigger_at FROM table_stats WHERE n_dead_tup > 0.2 * n_live_tup;
+      CREATE VIEW analyze_due AS SELECT relname, n_mod_since_analyze AS modified, 0.1 * n_live_tup AS trigger_at FROM table_stats WHERE n_mod_since_analyze > 0.1 * n_live_tup;
+    readonly: false
+  visible_tests:
+  - name: 'A: the new column holds the names'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, display_name FROM customers ORDER BY id') == [(1,'Ada Lovelace'),(2,'Alan Turing'),(3,'Grace Hopper')]
+  - name: 'A: the old query still works through the view'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, fullname, email FROM customers_v1 ORDER BY id')[0] == (1, 'Ada Lovelace', 'ada@x.com')
+  - name: 'B: tables due for vacuum'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')]
+      assert r == ['events', 'sessions'], r
+  - name: 'B: tables due for analyze'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM analyze_due ORDER BY relname')]
+      assert r == ['events', 'orders'], r
+  hidden_tests:
+  - name: 'A: fullname is gone from the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'fullname' not in columns('customers') and 'display_name' in columns('customers')
+  - name: 'A: old code can insert through the view'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO customers_v1 (fullname, email) VALUES ('Edsger Dijkstra', 'edsger@x.com')")
+      assert rows("SELECT display_name FROM customers WHERE email = 'edsger@x.com'") == [('Edsger Dijkstra',)]
+  - name: 'A: old code can update through the view'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE customers_v1 SET fullname = 'Ada King' WHERE id = 1")
+      assert rows('SELECT display_name FROM customers WHERE id = 1') == [('Ada King',)]
+      assert rows('SELECT fullname FROM customers_v1 WHERE id = 1') == [('Ada King',)]
+  - name: 'A: new code writes are visible to old code'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE customers SET display_name = 'G. Hopper' WHERE id = 3")
+      assert rows('SELECT fullname FROM customers_v1 WHERE id = 3') == [('G. Hopper',)]
+  - name: 'A: display_name is NOT NULL and email stays unique'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers (display_name, email) VALUES (NULL, 'z@x.com')")
+      assert raises("INSERT INTO customers_v1 (fullname, email) VALUES ('Dup', 'ada@x.com')")
+  - name: 'A: no rows were lost or duplicated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 3
+  - name: 'B: the computed limit is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT relname, trigger_at FROM vacuum_due'))
+      assert abs(r['events'] - 200050.0) < 1e-6 or abs(r['events'] - 200000.0) < 1e-6, r
+      assert abs(r['sessions'] - 1000 - 0.2 * 80000) < 1e-6, r
+  - name: 'B: a table exactly at the limit is not due'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('edge', 1000, 250, 0)")   # 50 + 0.2*1000 = 250
+      assert 'edge' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("UPDATE table_stats SET n_dead_tup = 251 WHERE relname = 'edge'")
+      assert 'edge' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: a NULL reloption falls back to the global value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('mix', 10000, 2100, 0)")
+      db.execute("INSERT INTO table_reloptions VALUES ('mix', NULL, NULL)")
+      assert 'mix' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]   # 50 + 0.2*10000 = 2050 < 2100
+  - name: 'B: an override can make a table due that the global rule would skip'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('hot', 1000000, 20000, 0)")
+      assert 'hot' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("INSERT INTO table_reloptions VALUES ('hot', 0.01, NULL)")   # 50 + 0.01*1e6 = 10050
+      assert 'hot' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: changing a global setting changes the answer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE settings SET setting = 0.5 WHERE name = 'autovacuum_vacuum_scale_factor'")
+      assert [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')] == ['events']
+  - name: 'B: tables without a statistics row never appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_reloptions VALUES ('ghost', 0.0, 0)")
+      assert 'ghost' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: the snapshot itself is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM table_stats') == 6
+  timeout: 30
+  instructions: |
+    Ticket A: After your script:
+      - the table customers has the column display_name (NOT NULL) holding the existing names, and no column called fullname;
+      - a view customers_v1(id, fullname, email) shows the same rows with display_name exposed as fullname, so the OLD application's SELECT still works;
+      - INSERT INTO customers_v1 (fullname, email) VALUES (...) and UPDATE customers_v1 SET fullname = ... WHERE id = ... write through to customers.display_name (use INSTEAD OF triggers);
+      - the 3 existing rows and the unique email constraint are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+        dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+    and auto-analyzes it when
+
+        rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+    A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+    Create in solution.sql:
+      vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+      analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+    The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

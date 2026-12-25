@@ -23,8 +23,8 @@
   function progress() {
     try {
       var p = JSON.parse(localStorage.getItem(KEY) || '{}')
-      return { done: p.done || {}, last: p.last || null }
-    } catch (e) { return { done: {}, last: null } }
+      return { done: p.done || {}, last: p.last || null, sec: p.sec || {}, quiz: p.quiz || {} }
+    } catch (e) { return { done: {}, last: null, sec: {}, quiz: {} } }
   }
   function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)) } catch (e) {} }
   var doneCount = function (course, p) { return course.tutorials.filter(function (t) { return p.done[t.slug] }).length }
@@ -173,7 +173,8 @@
       var meta = add(el('p', '', 'tags'), badge(level(t)), el('span', t.minutes + ' min read', 'fine'),
         el('span', bodies[slug].length + ' sections', 'fine'), el('span', 'Lesson ' + (at + 1) + ' of ' + course.tutorials.length, 'fine'))
       var complete = el('button', '', 'btn ghost'); complete.type = 'button'
-      add(art, el('h1', t.title, 'page'), meta, el('p', t.summary, 'intro'), complete)
+      var sectionText = el('p', '', 'fine'); sectionText.id = 'section-progress'; sectionText.setAttribute('role', 'status')
+      add(art, el('h1', t.title, 'page'), meta, el('p', t.summary, 'intro'), complete, sectionText)
 
       var last = ''
       bodies[slug].forEach(function (s, i) {
@@ -187,6 +188,8 @@
         }
         window.FXL_MD(sec, s.body)
         if (s.code) sec.appendChild(window.FXL_CODE(s.code, s.lang, s.caption))
+        if (s.quiz) sec.appendChild(quizBox(t.slug, s.quiz))
+        sec.appendChild(sectionCheck(i + 1))
         art.appendChild(sec)
       })
       art.querySelectorAll('figure.code').forEach(copyable)
@@ -200,7 +203,26 @@
       if (at < course.tutorials.length - 1) pager.appendChild(link(href(course, course.tutorials[at + 1]), course.tutorials[at + 1].title + ' →', 'next'))
       art.appendChild(pager)
 
+      // Ticking the last open section completes the lesson.
+      function sectionCheck(n) {
+        var label = el('label', '', 'seccheck'), box = el('input'); box.type = 'checkbox'; box.dataset.section = n
+        add(label, box, el('span', 'Section done'))
+        box.addEventListener('change', function () {
+          var p = progress(), set = p.sec[t.slug] || {}
+          if (box.checked) set[n] = 1
+          else delete set[n]
+          p.sec[t.slug] = set
+          if (Object.keys(set).length === bodies[slug].length) p.done[t.slug] = 1
+          else if (!box.checked) delete p.done[t.slug]
+          save(p); paint()
+        })
+        return label
+      }
+
       function paint() {
+        var ticked = progress().sec[t.slug] || {}
+        art.querySelectorAll('input[data-section]').forEach(function (b) { b.checked = !!ticked[b.dataset.section] })
+        $('section-progress').textContent = Object.keys(ticked).length + ' of ' + bodies[slug].length + ' sections done'
         var p = progress(), done = !!p.done[t.slug], count = doneCount(course, p)
         complete.textContent = finish.textContent = done ? '✓ Completed (undo)' : 'Mark lesson complete'
         complete.setAttribute('aria-pressed', String(done)); finish.setAttribute('aria-pressed', String(done))
@@ -221,6 +243,44 @@
       reading(art)
       diagrams(art)
     })
+  }
+
+  // The same end-of-module questions as the app. Only the best score is kept, in this browser.
+  function quizBox(slug, quiz) {
+    var form = el('form', '', 'quiz'), total = quiz.questions.length, pass = Math.ceil((quiz.pass_score || 0.8) * total)
+    add(form, el('h3', 'Quick quiz'))
+    var sets = quiz.questions.map(function (q, i) {
+      var set = el('fieldset'); add(set, el('legend', (i + 1) + '. ' + q.question))
+      q.options.forEach(function (o, j) {
+        var label = el('label'), input = el('input'); input.type = 'radio'; input.name = 'q' + i; input.value = j; input.required = true
+        add(set, add(label, input, el('span', o)))
+      })
+      add(form, add(set, el('p', '', 'why')))
+      return set
+    })
+    var send = el('button', 'Check answers', 'btn'); send.type = 'submit'
+    var again = el('button', 'Try again', 'btn ghost'); again.type = 'reset'
+    var result = el('p', '', 'result'); result.setAttribute('role', 'status')
+    var best = progress().quiz[slug]
+    if (best !== undefined) result.textContent = 'Your best so far: ' + best + ' of ' + total + '.'
+    add(form, add(el('p', '', 'row'), send, again), result)
+    form.addEventListener('submit', function (e) {
+      e.preventDefault()
+      var score = 0
+      sets.forEach(function (set, i) {
+        var q = quiz.questions[i], picked = set.querySelector('input:checked'), ok = picked && Number(picked.value) === q.answer
+        if (ok) score++
+        set.className = ok ? 'right' : 'wrong'
+        set.querySelector('.why').textContent = (ok ? 'Correct. ' : 'Not quite. ' ) + (q.explanation || '')
+      })
+      var p = progress(); p.quiz[slug] = Math.max(p.quiz[slug] || 0, score); save(p)
+      result.textContent = 'You scored ' + score + ' of ' + total + (score >= pass ? '. Passed.' : '. ' + pass + ' needed to pass.')
+    })
+    form.addEventListener('reset', function () {
+      sets.forEach(function (set) { set.className = ''; set.querySelector('.why').textContent = '' })
+      result.textContent = ''
+    })
+    return form
   }
 
   function copyable(figure) {

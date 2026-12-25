@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Grafana Dashboards — Backup and Recovery (set 5)'
+title: 'OpenTelemetry: traces are sent to the wrong Tempo port, the metrics pipeline never exposes metrics and health
+  checks flood the traces'
 slug: academy-opentelemetry-049-backup-dashboards-5
 technology: opentelemetry
 category: Backup & Recovery
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,73 +12,137 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Grafana Dashboards: dashboards that read the exported
-  data. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on dashboards that
-  read the exported data.
+  SYMPTOM:
+
+  1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. Prometheus has no application metrics.
+
+  3. Most traces in Tempo are /healthz probes.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dashboards that read the exported data
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at dashboards that read the exported data.
+  OBJECTIVE: Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Metrics are exposed
+  to Prometheus; Spans for /healthz are dropped while real requests are still traced.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Read an exporter error and correct the backend address
+- Expose metrics for scraping
+- Drop noise before it is stored
+initial_state: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+  2. Prometheus has no application metrics.
+
+  3. Most traces in Tempo are /healthz probes.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Grafana Dashboards: dashboards that read
-    the exported data.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl logs` of the Collector
+    (export errors) and environment.txt (2) service.pipelines.metrics in collector.yaml (3) `backend traces`
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:3000/api/search`. Read everything it
-    shows.'
+  content: 'What is wrong underneath: (1) The gRPC exporter points at Tempo''s HTTP port. (2) The metrics pipeline
+    exports only to `debug`. (3) Nothing filters health check spans.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status grafana-server`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Tempo''s OTLP gRPC port is 4317 (see environment.txt). (2) Use the
+    prometheus exporter in the metrics pipeline. (3) Add a filter processor with the condition attributes["http.route"]
+    == "/healthz" to the traces pipeline.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/-/healthy`. Put the three results
-    together.'
+  content: 'What has to be true when you finish: (1) Traces reach Tempo through the otlp/tempo exporter. (2) Metrics
+    are exposed to Prometheus. (3) Spans for /healthz are dropped while real requests are still traced.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:3000/api/search`
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
 
-    Write down what you would save and how you would restore it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the
-    exported data.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:3000/api/search
-  - systemctl status grafana-server
-  - curl -s http://localhost:9090/-/healthy
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at dashboards that read the exported data:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at
+  Tempo''s HTTP port.
 
-  1. In the terminal, run `curl -s http://localhost:3000/api/search`
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
-  2. In the terminal, run `systemctl status grafana-server`
 
-  3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the exported
-  data.'
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  3. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters health check spans.
+
+  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+  pipeline.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- OTLP gRPC and HTTP ports
+- The prometheus exporter
+- The filter processor
+summary: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Metrics are exposed
+  to Prometheus; Spans for /healthz are dropped while real requests are still traced.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: traces are sent to the wrong Tempo port, the metrics pipeline never exposes metrics and
+    health checks flood the traces'
+  description: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; Metrics are
+    exposed to Prometheus; Spans for /healthz are dropped while real requests are still traced.'
+  background: '1. Tempo shows no traces at all, although the Collector pod is up.
+
+    2. Prometheus has no application metrics.
+
+    3. Most traces in Tempo are /healthz probes.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

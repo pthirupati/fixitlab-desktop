@@ -1,9 +1,9 @@
-title: Deployments — Build Lab (set 1)
+title: 'Kubernetes: the doorman rollout is paused, encoder matches no node and sender is missing its ConfigMap'
 slug: academy-kubernetes-002-build-deployments
 technology: kubernetes
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,53 +11,73 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Deployments: desired against ready replicas and rollout
-  history. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on desired against ready
-  replicas and rollout history.
+  SYMPTOM:
+
+  1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `encoder` pods in namespace `media` are Pending.
+
+  3. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify desired against ready replicas and rollout history
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at desired against ready replicas and rollout
-  history.
+  OBJECTIVE: Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; encoder in namespace
+  media runs 2 ready replicas; ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs
+  2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Resume a paused rollout
+- Fix a node selector
+- Supply configuration through a ConfigMap
+initial_state: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `encoder` pods in namespace `media` are Pending.
+
+  3. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Deployments: desired against ready replicas
-    and rollout history.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl rollout status deployment/doorman
+    -n gate (2) kubectl describe pod -n media; kubectl get nodes --show-labels (3) kubectl describe pod -n mail
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get deployments -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment rollout is paused. (2) The pods require the label accel=fast,
+    which no node has. (3) The Deployment reads key smtp_host from a ConfigMap that does not exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl rollout history deployment`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) kubectl rollout resume deployment/doorman -n gate (2) No node is labelled
+    accel=fast. Remove the nodeSelector (or label a worker). (3) kubectl create configmap sender-config -n mail
+    --from-literal=smtp_host=smtp.internal.example'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A -o wide`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) doorman has rolled out release 1.1 on all replicas. (2) encoder
+    in namespace media runs 2 ready replicas. (3) ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get deployments -A`
+    kubectl rollout resume deployment/doorman -n gate
 
-    2. In the terminal, run `kubectl rollout history deployment`
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
 
-    3. In the terminal, run `kubectl get pods -A -o wide`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas and
-  rollout history.'
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example'
+summary: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; encoder in namespace
+  media runs 2 ready replicas; ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs
+  2 ready replicas.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +87,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rollout pause and resume
+- nodeSelector and labels
+- configMapKeyRef
 environment:
   nodes:
   - role: primary
@@ -85,24 +108,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas
-    and rollout history.'
+  summary: 'kubectl rollout resume deployment/doorman -n gate
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example'
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at desired against ready replicas and rollout history:
+  - kubectl rollout resume deployment/doorman -n gate
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
 
-  1. In the terminal, run `kubectl get deployments -A`
+  kubectl rollout resume deployment/doorman -n gate
 
-  2. In the terminal, run `kubectl rollout history deployment`
 
-  3. In the terminal, run `kubectl get pods -A -o wide`
+  2. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
 
-  Write down the pieces you would add.'
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+
+  3. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas. Cause: The
+  Deployment reads key smtp_host from a ConfigMap that does not exist.
+
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the doorman rollout is paused, encoder matches no node and sender is missing its ConfigMap'
+  description: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; encoder in namespace
+    media runs 2 ready replicas; ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs
+    2 ready replicas.'
+  background: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+    2. `encoder` pods in namespace `media` are Pending.
+
+    3. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

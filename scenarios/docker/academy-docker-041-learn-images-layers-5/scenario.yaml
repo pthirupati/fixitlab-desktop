@@ -1,9 +1,9 @@
-title: Images And Layers — Learn Lab (set 5)
+title: 'Docker: docs does not answer on 9380, transcoder hogs every CPU and the site image ships a secret file'
 slug: academy-docker-041-learn-images-layers-5
 technology: docker
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 900
@@ -11,52 +11,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Docker Images And Layers: image size and the layers inside it. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on image size and the layers inside
-  it.
+  SYMPTOM:
+
+  1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify image size and the layers inside it
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at image size and the layers inside it.
+  OBJECTIVE: Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited
+  to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Map a host port to the port the application really listens on
+- Limit the CPU share of a noisy neighbour
+- Keep secrets out of the build context
+initial_state: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Images And Layers: image size and the layers
-    inside it.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port docs; docker inspect
+    -f '{{.Config.ExposedPorts}}' docs (2) docker inspect -f '{{.HostConfig.NanoCpus}}' transcoder (3) docker history
+    acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker images`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Host port 9380 is mapped to container port 80 while the application listens
+    on 3000. (2) `transcoder` has no CPU limit. (3) COPY . . copies the whole build context and there is no .dockerignore.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker history $(docker images -q | head -1)`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) The application listens on 3000 inside the container: recreate with
+    -p 9380:3000. (2) docker update --cpus 1 transcoder (3) Create .dockerignore containing .env (Files tab), then
+    docker build -t acme/site:1.1 .'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker system df`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://localhost:9380 is served by `docs`. (2) `transcoder`
+    is limited to 1.5 CPUs or fewer. (3) acme/site:1.1 is built from the project without the .env file.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker rm -f docs
 
-    2. In the terminal, run `docker history $(docker images -q | head -1)`
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
-    3. In the terminal, run `docker system df`
+    docker update --cpus 1 transcoder
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Images And Layers (not scored): look at image size and the layers inside
-  it.'
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
+summary: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited to
+  1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -66,7 +91,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Port publishing
+- CPU limits with docker update
+- .dockerignore
 environment:
   nodes:
   - role: primary
@@ -83,24 +111,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Images And Layers (not scored): look at image size and the layers
-    inside it.'
-  files_changed: []
+  summary: 'docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+
+    docker update --cpus 1 transcoder
+
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
+  files_changed:
+  - .dockerignore
   commands_run:
-  - docker images
-  - docker history $(docker images -q | head -1)
-  - docker system df
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at image size and the layers inside it:
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker update --cpus 1 transcoder
+  - docker build -t acme/site:1.1 .
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container
+  port 80 while the application listens on 3000.
 
-  1. In the terminal, run `docker images`
+  docker rm -f docs
 
-  2. In the terminal, run `docker history $(docker images -q | head -1)`
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
-  3. In the terminal, run `docker system df`
 
-  Write down what normal looks like.'
+  2. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
+
+  docker update --cpus 1 transcoder
+
+
+  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
+  and there is no .dockerignore.
+
+  Edit .dockerignore so that it reads:
+
+  .env
+
+  docker build -t acme/site:1.1 .'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: docs does not answer on 9380, transcoder hogs every CPU and the site image ships a secret file'
+  description: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited
+    to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
+  background: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+    2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

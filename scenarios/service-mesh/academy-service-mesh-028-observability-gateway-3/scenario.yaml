@@ -1,9 +1,10 @@
-title: 'Service Mesh: Gateway — Observability Practice (set 3)'
+title: 'Service mesh: the staff portal route is not bound to its gateway, the old inventory URL returns 404 and
+  a deny rule blocks reads'
 slug: academy-service-mesh-028-observability-gateway-3
 technology: service-mesh
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,135 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Gateway: how traffic enters the mesh. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how traffic enters the mesh.
+  SYMPTOM:
+
+  1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
+
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how traffic enters the mesh
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how traffic enters the mesh.
+  OBJECTIVE: Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; documents can be read (GET) but DELETE is refused.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Bind a route to a gateway
+- Rewrite a request path
+- Narrow a DENY policy
+initial_state: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves
+  that host.
+
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Gateway: how traffic enters the mesh.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) istioctl analyze -n staff (2)
+    kubectl get virtualservice warehouse -n logistics -o yaml (3) kubectl get authorizationpolicy -n library -o
+    yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get gateways -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The VirtualService references a gateway name that does not exist. (2)
+    The route forwards the old path unchanged. (3) The DENY rule also lists GET.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get virtualservices -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) The gateways field of the VirtualService must name the Gateway. (2)
+    Add rewrite: {uri: /stock} to the /inventory route. (3) The DENY rule should list only DELETE.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get svc -n istio-system`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://staff.example.com/ answers through the ingress gateway.
+    (2) http://warehouse.logistics/inventory works by being rewritten to /stock. (3) documents can be read (GET)
+    but DELETE is refused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get gateways -A`
-
-    2. In the terminal, run `kubectl get virtualservices -A`
-
-    3. In the terminal, run `kubectl get svc -n istio-system`
-
-    Write down the signal and threshold you would use.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+    metadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n\
+    \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+    spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n\
+    \  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host:\
+    \ warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\nEdit library.yaml so that it\
+    \ reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace:\
+    \ library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n \
+    \   - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml"
 solution:
-  summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
-  files_changed: []
+  summary: "Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name:\
+    \ staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n     \
+    \ number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n\
+    \  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\n\
+    kubectl apply -f staff.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n\
+    \  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+    \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\nEdit library.yaml so that it reads:\napiVersion:\
+    \ security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\nspec:\n\
+    \  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n\
+    \        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+  files_changed:
+  - staff.yaml
+  - logistics.yaml
+  - library.yaml
   commands_run:
-  - kubectl get gateways -A
-  - kubectl get virtualservices -A
-  - kubectl get svc -n istio-system
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at how traffic enters the mesh:
+  - kubectl apply -f staff.yaml
+  - kubectl apply -f logistics.yaml
+  - kubectl apply -f library.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://staff.example.com/ answers through the ingress gateway. Cause: The VirtualService\
+  \ references a gateway name that does not exist.\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n\
+  \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+  spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n \
+  \       host: portal\nkubectl apply -f staff.yaml\n\n2. http://warehouse.logistics/inventory works by being rewritten\
+  \ to /stock. Cause: The route forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n\
+  \  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n\
+  \        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n3. documents can\
+  \ be read (GET) but DELETE is refused. Cause: The DENY rule also lists GET.\nEdit library.yaml so that it reads:\n\
+  apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\n\
+  spec:\n  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n\
+  \        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+what_you_will_learn:
+- The gateways field
+- rewrite.uri
+- DENY is evaluated before ALLOW
+summary: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; documents can be read (GET) but DELETE is refused.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the staff portal route is not bound to its gateway, the old inventory URL returns 404 and
+    a deny rule blocks reads'
+  description: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+    works by being rewritten to /stock; documents can be read (GET) but DELETE is refused.'
+  background: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that
+    host.
 
-  1. In the terminal, run `kubectl get gateways -A`
+    2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
-  2. In the terminal, run `kubectl get virtualservices -A`
-
-  3. In the terminal, run `kubectl get svc -n istio-system`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
+    3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

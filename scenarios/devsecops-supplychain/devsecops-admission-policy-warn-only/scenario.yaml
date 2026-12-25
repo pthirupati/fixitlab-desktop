@@ -1,132 +1,159 @@
-title: Vulnerability Gate Is in Warn-Only Mode
+title: A key baked into an image layer, an ignore file that silences the scanner and admission that accepts any
+  signer
 slug: devsecops-admission-policy-warn-only
 technology: devsecops-supplychain
 category: Harden
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Vulnerability Gate Is in Warn-Only Mode. A CRITICAL-CVE image reached production
-  despite the scanner flagging it. The admission policy is configured in `warn` (audit) mode, so violations
-  are logged but never actually block the deploy.
+description: 'CONTEXT: A key baked into an image layer, an ignore file that silences the scanner and admission that
+  accepts any signer.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: The admission policy blocks CRITICAL-CVE images at deploy; The warn-only validationAction
-  is confirmed as root cause; Enforcement is enabled without weakening the CVE rule.
+  TICKET: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) The image scan has been green for months despite known critical CVEs. (3) An image
+  signed from a contributor''s fork was admitted to production.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The admission policy blocks CRITICAL-CVE images at deploy
-- The warn-only validationAction is confirmed as root cause
-- Enforcement is enabled without weakening the CVE rule
-initial_state: A CRITICAL-CVE image reached production despite the scanner flagging it. The admission
-  policy is configured in `warn` (audit) mode, so violations are logged but never actually block the deploy.
+  OBJECTIVE: Repair a key baked into an image layer, an ignore file that silences the scanner and admission that
+  accepts any signer in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The build reads the deploy key from a secret mount and never stores it
+- HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+- Only images signed by the release workflow on main are admitted
+initial_state: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+  from the worker image. (2) The image scan has been green for months despite known critical CVEs. (3) An image
+  signed from a contributor's fork was admitted to production.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A CRITICAL-CVE image reached production despite the scanner flagging it. The admission
-    policy is configured in `warn` (audit) mode, so violations are logged but never actually block the
-    deploy. Look before changing anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: docker history shows the
+    deploy key can be recovered from the worker image. The image scan has been green for months despite known critical
+    CVEs. An image signed from a contributor''s fork was admitted to production.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: Where to look. In build/Dockerfile.worker, check how the key enters the build. In security/trivy.yaml,
+    check severity, exit code and the ignore list. In policy/verify.yaml, check enforcement mode, issuer and subject.
 - order: 3
-  cost: 25
-  content: 'First goal: The admission policy blocks CRITICAL-CVE images at deploy.'
+  cost: 20
+  content: Background. Every layer is kept; rm in a later layer hides nothing. A wildcard exception disables the
+    control. A valid signature says nothing until you say whose it must be.
 - order: 4
-  cost: 40
-  content: 'Then: The warn-only validationAction is confirmed as root cause; Enforcement is enabled without
-    weakening the CVE rule.'
+  cost: 35
+  content: 'Start with build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    Then security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained single
+    CVE entries. For policy/verify.yaml, apply the same thinking to enforcement mode, issuer and subject.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    3. In the terminal, run `docker images --digests`
-
-    4. In the terminal, run `docker inspect nginx:1.25`
-
-    Then: The warn-only validationAction is confirmed as root cause; Enforcement is enabled without weakening
-    the CVE rule.'
-summary: 'Vulnerability Gate Is in Warn-Only Mode (practice, not scored): The admission policy blocks
-  CRITICAL-CVE images at deploy; The warn-only validationAction is confirmed as root cause; Enforcement
-  is enabled without weakening the CVE rule.'
+  cost: 50
+  content: 'Full solution. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key
+    /src/fetch.sh. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained
+    single CVE entries. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer
+    and the release.yml@refs/heads/main subject. Run `ci` until all three pass, then press Check.'
+summary: Repair a key baked into an image layer, an ignore file that silences the scanner and admission that accepts
+  any signer in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- fix
-- hands-on
-- simulation
+- layersecret
+- trivy
+- verify
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every layer is kept; rm in a later layer hides nothing.
+- A wildcard exception disables the control.
+- A valid signature says nothing until you say whose it must be.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Vulnerability Gate Is in Warn-Only Mode (practice, not scored): The admission policy blocks
-    CRITICAL-CVE images at deploy; The warn-only validationAction is confirmed as root cause; Enforcement
-    is enabled without weakening the CVE rule.'
-  files_changed: []
+  summary: 'build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+    security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained single CVE
+    entries. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+    subject.'
+  files_changed:
+  - build/Dockerfile.worker
+  - security/trivy.yaml
+  - policy/verify.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  - docker images --digests
-  - docker inspect nginx:1.25
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A CRITICAL-CVE image reached production despite the scanner flagging it. The admission
-  policy is configured in `warn` (audit) mode, so violations are logged but never actually block the deploy.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
+  Why: Every layer is kept; rm in a later layer hides nothing.
 
+  2. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained single CVE
+  entries. Why: A wildcard exception disables the control.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-  3. In the terminal, run `docker images --digests`
-
-  4. In the terminal, run `docker inspect nginx:1.25`
-
-
-  Goals:
-
-  1. The admission policy blocks CRITICAL-CVE images at deploy
-
-  2. The warn-only validationAction is confirmed as root cause
-
-  3. Enforcement is enabled without weakening the CVE rule'
+  3. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+  subject. Why: A valid signature says nothing until you say whose it must be.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The build reads the deploy key from a secret mount and never stores it
+    instruction: 'Edit build/Dockerfile.worker: how the key enters the build. Press Check this task when you are
+      done.'
+    expected_output: The build reads the deploy key from a secret mount and never stores it
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+    instruction: 'Edit security/trivy.yaml: severity, exit code and the ignore list. Press Check this task when
+      you are done.'
+    expected_output: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only images signed by the release workflow on main are admitted
+    instruction: 'Edit policy/verify.yaml: enforcement mode, issuer and subject. Press Check this task when you
+      are done.'
+    expected_output: Only images signed by the release workflow on main are admitted
+tasks:
+- id: task_1
+  title: A key baked into an image layer, an ignore file that silences the scanner and admission that accepts any
+    signer
+  description: Repair a key baked into an image layer, an ignore file that silences the scanner and admission that
+    accepts any signer in the project files.
+  background: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
+    from the worker image. (2) The image scan has been green for months despite known critical CVEs. (3) An image
+    signed from a contributor's fork was admitted to production.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

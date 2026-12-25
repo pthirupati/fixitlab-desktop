@@ -1,36 +1,49 @@
-title: 'Docker → Kubernetes Migration: Compose Service Won''t'
+title: 'Docker: ledger cannot write its volume, the database is published to the network and finished CI containers
+  pile up'
 slug: docker-compose-to-k8s-manifest-migration
 technology: docker
 category: Build
 difficulty: medium
-description: 'CONTEXT: Docker → Kubernetes Migration: Compose Service Won''t. A host with the original
-  /opt/app/docker-compose.yml (the api service) and a half-converted /opt/app/k8s/deployment.yaml that
-  is invalid Kubernetes (compose-only keys, a bind mount, no probes/limits). kubectl apply fails.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Diff the compose service against the generated Deployment to find the invalid/compose-only
-  fields; Rewrite /opt/app/k8s/deployment.yaml as a valid Deployment (proper image, container port, a
-  volume the cluster can satisfy, resource requests); Confirm the manifest is corrected so `kubectl apply
-  -f deployment.yaml` would be accepted.
+  SYMPTOM:
+
+  1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'A host with the original /opt/app/docker-compose.yml (the api service) and a
+  OBJECTIVE: Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `vault-db`
+  runs on volume vault-data with no published port; All stopped containers labelled purpose=ci-job are removed;
+  the audit container stays.
 
-  half-converted /opt/app/k8s/deployment.yaml that is invalid Kubernetes
 
-  (compose-only keys, a bind mount, no probes/limits). kubectl apply fails.
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
 
-  '
-objectives: &id001
-- Diff the compose service against the generated Deployment to find the invalid/compose-only fields
-- Rewrite /opt/app/k8s/deployment.yaml as a valid Deployment (proper image, container port, a volume the
-  cluster can satisfy, resource requests)
-- Confirm the manifest is corrected so `kubectl apply -f deployment.yaml` would be accepted
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
+  and must be kept.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.'
+objectives:
+- Fix volume ownership without running the service as root
+- Unpublish a database without losing its data
+- Prune by label without collateral damage
 lab_mode: simulation
 simulation_type: docker
 cross_technology: true
@@ -42,41 +55,39 @@ dual_terminal: false
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host with the original /opt/app/docker-compose.yml (the api service) and a half-converted
-    /opt/app/k8s/deployment.yaml that is invalid Kubernetes (compose-only keys, a bind mount, no probes/limits).
-    kubectl apply fails. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker logs ledger; docker run
+    --rm -v ledger-data:/data alpine ls -ln /data (2) docker port vault-db; docker inspect vault-db (note its volume
+    and environment before removing it) (3) docker ps -a --filter label=purpose=ci-job
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl apply -f deployment.yaml`. In the terminal,
-    run `docker compose ps`.
+  content: 'What is wrong underneath: (1) The files in the volume belong to root, and the application user cannot
+    write them. (2) `vault-db` publishes 5432 on the host. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
-  content: 'First goal: Diff the compose service against the generated Deployment to find the invalid/compose-only
-    fields.'
+  content: 'How to approach each repair: (1) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data
+    alpine chown -R 10002:10002 /data, then docker start ledger. (2) docker rm -f vault-db, then run it again with
+    the same -e and -v options and no -p. (3) docker container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
-  content: 'Then: Rewrite /opt/app/k8s/deployment.yaml as a valid Deployment (proper image, container
-    port, a volume the cluster can satisfy, resource requests); Confirm the manifest is corrected so `kubectl
-    apply -f deployment.yaml` would be accepted.'
+  content: 'What has to be true when you finish: (1) `ledger` runs as its non-root user on volume ledger-data. (2)
+    `vault-db` runs on volume vault-data with no published port. (3) All stopped containers labelled purpose=ci-job
+    are removed; the audit container stays.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl apply -f deployment.yaml`
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-    2. In the terminal, run `docker compose ps`
+    docker start ledger
 
-    3. In the terminal, run `docker ps -a`
+    docker rm -f vault-db
 
-    4. In the terminal, run `docker network ls`
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
 
-    Then: Rewrite /opt/app/k8s/deployment.yaml as a valid Deployment (proper image, container port, a
-    volume the cluster can satisfy, resource requests); Confirm the manifest is corrected so `kubectl
-    apply -f deployment.yaml` would be accepted.'
-summary: 'Docker → Kubernetes Migration: Compose Service Won''t (practice, not scored): Diff the compose
-  service against the generated Deployment to find the invalid/compose-only fields; Rewrite /opt/app/k8s/deployment.yaml
-  as a valid Deployment (proper image, container port, a volume the cluster can satisfy, resource requests);
-  Confirm the manifest is corrected so `kubectl apply -f deployment.yaml` would be accepted.'
+    docker container prune -f --filter label=purpose=ci-job'
+summary: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `vault-db` runs
+  on volume vault-data with no published port; All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -86,7 +97,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Volume files keep their numeric owner
+- Containers on one network need no published ports
+- Filtered prune
 environment:
   nodes:
   - role: primary
@@ -103,42 +117,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Docker → Kubernetes Migration: Compose Service Won''t (practice, not scored): Diff the compose
-    service against the generated Deployment to find the invalid/compose-only fields; Rewrite /opt/app/k8s/deployment.yaml
-    as a valid Deployment (proper image, container port, a volume the cluster can satisfy, resource requests);
-    Confirm the manifest is corrected so `kubectl apply -f deployment.yaml` would be accepted.'
+  summary: 'docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+    docker start ledger
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+    docker container prune -f --filter label=purpose=ci-job'
   files_changed: []
   commands_run:
-  - kubectl apply -f deployment.yaml
-  - docker compose ps
-  - docker ps -a
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/k8s/deployment.yaml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host with the original /opt/app/docker-compose.yml (the api service) and a half-converted
-  /opt/app/k8s/deployment.yaml that is invalid Kubernetes (compose-only keys, a bind mount, no probes/limits).
-  kubectl apply fails.
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker rm -f vault-db
+  - docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+  - docker container prune -f --filter label=purpose=ci-job
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume
+  belong to root, and the application user cannot write them.
+
+  docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+  docker start ledger
 
 
-  Walkthrough:
+  2. `vault-db` runs on volume vault-data with no published port. Cause: `vault-db` publishes 5432 on the host.
 
-  1. In the terminal, run `kubectl apply -f deployment.yaml`
+  docker rm -f vault-db
 
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
-
-  4. In the terminal, run `docker network ls`
+  docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
 
 
-  Goals:
+  3. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
 
-  1. Diff the compose service against the generated Deployment to find the invalid/compose-only fields
+  docker container prune -f --filter label=purpose=ci-job'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: ledger cannot write its volume, the database is published to the network and finished CI containers
+    pile up'
+  description: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `vault-db`
+    runs on volume vault-data with no published port; All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays.'
+  background: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
+    and must be kept.
 
-  2. Rewrite /opt/app/k8s/deployment.yaml as a valid Deployment (proper image, container port, a volume
-  the cluster can satisfy, resource requests)
+    2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
 
-  3. Confirm the manifest is corrected so `kubectl apply -f deployment.yaml` would be accepted'
+    3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

@@ -1,9 +1,10 @@
-title: 'Service Mesh: Observability — Automation Practice (set 2)'
+title: 'Service mesh: books still accepts plaintext, a chaos experiment is still failing cart calls and profile
+  returns 503 for its new subset'
 slug: academy-service-mesh-017-automation-observability-2
 technology: service-mesh
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,59 +12,127 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Observability: proxy sync status and metrics. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on proxy sync status and metrics.
+  SYMPTOM:
+
+  1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual TLS only.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify proxy sync status and metrics
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at proxy sync status and metrics.
+  OBJECTIVE: Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still works;
+  All requests to cart succeed; All traffic to profile is answered by version v2 without errors.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Enforce mutual TLS for a namespace
+- Recognise injected faults
+- Make subset labels match pods
+initial_state: '1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual
+  TLS only.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Observability: proxy sync status and metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get peerauthentication
+    -n ledger -o yaml (2) kubectl get virtualservice cart -n checkout -o yaml (3) kubectl get pods -n members --show-labels;
+    kubectl get destinationrule -n members -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -n istio-system`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The PeerAuthentication is PERMISSIVE. (2) A fault.abort block injects
+    HTTP 500. (3) Subset v2 selects version=v-2, which no pod carries.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Set mtls.mode to STRICT in ledger.yaml and apply it. (2) Remove the
+    fault section from the VirtualService. (3) Compare the subset labels in the DestinationRule with the pod labels.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -n istio-system`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: 'What has to be true when you finish: (1) Namespace ledger enforces STRICT mTLS and its mesh client still
+    works. (2) All requests to cart succeed. (3) All traffic to profile is answered by version v2 without errors.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nEdit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\n\
+    Edit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n \
+    \       host: cart\nkubectl apply -f checkout.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
 solution:
-  summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
-  files_changed: []
+  summary: "Edit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\nEdit\
+    \ checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host:\
+    \ cart\nkubectl apply -f checkout.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
+  files_changed:
+  - ledger.yaml
+  - checkout.yaml
+  - members.yaml
   commands_run:
-  - kubectl get pods -n istio-system
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at proxy sync status and metrics:
+  - kubectl apply -f ledger.yaml
+  - kubectl apply -f checkout.yaml
+  - kubectl apply -f members.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Namespace ledger enforces STRICT mTLS and its mesh client still works. Cause: The PeerAuthentication\
+  \ is PERMISSIVE.\nEdit ledger.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+  metadata:\n  name: default\n  namespace: ledger\nspec:\n  mtls:\n    mode: STRICT\nkubectl apply -f ledger.yaml\n\
+  \n2. All requests to cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\n\
+  spec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\n\
+  \n3. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects version=v-2, which\
+  \ no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+  \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
+what_you_will_learn:
+- PERMISSIVE versus STRICT
+- The FI response flag
+- DestinationRule subsets
+summary: 'Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still works;
+  All requests to cart succeed; All traffic to profile is answered by version v2 without errors.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: books still accepts plaintext, a chaos experiment is still failing cart calls and profile
+    returns 503 for its new subset'
+  description: 'Resolve every reported problem: Namespace ledger enforces STRICT mTLS and its mesh client still
+    works; All requests to cart succeed; All traffic to profile is answered by version v2 without errors.'
+  background: '1. Audit: traffic to `books` in namespace `ledger` may arrive unencrypted. Policy requires mutual
+    TLS only.
 
-  1. In the terminal, run `kubectl get pods -n istio-system`
+    2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
-  2. In the terminal, run `kubectl get events -A`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
+    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

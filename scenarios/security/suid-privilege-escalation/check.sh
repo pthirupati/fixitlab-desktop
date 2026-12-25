@@ -1,8 +1,5 @@
-#!/bin/bash
-FLAG=$(cat /tmp/flag.txt 2>/dev/null | tr -d '[:space:]')
-if [ "$FLAG" = "FIXITLAB{suid_readflag_pwned}" ]; then
-  echo "OK: Privilege escalation successful"
-  exit 0
-fi
-echo "FAIL: Write the flag from /root/flag.txt to /tmp/flag.txt"
-exit 1
+#!/usr/bin/env bash
+# Workbench repair lab: validation runs in-process through apps.vmware_sim.secops_engine (validate_secops_lab ->
+# secops_labs.LABS.validate) over the learner's files; see apps/vmware_sim/practice_dso_labs.py.
+# This stub only satisfies the scenario file contract.
+exit 0

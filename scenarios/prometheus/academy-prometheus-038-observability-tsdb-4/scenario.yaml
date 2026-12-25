@@ -1,9 +1,9 @@
-title: Tsdb — Observability Lab (set 4)
+title: 'Prometheus: load balancer metrics path, database alerts going to chat and security webhook pointing nowhere'
 slug: academy-prometheus-038-observability-tsdb-4
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,49 +11,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Tsdb: storage size and retention. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on storage size and retention.
+  SYMPTOM:
+
+  1. The haproxy target answers 404 to every scrape.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. Security alerts are routed but the webhook never arrives.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify storage size and retention
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at storage size and retention.
+  OBJECTIVE: Resolve every reported problem: lb-1 is scraped successfully; team=db alerts are delivered to db-pager;
+  sec-webhook posts to the pager bridge.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Fix a metrics_path
+- Route alerts to the owning team
+- Fix a webhook receiver
+initial_state: '1. The haproxy target answers 404 to every scrape.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. Security alerts are routed but the webhook never arrives.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tsdb: storage size and retention.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scrape URL of job haproxy
+    (2) the team="db" route in alertmanager.yml (3) the sec-webhook receiver
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) metrics_path is misspelled. (2) the route names the wrong receiver. (3)
+    the webhook URL has the wrong port.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `df -h`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) The load balancer serves the default /metrics path. (2) Check the receiver
+    of the team="db" route. (3) The pager bridge listens at http://pager-bridge:9094/alert.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) lb-1 is scraped successfully. (2) team=db alerts are delivered
+    to db-pager. (3) sec-webhook posts to the pager bridge.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    2. In the terminal, run `df -h`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
+summary: 'Resolve every reported problem: lb-1 is scraped successfully; team=db alerts are delivered to db-pager;
+  sec-webhook posts to the pager bridge.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- metrics_path
+- routes and receivers
+- webhook_configs
 environment:
   nodes:
   - role: primary
@@ -81,23 +104,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+  summary: 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - df -h
-  - systemctl status prometheus
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at storage size and retention:
+solution_explanation: '1. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-  2. In the terminal, run `df -h`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  Write down the signal and threshold you would use.'
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+
+  3. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: load balancer metrics path, database alerts going to chat and security webhook pointing nowhere'
+  description: 'Resolve every reported problem: lb-1 is scraped successfully; team=db alerts are delivered to db-pager;
+    sec-webhook posts to the pager bridge.'
+  background: '1. The haproxy target answers 404 to every scrape.
+
+    2. A critical database alert showed up in chat instead of paging the database on-call.
+
+    3. Security alerts are routed but the webhook never arrives.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

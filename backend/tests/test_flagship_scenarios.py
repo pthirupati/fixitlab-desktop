@@ -51,6 +51,12 @@ def _load_check(slug: str) -> str:
     return (SCENARIOS_ROOT / _tech_dir(slug) / slug / "check.sh").read_text()
 
 
+def _rebuilt(slug: str) -> bool:
+    """Since rebuilt as an engine-graded lab (its family's tests prove it fails untouched and passes when repaired)."""
+    path = SCENARIOS_ROOT / _tech_dir(slug) / slug / "scenario.yaml"
+    return "\ngraded_family:" in path.read_text(encoding="utf-8")
+
+
 def _apply_fix(kind: str, engine) -> None:
     """Mirror scripts/e2e_simulation_fix.py for the flagship lab families."""
     shell = engine.shell
@@ -89,6 +95,8 @@ class FlagshipScenarioIntegrityTests(SimpleTestCase):
 
     def test_check_scripts_are_real_and_unreplaced(self):
         for slug in FLAGSHIP_SLUG_KIND:
+            if _rebuilt(slug):
+                continue
             with self.subTest(slug=slug):
                 script = _load_check(slug)
                 self.assertFalse(
@@ -105,6 +113,8 @@ class FlagshipScenarioIntegrityTests(SimpleTestCase):
 
     def test_each_flagship_fails_before_fix_and_passes_after(self):
         for slug, kind in FLAGSHIP_SLUG_KIND.items():
+            if _rebuilt(slug):
+                continue
             with self.subTest(slug=slug, kind=kind):
                 engine = UnifiedSimulationEngine(
                     scenario_slug=slug, simulation_type=_sim_type(slug)

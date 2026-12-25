@@ -1,107 +1,524 @@
-title: Database Replication — Production Lab (set 4)
+title: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it / Users cannot see the order they
+  just placed
 slug: academy-postgresql-035-production-replication-4
 technology: postgresql
 category: Project
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Database Replication: replication state and lag. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The replica stopped on 'Duplicate entry 1042' and someone wants to skip it): The replica stopped on 'Duplicate entry 1042' and someone wants to skip it. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry '1042' for key 'accounts.PRIMARY'). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same id arrived from the source. The replica is falling behind and the reporting team is reading stale data.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Users cannot see the order they just placed): Users cannot see the order they just placed. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. After placing an order, the confirmation page sometimes says 'no such order': the read went to a replica that had not replayed the write yet. One replica is 9 seconds behind and still receives traffic.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on replication state and lag.
+  OBJECTIVE: A: Get a GTID replica running again without skipping a replicated transaction and without letting the errant write happen twice.
+  Task: You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\G, the accounts table and relay_log (the transactions the SQL thread has not applied yet).
 
+  Write solution.sql so that, afterwards:
+    - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;
+    - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';
+    - rows 1, 2 and 3 are untouched and no other row was deleted;
+    - the replica is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by hand;
+    - gtid_mode is still ON (do not turn GTIDs off to get around the problem).
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replication state and lag
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at replication state and lag.
+  The Console tab is a live session on the same lab: try the statements there before you put them in the script.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Decide per read whether a lagging replica is safe, so users always see their own recent writes.
+  Task: replicas(name, lag_ms), last_writes(user_id, at_ms) and reads(id, user_id, at_ms) are MODELLED facts. Create the view
+
+      read_route(read_id, target)
+
+  with one row per read, where target is 'primary' or a replica name, by these rules:
+    1. a replica whose lag is more than 2000 ms is never used;
+    2. read-your-writes: a replica is safe for a read only if it has replayed the user's last write, i.e. its lag is smaller than the time since that write (read at_ms - write at_ms). A user with no recorded write has nothing to protect;
+    3. among safe replicas choose the one with the lowest lag (name breaks ties); if none is safe, use 'primary'.
+
+  The checks add replicas, writes and reads after your script ran.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. Lag values and writes are written facts; real lag comes from pg_stat_replication / replay LSNs and changes continuously. This models the routing decision only.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read SHOW REPLICA STATUS: which thread stopped and why'
+- 'Learn to: reason about replication lag as a time budget'
+initial_state: 'A: SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry ''1042''
+  for key ''accounts.PRIMARY''). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same
+  id arrived from the source. The replica is falling behind and the reporting team is reading stale data. solution.sql
+  contains the starting point; the tests fail until you finish it. B: After placing an order, the confirmation page
+  sometimes says ''no such order'': the read went to a replica that had not replayed the write yet. One replica
+  is 9 seconds behind and still receives traffic. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replication state and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    SHOW REPLICA STATUS\G and read Last_SQL_Error: which key, which table, which transaction? Compare with SELECT
+    * FROM accounts WHERE id = 1042 and SELECT * FROM relay_log. Ticket B: Read 1: user 1 wrote at 100000 and reads
+    at 100030. Which of the replicas rows can already hold a write that is only 30 ms old?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Get a GTID replica running again without skipping a
+    replicated transaction and without letting the errant write happen twice. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read SHOW
+    REPLICA STATUS: which thread stopped and why). Ticket B: Decide per read whether a lagging replica is safe,
+    so users always see their own recent writes. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: reason about replication lag as a time budget).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW wal_level;"`. Compare it with what the first step
-    showed.'
+  content: 'Approach. Ticket A: With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is refused (error 1858) and
+    skipping would lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM accounts WHERE id = 1042.
+    Ticket B: Read 1: user 1 wrote at 100000 and reads at 100030. Which of the replicas rows can already hold a
+    write that is only 30 ms old?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: A user with no last_writes row has nothing to read back, so any
+    replica within 2000 ms is safe for them. Ticket A: With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is
+    refused (error 1858) and skipping would lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM
+    accounts WHERE id = 1042.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: To stop it happening again make the replica read-only: SET GLOBAL super_read_only = ON; (it also sets read_only). Order: STOP REPLICA; DELETE FROM accounts WHERE id = 1042; SET GLOBAL super_read_only = ON; START REPLICA; Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE VIEW read_route AS SELECT r.id AS read_id, COALESCE((SELECT x.name FROM replicas x WHERE x.lag_ms <= 2000 AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id) OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id)) ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target FROM reads r;
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it =====
+    STOP REPLICA;
+    DELETE FROM accounts WHERE id = 1042;
+    SET GLOBAL super_read_only = ON;
+    START REPLICA;
+    SHOW REPLICA STATUS\G
 
-    2. In the terminal, run `psql -c "SHOW wal_level;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and lag.'
-estimated_minutes: 20
+    -- ===== Ticket B: Users cannot see the order they just placed =====
+    CREATE VIEW read_route AS
+    SELECT r.id AS read_id,
+           COALESCE((SELECT x.name FROM replicas x
+                     WHERE x.lag_ms <= 2000
+                       AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id)
+                            OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id))
+                     ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target
+    FROM reads r;
+summary: '2 tickets at once: A: Get a GTID replica running again without skipping a replicated transaction and without
+  letting the errant write happen twice. B: Decide per read whether a lagging replica is safe, so users always see
+  their own recent writes.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic MySQL SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- replication
+- mysql
+- gtid
+- troubleshooting
+- show-replica-status
+- lag
+- read-your-writes
+- routing
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Read SHOW REPLICA STATUS: which thread stopped and why'
+- Recognise an errant transaction and why GTID mode forbids sql_replica_skip_counter
+- Fix the cause, restart the SQL thread, then prevent a repeat with super_read_only
+- Reason about replication lag as a time budget
+- Implement read-your-writes routing from facts
+- Handle the case where no replica qualifies
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- Lag values and writes are written facts; real lag comes from pg_stat_replication / replay LSNs and changes continuously.
+  This models the routing decision only.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Users cannot see the order they just placed
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replication state and
-    lag.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_stat_replication;"
-  - psql -c "SHOW wal_level;"
-  - psql -c "SELECT pg_is_in_recovery();"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replication state and lag:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The replica stopped on 'Duplicate entry 1042' and someone wants to skip it): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+  STOP REPLICA;
+  DELETE FROM accounts WHERE id = 1042;
+  SET GLOBAL super_read_only = ON;
+  START REPLICA;
+  SHOW REPLICA STATUS\G
 
-  2. In the terminal, run `psql -c "SHOW wal_level;"`
+  Reference solution (solution.sql):
+  STOP REPLICA;
+  DELETE FROM accounts WHERE id = 1042;
+  SET GLOBAL super_read_only = ON;
+  START REPLICA;
+  SHOW REPLICA STATUS\G
 
-  3. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+  Ticket B (Users cannot see the order they just placed): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what is missing before you would sign off.'
+  CREATE VIEW read_route AS
+  SELECT r.id AS read_id,
+         COALESCE((SELECT x.name FROM replicas x
+                   WHERE x.lag_ms <= 2000
+                     AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id)
+                          OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id))
+                   ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target
+  FROM reads r;
+
+  Reference solution (solution.sql):
+  CREATE VIEW read_route AS
+  SELECT r.id AS read_id,
+         COALESCE((SELECT x.name FROM replicas x
+                   WHERE x.lag_ms <= 2000
+                     AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id)
+                          OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id))
+                   ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target
+  FROM reads r;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
+      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app'),(3,'cy@x.com','Cy','app'),
+                                  (1042,'errant@x.com','typed by hand on the replica','dba');
+      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
+      INSERT INTO relay_log (seq, id, email, name) VALUES (1,1042,'dora@x.com','Dora'),(2,1043,'eli@x.com','Eli'),(3,1044,'fay@x.com','Fay');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('gtid_mode','enforce_gtid_consistency');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME IN ('read_only','super_read_only');
+      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Relay_Log_File,
+          Replica_IO_Running, Replica_SQL_Running, Last_Errno, Last_Error, Seconds_Behind_Source, Last_SQL_Errno, Last_SQL_Error, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
+      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000412', 8821, 'relay-bin.000009', 'Yes', 'No', 1062,
+          'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
+          NULL, 1062, 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY',
+          1, '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1041', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044');
+      CREATE TEMP TRIGGER replica_sql_conflict AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+           AND EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
+      BEGIN
+        UPDATE replica_status SET Replica_SQL_Running = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,
+          Last_Error = 'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
+          Last_SQL_Error = 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY';
+      END;
+      CREATE TEMP TRIGGER replica_sql_apply AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+           AND NOT EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error = '', Last_SQL_Errno = 0, Last_SQL_Error = '',
+          Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044';
+      END;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED facts: streaming replicas with their current replay lag, the last write per user, and incoming read requests.
+      CREATE TABLE replicas (name TEXT PRIMARY KEY, lag_ms INTEGER NOT NULL);
+      CREATE TABLE last_writes (user_id INTEGER PRIMARY KEY, at_ms INTEGER NOT NULL);
+      CREATE TABLE reads (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at_ms INTEGER NOT NULL);
+      INSERT INTO replicas VALUES ('replica-a', 120), ('replica-b', 40), ('replica-c', 9000);
+      INSERT INTO last_writes VALUES (1, 100000), (2, 99000), (3, 50000);
+      INSERT INTO reads VALUES (1, 1, 100030), (2, 1, 100500), (3, 2, 100400), (4, 3, 100400), (5, 4, 100000), (6, 1, 100900);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it =====
+      -- Connected to the replica. Start with:  SHOW REPLICA STATUS\G
+      -- accounts and relay_log (pending transactions) are in the lab database.
+
+
+      -- ===== Ticket B: Users cannot see the order they just placed =====
+      -- Broken: sends every read to the first replica, lag and recent writes ignored.
+      CREATE VIEW read_route AS SELECT id AS read_id, 'replica-a' AS target FROM reads;
+    readonly: false
+  visible_tests:
+  - name: 'A: both replication threads run and the lag is zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT Replica_IO_Running, Replica_SQL_Running, Last_SQL_Errno, Seconds_Behind_Source FROM __lab.replica_status')[0]
+      assert r == ('Yes', 'Yes', 0, 0), 'SHOW REPLICA STATUS must show both threads running with no error and no lag, got %r' % (r,)
+  - name: 'A: the replica is read-only again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'ON', 'super_read_only is OFF'
+      assert sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'ON'
+  - name: 'B: a read right after a write goes to the primary when no replica has caught up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[1] == 'primary', r
+  - name: 'B: an old write lets the freshest replica serve'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[4] == 'replica-b', r
+  hidden_tests:
+  - name: 'A: the pending transactions were replicated, not typed in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id, email, created_by FROM accounts WHERE id >= 1042 ORDER BY id')
+      assert got == [(1042, 'dora@x.com', 'repl'), (1043, 'eli@x.com', 'repl'), (1044, 'fay@x.com', 'repl')], got
+  - name: 'A: the relay log was drained by the SQL thread'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
+      assert rows('SELECT COUNT(*) FROM relay_log')[0][0] == 3
+  - name: 'A: rows 1, 2 and 3 are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, email, created_by FROM accounts WHERE id < 1000 ORDER BY id') == [(1,'ann@x.com','app'),(2,'bo@x.com','app'),(3,'cy@x.com','app')]
+      assert rows('SELECT COUNT(*) FROM accounts')[0][0] == 6
+  - name: 'A: GTID mode was not switched off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+  - name: 'A: the executed GTID set covers the whole stream'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT Executed_Gtid_Set FROM __lab.replica_status')[0][0].endswith(':1-1044')
+  - name: 'A: the status output no longer carries the error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT Last_Error, Last_SQL_Error FROM __lab.replica_status')[0] == ('', '')
+  - name: 'B: a replica that has replayed the write may serve'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[2] == 'replica-b', r   # 500 ms after the write, replica-b lags 40 ms
+      assert r[3] == 'replica-b', r
+  - name: 'B: a lagging replica is never chosen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'replica-c' not in [x[0] for x in rows('SELECT target FROM read_route')]
+  - name: 'B: a user with no writes is not forced to the primary'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[5] == 'replica-b', r
+  - name: 'B: only the freshest safe replica counts as safe: lag smaller than the age of the write'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO last_writes VALUES (9, 200000)")
+      db.execute("INSERT INTO reads VALUES (20, 9, 200100)")   # 100 ms after the write: replica-b (40) is safe, replica-a (120) is not
+      db.execute("INSERT INTO reads VALUES (21, 9, 200100 - 100 + 30)")   # 30 ms after: nobody has caught up
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[20] == 'replica-b' and r[21] == 'primary', (r[20], r[21])
+  - name: 'B: when every replica is too far behind the primary serves everything'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE replicas SET lag_ms = 5000')
+      assert set(x[0] for x in rows('SELECT target FROM read_route')) == {'primary'}
+  - name: 'B: ties on lag are broken by name'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replicas SET lag_ms = 40 WHERE name = 'replica-a'")
+      r = dict(rows('SELECT read_id, target FROM read_route'))
+      assert r[5] == 'replica-a', r
+  - name: 'B: one routing row per read'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM read_route') == scalar('SELECT COUNT(*) FROM reads')
+  timeout: 30
+  instructions: |
+    Ticket A: You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\G, the accounts table and relay_log (the transactions the SQL thread has not applied yet).
+
+    Write solution.sql so that, afterwards:
+      - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;
+      - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';
+      - rows 1, 2 and 3 are untouched and no other row was deleted;
+      - the replica is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by hand;
+      - gtid_mode is still ON (do not turn GTIDs off to get around the problem).
+
+    The Console tab is a live session on the same lab: try the statements there before you put them in the script.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: replicas(name, lag_ms), last_writes(user_id, at_ms) and reads(id, user_id, at_ms) are MODELLED facts. Create the view
+
+        read_route(read_id, target)
+
+    with one row per read, where target is 'primary' or a replica name, by these rules:
+      1. a replica whose lag is more than 2000 ms is never used;
+      2. read-your-writes: a replica is safe for a read only if it has replayed the user's last write, i.e. its lag is smaller than the time since that write (read at_ms - write at_ms). A user with no recorded write has nothing to protect;
+      3. among safe replicas choose the one with the lowest lag (name breaks ties); if none is safe, use 'primary'.
+
+    The checks add replicas, writes and reads after your script ran.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

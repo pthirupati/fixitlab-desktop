@@ -1,130 +1,925 @@
-is_active: false
-title: Debug ai-ml networking (lab 45)
+title: 'A training run that diverges to NaN / RAG returns the wrong chunk: chunk size, overlap and tokenisation'
 slug: ai-ml-lab-45
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning networking: addresses and ports of the service.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on addresses
-  and ports of the service.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify addresses and ports of the service
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at addresses and ports of the service.
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (A training run that diverges to NaN): A training run that diverges to NaN. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Nightly training logs loss=nan from epoch 3 and the model never leaves its initial weights.
+
+  TICKET B (RAG returns the wrong chunk: chunk size, overlap and tokenisation): RAG returns the wrong chunk: chunk size, overlap and tokenisation. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. The help-bot answers a refund question with the shipping policy, or quotes half of the right sentence.
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
+
+  OBJECTIVE: A: The trainer (in the lab world below) is fine. The inputs to it are not. Find every cause and fix it in solution.py:
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: Retrieval-augmented answers are only as good as the chunk that comes back. The index in solution.py has three defects:
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The trainer is a small full-batch logistic regression, not a deep-learning framework; the failure mechanisms are the real ones. Data is synthetic. The retriever is tf-idf cosine over words, not a neural embedding model; neural embeddings change the numbers, not the chunking lesson. The corpus has four short documents and fifteen questions, so thresholds are deliberately forgiving.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Nightly training logs loss=nan from epoch 3 and the model never leaves its initial weights. solution.py
+  is runnable; the tests fail until you fix it. B: The help-bot answers a refund question with the shipping policy,
+  or quotes half of the right sentence. solution.py is runnable; the tests fail until you fix it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about networking: addresses and ports of the service.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. The raw run crashes instead of producing NaN, and the cleaned one still ends as NaN. They are different
+    failures: investigate one at a time. Ticket B: ORIENT — Run it, then read the three lines it prints. Is the
+    answer sentence inside the chunk that is retrieved, and does that chunk fit in the budget?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ip -br addr`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Debug a logistic-regression run whose loss turns to
+    NaN: corrupt rows, features on wildly different scales, an oversized learning rate and a log(0) with no clipping.
+    (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of solution.py
+    above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have
+    not seen). Ticket B: Repair a retrieval index whose chunker skips words, whose tokenizer is case- and punctuation-sensitive
+    and whose chunk size ignores the prompt budget, then tune size and overlap against an eval set. (Reproduce the
+    problem: press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB
+    WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tlnp`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — Inspect the rows the trainer would choke on, then the min/max of each
+    column. Income is in the tens of thousands and visits is under 50: one learning rate cannot suit both until
+    they share a scale. Ticket B: ORIENT — Run it, then read the three lines it prints. Is the answer sentence inside
+    the chunk that is retrieved, and does that chunk fit in the budget?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `firewall-cmd --list-all`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — Print chunk_words() on a 10-word string with size 4
+    and overlap 1. Count which words appear. Then print tokenize(''Refund?'') and tokenize(''refund'') and compare.
+    Ticket A: WHICH TOOL — Inspect the rows the trainer would choke on, then the min/max of each column. Income
+    is in the tens of thousands and visits is under 50: one learning rate cannot suit both until they share a scale.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — clean_rows: isinstance(v, (int, float)) and math.isfinite(v) for each feature, label in (0, 1). scale_features: (v - mean) / std per column. make_config: lr around 0.1-1, 100+ epochs, eps like 1e-12. Ticket B: NEAR-SOLUTION — chunk_words: start = 0; loop: append words[start:start+size]; stop when start+size >= len(words); else start += size - overlap. tokenize: re.findall(r'[a-z0-9]+', text.lower()) minus STOPWORDS. Try sizes between 24 and 40 with overlaps of 6-12 using evaluate().
 
-    1. In the terminal, run `ip -br addr`
+    Reference solution (solution.py):
+    # ===== Ticket A: A training run that diverges to NaN =====
+    """Nightly training run reports loss=nan from epoch 3. Make it train.
 
-    2. In the terminal, run `ss -tlnp`
+    Three things are wrong and you have to find all of them: look at the data, at the feature scales and at the config.
+    """
+    import math
 
-    3. In the terminal, run `firewall-cmd --list-all`
+    FEATS = ["age", "income", "visits"]
 
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: debug networking on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for networking (not scored): look at addresses and ports of the service.'
-estimated_minutes: 20
+
+    def clean_rows(rows):
+        """Return a NEW list with every row that is usable for training, in the original order: all three features are
+        finite numbers (not None, NaN, inf or text) and the label `bought` is 0 or 1. Do not modify the input."""
+        good = []
+        for r in rows:
+            ok = r.get("bought") in (0, 1) and not isinstance(r.get("bought"), bool)
+            for f in FEATS:
+                v = r.get(f)
+                ok = ok and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            if ok:
+                good.append(r)
+        return good
+
+
+    def scale_features(rows):
+        """Return NEW row dicts with the three features standardised ((v - mean) / std, population std; a constant column
+        becomes 0.0) using the statistics of `rows`. `id` and `bought` are copied unchanged. Do not modify the input."""
+        out = [dict(r) for r in rows]
+        for f in FEATS:
+            vals = [r[f] for r in rows]
+            mean = sum(vals) / len(vals)
+            std = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+            for r in out:
+                r[f] = (r[f] - mean) / std if std else 0.0
+        return out
+
+
+    def make_config():
+        """Training hyper-parameters: lr (learning rate), epochs (1..500) and eps (probability clip for log())."""
+        return {"lr": 0.5, "epochs": 150, "eps": 1e-12}
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    import math
+
+    FEATS = ["age", "income", "visits"]
+
+
+    def make_raw():
+        """300 customers; 8 rows are corrupt (None / NaN / inf / 'n/a' in a feature, or a label that is not 0 or 1)."""
+        g = LCG(31)
+        rows = []
+        for i in range(300):
+            age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50
+            z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3
+            rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),
+                         "bought": 1 if z > 0 else 0})
+        for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),
+                       (170, None), (222, float("nan"))):
+            rows[i]["income" if i % 2 else "age"] = bad
+        rows[250]["bought"] = 2
+        return rows
+
+
+    def _sigmoid(z):
+        try:
+            return 1.0 / (1.0 + math.exp(-z))
+        except OverflowError:
+            return float("nan")          # what a naive framework kernel does when exp() overflows
+
+
+    def train(rows, config):
+        """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the
+        predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""
+        lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])
+        if not 1 <= epochs <= 500:
+            raise ValueError("epochs must be between 1 and 500")
+        w, b = [0.0] * len(FEATS), 0.0
+        history = []
+        n = len(rows)
+        for _ in range(epochs):
+            gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0
+            for r in rows:
+                x = [r[f] for f in FEATS]
+                p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)
+                q = min(max(p, eps), 1 - eps)
+                try:
+                    loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))
+                except ValueError:
+                    loss += float("inf")
+                err = p - r["bought"]
+                for j in range(len(FEATS)):
+                    gw[j] += err * x[j]
+                gb += err
+            history.append(loss / n)
+            w = [wi - lr * gj / n for wi, gj in zip(w, gw)]
+            b -= lr * gb / n
+        return {"w": w, "b": b, "loss_history": history}
+
+
+    def accuracy(model, rows):
+        hits = 0
+        for r in rows:
+            p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])
+            hits += (1 if p >= 0.5 else 0) == r["bought"]
+        return hits / len(rows)
+
+
+    if __name__ == "__main__":
+        raw = make_raw()
+        for label, rows in (("raw data", raw), ("your cleaned + scaled data", scale_features(clean_rows(raw)))):
+            try:
+                h = train(rows, make_config())["loss_history"]
+                print("%-28s epochs=%d first=%s last=%s" % (label, len(h), round(h[0], 4), round(h[-1], 4)))
+            except Exception as exc:
+                print("%-28s crashed: %s" % (label, exc))
+
+
+    # ===== Ticket B: RAG returns the wrong chunk: chunk size, overlap and tokenisation =====
+    """RAG help-bot answers refund questions with the shipping policy. Fix the indexing.
+
+    The retriever (see the lab world below) embeds the question and every chunk as tf-idf vectors built from YOUR tokenize()
+    and returns the closest chunk. Three things you own: tokenize(), chunk_words() and the two size constants.
+    """
+    import re
+
+    STOPWORDS = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "
+                    "if when that this after before from as".split())
+
+    CHUNK_WORDS = 30       # words per chunk
+    OVERLAP_WORDS = 10     # words shared by consecutive chunks
+
+
+    def tokenize(text):
+        """Lower-case alphanumeric tokens with STOPWORDS removed, duplicates kept: 'How long is the Refund window?'
+        -> ['long', 'refund', 'window']."""
+        return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
+
+
+    def chunk_words(text, size, overlap):
+        """Split `text` on whitespace into windows of `size` words that advance by (size - overlap) words.
+        The last window must end at the last word and no window may be entirely contained in the previous one.
+        '' -> []. ValueError if size <= 0, overlap < 0 or overlap >= size. Each chunk is the words re-joined with one space."""
+        if size <= 0 or overlap < 0 or overlap >= size:
+            raise ValueError("need size > 0 and 0 <= overlap < size")
+        words = text.split()
+        chunks, start = [], 0
+        while start < len(words):
+            chunks.append(" ".join(words[start:start + size]))
+            if start + size >= len(words):
+                break
+            start += size - overlap
+        return chunks
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    import math, re
+
+    DOCS = {
+        "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",
+        "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",
+        "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",
+        "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",
+    }
+
+    # (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)
+    QUESTIONS = [
+        ("How long do I have to return an item for a refund?", "within 30 days of delivery"),
+        ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),
+        ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),
+        ("Is shipping free?", "orders above 50 dollars ship free"),
+        ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),
+        ("How long is the password reset link valid?", "a link valid for 30 minutes"),
+        ("How do I enable two factor authentication?", "from Settings, then Security"),
+        ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),
+        ("What happens when my card is declined?", "we retry three times over seven days"),
+        ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),
+    ]
+
+    BUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk
+    STOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "
+               "if when that this after before from as".split())
+
+
+    def retrieve(question, chunks, tokenize):
+        """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""
+        docs = [tokenize(c) for c in chunks]
+        n = len(docs)
+        df = {}
+        for d in docs:
+            for t in set(d):
+                df[t] = df.get(t, 0) + 1
+        idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1
+
+        def vec(tokens):
+            counts = {}
+            for t in tokens:
+                counts[t] = counts.get(t, 0) + 1
+            return {t: c * idf(t) for t, c in counts.items()}
+
+        qv = vec(tokenize(question))
+        qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0
+        scored = []
+        for i, d in enumerate(docs):
+            dv = vec(d)
+            dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0
+            scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))
+        return [i for _, i in sorted(scored)]
+
+
+    def evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):
+        """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""
+        chunks = []
+        for text in DOCS.values():
+            chunks.extend(chunk_fn(text, size, overlap))
+        if not chunks:
+            return 0, len(questions), 0          # an empty index answers nothing
+        hits = 0
+        for q, gold in questions:
+            top = chunks[retrieve(q, chunks, tokenize)[0]]
+            hits += gold.lower() in " ".join(top.split()).lower()
+        return hits, len(questions), max(len(c.split()) for c in chunks)
+
+
+    if __name__ == "__main__":
+        hits, n, biggest = evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+        print("chunk=%d overlap=%d  answer-in-top-chunk: %d/%d   largest chunk: %d words (budget %d)"
+              % (CHUNK_WORDS, OVERLAP_WORDS, hits, n, biggest, BUDGET_WORDS))
+        if biggest == 0:
+            print("  your chunker produced no chunks at all for these settings")
+        for size, overlap in ((12, 0), (30, 10), (60, 15)):
+            try:
+                print("  try size=%d overlap=%d ->" % (size, overlap), evaluate(chunk_words, size, overlap, tokenize))
+            except Exception as exc:
+                print("  try size=%d overlap=%d -> error: %s" % (size, overlap, exc))
+summary: '2 tickets at once: A: Debug a logistic-regression run whose loss turns to NaN: corrupt rows, features
+  on wildly different scales, an oversized learning rate and a log(0) with no clipping. B: Repair a retrieval index
+  whose chunker skips words, whose tokenizer is case- and punctuation-sensitive and whose chunk size ignores the
+  prompt budget, then tune size and overlap against an eval set.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Validating training data before fitting
+- Why feature scale controls the usable learning rate
+- 'Numerical safety: probability clipping and overflow'
+- Reading a loss history to tell divergence from slow learning
+- How chunking and tokenisation decide what retrieval can find
+- Sliding-window chunking with overlap and its off-by-one traps
+- Balancing chunk size against a context budget
+- Evaluating retrieval with held-out questions
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Debug ai-ml networking (lab 45)
-  description: Restore healthy behavior for Debug ai-ml networking (lab 45) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: A training run that diverges to NaN
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'RAG returns the wrong chunk: chunk size, overlap and tokenisation'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: |-
+  Ticket A (A training run that diverges to NaN): NaN loss is a symptom with three common causes. (1) Data: a single NaN/inf row poisons every gradient. (2) Scale: unstandardised features make the loss surface so steep that any usable learning rate overshoots. (3) Numerics: exp() overflow and log(0) need a smaller step and a probability clip. Fix inputs first, then the optimiser.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Nightly training run reports loss=nan from epoch 3. Make it train.
+
+  Three things are wrong and you have to find all of them: look at the data, at the feature scales and at the config.
+  """
+  import math
+
+  FEATS = ["age", "income", "visits"]
+
+
+  def clean_rows(rows):
+      """Return a NEW list with every row that is usable for training, in the original order: all three features are
+      finite numbers (not None, NaN, inf or text) and the label `bought` is 0 or 1. Do not modify the input."""
+      good = []
+      for r in rows:
+          ok = r.get("bought") in (0, 1) and not isinstance(r.get("bought"), bool)
+          for f in FEATS:
+              v = r.get(f)
+              ok = ok and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+          if ok:
+              good.append(r)
+      return good
+
+
+  def scale_features(rows):
+      """Return NEW row dicts with the three features standardised ((v - mean) / std, population std; a constant column
+      becomes 0.0) using the statistics of `rows`. `id` and `bought` are copied unchanged. Do not modify the input."""
+      out = [dict(r) for r in rows]
+      for f in FEATS:
+          vals = [r[f] for r in rows]
+          mean = sum(vals) / len(vals)
+          std = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+          for r in out:
+              r[f] = (r[f] - mean) / std if std else 0.0
+      return out
+
+
+  def make_config():
+      """Training hyper-parameters: lr (learning rate), epochs (1..500) and eps (probability clip for log())."""
+      return {"lr": 0.5, "epochs": 150, "eps": 1e-12}
+
+  Ticket B (RAG returns the wrong chunk: chunk size, overlap and tokenisation): A retrieval index fails silently: words skipped by a bad stride, or tokens that never match the query's tokens, simply make the right chunk unreachable. Chunk size trades precision (small chunks) against completeness (the answer must not be cut), and overlap protects answers that straddle a boundary. Tune both on an eval set with questions held back from tuning.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """RAG help-bot answers refund questions with the shipping policy. Fix the indexing.
+
+  The retriever (see the lab world below) embeds the question and every chunk as tf-idf vectors built from YOUR tokenize()
+  and returns the closest chunk. Three things you own: tokenize(), chunk_words() and the two size constants.
+  """
+  import re
+
+  STOPWORDS = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "
+                  "if when that this after before from as".split())
+
+  CHUNK_WORDS = 30       # words per chunk
+  OVERLAP_WORDS = 10     # words shared by consecutive chunks
+
+
+  def tokenize(text):
+      """Lower-case alphanumeric tokens with STOPWORDS removed, duplicates kept: 'How long is the Refund window?'
+      -> ['long', 'refund', 'window']."""
+      return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
+
+
+  def chunk_words(text, size, overlap):
+      """Split `text` on whitespace into windows of `size` words that advance by (size - overlap) words.
+      The last window must end at the last word and no window may be entirely contained in the previous one.
+      '' -> []. ValueError if size <= 0, overlap < 0 or overlap >= size. Each chunk is the words re-joined with one space."""
+      if size <= 0 or overlap < 0 or overlap >= size:
+          raise ValueError("need size > 0 and 0 <= overlap < size")
+      words = text.split()
+      chunks, start = [], 0
+      while start < len(words):
+          chunks.append(" ".join(words[start:start + size]))
+          if start + size >= len(words):
+              break
+          start += size - overlap
+      return chunks
 solution:
-  summary: 'Practice walkthrough for networking (not scored): look at addresses and ports of the service.'
-  files_changed: []
-  commands_run:
-  - ip -br addr
-  - ss -tlnp
-  - firewall-cmd --list-all
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at addresses and ports of the service:
+  summary: 'A: NaN loss is a symptom with three common causes. (1) Data: a single NaN/inf row poisons every gradient.
+    (2) Scale: unstandardised features make the loss surface so steep that any usable learning rate overshoots.
+    (3) Numerics: exp() overflow and log(0) need a smaller step and a probability clip. Fix inputs first, then the
+    optimiser. Fix is in: clean_rows, scale_features, make_config. B: A retrieval index fails silently: words skipped
+    by a bad stride, or tokens that never match the query''s tokens, simply make the right chunk unreachable. Chunk
+    size trades precision (small chunks) against completeness (the answer must not be cut), and overlap protects
+    answers that straddle a boundary. Tune both on an eval set with questions held back from tuning. Fix is in:
+    tokenize, chunk_words.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: A training run that diverges to NaN =====
+      """Nightly training run reports loss=nan from epoch 3. Make it train.
 
-  1. In the terminal, run `ip -br addr`
+      Three things are wrong and you have to find all of them: look at the data, at the feature scales and at the config.
+      """
+      import math
 
-  2. In the terminal, run `ss -tlnp`
+      FEATS = ["age", "income", "visits"]
 
-  3. In the terminal, run `firewall-cmd --list-all`
 
-  Write down your theory and the one output that supports it.'
+      def clean_rows(rows):
+          """Return a NEW list with every row that is usable for training, in the original order: all three features are
+          finite numbers (not None, NaN, inf or text) and the label `bought` is 0 or 1. Do not modify the input."""
+          return list(rows)
+
+
+      def scale_features(rows):
+          """Return NEW row dicts with the three features standardised ((v - mean) / std, population std; a constant column
+          becomes 0.0) using the statistics of `rows`. `id` and `bought` are copied unchanged. Do not modify the input."""
+          return [dict(r) for r in rows]
+
+
+      def make_config():
+          """Training hyper-parameters: lr (learning rate), epochs (1..500) and eps (probability clip for log())."""
+          return {"lr": 30.0, "epochs": 200, "eps": 0.0}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      import math
+
+      FEATS = ["age", "income", "visits"]
+
+
+      def make_raw():
+          """300 customers; 8 rows are corrupt (None / NaN / inf / 'n/a' in a feature, or a label that is not 0 or 1)."""
+          g = LCG(31)
+          rows = []
+          for i in range(300):
+              age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50
+              z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3
+              rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),
+                           "bought": 1 if z > 0 else 0})
+          for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),
+                         (170, None), (222, float("nan"))):
+              rows[i]["income" if i % 2 else "age"] = bad
+          rows[250]["bought"] = 2
+          return rows
+
+
+      def _sigmoid(z):
+          try:
+              return 1.0 / (1.0 + math.exp(-z))
+          except OverflowError:
+              return float("nan")          # what a naive framework kernel does when exp() overflows
+
+
+      def train(rows, config):
+          """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the
+          predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""
+          lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])
+          if not 1 <= epochs <= 500:
+              raise ValueError("epochs must be between 1 and 500")
+          w, b = [0.0] * len(FEATS), 0.0
+          history = []
+          n = len(rows)
+          for _ in range(epochs):
+              gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0
+              for r in rows:
+                  x = [r[f] for f in FEATS]
+                  p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)
+                  q = min(max(p, eps), 1 - eps)
+                  try:
+                      loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))
+                  except ValueError:
+                      loss += float("inf")
+                  err = p - r["bought"]
+                  for j in range(len(FEATS)):
+                      gw[j] += err * x[j]
+                  gb += err
+              history.append(loss / n)
+              w = [wi - lr * gj / n for wi, gj in zip(w, gw)]
+              b -= lr * gb / n
+          return {"w": w, "b": b, "loss_history": history}
+
+
+      def accuracy(model, rows):
+          hits = 0
+          for r in rows:
+              p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])
+              hits += (1 if p >= 0.5 else 0) == r["bought"]
+          return hits / len(rows)
+
+
+      if __name__ == "__main__":
+          raw = make_raw()
+          for label, rows in (("raw data", raw), ("your cleaned + scaled data", scale_features(clean_rows(raw)))):
+              try:
+                  h = train(rows, make_config())["loss_history"]
+                  print("%-28s epochs=%d first=%s last=%s" % (label, len(h), round(h[0], 4), round(h[-1], 4)))
+              except Exception as exc:
+                  print("%-28s crashed: %s" % (label, exc))
+
+
+      # ===== Ticket B: RAG returns the wrong chunk: chunk size, overlap and tokenisation =====
+      """RAG help-bot answers refund questions with the shipping policy. Fix the indexing.
+
+      The retriever (see the lab world below) embeds the question and every chunk as tf-idf vectors built from YOUR tokenize()
+      and returns the closest chunk. Three things you own: tokenize(), chunk_words() and the two size constants.
+      """
+
+      STOPWORDS = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "
+                      "if when that this after before from as".split())
+
+      CHUNK_WORDS = 400      # words per chunk
+      OVERLAP_WORDS = 0      # words shared by consecutive chunks
+
+
+      def tokenize(text):
+          """Lower-case alphanumeric tokens with STOPWORDS removed, duplicates kept: 'How long is the Refund window?'
+          -> ['long', 'refund', 'window']."""
+          return text.split()
+
+
+      def chunk_words(text, size, overlap):
+          """Split `text` on whitespace into windows of `size` words that advance by (size - overlap) words.
+          The last window must end at the last word and no window may be entirely contained in the previous one.
+          '' -> []. ValueError if size <= 0, overlap < 0 or overlap >= size. Each chunk is the words re-joined with one space."""
+          words = text.split()
+          step = size + overlap
+          return [" ".join(words[i:i + size]) for i in range(0, len(words) - size + 1, step)]
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      import math, re
+
+      DOCS = {
+          "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",
+          "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",
+          "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",
+          "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",
+      }
+
+      # (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)
+      QUESTIONS = [
+          ("How long do I have to return an item for a refund?", "within 30 days of delivery"),
+          ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),
+          ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),
+          ("Is shipping free?", "orders above 50 dollars ship free"),
+          ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),
+          ("How long is the password reset link valid?", "a link valid for 30 minutes"),
+          ("How do I enable two factor authentication?", "from Settings, then Security"),
+          ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),
+          ("What happens when my card is declined?", "we retry three times over seven days"),
+          ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),
+      ]
+
+      BUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk
+      STOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "
+                 "if when that this after before from as".split())
+
+
+      def retrieve(question, chunks, tokenize):
+          """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""
+          docs = [tokenize(c) for c in chunks]
+          n = len(docs)
+          df = {}
+          for d in docs:
+              for t in set(d):
+                  df[t] = df.get(t, 0) + 1
+          idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1
+
+          def vec(tokens):
+              counts = {}
+              for t in tokens:
+                  counts[t] = counts.get(t, 0) + 1
+              return {t: c * idf(t) for t, c in counts.items()}
+
+          qv = vec(tokenize(question))
+          qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0
+          scored = []
+          for i, d in enumerate(docs):
+              dv = vec(d)
+              dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0
+              scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))
+          return [i for _, i in sorted(scored)]
+
+
+      def evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):
+          """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""
+          chunks = []
+          for text in DOCS.values():
+              chunks.extend(chunk_fn(text, size, overlap))
+          if not chunks:
+              return 0, len(questions), 0          # an empty index answers nothing
+          hits = 0
+          for q, gold in questions:
+              top = chunks[retrieve(q, chunks, tokenize)[0]]
+              hits += gold.lower() in " ".join(top.split()).lower()
+          return hits, len(questions), max(len(c.split()) for c in chunks)
+
+
+      if __name__ == "__main__":
+          hits, n, biggest = evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+          print("chunk=%d overlap=%d  answer-in-top-chunk: %d/%d   largest chunk: %d words (budget %d)"
+                % (CHUNK_WORDS, OVERLAP_WORDS, hits, n, biggest, BUDGET_WORDS))
+          if biggest == 0:
+              print("  your chunker produced no chunks at all for these settings")
+          for size, overlap in ((12, 0), (30, 10), (60, 15)):
+              try:
+                  print("  try size=%d overlap=%d ->" % (size, overlap), evaluate(chunk_words, size, overlap, tokenize))
+              except Exception as exc:
+                  print("  try size=%d overlap=%d -> error: %s" % (size, overlap, exc))
+    readonly: false
+  visible_tests:
+  - name: 'A: clean_rows removes the corrupt rows and keeps the rest'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n', W.__dict__)
+      raw = W.make_raw()
+      kept = clean_rows(raw)
+      assert len(kept) == 292, len(kept)
+  - name: 'A: training on your pipeline gives a finite loss'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n', W.__dict__)
+      import math
+      rows = scale_features(clean_rows(W.make_raw()))
+      h = W.train(rows, make_config())["loss_history"]
+      assert all(math.isfinite(v) for v in h), "loss went non-finite at epoch %d" % next(i for i, v in enumerate(h) if not math.isfinite(v))
+  - name: 'B: tokenize lower-cases, strips punctuation and drops stop words'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\n', W.__dict__)
+      assert tokenize("How long is the Refund window?") == ["long", "refund", "window"], tokenize("How long is the Refund window?")
+  - name: 'B: chunk_words windows overlap by exactly `overlap` words'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\n', W.__dict__)
+      words = ["w%d" % i for i in range(10)]
+      chunks = chunk_words(" ".join(words), 4, 1)
+      assert chunks == ["w0 w1 w2 w3", "w3 w4 w5 w6", "w6 w7 w8 w9"], chunks
+  hidden_tests:
+  - name: 'A: exactly the valid rows survive, in order, without mutating the input'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      import copy, math
+      raw = W.make_raw()
+      snap = copy.deepcopy(raw)
+      kept = clean_rows(raw)
+      ok = [r for r in raw if r["bought"] in (0, 1) and all(isinstance(r[f], float) and math.isfinite(r[f]) for f in W.FEATS)]
+      assert [r["id"] for r in kept] == [r["id"] for r in ok], "wrong rows kept"
+      assert len(raw) == len(snap) == 300, "input list was modified"
+      assert math.isnan(raw[29]["income"]) and raw[11]["income"] is None, "input rows were modified"
+  - name: 'A: scale_features standardises each column and leaves id and label alone'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      rows = clean_rows(W.make_raw())
+      out = scale_features(rows)
+      assert len(out) == len(rows)
+      for f in W.FEATS:
+          v = [r[f] for r in out]
+          m = sum(v) / len(v)
+          s = (sum((x - m) ** 2 for x in v) / len(v)) ** 0.5
+          assert abs(m) < 1e-9 and abs(s - 1) < 1e-9, (f, m, s)
+      assert [r["id"] for r in out] == [r["id"] for r in rows] and [r["bought"] for r in out] == [r["bought"] for r in rows]
+  - name: 'A: scale_features returns new dicts and handles a constant column'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      rows = [{"id": i, "age": 30.0, "income": 1000.0 + i, "visits": 5.0, "bought": i % 2} for i in range(6)]
+      out = scale_features(rows)
+      assert rows[0]["income"] == 1000.0 and out[0] is not rows[0]
+      assert all(r["age"] == 0.0 and r["visits"] == 0.0 for r in out)
+  - name: 'A: every epoch has a finite loss and nothing explodes'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      import math
+      rows = scale_features(clean_rows(W.make_raw()))
+      h = W.train(rows, make_config())["loss_history"]
+      assert all(math.isfinite(v) for v in h)
+      assert max(h) < 1.0, "loss spiked to %.2f: the learning rate is too high" % max(h)
+  - name: 'A: the loss falls clearly and the model is accurate'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      rows = scale_features(clean_rows(W.make_raw()))
+      m = W.train(rows, make_config())
+      h = m["loss_history"]
+      assert h[-1] < 0.5 * h[0], (h[0], h[-1])
+      assert h[-1] < 0.35, h[-1]
+      assert W.accuracy(m, rows) > 0.88, W.accuracy(m, rows)
+  - name: 'A: the config is legal, trains for real and clips the probabilities'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      c = make_config()
+      assert set(c) >= {"lr", "epochs", "eps"}
+      assert 0 < c["lr"] <= 5, c["lr"]
+      assert 20 <= c["epochs"] <= 500, c["epochs"]
+      assert 0 < c["eps"] < 1e-3, c["eps"]
+  - name: 'A: a good config on UNSCALED data still fails: scaling is not optional'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt (None / NaN / inf / \'n/a\' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2), "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None), (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None), (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]), int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 - r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n', W.__dict__)
+      import math
+      rows = clean_rows(W.make_raw())
+      h = W.train(rows, {"lr": 0.5, "epochs": 150, "eps": 1e-12})["loss_history"]
+      assert (not all(math.isfinite(v) for v in h)) or h[-1] > 0.45, "world sanity: unscaled features must not train well"
+      assert make_config()["lr"] > 0
+  - name: 'B: chunk_words keeps every word, including the tail'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      text = " ".join("t%d" % i for i in range(23))
+      for size, overlap in ((5, 0), (5, 2), (7, 3), (30, 5)):
+          chunks = chunk_words(text, size, overlap)
+          seen = set(" ".join(chunks).split())
+          assert seen == set(text.split()), (size, overlap, sorted(set(text.split()) - seen))
+          assert chunks[-1].split()[-1] == "t22", (size, overlap, chunks[-1])
+  - name: 'B: no empty chunk, none larger than size, no redundant tail window'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      text = " ".join("t%d" % i for i in range(20))
+      chunks = chunk_words(text, 8, 4)
+      assert chunks == ["t0 t1 t2 t3 t4 t5 t6 t7", "t4 t5 t6 t7 t8 t9 t10 t11", "t8 t9 t10 t11 t12 t13 t14 t15",
+                        "t12 t13 t14 t15 t16 t17 t18 t19"], chunks
+      assert all(c and len(c.split()) <= 8 for c in chunks)
+      assert chunk_words("one two three", 10, 2) == ["one two three"]
+      assert chunk_words("", 5, 1) == [] and chunk_words("   ", 5, 1) == []
+  - name: 'B: chunk_words rejects impossible settings'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      for args in (("a b c", 0, 0), ("a b c", 3, 3), ("a b c", 3, 5), ("a b c", 3, -1)):
+          try:
+              chunk_words(*args)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError for %r" % (args,))
+  - name: 'B: tokenize is case- and punctuation-insensitive and keeps duplicates'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      assert tokenize("Refunds, REFUNDS; refunds!") == ["refunds", "refunds", "refunds"]
+      assert tokenize("Reset-password link (30 minutes)") == ["reset", "password", "link", "30", "minutes"]
+      assert tokenize("") == [] and tokenize("the and of") == []
+      for t in ("What IS the 2 pm cutoff?", "Can I pay by bank transfer?"):
+          assert tokenize(t) == [w for w in __import__("re").findall(r"[a-z0-9]+", t.lower()) if w not in W.STOP]
+  - name: 'B: the chosen sizes are legal and respect the prompt budget'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      assert 0 < OVERLAP_WORDS < CHUNK_WORDS, (CHUNK_WORDS, OVERLAP_WORDS)
+      biggest = 0
+      for text in W.DOCS.values():
+          biggest = max([biggest] + [len(c.split()) for c in chunk_words(text, CHUNK_WORDS, OVERLAP_WORDS)])
+      assert biggest <= W.BUDGET_WORDS, "largest chunk is %d words; the budget is %d" % (biggest, W.BUDGET_WORDS)
+  - name: 'B: the answer lands in the top chunk for the questions you can see'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      hits, n, biggest = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+      assert hits >= 8, "only %d/%d answers were retrieved intact" % (hits, n)
+  - name: 'B: and for questions you cannot see'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      hits, n, biggest = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize, W.HELD_OUT)
+      assert hits >= 4, "only %d/%d held-out answers were retrieved intact" % (hits, n)
+  - name: 'B: combined retrieval quality and budget hold together'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      a = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+      b = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize, W.HELD_OUT)
+      assert a[0] + b[0] >= 13, "only %d/%d answers retrieved intact" % (a[0] + b[0], a[1] + b[1])
+      assert max(a[2], b[2]) <= W.BUDGET_WORDS
+  - name: 'B: tiny chunks lose the answer and whole-document chunks blow the budget'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two factor authentication from Settings, then Security, to protect your account with a code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?", "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?", "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?", "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at by with do does how what which can i my you your we our "\n           "if when that this after before from as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?", "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse the same day?", "before 2 pm Eastern"),\n]\n', W.__dict__)
+      tiny = W.evaluate(chunk_words, 8, 0, tokenize)
+      whole = W.evaluate(chunk_words, 400, 0, tokenize)
+      assert tiny[0] <= 6, "world sanity: an 8-word chunk without overlap should split most answers"
+      assert whole[2] > W.BUDGET_WORDS
+  timeout: 24
+  instructions: |
+    Ticket A: The trainer (in the lab world below) is fine. The inputs to it are not. Find every cause and fix it in solution.py:
+      clean_rows(rows): keep only rows whose three features are finite numbers and whose label is 0 or 1 (original order; new list; no mutation). 8 of the 300 rows are corrupt.
+      scale_features(rows): standardise the features (population std; constant column -> 0.0) into NEW row dicts.
+      make_config(): a learning rate that converges, epochs in 1..500 and an eps that keeps log() finite.
+    Success = every epoch's loss is finite, the loss falls clearly, and the trained model is accurate. Run shows both runs; Check Solution grades them.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: Retrieval-augmented answers are only as good as the chunk that comes back. The index in solution.py has three defects:
+      tokenize(): lower-case alphanumeric tokens, STOPWORDS removed ('Refund?' must match 'refund').
+      chunk_words(text, size, overlap): windows of `size` words advancing by size - overlap; the last window ends at the last word; no window entirely inside the previous one; '' -> []; ValueError for size <= 0, overlap < 0 or overlap >= size. (The starter steps by size + overlap and drops the tail, so words vanish from the index.)
+      CHUNK_WORDS / OVERLAP_WORDS: every chunk must fit the 40-word context budget, and the answer sentence must land inside the retrieved chunk. Use evaluate() in Run to experiment; the grader also asks questions you have not seen.
+    Check Solution runs all of it.
+    Click Run to try it, then Check Solution to grade.

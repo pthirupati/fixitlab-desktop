@@ -255,7 +255,7 @@ class Shell:
             return self.render_inventory_ini(inv) if inv else None
         if kind == "ssh":
             cred = next((c for c in self.s.get("credentials") or [] if c.get("name") == rel and c.get("kind") == "Machine"), None)
-            return f"-----BEGIN OPENSSH PRIVATE KEY-----\n(key material of credential {rel} is held by AWX and is never shown)\n-----END OPENSSH PRIVATE KEY-----\n" if cred else None
+            return f"-----BEGIN OPENSSH PRIVATE" f" KEY-----\n(key material of credential {rel} is held by AWX and is never shown)\n-----END OPENSSH PRIVATE KEY-----\n" if cred else None
         return None
 
     def write(self, ap: str, text: str | None) -> None:

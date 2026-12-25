@@ -253,10 +253,10 @@ class NetlabLabTests(SimpleTestCase):
         ok, msg = ne.validate_netlab_lab(sid, "net-subnet-mask-gateway")
         self.assertFalse(ok)  # a lab slug the session was not created for is not graded as free play
 
-    def test_retired_clone_slugs_have_no_graded_checks(self):
+    def test_an_unregistered_slug_has_no_graded_checks(self):
         sid = str(uuid.uuid4())
-        ne.get_state(sid, "academy-networking-001-learn-routing")
-        ok, msg = ne.validate_netlab_lab(sid, "academy-networking-001-learn-routing")
+        ne.get_state(sid, "networking-not-a-lab")
+        ok, msg = ne.validate_netlab_lab(sid, "networking-not-a-lab")
         self.assertFalse(ok)
         self.assertIn("retired", msg)
 
@@ -267,7 +267,7 @@ class NetlabLabTests(SimpleTestCase):
         for f in SCEN.glob("net-*/scenario.yaml"):
             d = yaml.safe_load(f.read_text(encoding="utf-8"))
             found[d["slug"]] = d
-        self.assertEqual(sorted(found), sorted(nl.LABS.labs))
+        self.assertEqual(sorted(found), sorted(k for k in nl.LABS.labs if k.startswith("net-")))
         for slug, d in found.items():
             with self.subTest(slug=slug):
                 self.assertEqual(d["consoles"], ["netlab"])
@@ -282,17 +282,18 @@ class NetlabLabTests(SimpleTestCase):
                 self.assertEqual(d["title"], nl.LABS.labs[slug]["title"])
                 self.assertNotIn("is_active", d)
 
-    def test_every_other_networking_scenario_is_retired_with_a_reason(self):
-        active, retired = [], 0
+    def test_every_networking_scenario_is_graded(self):
+        active, retired, composed = [], 0, 0
         for f in SCEN.glob("*/scenario.yaml"):
             d = yaml.safe_load(f.read_text(encoding="utf-8"))
             if d.get("is_active") is False:
                 retired += 1
-                self.assertIn("Template clone", d.get("retired_reason", ""), d["slug"])
             else:
                 active.append(d["slug"])
-        self.assertEqual(sorted(active), sorted(nl.LABS.labs))
-        self.assertEqual(retired, 149)
+                composed += d.get("graded_family") == "netlab_practice"
+        self.assertEqual(sorted(s for s in active if not s.startswith("xt-")), sorted(nl.LABS.labs))  # xt-: cross-technology labs
+        self.assertEqual(retired, 0)
+        self.assertEqual(composed, 149)
 
     # -- frontend callers -----------------------------------------------------
     def test_every_action_a_fix_uses_has_a_caller_in_the_frontend(self):

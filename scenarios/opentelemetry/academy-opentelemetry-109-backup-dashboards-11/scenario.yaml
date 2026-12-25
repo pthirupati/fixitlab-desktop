@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Grafana Dashboards — Backup and Recovery (set 11)'
+title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the metrics pipeline never exposes metrics
+  and the logs pipeline only writes to the console'
 slug: academy-opentelemetry-109-backup-dashboards-11
 technology: opentelemetry
 category: Backup & Recovery
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,73 +12,134 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Grafana Dashboards: dashboards that read the exported
-  data. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on dashboards that
-  read the exported data.
+  SYMPTOM:
+
+  1. Log records in Loki contain customer e-mail addresses.
+
+  2. Prometheus has no application metrics.
+
+  3. The Collector receives logs (they show in its output) but Loki stays empty.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dashboards that read the exported data
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at dashboards that read the exported data.
+  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; Metrics
+  are exposed to Prometheus; The logs pipeline delivers to Loki.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Apply redaction to every signal that carries the data
+- Expose metrics for scraping
+- Wire a pipeline to its backend
+initial_state: '1. Log records in Loki contain customer e-mail addresses.
+
+  2. Prometheus has no application metrics.
+
+  3. The Collector receives logs (they show in its output) but Loki stays empty.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Grafana Dashboards: dashboards that read
-    the exported data.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) service.pipelines.metrics
+    in collector.yaml (3) service.pipelines.logs in collector.yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:3000/api/search`. Read everything it
-    shows.'
+  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The metrics pipeline exports
+    only to `debug`. (3) The logs pipeline exports only to `debug`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status grafana-server`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
+    (2) Use the prometheus exporter in the metrics pipeline. (3) The otlphttp/loki exporter is defined but no pipeline
+    uses it.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/-/healthy`. Put the three results
-    together.'
+  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
+    (2) Metrics are exposed to Prometheus. (3) The logs pipeline delivers to Loki.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:3000/api/search`
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    Write down what you would save and how you would restore it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the
-    exported data.'
-  files_changed: []
+  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:3000/api/search
-  - systemctl status grafana-server
-  - curl -s http://localhost:9090/-/healthy
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at dashboards that read the exported data:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
+  attribute from logs.
 
-  1. In the terminal, run `curl -s http://localhost:3000/api/search`
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-  2. In the terminal, run `systemctl status grafana-server`
 
-  3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the exported
-  data.'
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  3. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
+
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Processors are per pipeline
+- The prometheus exporter
+- Defined components do nothing until a pipeline uses them
+summary: 'Resolve every reported problem: user.email is removed from every log record before export; Metrics are
+  exposed to Prometheus; The logs pipeline delivers to Loki.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the metrics pipeline never exposes metrics
+    and the logs pipeline only writes to the console'
+  description: 'Resolve every reported problem: user.email is removed from every log record before export; Metrics
+    are exposed to Prometheus; The logs pipeline delivers to Loki.'
+  background: '1. Log records in Loki contain customer e-mail addresses.
+
+    2. Prometheus has no application metrics.
+
+    3. The Collector receives logs (they show in its output) but Loki stays empty.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

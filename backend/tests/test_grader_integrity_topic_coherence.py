@@ -24,6 +24,8 @@ import functools
 import importlib.util
 from pathlib import Path
 
+import tempfile
+import yaml
 from django.conf import settings
 from django.test import SimpleTestCase
 
@@ -136,7 +138,16 @@ class TopicCoherenceRatchetTests(SimpleTestCase):
         assessed, incoherent = self._scan()
         # The rule only assesses scenarios graded by a service check. Retiring the generated clones (2026-10) removed most
         # of them on purpose, so the vacuity guard is a minimum, not the old 500; it still catches "assessed nothing".
-        self.assertGreater(assessed, 50, "coherence rule assessed almost nothing")
+        # engine-graded and coding labs replaced the script-graded clones, so a fixed minimum (50) exceeds what exists.
+        # Require instead that every active lab graded by check.sh that the rule can judge is judged.
+        gradable = 0
+        for path in _sgi.scenarios_root().glob("*/*/check.sh"):
+            body = _sgi._check_body(path.read_text(encoding="utf-8", errors="replace"))
+            data = yaml.safe_load((path.parent / "scenario.yaml").read_text(encoding="utf-8"))
+            if body and data.get("is_active", True) is not False and not data.get("coding_mode"):
+                gradable += _sgi.is_topic_coherent(data.get("technology") or path.parent.parent.name, body) is not None
+        self.assertGreater(gradable, 0, "no script-graded lab found: wrong scenario tree?")
+        self.assertGreaterEqual(assessed, gradable, "the coherence rule skipped labs that are graded by check.sh")
         self.assertLessEqual(
             len(incoherent),
             _sgi._TOPIC_INCOHERENT_CEILING,
@@ -183,6 +194,13 @@ class CheckerUniquenessRuleTests(SimpleTestCase):
     def test_distinct_checkers_do_not_form_a_group(self):
         root = self._tree({"aws": [f"#!/bin/bash\ncheck_{i}\n" for i in range(6)]})
         self.assertEqual(_sgi.duplicate_checker_groups(root)["aws"][0], 1)
+
+    def test_a_stub_is_only_exempt_when_the_engine_registry_holds_the_lab(self):
+        stub = "#!/bin/bash\n# graded by netlab_labs.LABS.validate\nexit 0\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(_sgi._check_is_engine_stub(Path(tmp) / "net-not-a-registered-lab", stub))
+            self.assertTrue(_sgi._check_is_engine_stub(Path(tmp) / "net-acl-wildcard-mask", stub))
+            self.assertFalse(_sgi._check_is_engine_stub(Path(tmp) / "net-acl-wildcard-mask", "exit 0\n"))
 
     def test_trailing_whitespace_is_not_a_new_checker(self):
         """Normalisation, so whitespace churn cannot silently split a dupe group."""

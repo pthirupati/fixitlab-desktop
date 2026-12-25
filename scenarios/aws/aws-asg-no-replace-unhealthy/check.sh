@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# aws-asg-no-replace-unhealthy: terraform/aws validation — fail-closed until terraform_fixed.
-set -euo pipefail
-terraform validate
-aws autoscaling describe-auto-scaling-groups >/dev/null
-echo "PASS: aws-asg-no-replace-unhealthy"
+# aws training-model lab: validation runs in-process through apps.vmware_sim.aws_labs_practice,
+# graded on the engine state: every task true and every constraint holding. This stub only satisfies the scenario
+# file contract.
 exit 0

@@ -17,7 +17,7 @@ from apps.labs.provisioner.simulation.sim_persistence import (
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 
 
-def _k8s_sim(slug="sim-k8s-crashloop"):
+def _k8s_sim(slug="sim-k8s-crashloop-ungraded"):
     return UnifiedSimulationEngine(scenario_slug=slug, simulation_type="kubernetes")
 
 
@@ -176,7 +176,7 @@ class KubectlMutationTests(SimpleTestCase):
         self.assertGreaterEqual(pods.count("nginx"), 4)
 
     def test_rollout_restart_heals_crashloop(self):
-        sim = _k8s_sim("sim-k8s-crashloop")
+        sim = _k8s_sim("sim-k8s-crashloop-ungraded")
         self.assertIn("CrashLoopBackOff", sim.shell.run("kubectl get pods"))
         sim.shell.run("kubectl rollout restart deployment/nginx")
         self.assertIn("Running", sim.shell.run("kubectl get pods"))
@@ -272,13 +272,13 @@ class KubectlMutationTests(SimpleTestCase):
 
 class K8sClusterCompatTests(SimpleTestCase):
     def test_legacy_public_api_preserved(self):
-        c = K8sCluster("sim-k8s-service-not-ready")
+        c = K8sCluster("sim-k8s-service-not-ready-ungraded")
         self.assertIn("<none>", c.get_endpoints("api"))
         c.patch_service_selector("api", {"app": "api"})
         self.assertNotIn("<none>", c.get_endpoints("api"))
 
     def test_apply_legacy_sparse_manifest(self):
-        c = K8sCluster("sim-k8s-service-not-ready")
+        c = K8sCluster("sim-k8s-service-not-ready-ungraded")
         # A manifest too sparse to fully parse still triggers the heuristic fix.
         c.apply_yaml("spec:\n  selector:\n    app: api\n")
         self.assertNotIn("<none>", c.get_endpoints("api"))
@@ -517,7 +517,7 @@ class K8sOnVMwareBridgeTests(SimpleTestCase):
         self.assertIn("REFERENCE", out)
         self.assertIn("Deployment/web", out)
         # autoscale verb creates an HPA on a healthy deployment.
-        sim2 = _k8s_sim("sim-k8s-crashloop")
+        sim2 = _k8s_sim("sim-k8s-crashloop-ungraded")
         sim2.shell.run("kubectl set image deployment/nginx nginx=nginx:latest")
         res = sim2.shell.run("kubectl autoscale deployment nginx --min=1 --max=5 --cpu-percent=70")
         self.assertIn("autoscaled", res)
@@ -868,7 +868,7 @@ class K8sClusterAutoscalerCommandTests(SimpleTestCase):
     )
 
     def _sim_with_autoscaler(self):
-        sim = _k8s_sim("sim-k8s-crashloop")
+        sim = _k8s_sim("sim-k8s-crashloop-ungraded")
         sim.shell.state.write_file("/tmp/ca.yaml", self.MANIFEST)
         return sim, sim.shell.run("kubectl apply -f /tmp/ca.yaml")
 
@@ -893,7 +893,7 @@ class K8sClusterAutoscalerCommandTests(SimpleTestCase):
         self.assertLessEqual(len(workers), 4)
 
     def test_autoscaler_stays_off_until_enabled(self):
-        sim = _k8s_sim("sim-k8s-crashloop")
+        sim = _k8s_sim("sim-k8s-crashloop-ungraded")
         before = len(sim.cluster.nodes)
         sim.shell.run("kubectl taint nodes worker-1 dedicated=infra:NoExecute")
         self.assertEqual(len(sim.cluster.nodes), before)

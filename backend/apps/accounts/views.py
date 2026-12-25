@@ -652,6 +652,7 @@ class UserProfileView(APIView):
             )
 
     def put(self, request):
+        request.data  # parse first: a malformed body is the caller's 400, not the 500 below
         try:
             user = request.user
             username = request.data.get("username", user.username)
@@ -1696,7 +1697,8 @@ class LabHistoryView(APIView):
     def get(self, request):
         from apps.labs.models import LabSession
         try:
-            page = max(1, int(request.query_params.get("page", 1)))
+            # Capped: an absurd page number overflows the database's integer offset.
+            page = min(max(1, int(request.query_params.get("page", 1))), 1_000_000)
             page_size = min(max(1, int(request.query_params.get("page_size", 20))), 100)
         except (TypeError, ValueError):
             page, page_size = 1, 20

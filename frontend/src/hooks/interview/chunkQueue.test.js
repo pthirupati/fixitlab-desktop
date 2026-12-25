@@ -174,3 +174,37 @@ describe('defaultGapAfter', () => {
     expect(defaultGapAfter('Ok.', 3)).toBe(defaultGapAfter('Ok.', 3))
   })
 })
+
+describe('createChunkPlayer with stopOnFailure: no sentence is skipped', () => {
+  it('tries a failed sentence again and carries on when that works', async () => {
+    const said = []
+    let failures = 1
+    const player = createChunkPlayer({
+      speakChunk: async (t) => { if (t === 'y' && failures-- > 0) return false; said.push(t); return true },
+      gapAfter: () => 0, stopOnFailure: true,
+    })
+    const done = player.play({ chunks: chunks('x', 'y', 'z') })
+    await tick(100)
+    expect(await done).toMatchObject({ status: 'completed', spokenCount: 3 })
+    expect(said).toEqual(['x', 'y', 'z'])
+  })
+
+  it('stops at a sentence that will not play, and resume() starts from it', async () => {
+    const said = []
+    let broken = true
+    const player = createChunkPlayer({
+      speakChunk: async (t) => { if (broken && t === 'y') return false; said.push(t); return true },
+      gapAfter: () => 0, stopOnFailure: true,
+    })
+    const done = player.play({ chunks: chunks('x', 'y', 'z') })
+    await tick(100)
+    expect(await done).toMatchObject({ status: 'partial', spokenCount: 1, interruptedIndex: 1 })
+    expect(said).toEqual(['x'])
+    expect(player.remainingCount()).toBe(2)
+    broken = false
+    const resumed = player.resume()
+    await tick(100)
+    expect((await resumed).status).toBe('completed')
+    expect(said).toEqual(['x', 'y', 'z'])
+  })
+})

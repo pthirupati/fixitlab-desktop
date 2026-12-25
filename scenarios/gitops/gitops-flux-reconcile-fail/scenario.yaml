@@ -1,126 +1,158 @@
-title: Flux Kustomization Reconciliation Failing
+title: A migration that runs after the application, a Flux layer applied before its dependencies and image automation
+  that ignores release tags
 slug: gitops-flux-reconcile-fail
 technology: gitops
 category: Fix
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: devops
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Flux Kustomization Reconciliation Failing. The Flux `apps` Kustomization reports
-  Ready=False with `build failed: accumulating resources`. `flux get kustomizations` shows it stuck, and
-  dependent workloads never update. The GitRepository source itself is Ready, so the fetch works but the
-  build does not.
+description: 'CONTEXT: A migration that runs after the application, a Flux layer applied before its dependencies
+  and image automation that ignores release tags.
 
 
-  ENVIRONMENT: The GitOps practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
+  policy pass over the repository. Offline and synthetic.
 
 
-  OBJECTIVE: The apps Kustomization builds cleanly (kustomize build succeeds); flux get kustomizations
-  shows apps Ready=True and reconciled; The missing/renamed resource root cause is fixed in Git, not force-applied.
+  TICKET: Three problems were reported on this project. (1) The new pods start against the old database schema.
+  (2) Flux reports a dependency cycle and the apps layer never applies. (3) The image updater keeps choosing an
+  old build and once picked a feature branch tag.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The apps Kustomization builds cleanly (kustomize build succeeds)
-- flux get kustomizations shows apps Ready=True and reconciled
-- The missing/renamed resource root cause is fixed in Git, not force-applied
-initial_state: 'The Flux `apps` Kustomization reports Ready=False with `build failed: accumulating resources`.
-  `flux get kustomizations` shows it stuck, and dependent workloads never update. The GitRepository source
-  itself is Ready, so the fetch works but the build does not.'
+  OBJECTIVE: Repair a migration that runs after the application, a Flux layer applied before its dependencies and
+  image automation that ignores release tags in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The schema migration runs before the rollout and can run again next release
+- The apps layer waits for infrastructure, prunes and reconciles often
+- Only released 2.x tags are promoted automatically
+initial_state: Three problems were reported on this project. (1) The new pods start against the old database schema.
+  (2) Flux reports a dependency cycle and the apps layer never applies. (3) The image updater keeps choosing an
+  old build and once picked a feature branch tag.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The Flux `apps` Kustomization reports Ready=False with `build failed: accumulating
-    resources`. `flux get kustomizations` shows it stuck, and dependent workloads never update. The GitRepository
-    source itself is Ready, so the fetch works but the build does not. Look before changing anything.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: The new pods start
+    against the old database schema. Flux reports a dependency cycle and the apps layer never applies. The image
+    updater keeps choosing an old build and once picked a feature branch tag.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get kustomizations -A`. In the terminal, run
-    `kubectl get pods -n flux-system`.
+  content: Where to look. In hooks/migrate.yml, check the hook annotations of the migration job. In flux/apps-kustomization.yml,
+    check dependsOn, interval, prune and wait. In flux/image-policy.yml, check the tag filter and ordering policy.
 - order: 3
-  cost: 25
-  content: 'First goal: The apps Kustomization builds cleanly (kustomize build succeeds).'
+  cost: 20
+  content: Background. Hooks and waves control ordering within a sync. A Kustomization cannot depend on itself.
+    Alphabetical order is not version order.
 - order: 4
-  cost: 40
-  content: 'Then: flux get kustomizations shows apps Ready=True and reconciled; The missing/renamed resource
-    root cause is fixed in Git, not force-applied.'
+  cost: 35
+  content: 'Start with hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    Then flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. For
+    flux/image-policy.yml, apply the same thinking to the tag filter and ordering policy.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get kustomizations -A`
-
-    2. In the terminal, run `kubectl get pods -n flux-system`
-
-    Then: flux get kustomizations shows apps Ready=True and reconciled; The missing/renamed resource root
-    cause is fixed in Git, not force-applied.'
-summary: 'Flux Kustomization Reconciliation Failing (practice, not scored): The apps Kustomization builds
-  cleanly (kustomize build succeeds); flux get kustomizations shows apps Ready=True and reconciled; The
-  missing/renamed resource root cause is fixed in Git, not force-applied.'
+  cost: 50
+  content: 'Full solution. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. flux/image-policy.yml:
+    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Run `reconcile` until all three pass,
+    then press Check.'
+summary: Repair a migration that runs after the application, a Flux layer applied before its dependencies and image
+  automation that ignores release tags in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic Kubernetes and Git literacy
 tags:
 - gitops
-- fix
-- hands-on
-- simulation
+- wave
+- fluxkust
+- image
 linked_tutorial: argocd-gitops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Hooks and waves control ordering within a sync.
+- A Kustomization cannot depend on itself.
+- Alphabetical order is not version order.
 environment:
   nodes:
   - role: primary
-    os: FixitLab GitOps practice cluster
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - kubectl
-  - argocd
-  - flux
-  - git
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Flux Kustomization Reconciliation Failing (practice, not scored): The apps Kustomization builds
-    cleanly (kustomize build succeeds); flux get kustomizations shows apps Ready=True and reconciled;
-    The missing/renamed resource root cause is fixed in Git, not force-applied.'
-  files_changed: []
+  summary: 'hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. flux/apps-kustomization.yml:
+    depend on infrastructure, set interval 10m, prune: true and wait: true. flux/image-policy.yml: filter tags with
+    ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0.'
+  files_changed:
+  - hooks/migrate.yml
+  - flux/apps-kustomization.yml
+  - flux/image-policy.yml
   commands_run:
-  - kubectl get kustomizations -A
-  - kubectl get pods -n flux-system
-  reference_docs: gitops-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'The Flux `apps` Kustomization reports Ready=False with `build failed: accumulating
-  resources`. `flux get kustomizations` shows it stuck, and dependent workloads never update. The GitRepository
-  source itself is Ready, so the fetch works but the build does not.
+  - reconcile
+  reference_docs: argocd-gitops-zero-hero
+solution_explanation: '1. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+  Why: Hooks and waves control ordering within a sync.
 
+  2. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get kustomizations -A`
-
-  2. In the terminal, run `kubectl get pods -n flux-system`
-
-
-  Goals:
-
-  1. The apps Kustomization builds cleanly (kustomize build succeeds)
-
-  2. flux get kustomizations shows apps Ready=True and reconciled
-
-  3. The missing/renamed resource root cause is fixed in Git, not force-applied'
+  3. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
+  order is not version order.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The schema migration runs before the rollout and can run again next release
+    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
+      you are done.'
+    expected_output: The schema migration runs before the rollout and can run again next release
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only released 2.x tags are promoted automatically
+    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
+      are done.'
+    expected_output: Only released 2.x tags are promoted automatically
+tasks:
+- id: task_1
+  title: A migration that runs after the application, a Flux layer applied before its dependencies and image automation
+    that ignores release tags
+  description: Repair a migration that runs after the application, a Flux layer applied before its dependencies
+    and image automation that ignores release tags in the project files.
+  background: Three problems were reported on this project. (1) The new pods start against the old database schema.
+    (2) Flux reports a dependency cycle and the apps layer never applies. (3) The image updater keeps choosing an
+    old build and once picked a feature branch tag.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

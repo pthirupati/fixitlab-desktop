@@ -1,4 +1,4 @@
-#!/bin/bash
-# Validate: br_netfilter is configured to load at boot via a modules-load.d drop-in.
-grep -r br_netfilter /etc/modules-load.d
+#!/usr/bin/env bash
+# linux-kernel-module-not-loaded: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

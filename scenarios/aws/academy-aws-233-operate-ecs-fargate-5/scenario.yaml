@@ -1,4 +1,5 @@
-title: Ecs Fargate — Operate Lab
+title: 'Ecs fargate: the worker service runs no tasks, pods stay pending for lack of nodes and a queue is blocked
+  by poison messages'
 slug: academy-aws-233-operate-ecs-fargate-5
 technology: aws
 category: Build
@@ -6,56 +7,67 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Ecs Fargate: clusters, services and task definitions. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on clusters, services and task
-  definitions.
+  SYMPTOM: Jobs pile up: the ECS service worker-svc runs zero tasks. The cluster''s node group has a single node
+  and pods cannot be scheduled. The invoice mailer loops on thousands of malformed messages from a bad release.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify clusters, services and task definitions
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at clusters, services and task definitions.
+  OBJECTIVE: Scale worker-svc to 3 tasks. Scale the node group general-ng to 4 nodes. Purge the queue invoice-mail
+  without deleting it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Scale worker-svc to 3 tasks.
+- Scale the node group general-ng to 4 nodes.
+- Purge the queue invoice-mail without deleting it.
+initial_state: 'Jobs pile up: the ECS service worker-svc runs zero tasks. The cluster''s node group has a single
+  node and pods cannot be scheduled. The invoice mailer loops on thousands of malformed messages from a bad release.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Ecs Fargate: clusters, services and task
-    definitions.'
+  content: Where to look. (1) ECS > Services > worker-svc. (2) EKS > Node groups > general-ng. (3) SQS > Queues
+    > invoice-mail.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws ecs list-clusters`. Read everything it shows.'
+  content: What is wrong. (1) worker-svc has a desired count of 0. (2) general-ng has a desired size of 1. (3) invoice-mail
+    holds 4182 messages that can never be processed.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws iam list-roles`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Update the desired count. (2) Change the desired size of the node group.
+    (3) Purge the queue.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws logs describe-log-groups`. Put the three results together.'
+  content: Target state. (1) Desired count 3 (running 3). (2) Desired size 4. (3) 0 available messages; the queue
+    still exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws ecs list-clusters`
+    1. the worker service runs no tasks: Update the desired count. Desired count 3 (running 3).
 
-    2. In the terminal, run `aws iam list-roles`
+    2. pods stay pending for lack of nodes: Change the desired size of the node group. Desired size 4.
 
-    3. In the terminal, run `aws logs describe-log-groups`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Ecs Fargate (not scored): look at clusters, services and task definitions.'
-estimated_minutes: 20
+    3. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.'
+summary: 'Fix 3 problems: the worker service runs no tasks; pods stay pending for lack of nodes; a queue is blocked
+  by poison messages.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -64,7 +76,10 @@ tags:
 - do
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- worker-svc has a desired count of 0.
+- general-ng has a desired size of 1.
+- invoice-mail holds 4182 messages that can never be processed.
 environment:
   nodes:
   - role: primary
@@ -82,23 +97,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Ecs Fargate (not scored): look at clusters, services and task definitions.'
+  summary: 'The worker service runs no tasks: Update the desired count. Desired count 3 (running 3). Pods stay pending
+    for lack of nodes: Change the desired size of the node group. Desired size 4. A queue is blocked by poison messages:
+    Purge the queue. 0 available messages; the queue still exists.'
   files_changed: []
   commands_run:
-  - aws ecs list-clusters
-  - aws iam list-roles
-  - aws logs describe-log-groups
+  - scale_ecs(name='worker-svc', id='ecs-worker-svc', desired=3)
+  - scale_eks(name='general-ng', id='eks-general-ng', desired=4)
+  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at clusters, services and task definitions:
+solution_explanation: '1. worker-svc has a desired count of 0. Update the desired count. Desired count 3 (running
+  3).
 
-  1. In the terminal, run `aws ecs list-clusters`
+  2. general-ng has a desired size of 1. Change the desired size of the node group. Desired size 4.
 
-  2. In the terminal, run `aws iam list-roles`
-
-  3. In the terminal, run `aws logs describe-log-groups`
-
-  Write down which values you would watch.'
+  3. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
+  still exists.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ecs_down
+    command: '# task:ecs_down'
+    next_on: task_check
+    title: Scale worker-svc to 3 tasks.
+    instruction: Update the desired count. Press Check this task when you are done; the check reads the live state.
+    expected_output: Scale worker-svc to 3 tasks.
+  - step: 2
+    task: eks_nodes
+    command: '# task:eks_nodes'
+    next_on: task_check
+    title: Scale the node group general-ng to 4 nodes.
+    instruction: Change the desired size of the node group. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Scale the node group general-ng to 4 nodes.
+  - step: 3
+    task: poison_queue
+    command: '# task:poison_queue'
+    next_on: task_check
+    title: Purge the queue invoice-mail without deleting it.
+    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
+    expected_output: Purge the queue invoice-mail without deleting it.
+tasks:
+- id: task_1
+  title: 'Ecs fargate: the worker service runs no tasks, pods stay pending for lack of nodes and a queue is blocked
+    by poison messages'
+  description: 'Fix 3 problems: the worker service runs no tasks; pods stay pending for lack of nodes; a queue is
+    blocked by poison messages.'
+  background: 'Jobs pile up: the ECS service worker-svc runs zero tasks. The cluster''s node group has a single
+    node and pods cannot be scheduled. The invoice mailer loops on thousands of malformed messages from a bad release.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

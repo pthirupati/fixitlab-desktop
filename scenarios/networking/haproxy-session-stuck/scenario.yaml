@@ -1,131 +1,184 @@
 slug: haproxy-session-stuck
-title: HAProxy Session Table Full — Increase maxconn to Fix Rejects
+title: OSPF area mismatch with a branch, BGP MD5 password mismatch and BGP peer configured with the wrong AS number
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-time_limit: 900
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: Critical
 is_free: false
-description: 'CONTEXT: HAProxy Session Table Full — Increase maxconn to Fix Rejects. HAProxy 2.6. Global
-  maxconn=200. Frontend maxconn=200. Stats show "MaxConn: 200/200" and "Denied: XXX". New connections
-  get TCP reset. Backend servers have capacity — the limit is entirely in HAProxy config.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) BR-AR never becomes an OSPF
+  neighbour of R1 and its LAN is missing from R1. (2) BGP to provider ISP-B (198.51.24.2) stays down; the provider''s
+  password is `edge-b-pw`. (3) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes. Fix all
+  of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Identify that maxconn is exhausted in the HAProxy stats; Increase global maxconn to at least
-  10000; Increase frontend maxconn to match; Increase per-server maxconn in the backend section; Reload
-  HAProxy and verify it accepts new connections.
+  SYMPTOM: BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. BGP to provider ISP-B (198.51.24.2)
+  stays down; the provider''s password is `edge-b-pw`. The BGP session from R1 to provider ISP-A (198.51.23.2) never
+  establishes.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify that maxconn is exhausted in the HAProxy stats
-- Increase global maxconn to at least 10000
-- Increase frontend maxconn to match
-- Increase per-server maxconn in the backend section
-- Reload HAProxy and verify it accepts new connections
-initial_state: 'HAProxy 2.6. Global maxconn=200. Frontend maxconn=200. Stats show
+  OBJECTIVE: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. The authenticated
+  session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. The session to 198.51.23.2 is Established and
+  SRV1 reaches 203.0.23.1.
 
-  "MaxConn: 200/200" and "Denied: XXX". New connections get TCP reset.
 
-  Backend servers have capacity — the limit is entirely in HAProxy config.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  '
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
+- The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+- The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+- Leave everything that already works exactly as it was.
+initial_state: BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. BGP to provider ISP-B
+  (198.51.24.2) stays down; the provider's password is `edge-b-pw`. The BGP session from R1 to provider ISP-A (198.51.23.2)
+  never establishes.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: HAProxy 2.6. Global maxconn=200. Frontend maxconn=200. Stats show "MaxConn: 200/200"
-    and "Denied: XXX". New connections get TCP reset. Backend servers have capacity — the limit is entirely
-    in HAProxy config. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ip ospf neighbor` and `show ip ospf interface`
+    on R1 and BR-AR show the area of each side. (2) `show ip bgp neighbors` on R1 gives the reason the session is
+    not up. (3) `show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A is AS 64523.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ss -tlnp`. In the terminal, run `curl -sI http://localhost`.
+  content: 'What shows each one: (1) OSPF area mismatch with a branch: `show ip ospf interface`. (2) BGP MD5 password
+    mismatch: `show ip bgp neighbors`. (3) BGP peer configured with the wrong AS number: `show ip bgp summary`.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify that maxconn is exhausted in the HAProxy stats.'
+  content: 'Cause of fault 1: BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. Still to find
+    after that: BGP MD5 password mismatch, BGP peer configured with the wrong AS number.'
 - order: 4
   cost: 40
-  content: 'Then: Increase global maxconn to at least 10000; Increase frontend maxconn to match; Increase
-    per-server maxconn in the backend section; Reload HAProxy and verify it accepts new connections.'
+  content: 'All the causes: (1) BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. (2) R1 sends
+    a different MD5 password than the provider''s `edge-b-pw`. (3) R1 declares 198.51.23.2 as AS 64532; the provider
+    is AS 64523.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `curl -sI http://localhost`
-
-    Then: Increase global maxconn to at least 10000; Increase frontend maxconn to match; Increase per-server
-    maxconn in the backend section; Reload HAProxy and verify it accepts new connections.'
-summary: 'HAProxy Session Table Full — Increase maxconn to Fix Rejects (practice, not scored): Identify
-  that maxconn is exhausted in the HAProxy stats; Increase global maxconn to at least 10000; Increase
-  frontend maxconn to match; Increase per-server maxconn in the backend section; Reload HAProxy and verify
-  it accepts new connections.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network
+    10.255.17.0 0.0.0.3 area 0; end. (2) On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password
+    edge-b-pw; end. (3) On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523; end.'
+summary: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. The authenticated session
+  to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. The session to 198.51.23.2 is Established and SRV1
+  reaches 203.0.23.1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- bgp
+- harden
 - networking
+- ospf
+- routing
+- security
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Two routers form an adjacency only if the shared link is in the same area on both.
+- A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
+- Each side checks the AS number in the peer's OPEN message against its own neighbour statement.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'HAProxy Session Table Full — Increase maxconn to Fix Rejects (practice, not scored): Identify
-    that maxconn is exhausted in the HAProxy stats; Increase global maxconn to at least 10000; Increase
-    frontend maxconn to match; Increase per-server maxconn in the backend section; Reload HAProxy and
-    verify it accepts new connections.'
+  summary: 'On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+    0.0.0.3 area 0; end. On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.
+    On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523; end.'
   files_changed: []
   commands_run:
-  - ss -tlnp
-  - curl -sI http://localhost
+  - BR-AR | configure terminal
+  - BR-AR | router ospf 1
+  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
+  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
+  - BR-AR | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | neighbor 198.51.24.2 password edge-b-pw
+  - R1 | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | neighbor 198.51.23.2 remote-as 64523
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'HAProxy 2.6. Global maxconn=200. Frontend maxconn=200. Stats show "MaxConn: 200/200"
-  and "Denied: XXX". New connections get TCP reset. Backend servers have capacity — the limit is entirely
-  in HAProxy config.
+solution_explanation: '1. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link
+  is in the same area on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area
+  5; network 10.255.17.0 0.0.0.3 area 0; end.
 
+  2. BGP MD5 password mismatch: A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
+  On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `curl -sI http://localhost`
-
-
-  Goals:
-
-  1. Identify that maxconn is exhausted in the HAProxy stats
-
-  2. Increase global maxconn to at least 10000
-
-  3. Increase frontend maxconn to match
-
-  4. Increase per-server maxconn in the backend section
-
-  5. Reload HAProxy and verify it accepts new connections'
+  3. BGP peer configured with the wrong AS number: Each side checks the AS number in the peer''s OPEN message against
+  its own neighbour statement. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523;
+  end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: OSPF area mismatch with a branch, BGP MD5 password mismatch and BGP peer configured with the wrong AS number
+  description: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. The authenticated
+    session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. The session to 198.51.23.2 is Established
+    and SRV1 reaches 203.0.23.1.
+  background: 3 problems have been reported. (1) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing
+    from R1. (2) BGP to provider ISP-B (198.51.24.2) stays down; the provider's password is `edge-b-pw`. (3) The
+    BGP session from R1 to provider ISP-A (198.51.23.2) never establishes. Fix all of them without breaking or loosening
+    anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: OSPF area mismatch with a branch; BGP MD5 password mismatch; BGP peer configured
+      with the wrong AS number.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ospf-area
+    command: '# task:ospf-area'
+    next_on: task_check
+    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+  - step: 2
+    task: bgp-password
+    command: '# task:bgp-password'
+    next_on: task_check
+    title: The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.…
+    instruction: '`show ip bgp neighbors` on R1 gives the reason the session is not up. Press Check this task when
+      you are done; the check reads the live state.'
+    expected_output: The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1
+  - step: 3
+    task: bgp-as
+    command: '# task:bgp-as'
+    next_on: task_check
+    title: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
+    instruction: '`show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A is AS 64523.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1

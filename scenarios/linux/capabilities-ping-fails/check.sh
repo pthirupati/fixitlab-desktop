@@ -1,5 +1,4 @@
-#!/bin/bash
-PING=$(command -v ping)
-getcap "$PING" 2>/dev/null | grep -q cap_net_raw && echo PASS && exit 0
-echo FAIL: setcap cap_net_raw+ep $PING
-exit 1
+#!/usr/bin/env bash
+# capabilities-ping-fails: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

@@ -134,7 +134,7 @@ class RegistryTests(SimpleTestCase):
         self.assertGreaterEqual(len(gl.LABS.labs), 8)
         self.assertTrue(set(SLUGS) <= set(gl.LABS.labs))  # wave-2 labs live in test_gcp_labs_wave2
         for slug, lab in gl.LABS.labs.items():
-            self.assertTrue(slug.startswith("gcp-"))
+            self.assertTrue(slug.startswith(("gcp-", "academy-gcp-")))
             self.assertGreaterEqual(len(lab["tasks"]), 3, slug)
             self.assertTrue(lab["constraints"], slug)
             self.assertTrue(lab["limitations"], slug)

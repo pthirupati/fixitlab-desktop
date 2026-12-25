@@ -80,7 +80,9 @@ export default function JiraTicketPanel({
             </div>
           )}
           {ticket.description && (
-            <div className={`mt-3 text-xs font-mono whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto rounded p-3 border ${
+            // Focusable so a long description can be scrolled with the keyboard.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            <div tabIndex={0} role="region" aria-label="Ticket description" className={`mt-3 text-xs font-mono whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto rounded p-3 border ${
               infoMode
                 ? 'text-surface-400 bg-surface-950 border-surface-800'
                 : 'text-surface-300 bg-surface-900/60 border-surface-800/80'

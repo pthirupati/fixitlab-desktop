@@ -5,6 +5,8 @@ import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { tutorialApi } from '../../api/tutorials'
+import GpuAcademyCard from '../../desktop/GpuAcademyCard'
+import { interestsFirst, useIsInterest } from '../../desktop/useInterests'
 
 const DIFFICULTY_CLASS = {
   beginner: 'text-accent-green bg-accent-green/10 border-accent-green/20',
@@ -130,6 +132,7 @@ export default function Tutorials() {
   const [loading, setLoading] = useState(true)
   const topicParam = searchParams.get('topic') || ''
   const courseParam = searchParams.get('course') || ''
+  const isInterest = useIsInterest()
 
   usePageTitle(
     'Free Tech Tutorials',
@@ -203,7 +206,7 @@ export default function Tutorials() {
         title="Technology Tutorials"
         subtitle="Complete learning paths organized by technology — each tutorial breaks down into topics and subtopics with hands-on practice. Start at lesson 1 and follow the path to mastery."
       >
-        <div className="mb-8 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div className="mb-8 flex flex-col gap-3">
           <div className="relative w-full sm:max-w-xs">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-500" />
             <input
@@ -244,6 +247,12 @@ export default function Tutorials() {
           <Link to="/certifications" className="btn-secondary text-sm shrink-0">Browse Certifications</Link>
         </FixitPanel>
 
+        <div className="mb-8"><GpuAcademyCard /></div>
+
+        {isInterest.any && !loading && (
+          <p className="text-xs text-surface-400 mb-3">Tutorials for your interests are listed first.</p>
+        )}
+
         {loading ? (
           <div className="space-y-4">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -265,12 +274,12 @@ export default function Tutorials() {
                 <p className="text-xs text-surface-500 -mt-2">
                   Expand a course to see every module in order — like TutorialsPoint or JavaPoint. Each module has 20 sections with diagrams, shell commands, code, and quizzes.
                 </p>
-                {filteredCourses.map((course, i) => (
+                {interestsFirst(filteredCourses, (c) => isInterest(c.topic, c.course_slug)).map((course, i) => (
                   <CourseTrack key={course.course_slug} course={course} defaultOpen={Boolean(courseParam) || (i === 0 && !topicParam)} />
                 ))}
               </div>
             ) : filtered.length > 0 ? (
-              filtered.map((track, i) => (
+              interestsFirst(filtered, (t) => isInterest(t.topic)).map((track, i) => (
                 <TechnologyTrack key={track.topic} track={track} defaultOpen={!topicParam || topicParam === track.topic || i === 0} />
               ))
             ) : null}

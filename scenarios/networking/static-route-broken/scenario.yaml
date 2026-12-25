@@ -1,110 +1,185 @@
-title: Missing Static Route
+title: Branch router with no route back, native VLAN mismatch on a trunk and BGP peer configured with the wrong
+  AS number
 slug: static-route-broken
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-time_limit: 900
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 docker_privileged: true
 jira_priority: Medium
-description: 'CONTEXT: Missing Static Route. Linux server missing a static route for 10.50.0.0/24, so
-  traffic to that subnet isn''t delivered after a recent network change.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-RT behind branch router BR-RT
+  reaches its own router but nothing beyond it. (2) PC-NV behind ACC-N cannot reach the server and the switches
+  report a native VLAN mismatch. (3) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes.
+  Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm 10.50.0.0/24 is unreachable and the route is missing; Add the static route via the
-  correct gateway; Verify connectivity and persist the route.
+  SYMPTOM: PC-RT behind branch router BR-RT reaches its own router but nothing beyond it. PC-NV behind ACC-N cannot
+  reach the server and the switches report a native VLAN mismatch. The BGP session from R1 to provider ISP-A (198.51.23.2)
+  never establishes.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm 10.50.0.0/24 is unreachable and the route is missing
-- Add the static route via the correct gateway
-- Verify connectivity and persist the route
-initial_state: Linux server missing a static route for 10.50.0.0/24, so traffic to that subnet isn't delivered
-  after a recent network change.
+  OBJECTIVE: PC-RT reaches SRV1 and the replies find their way back. Both ends of the DIST-N to ACC-N trunk use
+  native VLAN 99 and PC-NV reaches SRV1. The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-RT reaches SRV1 and the replies find their way back.
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
+- The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+- Leave everything that already works exactly as it was.
+initial_state: PC-RT behind branch router BR-RT reaches its own router but nothing beyond it. PC-NV behind ACC-N
+  cannot reach the server and the switches report a native VLAN mismatch. The BGP session from R1 to provider ISP-A
+  (198.51.23.2) never establishes.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server missing a static route for 10.50.0.0/24, so traffic to that subnet isn''t
-    delivered after a recent network change. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) Trace from PC-RT, then read `show ip route` on
+    BR-RT: what does it know beyond its two connected subnets? (2) `show interfaces trunk` on both switches prints
+    the native VLAN of each end. (3) `show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket:
+    ISP-A is AS 64523.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ip route`. In the terminal, run `ss -tlnp`.
+  content: 'What shows each one: (1) branch router with no route back: `show ip route`. (2) native VLAN mismatch
+    on a trunk: `show interfaces trunk`. (3) BGP peer configured with the wrong AS number: `show ip bgp summary`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm 10.50.0.0/24 is unreachable and the route is missing.'
+  content: 'Cause of fault 1: BR-RT has no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1). Still
+    to find after that: native VLAN mismatch on a trunk, BGP peer configured with the wrong AS number.'
 - order: 4
   cost: 40
-  content: 'Then: Add the static route via the correct gateway; Verify connectivity and persist the route.'
+  content: 'All the causes: (1) BR-RT has no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1). (2)
+    DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN 99. (3) R1 declares 198.51.23.2
+    as AS 64532; the provider is AS 64523.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip route`
-
-    2. In the terminal, run `ss -tlnp`
-
-    Then: Add the static route via the correct gateway; Verify connectivity and persist the route.'
-summary: 'Missing Static Route (practice, not scored): Confirm 10.50.0.0/24 is unreachable and the route
-  is missing; Add the static route via the correct gateway; Verify connectivity and persist the route.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end. (2) On DIST-N:
+    configure terminal; interface gi0/2; switchport trunk native vlan 99; end. (3) On R1: configure terminal; router
+    bgp 65001; neighbor 198.51.23.2 remote-as 64523; end.'
+summary: PC-RT reaches SRV1 and the replies find their way back. Both ends of the DIST-N to ACC-N trunk use native
+  VLAN 99 and PC-NV reaches SRV1. The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- bgp
+- bonding
+- integration
 - networking
+- routing
+- static
+- switching
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Routing has to work in both directions; every router on the path needs a route for the destination.
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
+- Each side checks the AS number in the peer's OPEN message against its own neighbour statement.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Missing Static Route (practice, not scored): Confirm 10.50.0.0/24 is unreachable and the route
-    is missing; Add the static route via the correct gateway; Verify connectivity and persist the route.'
+  summary: 'On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end. On DIST-N: configure terminal;
+    interface gi0/2; switchport trunk native vlan 99; end. On R1: configure terminal; router bgp 65001; neighbor
+    198.51.23.2 remote-as 64523; end.'
   files_changed: []
   commands_run:
-  - ip route
-  - ss -tlnp
+  - BR-RT | configure terminal
+  - BR-RT | ip route 0.0.0.0 0.0.0.0 10.255.16.1
+  - BR-RT | end
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | neighbor 198.51.23.2 remote-as 64523
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Linux server missing a static route for 10.50.0.0/24, so traffic to that subnet
-  isn''t delivered after a recent network change.
+solution_explanation: '1. Branch router with no route back: Routing has to work in both directions; every router
+  on the path needs a route for the destination. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1;
+  end.
 
+  2. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls native, so the two ends
+  must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ip route`
-
-  2. In the terminal, run `ss -tlnp`
-
-
-  Goals:
-
-  1. Confirm 10.50.0.0/24 is unreachable and the route is missing
-
-  2. Add the static route via the correct gateway
-
-  3. Verify connectivity and persist the route'
+  3. BGP peer configured with the wrong AS number: Each side checks the AS number in the peer''s OPEN message against
+  its own neighbour statement. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523;
+  end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Branch router with no route back, native VLAN mismatch on a trunk and BGP peer configured with the wrong
+    AS number
+  description: PC-RT reaches SRV1 and the replies find their way back. Both ends of the DIST-N to ACC-N trunk use
+    native VLAN 99 and PC-NV reaches SRV1. The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+  background: 3 problems have been reported. (1) PC-RT behind branch router BR-RT reaches its own router but nothing
+    beyond it. (2) PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. (3)
+    The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes. Fix all of them without breaking
+    or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: branch router with no route back; native VLAN mismatch on a trunk; BGP peer configured
+      with the wrong AS number.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: return-route
+    command: '# task:return-route'
+    next_on: task_check
+    title: PC-RT reaches SRV1 and the replies find their way back
+    instruction: 'Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond its two connected
+      subnets? Press Check this task when you are done; the check reads the live state.'
+    expected_output: PC-RT reaches SRV1 and the replies find their way back
+  - step: 2
+    task: trunk-native
+    command: '# task:trunk-native'
+    next_on: task_check
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+  - step: 3
+    task: bgp-as
+    command: '# task:bgp-as'
+    next_on: task_check
+    title: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
+    instruction: '`show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A is AS 64523.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1

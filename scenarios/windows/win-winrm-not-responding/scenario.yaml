@@ -1,0 +1,169 @@
+title: An inactive DHCP scope, an antivirus exclusion for a whole drive and a DNS record pointing at the wrong address
+slug: win-winrm-not-responding
+difficulty: medium
+category: Fix
+scenario_type: fix
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) New devices on the lab network
+  10.0.7.0 get no address. (2) Malware ran from D: on FS01 without any alert; scanning excludes too much there.
+  (3) http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15. Fix all of them without
+  breaking or loosening anything that works today.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
+
+
+  SYMPTOM: New devices on the lab network 10.0.7.0 get no address. Malware ran from D: on FS01 without any alert;
+  scanning excludes too much there. http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15.
+
+
+  OBJECTIVE: The DHCP scope 10.0.7.0 is active. The exclusion of D:\ is removed on FS01 and the backup folder exclusion
+  stays. intranet resolves only to 10.0.1.15.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+initial_state: 'New devices on the lab network 10.0.7.0 get no address. Malware ran from D: on FS01 without any
+  alert; scanning excludes too much there. http://intranet.corp.fixitlab.local opens the wrong server; it must be
+  10.0.1.15.'
+objectives:
+- The DHCP scope 10.0.7.0 is active.
+- The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
+- intranet resolves only to 10.0.1.15.
+- Leave everything that already works exactly as it was.
+simulation_type: windows
+time_limit: 1800
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: 'Several separate faults are present. Start here: (1) List the scopes and their state. (2) List the Defender
+    exclusions on FS01. (3) Read the A record in the corp.fixitlab.local zone.'
+- order: 2
+  cost: 10
+  content: 'What shows each one: (1) an inactive DHCP scope: `Get-DhcpServerv4Scope`. (2) an antivirus exclusion
+    for a whole drive: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-MpPreference }`. (3) a DNS record pointing
+    at the wrong address: `Get-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet`.'
+- order: 3
+  cost: 25
+  content: 'Cause of fault 1: The scope exists but is InActive. Still to find after that: an antivirus exclusion
+    for a whole drive, a DNS record pointing at the wrong address.'
+- order: 4
+  cost: 40
+  content: 'All the causes: (1) The scope exists but is InActive. (2) The whole D:\ drive is excluded from scanning.
+    (3) The A record for intranet points at 10.0.9.99.'
+- order: 5
+  cost: 60
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` (2)
+    In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath
+    ''D:\'' }` (3) In PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name
+    intranet -RRType A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local
+    -Name intranet -IPv4Address 10.0.1.15`'
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Medium
+technology: windows
+summary: The DHCP scope 10.0.7.0 is active. The exclusion of D:\ is removed on FS01 and the backup folder exclusion
+  stays. intranet resolves only to 10.0.1.15.
+estimated_minutes: 30
+xp_reward: 100
+prerequisites:
+- Basic windows literacy
+tags:
+- backup
+- dhcp
+- dns
+- file
+- harden
+- iis
+- security
+- windows
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- An inactive scope hands out nothing even though the server is healthy.
+- An exclusion should be as narrow as the software that needs it.
+- Clients go wherever the authoritative record says.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
+solution:
+  summary: 'In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` In PowerShell on
+    DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath ''D:\'' }` In
+    PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType
+    A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet
+    -IPv4Address 10.0.1.15`'
+  files_changed: []
+  commands_run:
+  - Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath 'D:\' }
+  - Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData 10.0.9.99
+    -Force
+  - Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address 10.0.1.15
+  reference_docs: windows-fundamentals
+solution_explanation: '1. An inactive DHCP scope: An inactive scope hands out nothing even though the server is
+  healthy. In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active`
+
+  2. An antivirus exclusion for a whole drive: An exclusion should be as narrow as the software that needs it. In
+  PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath ''D:\''
+  }`
+
+  3. A DNS record pointing at the wrong address: Clients go wherever the authoritative record says. In PowerShell
+  on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData
+  10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address
+  10.0.1.15`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dhcp-inactive
+    command: '# task:dhcp-inactive'
+    next_on: task_check
+    title: The DHCP scope 10.0.7.0 is active
+    instruction: List the scopes and their state. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: The DHCP scope 10.0.7.0 is active
+  - step: 2
+    task: av-exclusion
+    command: '# task:av-exclusion'
+    next_on: task_check
+    title: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
+    instruction: List the Defender exclusions on FS01. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
+  - step: 3
+    task: dns-wrong-a
+    command: '# task:dns-wrong-a'
+    next_on: task_check
+    title: intranet resolves only to 10.0.1.15
+    instruction: Read the A record in the corp.fixitlab.local zone. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: intranet resolves only to 10.0.1.15
+tasks:
+- id: task_1
+  title: An inactive DHCP scope, an antivirus exclusion for a whole drive and a DNS record pointing at the wrong
+    address
+  description: The DHCP scope 10.0.7.0 is active. The exclusion of D:\ is removed on FS01 and the backup folder
+    exclusion stays. intranet resolves only to 10.0.1.15.
+  background: '3 problems have been reported. (1) New devices on the lab network 10.0.7.0 get no address. (2) Malware
+    ran from D: on FS01 without any alert; scanning excludes too much there. (3) http://intranet.corp.fixitlab.local
+    opens the wrong server; it must be 10.0.1.15. Fix all of them without breaking or loosening anything that works
+    today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: an inactive DHCP scope; an antivirus exclusion for a whole drive; a DNS record
+      pointing at the wrong address.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

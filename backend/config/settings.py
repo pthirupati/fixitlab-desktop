@@ -233,6 +233,12 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024  # 5MB
 # Django REST Framework + JWT
 # --------------------------------------------------
 REST_FRAMEWORK = {
+    # Views read request.data.get(...): a list, string or null JSON body is a 400, not a 500.
+    "DEFAULT_PARSER_CLASSES": [
+        "desktop.parsers.ObjectJSONParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
+    ],
     "DEFAULT_AUTHENTICATION_CLASSES": (
         # Cookie-based JWT must come first so httpOnly cookies are honoured;
         # it falls back to Authorization header internally.
@@ -528,7 +534,7 @@ JWT_SESSION_FAIL_CLOSED = env.bool("JWT_SESSION_FAIL_CLOSED", default=False)
 # --------------------------------------------------
 # Configurable Contact Emails
 # --------------------------------------------------
-PRIMARY_EMAIL = env("PRIMARY_EMAIL", default="fixitlab@gmail.com")
+PRIMARY_EMAIL = env("PRIMARY_EMAIL", default="fixitlab.admin@gmail.com")
 PAYMENT_EMAIL = env("PAYMENT_EMAIL", default="support@example.com")
 SUPPORT_EMAIL = env("SUPPORT_EMAIL", default="fixitlab.techsupport@gmail.com")
 # Inbox that receives Teams/Org "Contact Sales" inquiries.
@@ -544,11 +550,11 @@ SALES_INBOX = env("SALES_INBOX", default="fixitlab.admin@gmail.com")
 # mail is worse than none, because the policy promises a 3-working-day
 # acknowledgement. Kept in step with the frontend by
 # `tests/test_public_contact_details.py`.
-PRIVACY_EMAIL = env("PRIVACY_EMAIL", default="piracy.fixitlab@gmail.com")
+PRIVACY_EMAIL = env("PRIVACY_EMAIL", default="fixitlab.admin@gmail.com")
 
 # Security vulnerability reports — must match SECURITY.md and
 # frontend/public/.well-known/security.txt (RFC 9116).
-SECURITY_EMAIL = env("SECURITY_EMAIL", default="security@fixitlab.in")
+SECURITY_EMAIL = env("SECURITY_EMAIL", default="fixitlab.admin@gmail.com")
 
 # --------------------------------------------------
 # Maintenance Mode
@@ -869,7 +875,10 @@ ADMIN_FAIL_CLOSED_WITHOUT_ALLOWLIST = env.bool(
 # Used to read the un-spoofable client IP from the RIGHT of X-Forwarded-For
 # (SECURITY_AUDIT A-01). Keep in sync with the gateway: a single nginx = 1.
 GATEWAY_PROXY_HOPS = env.int("GATEWAY_PROXY_HOPS", default=1)
-if not DEBUG and not ADMIN_ALLOWED_IPS and not ADMIN_FAIL_CLOSED_WITHOUT_ALLOWLIST:
+# The desktop app has no admin site, payments or error reporting: warning about them on every
+# start only buries real problems in the learner's log.
+_DESKTOP_APP = os.environ.get("DJANGO_SETTINGS_MODULE") == "config.settings_desktop"
+if not DEBUG and not _DESKTOP_APP and not ADMIN_ALLOWED_IPS and not ADMIN_FAIL_CLOSED_WITHOUT_ALLOWLIST:
     import warnings
     warnings.warn(
         "ADMIN_ALLOWED_IPS is not set — admin endpoints are accessible from all IPs. "
@@ -1300,7 +1309,7 @@ def _warn_on_soft_config():
         for name, why in soft.items()
         if not (globals().get(name) or "")
     ]
-    if missing:
+    if missing and not _DESKTOP_APP:
         logging.getLogger("django").warning(
             "Starting with reduced observability:\n  - %s", "\n  - ".join(missing)
         )

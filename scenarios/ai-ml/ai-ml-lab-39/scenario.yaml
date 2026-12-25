@@ -1,134 +1,977 @@
-is_active: false
-title: Tune ai-ml connectivity (lab 39)
+title: 'Production drift: build the PSI monitor that would have caught it / Evaluation harness design: contamination,
+  slices, errors and confidence'
 slug: ai-ml-lab-39
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning connectivity: the inference port and whether
-  it answers. Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on the inference port and whether
-  it answers.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
-scenario_type: fix
+difficulty: hard
+scenario_type: build
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify the inference port and whether it answers
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at the inference port and whether it answers.
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Production drift: build the PSI monitor that would have caught it): Production drift: build the PSI monitor that would have caught it. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Precision has decayed for three weeks and no alert fired; the training and live feature distributions were never compared.
+
+  TICKET B (Evaluation harness design: contamination, slices, errors and confidence): Evaluation harness design: contamination, slices, errors and confidence. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Model B beats model A by two points in the harness; in production it does not. Nobody trusts the numbers.
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
+
+  OBJECTIVE: A: Implement the monitor in solution.py exactly as specified in the docstrings: equal-width bins from the TRAINING range, out-of-range live values clipped into the first/last bin, shares floored at 1e-4 (no renormalising), PSI = sum((a - e) * ln(a / e)); levels stable < 0.10 <= moderate < 0.25 <= major; and a check over all features that reports a missing feature instead of crashing.
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: The harness compares strings exactly, scores the few-shot examples the model was shown, crashes when the model raises, averages batch averages and reports one number with no uncertainty. Implement the contract in solution.py:
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PSI is one of several drift statistics (KS, Jensen-Shannon); the 0.10 / 0.25 cut-offs are industry convention, not law. Samples are synthetic. Exact match on short answers only; open-ended outputs need rubric or model-graded evaluation, which is not modelled here. Twenty-four items is deliberately small so that the interval is wide enough to matter.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Precision has decayed for three weeks and no alert fired; the training and live feature distributions
+  were never compared. solution.py is runnable; the tests fail until you fix it. B: Model B beats model A by two
+  points in the harness; in production it does not. Nobody trusts the numbers. solution.py is runnable; the tests
+  fail until you fix it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: the inference port and whether
-    it answers.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. Which feature does your monitor flag? Now ask which feature you would EXPECT to be flagged, given
+    how the live data was generated. Ticket B: ORIENT — Run it. Which of the three models gets a wrong score, and
+    in which direction? Work out by hand what each of them should score.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ss -tlnp`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Implement the Population Stability Index, its alert
+    levels and a per-feature check, and use them to find which input drifted between training and last night''s
+    traffic. (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of
+    solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases
+    you have not seen). Ticket B: Build an evaluation harness that normalises answers, excludes contaminated items,
+    survives model errors, reports per-slice scores and attaches an honest confidence interval. (Reproduce the problem:
+    press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB WORLD
+    marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -sI http://localhost:8000`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — Take edges from the training sample only: width = (max - min) / bins;
+    bin = int((v - min) / width), clipped to 0..bins-1. Use the same function for both samples. Ticket B: ORIENT
+    — Run it. Which of the three models gets a wrong score, and in which direction? Work out by hand what each of
+    them should score.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ps aux`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — Three silent failures: (1) strict string equality marks
+    ''PARIS.'' wrong, (2) the model was shown some of the test items and they are scored anyway, (3) one exception
+    aborts the whole evaluation. Ticket A: WHICH TOOL — Take edges from the training sample only: width = (max -
+    min) / bins; bin = int((v - min) / width), clipped to 0..bins-1. Use the same function for both samples.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — psi = sum((a - e) * math.log(a / e)). drift_level: <0.10 stable, <0.25 moderate, else major. check_features: loop over TRAIN's names, skip missing live names with (None, 'missing'). Ticket B: NEAR-SOLUTION — wilson: p=k/n; d=1+z*z/n; centre=(p+z*z/(2n))/d; half=z*sqrt(p*(1-p)/n+z*z/(4n*n))/d. evaluate: skip contaminated ids, count scored/correct/errors, group by slice with [correct, total] pairs.
 
-    1. In the terminal, run `ss -tlnp`
+    Reference solution (solution.py):
+    # ===== Ticket A: Production drift: build the PSI monitor that would have caught it =====
+    """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
 
-    2. In the terminal, run `curl -sI http://localhost:8000`
+    Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+    """
+    import math
 
-    3. In the terminal, run `ps aux`
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: tune connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at the inference port and whether it
-  answers.'
-estimated_minutes: 20
+    def psi(expected, actual, bins=10):
+        """PSI between two lists of numbers.
+
+        Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+        above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+        bin must not make log() blow up); do NOT renormalise after flooring.
+        PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+        """
+        lo, hi = min(expected), max(expected)
+        width = (hi - lo) / bins
+
+        def share(values):
+            counts = [0] * bins
+            for v in values:
+                i = int((v - lo) / width) if width else 0
+                counts[min(max(i, 0), bins - 1)] += 1
+            return [max(c / len(values), 1e-4) for c in counts]
+
+        e, a = share(expected), share(actual)
+        return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+    def drift_level(value):
+        """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+        if value < 0.10:
+            return "stable"
+        if value < 0.25:
+            return "moderate"
+        return "major"
+
+
+    def check_features(train, live, bins=10):
+        """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+        A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+        out = {}
+        for name, expected in train.items():
+            if name not in live:
+                out[name] = (None, "missing")
+                continue
+            value = psi(expected, live[name], bins)
+            out[name] = (value, drift_level(value))
+        return out
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    import math
+
+
+    def _normalish(g, mean, sd):
+        return mean + sd * (sum(g.rand() for _ in range(12)) - 6)
+
+
+    def make_windows():
+        """Training window and last night's live window for three features. `income` shifted because a high-income region
+        was onboarded, `age` is stable and `visits` drifted a little."""
+        g = LCG(41)
+        train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],
+                 "income": [_normalish(g, 60000, 12000) for _ in range(2000)],
+                 "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}
+        live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],
+                "income": [_normalish(g, 78000, 15000) for _ in range(1000)],
+                "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}
+        return train, live
+
+
+    def reference_psi(expected, actual, bins=10):
+        lo, hi = min(expected), max(expected)
+        width = (hi - lo) / bins
+        def share(values):
+            counts = [0] * bins
+            for v in values:
+                i = int((v - lo) / width) if width else 0
+                counts[min(max(i, 0), bins - 1)] += 1
+            return [max(c / len(values), 1e-4) for c in counts]
+        e, a = share(expected), share(actual)
+        return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+    if __name__ == "__main__":
+        train, live = make_windows()
+        report = check_features(train, live)
+        print("monitored features:", ", ".join(train), "| reported by your check_features():", len(report))
+        for name, (value, level) in report.items():
+            print("%-8s psi=%s  %s" % (name, None if value is None else round(value, 4), level))
+        print("psi of a sample against itself (should be 0):", psi(train["age"], train["age"]))
+
+
+    # ===== Ticket B: Evaluation harness design: contamination, slices, errors and confidence =====
+    """The team's eval harness says model B is 'better' by 2 points. Make the harness trustworthy.
+
+    An eval harness is code too, and its bugs decide what you ship. Fix it so that its numbers mean what they say.
+    """
+    import math
+
+
+    def normalize(s):
+        """Comparison form of an answer: strip the ends, case-fold, collapse every run of whitespace to one space and drop
+        trailing punctuation (. , ! ? ; :). 'PARIS.  ' -> 'paris'."""
+        return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()
+
+
+    def exact_match(pred, gold):
+        """True if `pred` is a string whose normalized form equals the normalized gold. A non-string prediction is wrong."""
+        return isinstance(pred, str) and normalize(pred) == normalize(gold)
+
+
+    def wilson_interval(k, n, z=1.96):
+        """95% Wilson score interval for k successes out of n: with p = k/n, d = 1 + z^2/n,
+        centre = (p + z^2/(2n)) / d, half = z * sqrt(p(1-p)/n + z^2/(4 n^2)) / d  ->  (max(0, centre-half), min(1, centre+half)).
+        n == 0 -> (0.0, 1.0)."""
+        if n == 0:
+            return (0.0, 1.0)
+        p = k / n
+        d = 1 + z * z / n
+        centre = (p + z * z / (2 * n)) / d
+        half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+        return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+    def evaluate(model, dataset, seen_inputs=()):
+        """Score `model` (text -> text) on `dataset` (list of {id, input, gold, slice}).
+
+        - Items whose normalized input appears in `seen_inputs` (few-shot examples, training data) are CONTAMINATED: do not
+          score them; list their ids, sorted, under "contaminated".
+        - A model that raises counts as wrong and increments "errors"; the harness itself never raises.
+        - Return {"n", "correct", "accuracy", "errors", "contaminated", "by_slice", "ci"} where n counts scored items,
+          accuracy = correct / n (0.0 when n == 0), by_slice = {slice: {"n", "accuracy"}} over scored items and
+          ci = wilson_interval(correct, n).
+        """
+        seen = {normalize(s) for s in seen_inputs}
+        contaminated = sorted(it["id"] for it in dataset if normalize(it["input"]) in seen)
+        correct = errors = 0
+        scored = 0
+        slices = {}
+        for it in dataset:
+            if it["id"] in contaminated:
+                continue
+            try:
+                ok = exact_match(model(it["input"]), it["gold"])
+            except Exception:
+                ok = False
+                errors += 1
+            scored += 1
+            correct += ok
+            bucket = slices.setdefault(it["slice"], [0, 0])
+            bucket[0] += ok
+            bucket[1] += 1
+        return {"n": scored, "correct": correct, "accuracy": correct / scored if scored else 0.0, "errors": errors,
+                "contaminated": contaminated,
+                "by_slice": {name: {"n": b[1], "accuracy": b[0] / b[1]} for name, b in slices.items()},
+                "ci": wilson_interval(correct, scored)}
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    import math
+
+    CAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),
+                ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),
+                ("Ghana", "Accra"), ("Cuba", "Havana")]
+    YES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),
+              ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),
+              ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),
+              ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]
+
+
+    def make_dataset():
+        items = []
+        for i, (country, capital) in enumerate(CAPITALS):
+            items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})
+        for i, (q, a) in enumerate(YES_NO):
+            items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})
+        return items
+
+
+    DATASET = make_dataset()
+    _GOLD = {it["input"]: it["gold"] for it in DATASET}
+
+
+    # --- stub models: deterministic functions input -> text ---------------------------------------------------------
+    def perfect(text):
+        return _GOLD[text]
+
+    def shouty(text):                     # right answers, different surface form
+        return "  " + _GOLD[text].upper() + ".  "
+
+    def always_yes(text):
+        return "yes"
+
+    def flaky(text):                      # raises on every third item it is asked about
+        if sum(map(ord, text)) % 3 == 0:
+            raise RuntimeError("upstream 503")
+        return _GOLD[text]
+
+    def memorizer_of(seen_inputs):        # only knows what it was shown
+        known = set(seen_inputs)
+        return lambda text: _GOLD[text] if text in known else "I do not know"
+
+    def returns_none(text):
+        return None
+
+
+    # --- the oracle the grader compares you with ---------------------------------------------------------------------
+    def _norm(s):
+        return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()
+
+
+    def reference_wilson(k, n, z=1.96):
+        if n == 0:
+            return (0.0, 1.0)
+        p = k / n
+        d = 1 + z * z / n
+        c = (p + z * z / (2 * n)) / d
+        h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+        return (max(0.0, c - h), min(1.0, c + h))
+
+
+    def reference_eval(model, dataset, seen_inputs=()):
+        seen = {_norm(s) for s in seen_inputs}
+        contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)
+        scored = [it for it in dataset if it["id"] not in contaminated]
+        correct = errors = 0
+        by = {}
+        for it in scored:
+            try:
+                out = model(it["input"])
+                ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])
+            except Exception:
+                ok, errors = False, errors + 1
+            correct += ok
+            s = by.setdefault(it["slice"], [0, 0])
+            s[0] += ok
+            s[1] += 1
+        n = len(scored)
+        return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,
+                "contaminated": contaminated,
+                "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},
+                "ci": reference_wilson(correct, n)}
+
+
+    if __name__ == "__main__":
+        for name, model in (("perfect", perfect), ("shouty (right answers, other casing)", shouty), ("always says yes", always_yes)):
+            try:
+                print("%-38s" % name, evaluate(model, DATASET))
+            except Exception as exc:
+                print("%-38s harness crashed: %s: %s" % (name, type(exc).__name__, exc))
+summary: '2 tickets at once: A: Implement the Population Stability Index, its alert levels and a per-feature check,
+  and use them to find which input drifted between training and last night''s traffic. B: Build an evaluation harness
+  that normalises answers, excludes contaminated items, survives model errors, reports per-slice scores and attaches
+  an honest confidence interval.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Detecting data drift with PSI
+- Binning from the reference distribution
+- Handling empty bins and out-of-range values
+- Per-feature monitoring and alert thresholds
+- Answer normalisation and exact-match pitfalls
+- Test-set contamination and few-shot leakage
+- Slice-level metrics
+- Confidence intervals for small evaluation sets (Wilson)
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Tune ai-ml connectivity (lab 39)
-  description: Restore healthy behavior for Tune ai-ml connectivity (lab 39) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Production drift: build the PSI monitor that would have caught it'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'Evaluation harness design: contamination, slices, errors and confidence'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: |-
+  Ticket A (Production drift: build the PSI monitor that would have caught it): Models fail silently when their inputs shift. PSI summarises how far a live feature histogram is from the training one: same bins from the training range, floored shares, sum of (a - e) ln(a / e). Alert on it per feature so you can tell which input moved, not just that something did.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
+
+  Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+  """
+  import math
+
+
+  def psi(expected, actual, bins=10):
+      """PSI between two lists of numbers.
+
+      Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+      above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+      bin must not make log() blow up); do NOT renormalise after flooring.
+      PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+      """
+      lo, hi = min(expected), max(expected)
+      width = (hi - lo) / bins
+
+      def share(values):
+          counts = [0] * bins
+          for v in values:
+              i = int((v - lo) / width) if width else 0
+              counts[min(max(i, 0), bins - 1)] += 1
+          return [max(c / len(values), 1e-4) for c in counts]
+
+      e, a = share(expected), share(actual)
+      return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+  def drift_level(value):
+      """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+      if value < 0.10:
+          return "stable"
+      if value < 0.25:
+          return "moderate"
+      return "major"
+
+
+  def check_features(train, live, bins=10):
+      """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+      A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+      out = {}
+      for name, expected in train.items():
+          if name not in live:
+              out[name] = (None, "missing")
+              continue
+          value = psi(expected, live[name], bins)
+          out[name] = (value, drift_level(value))
+      return out
+
+  Ticket B (Evaluation harness design: contamination, slices, errors and confidence): An evaluation harness is a measurement instrument; its defects are invisible because the output is still a plausible number. Normalise answers consistently, never score what the model has seen, treat model failures as failures rather than crashes, report slices (aggregate scores hide where a model is weak) and an interval so that a two-point difference on twenty-four items is not mistaken for progress.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """The team's eval harness says model B is 'better' by 2 points. Make the harness trustworthy.
+
+  An eval harness is code too, and its bugs decide what you ship. Fix it so that its numbers mean what they say.
+  """
+  import math
+
+
+  def normalize(s):
+      """Comparison form of an answer: strip the ends, case-fold, collapse every run of whitespace to one space and drop
+      trailing punctuation (. , ! ? ; :). 'PARIS.  ' -> 'paris'."""
+      return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()
+
+
+  def exact_match(pred, gold):
+      """True if `pred` is a string whose normalized form equals the normalized gold. A non-string prediction is wrong."""
+      return isinstance(pred, str) and normalize(pred) == normalize(gold)
+
+
+  def wilson_interval(k, n, z=1.96):
+      """95% Wilson score interval for k successes out of n: with p = k/n, d = 1 + z^2/n,
+      centre = (p + z^2/(2n)) / d, half = z * sqrt(p(1-p)/n + z^2/(4 n^2)) / d  ->  (max(0, centre-half), min(1, centre+half)).
+      n == 0 -> (0.0, 1.0)."""
+      if n == 0:
+          return (0.0, 1.0)
+      p = k / n
+      d = 1 + z * z / n
+      centre = (p + z * z / (2 * n)) / d
+      half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+      return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+  def evaluate(model, dataset, seen_inputs=()):
+      """Score `model` (text -> text) on `dataset` (list of {id, input, gold, slice}).
+
+      - Items whose normalized input appears in `seen_inputs` (few-shot examples, training data) are CONTAMINATED: do not
+        score them; list their ids, sorted, under "contaminated".
+      - A model that raises counts as wrong and increments "errors"; the harness itself never raises.
+      - Return {"n", "correct", "accuracy", "errors", "contaminated", "by_slice", "ci"} where n counts scored items,
+        accuracy = correct / n (0.0 when n == 0), by_slice = {slice: {"n", "accuracy"}} over scored items and
+        ci = wilson_interval(correct, n).
+      """
+      seen = {normalize(s) for s in seen_inputs}
+      contaminated = sorted(it["id"] for it in dataset if normalize(it["input"]) in seen)
+      correct = errors = 0
+      scored = 0
+      slices = {}
+      for it in dataset:
+          if it["id"] in contaminated:
+              continue
+          try:
+              ok = exact_match(model(it["input"]), it["gold"])
+          except Exception:
+              ok = False
+              errors += 1
+          scored += 1
+          correct += ok
+          bucket = slices.setdefault(it["slice"], [0, 0])
+          bucket[0] += ok
+          bucket[1] += 1
+      return {"n": scored, "correct": correct, "accuracy": correct / scored if scored else 0.0, "errors": errors,
+              "contaminated": contaminated,
+              "by_slice": {name: {"n": b[1], "accuracy": b[0] / b[1]} for name, b in slices.items()},
+              "ci": wilson_interval(correct, scored)}
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at the inference port and whether
-    it answers.'
-  files_changed: []
-  commands_run:
-  - ss -tlnp
-  - curl -sI http://localhost:8000
-  - ps aux
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at the inference port and whether it answers:
+  summary: 'A: Models fail silently when their inputs shift. PSI summarises how far a live feature histogram is
+    from the training one: same bins from the training range, floored shares, sum of (a - e) ln(a / e). Alert on
+    it per feature so you can tell which input moved, not just that something did. Fix is in: psi, drift_level,
+    check_features. B: An evaluation harness is a measurement instrument; its defects are invisible because the
+    output is still a plausible number. Normalise answers consistently, never score what the model has seen, treat
+    model failures as failures rather than crashes, report slices (aggregate scores hide where a model is weak)
+    and an interval so that a two-point difference on twenty-four items is not mistaken for progress. Fix is in:
+    normalize, exact_match, wilson_interval, evaluate.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Production drift: build the PSI monitor that would have caught it =====
+      """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
 
-  1. In the terminal, run `ss -tlnp`
+      Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+      """
+      import math
 
-  2. In the terminal, run `curl -sI http://localhost:8000`
 
-  3. In the terminal, run `ps aux`
+      def psi(expected, actual, bins=10):
+          """PSI between two lists of numbers.
 
-  Write down which values you would watch.'
+          Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+          above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+          bin must not make log() blow up); do NOT renormalise after flooring.
+          PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+          """
+          return 0.0
+
+
+      def drift_level(value):
+          """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+          return "stable"
+
+
+      def check_features(train, live, bins=10):
+          """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+          A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+          return {}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      import math
+
+
+      def _normalish(g, mean, sd):
+          return mean + sd * (sum(g.rand() for _ in range(12)) - 6)
+
+
+      def make_windows():
+          """Training window and last night's live window for three features. `income` shifted because a high-income region
+          was onboarded, `age` is stable and `visits` drifted a little."""
+          g = LCG(41)
+          train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],
+                   "income": [_normalish(g, 60000, 12000) for _ in range(2000)],
+                   "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}
+          live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],
+                  "income": [_normalish(g, 78000, 15000) for _ in range(1000)],
+                  "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}
+          return train, live
+
+
+      def reference_psi(expected, actual, bins=10):
+          lo, hi = min(expected), max(expected)
+          width = (hi - lo) / bins
+          def share(values):
+              counts = [0] * bins
+              for v in values:
+                  i = int((v - lo) / width) if width else 0
+                  counts[min(max(i, 0), bins - 1)] += 1
+              return [max(c / len(values), 1e-4) for c in counts]
+          e, a = share(expected), share(actual)
+          return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+      if __name__ == "__main__":
+          train, live = make_windows()
+          report = check_features(train, live)
+          print("monitored features:", ", ".join(train), "| reported by your check_features():", len(report))
+          for name, (value, level) in report.items():
+              print("%-8s psi=%s  %s" % (name, None if value is None else round(value, 4), level))
+          print("psi of a sample against itself (should be 0):", psi(train["age"], train["age"]))
+
+
+      # ===== Ticket B: Evaluation harness design: contamination, slices, errors and confidence =====
+      """The team's eval harness says model B is 'better' by 2 points. Make the harness trustworthy.
+
+      An eval harness is code too, and its bugs decide what you ship. Fix it so that its numbers mean what they say.
+      """
+      import math
+
+
+      def normalize(s):
+          """Comparison form of an answer: strip the ends, case-fold, collapse every run of whitespace to one space and drop
+          trailing punctuation (. , ! ? ; :). 'PARIS.  ' -> 'paris'."""
+          return s
+
+
+      def exact_match(pred, gold):
+          """True if `pred` is a string whose normalized form equals the normalized gold. A non-string prediction is wrong."""
+          return pred == gold
+
+
+      def wilson_interval(k, n, z=1.96):
+          """95% Wilson score interval for k successes out of n: with p = k/n, d = 1 + z^2/n,
+          centre = (p + z^2/(2n)) / d, half = z * sqrt(p(1-p)/n + z^2/(4 n^2)) / d  ->  (max(0, centre-half), min(1, centre+half)).
+          n == 0 -> (0.0, 1.0)."""
+          return (0.0, 1.0)
+
+
+      def evaluate(model, dataset, seen_inputs=()):
+          """Score `model` (text -> text) on `dataset` (list of {id, input, gold, slice}).
+
+          - Items whose normalized input appears in `seen_inputs` (few-shot examples, training data) are CONTAMINATED: do not
+            score them; list their ids, sorted, under "contaminated".
+          - A model that raises counts as wrong and increments "errors"; the harness itself never raises.
+          - Return {"n", "correct", "accuracy", "errors", "contaminated", "by_slice", "ci"} where n counts scored items,
+            accuracy = correct / n (0.0 when n == 0), by_slice = {slice: {"n", "accuracy"}} over scored items and
+            ci = wilson_interval(correct, n).
+          """
+          batches = [dataset[i:i + 10] for i in range(0, len(dataset), 10)]
+          accs = []
+          for batch in batches:
+              accs.append(sum(exact_match(model(it["input"]), it["gold"]) for it in batch) / len(batch))
+          return {"n": len(dataset), "accuracy": sum(accs) / len(accs)}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      import math
+
+      CAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),
+                  ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),
+                  ("Ghana", "Accra"), ("Cuba", "Havana")]
+      YES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),
+                ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),
+                ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),
+                ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]
+
+
+      def make_dataset():
+          items = []
+          for i, (country, capital) in enumerate(CAPITALS):
+              items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})
+          for i, (q, a) in enumerate(YES_NO):
+              items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})
+          return items
+
+
+      DATASET = make_dataset()
+      _GOLD = {it["input"]: it["gold"] for it in DATASET}
+
+
+      # --- stub models: deterministic functions input -> text ---------------------------------------------------------
+      def perfect(text):
+          return _GOLD[text]
+
+      def shouty(text):                     # right answers, different surface form
+          return "  " + _GOLD[text].upper() + ".  "
+
+      def always_yes(text):
+          return "yes"
+
+      def flaky(text):                      # raises on every third item it is asked about
+          if sum(map(ord, text)) % 3 == 0:
+              raise RuntimeError("upstream 503")
+          return _GOLD[text]
+
+      def memorizer_of(seen_inputs):        # only knows what it was shown
+          known = set(seen_inputs)
+          return lambda text: _GOLD[text] if text in known else "I do not know"
+
+      def returns_none(text):
+          return None
+
+
+      # --- the oracle the grader compares you with ---------------------------------------------------------------------
+      def _norm(s):
+          return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()
+
+
+      def reference_wilson(k, n, z=1.96):
+          if n == 0:
+              return (0.0, 1.0)
+          p = k / n
+          d = 1 + z * z / n
+          c = (p + z * z / (2 * n)) / d
+          h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+          return (max(0.0, c - h), min(1.0, c + h))
+
+
+      def reference_eval(model, dataset, seen_inputs=()):
+          seen = {_norm(s) for s in seen_inputs}
+          contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)
+          scored = [it for it in dataset if it["id"] not in contaminated]
+          correct = errors = 0
+          by = {}
+          for it in scored:
+              try:
+                  out = model(it["input"])
+                  ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])
+              except Exception:
+                  ok, errors = False, errors + 1
+              correct += ok
+              s = by.setdefault(it["slice"], [0, 0])
+              s[0] += ok
+              s[1] += 1
+          n = len(scored)
+          return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,
+                  "contaminated": contaminated,
+                  "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},
+                  "ci": reference_wilson(correct, n)}
+
+
+      if __name__ == "__main__":
+          for name, model in (("perfect", perfect), ("shouty (right answers, other casing)", shouty), ("always says yes", always_yes)):
+              try:
+                  print("%-38s" % name, evaluate(model, DATASET))
+              except Exception as exc:
+                  print("%-38s harness crashed: %s: %s" % (name, type(exc).__name__, exc))
+    readonly: false
+  visible_tests:
+  - name: 'A: identical samples have PSI of zero'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n', W.__dict__)
+      xs = [float(i) for i in range(100)]
+      assert abs(psi(xs, list(xs))) < 1e-12, psi(xs, list(xs))
+  - name: 'A: alert levels follow the thresholds'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n', W.__dict__)
+      assert [drift_level(v) for v in (0.0, 0.0999, 0.10, 0.2499, 0.25, 3.0)] == ["stable", "stable", "moderate", "moderate", "major", "major"]
+  - name: 'B: normalisation makes casing, spacing and trailing punctuation irrelevant'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n', W.__dict__)
+      assert normalize("  PARIS.  ") == "paris", repr(normalize("  PARIS.  "))
+      assert normalize("New   York!") == "new york"
+      assert exact_match("PARIS.", "Paris") is True and exact_match("Lyon", "Paris") is False
+  - name: 'B: a perfect model scores 1.0 and a shouting one too'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n', W.__dict__)
+      for m in (W.perfect, W.shouty):
+          r = evaluate(m, W.DATASET)
+          assert r["accuracy"] == 1.0 and r["n"] == 24 and r["correct"] == 24, r
+  hidden_tests:
+  - name: 'A: psi matches the reference on the three monitored features'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      for name in train:
+          got, want = psi(train[name], live[name]), W.reference_psi(train[name], live[name])
+          assert abs(got - want) < 1e-9, (name, got, want)
+  - name: 'A: the drifted feature is major, the stable one is stable'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      res = check_features(train, live)
+      assert res["age"][1] == "stable" and res["income"][1] == "major", res
+      assert res["visits"][1] in ("stable", "moderate")
+      assert abs(res["income"][0] - W.reference_psi(train["income"], live["income"])) < 1e-9
+  - name: 'A: empty bins are floored instead of blowing up'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i % 10) for i in range(1000)]
+      act = [0.0] * 500 + [1.0] * 500
+      got = psi(exp, act)
+      assert abs(got - W.reference_psi(exp, act)) < 1e-9 and got > 0.25, got
+  - name: 'A: values outside the training range are clipped into the edge bins, not dropped'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i) for i in range(100)]
+      act = [-50.0] * 10 + [200.0] * 10 + [50.0] * 80
+      got = psi(exp, act)
+      assert abs(got - W.reference_psi(exp, act)) < 1e-9, (got, W.reference_psi(exp, act))
+  - name: 'A: the number of bins is honoured'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      for b in (5, 20):
+          assert abs(psi(train["income"], live["income"], b) - W.reference_psi(train["income"], live["income"], b)) < 1e-9, b
+  - name: 'A: a missing live feature is reported, not raised'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      res = check_features(train, {"age": live["age"]})
+      assert res["income"] == (None, "missing") and res["visits"] == (None, "missing"), res
+      assert res["age"][1] == "stable"
+  - name: 'A: PSI is non-negative and grows with the shift'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i % 50) for i in range(2000)]
+      small = psi(exp, [v + 2 for v in exp])
+      big = psi(exp, [v + 15 for v in exp])
+      assert 0 <= small < big, (small, big)
+  - name: 'A: inputs are not modified'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      snap = {k: list(v) for k, v in train.items()}
+      check_features(train, live)
+      assert train == snap
+  - name: 'B: wilson_interval matches the closed form'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      for k, n in ((0, 10), (5, 10), (10, 10), (24, 24), (7, 40), (1, 3)):
+          lo, hi = wilson_interval(k, n)
+          wlo, whi = W.reference_wilson(k, n)
+          assert abs(lo - wlo) < 1e-9 and abs(hi - whi) < 1e-9, (k, n, (lo, hi), (wlo, whi))
+      assert wilson_interval(0, 0) == (0.0, 1.0)
+      lo, hi = wilson_interval(3, 3)
+      assert 0.0 <= lo < hi <= 1.0 and hi == 1.0
+  - name: 'B: the always-yes model gets exactly its true score and a sensible slice split'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      r = evaluate(W.always_yes, W.DATASET)
+      ref = W.reference_eval(W.always_yes, W.DATASET)
+      assert r["accuracy"] == ref["accuracy"] == 6 / 24, r["accuracy"]
+      assert r["by_slice"] == ref["by_slice"], r["by_slice"]
+      assert r["by_slice"]["factual"]["accuracy"] == 0.0 and r["by_slice"]["yes_no"]["accuracy"] == 0.5
+  - name: 'B: model exceptions count as wrong and never crash the harness'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      r = evaluate(W.flaky, W.DATASET)
+      ref = W.reference_eval(W.flaky, W.DATASET)
+      assert ref["errors"] > 0, "world sanity"
+      for key in ("n", "correct", "errors", "accuracy"):
+          assert r[key] == ref[key], (key, r[key], ref[key])
+      assert evaluate(W.returns_none, W.DATASET)["accuracy"] == 0.0
+  - name: 'B: contaminated items are excluded from the score and listed'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      seen = [W.DATASET[0]["input"], "  " + W.DATASET[1]["input"].upper() + " ", W.DATASET[13]["input"]]
+      model = W.memorizer_of([it["input"] for it in W.DATASET[:12]])
+      r = evaluate(model, W.DATASET, seen_inputs=seen)
+      ref = W.reference_eval(model, W.DATASET, seen_inputs=seen)
+      assert r["contaminated"] == ref["contaminated"] == ["cap-00", "cap-01", "yn-01"], r["contaminated"]
+      assert r["n"] == 21 and r["n"] == ref["n"]
+      assert r["accuracy"] == ref["accuracy"] and r["correct"] == ref["correct"], (r["accuracy"], ref["accuracy"])
+  - name: 'B: a memoriser looks perfect on seen data and is exposed when seen data is excluded'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      memo = W.memorizer_of([it["input"] for it in W.DATASET if it["slice"] == "factual"])
+      honest = evaluate(memo, W.DATASET, seen_inputs=[it["input"] for it in W.DATASET if it["slice"] == "factual"])
+      assert honest["n"] == 12 and honest["accuracy"] == 0.0, honest
+      assert honest["by_slice"] == {"yes_no": {"n": 12, "accuracy": 0.0}}, honest["by_slice"]
+  - name: 'B: accuracy is correct/n over scored items, not an average of batch averages'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      subset = W.DATASET[:17]
+      r = evaluate(W.always_yes, subset)
+      ref = W.reference_eval(W.always_yes, subset)
+      assert r["n"] == 17 and abs(r["accuracy"] - ref["accuracy"]) < 1e-12, (r["accuracy"], ref["accuracy"])
+      assert r["correct"] == ref["correct"]
+  - name: 'B: the interval is attached to the scored count'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      r = evaluate(W.always_yes, W.DATASET)
+      lo, hi = r["ci"]
+      wlo, whi = W.reference_wilson(r["correct"], r["n"])
+      assert abs(lo - wlo) < 1e-9 and abs(hi - whi) < 1e-9, (r["ci"], (wlo, whi))
+      assert lo < r["accuracy"] < hi
+  - name: 'B: an empty or fully contaminated evaluation does not divide by zero'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      r = evaluate(W.perfect, [])
+      assert r["n"] == 0 and r["accuracy"] == 0.0 and r["ci"] == (0.0, 1.0) and r["by_slice"] == {}, r
+      r2 = evaluate(W.perfect, W.DATASET, seen_inputs=[it["input"] for it in W.DATASET])
+      assert r2["n"] == 0 and len(r2["contaminated"]) == 24 and r2["accuracy"] == 0.0, r2
+  - name: 'B: the dataset and its input are not modified'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru", "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"), ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?", "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"), ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id": "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper() + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k, n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated": contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci": reference_wilson(correct, n)}\n\n', W.__dict__)
+      import copy
+      snap = copy.deepcopy(W.DATASET)
+      seen = [it["input"] for it in W.DATASET[:3]]
+      evaluate(W.perfect, W.DATASET, seen)
+      assert W.DATASET == snap and seen == [it["input"] for it in snap[:3]]
+  timeout: 24
+  instructions: |
+    Ticket A: Implement the monitor in solution.py exactly as specified in the docstrings: equal-width bins from the TRAINING range, out-of-range live values clipped into the first/last bin, shares floored at 1e-4 (no renormalising), PSI = sum((a - e) * ln(a / e)); levels stable < 0.10 <= moderate < 0.25 <= major; and a check over all features that reports a missing feature instead of crashing.
+    Run prints the verdict for the three monitored features; Check Solution compares your numbers with the reference.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: The harness compares strings exactly, scores the few-shot examples the model was shown, crashes when the model raises, averages batch averages and reports one number with no uncertainty. Implement the contract in solution.py:
+      normalize / exact_match: case, whitespace and trailing punctuation do not change correctness; a non-string answer is wrong.
+      wilson_interval(k, n): the closed form in the docstring (n == 0 -> (0, 1)).
+      evaluate(model, dataset, seen_inputs): drop contaminated items (and list them), count model exceptions as wrong errors, report accuracy over the items actually scored, per-slice n and accuracy, and the Wilson interval.
+    The graders are five stub models with known true scores (perfect, shouting, always-yes, flaky, memoriser).
+    Click Run to try it, then Check Solution to grade.

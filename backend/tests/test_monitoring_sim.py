@@ -74,23 +74,23 @@ class MonitoringStateTests(TestCase):
         drop_session("mon-test-2")
 
     def test_datasource_scenario_marks_failure(self):
-        st = get_state("mon-test-1", "grafana-datasource-misconfigured-no-data")
+        st = get_state("mon-test-1", "grafana-datasource-misconfigured-no-data-ungraded")
         self.assertEqual(st["summary"]["datasources_failing"], 1)
         self.assertTrue(st["broken"]["panels_no_data"])
         self.assertIn("No data", st["broken"]["summary"])
 
     def test_target_down_scenario(self):
-        st = get_state("mon-test-2", "prometheus-target-down-scrape-refused")
+        st = get_state("mon-test-2", "prometheus-target-down-scrape-refused-ungraded")
         self.assertTrue(st["summary"]["targets_down"] >= 1)
 
     def test_query_action_returns_result(self):
-        get_state("mon-test-1", "prometheus-target-down-scrape-refused")
+        get_state("mon-test-1", "prometheus-target-down-scrape-refused-ungraded")
         res = apply_action("mon-test-1", "query", {"expr": "sum(up)"})
         self.assertTrue(res["ok"])
         self.assertEqual(res["result"]["status"], "success")
 
     def test_unknown_action_fails(self):
-        get_state("mon-test-1", "grafana-datasource-misconfigured-no-data")
+        get_state("mon-test-1", "grafana-datasource-misconfigured-no-data-ungraded")
         res = apply_action("mon-test-1", "frobnicate", {})
         self.assertFalse(res["ok"])
 

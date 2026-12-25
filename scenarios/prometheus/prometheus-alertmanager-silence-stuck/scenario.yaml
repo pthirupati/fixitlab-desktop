@@ -1,21 +1,32 @@
-title: Stale Alertmanager silence
+title: 'Prometheus: alert on a raw counter, database alerts going to chat and vault scraped in plain HTTP'
 slug: prometheus-alertmanager-silence-stuck
 category: Fix
-description: 'CONTEXT: Stale Alertmanager silence. A never-expiring silence hides active alerts. The Prometheus
-  console renders the broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — A never-expiring silence hides active alerts; Edit /etc/prometheus/alertmanager.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. LoginFailures has been firing for weeks although logins work.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. The vault target returns HTTP 400 on every scrape.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  team=db alerts are delivered to db-pager; vault-1 is scraped over verified HTTPS.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -24,50 +35,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — A never-expiring silence hides active alerts.
-- Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: A never-expiring silence hides active alerts. The Prometheus console renders the broken
-  state; the configuration file /etc/prometheus/alertmanager.yml must be corrected.
+objectives:
+- Alert on rates
+- Route alerts to the owning team
+- Scrape a TLS-only exporter
+initial_state: '1. LoginFailures has been firing for weeks although logins work.
+
+  2. A critical database alert showed up in chat instead of paging the database on-call.
+
+  3. The vault target returns HTTP 400 on every scrape.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A never-expiring silence hides active alerts. The Prometheus console renders the
-    broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
+    (2) the team="db" route in alertmanager.yml (3) the scheme of job vault
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. In the
-    terminal, run `journalctl -u alertmanager -n 20`.
+  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) the route
+    names the wrong receiver. (3) vault only serves TLS, and the job speaks plain HTTP.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
+    second. (2) Check the receiver of the team="db" route. (3) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — A never-expiring silence hides active alerts; Edit /etc/prometheus/alertmanager.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
+    total. (2) team=db alerts are delivered to db-pager. (3) vault-1 is scraped over verified HTTPS.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    2. In the terminal, run `journalctl -u alertmanager -n 20`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-    Then: Diagnose the fault — A never-expiring silence hides active alerts; Edit /etc/prometheus/alertmanager.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
 technology: prometheus
-summary: 'Stale Alertmanager silence (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — A never-expiring silence
-  hides active alerts; Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented remediation;
-  Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  team=db alerts are delivered to db-pager; vault-1 is scraped over verified HTTPS.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -77,7 +82,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rate() on counters
+- routes and receivers
+- scheme and tls_config
 environment:
   nodes:
   - role: primary
@@ -95,39 +103,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Stale Alertmanager silence (practice, not scored): Open the Prometheus console from the lab
-    toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — A never-expiring silence
-    hides active alerts; Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented
-    remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/alerts
-  - journalctl -u alertmanager -n 20
-  - curl -s http://localhost:9090/api/v1/rules
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/alertmanager.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-silence-inhibit` (same topic).'
-solution_explanation: 'A never-expiring silence hides active alerts. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected.
+solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
+  the ever-growing counter with a fixed number.
+
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
-  Walkthrough:
+  2. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
-
-  2. In the terminal, run `journalctl -u alertmanager -n 20`
-
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
 
-  Goals:
+  3. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: alert on a raw counter, database alerts going to chat and vault scraped in plain HTTP'
+  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
+    total; team=db alerts are delivered to db-pager; vault-1 is scraped over verified HTTPS.'
+  background: '1. LoginFailures has been firing for weeks although logins work.
 
-  2. Diagnose the fault — A never-expiring silence hides active alerts.
+    2. A critical database alert showed up in chat instead of paging the database on-call.
 
-  3. Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The vault target returns HTTP 400 on every scrape.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,0 +1,163 @@
+title: After a reboot the host cannot run any VM
+slug: lx-virt-hypervisor-down-after-reboot
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: kvm-host-01 was rebooted. virsh cannot even connect, and the ERP guest is down.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh: failed to connect to the hypervisor.
+
+
+  OBJECTIVE: Restore virtualisation on the host and start erp01
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Restore virtualisation on the host and start erp01
+- Load the KVM module now and at boot
+- Run and enable libvirtd
+initial_state: 'virsh: failed to connect to the hypervisor.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Start with the first error: is libvirtd running? `systemctl status libvirtd`.'
+- order: 2
+  cost: 10
+  content: Once virsh connects, read the error from `virsh start erp01` and check `lsmod | grep kvm`.
+- order: 3
+  cost: 25
+  content: '`modprobe kvm_intel` loads it now. Then find out why it did not load: look in /etc/modprobe.d.'
+- order: 4
+  cost: 40
+  content: Remove the blacklist line and add `kvm_intel` to /etc/modules-load.d/kvm.conf.
+- order: 5
+  cost: 60
+  content: '`systemctl enable --now libvirtd` and `virsh start erp01`.'
+summary: Restore virtualisation on the host and start erp01
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- kernel
+- modules
+- libvirtd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- kvm kernel modules
+- modules-load.d
+- blacklists
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: After a reboot the host cannot run any VM
+  description: Restore virtualisation on the host and start erp01
+  background: 'virsh: failed to connect to the hypervisor.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Enable libvirtd, load kvm_intel, remove the blacklist, persist the module and start the guest.
+  files_changed: []
+  commands_run:
+  - modprobe kvm_intel
+  - sed -i '/^blacklist kvm_intel/d' /etc/modprobe.d/blacklist.conf
+  - echo kvm_intel > /etc/modules-load.d/kvm.conf
+  - systemctl enable --now libvirtd
+  - virsh start erp01
+  reference_docs: linux-zero-hero
+  expected_output: "# lsmod\nModule                  Size  Used by\nkvm                  1146880  1\nkvm_intel \
+    \            385024  0\nxfs                  2203648  3\n# virsh list --all\n Id   Name    State\n-----------------------\n\
+    \ 1    erp01   running"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The kvm_intel module is loaded
+    instruction: The kvm_intel module is loaded. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The kvm_intel module is loaded
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: It will load again after a reboot
+    instruction: It will load again after a reboot. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: It will load again after a reboot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: libvirtd is running and enabled
+    instruction: libvirtd is running and enabled. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: libvirtd is running and enabled
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: erp01 is running and its guest booted
+    instruction: erp01 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: "erp01 is running and its guest booted\n# lsmod\nModule                  Size  Used by\nkvm\
+      \                  1146880  1\nkvm_intel             385024  0\nxfs                  2203648  3\n# virsh list\
+      \ --all\n Id   Name    State\n-----------------------\n 1    erp01   running"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Enable libvirtd, load kvm_intel, remove the blacklist, persist the module and start the guest.\n\
+  \nCommands:\nmodprobe kvm_intel\nsed -i '/^blacklist kvm_intel/d' /etc/modprobe.d/blacklist.conf\necho kvm_intel\
+  \ > /etc/modules-load.d/kvm.conf\nsystemctl enable --now libvirtd\nvirsh start erp01\n\nExpected output afterwards:\n\
+  # lsmod\nModule                  Size  Used by\nkvm                  1146880  1\nkvm_intel             385024\
+  \  0\nxfs                  2203648  3\n# virsh list --all\n Id   Name    State\n-----------------------\n 1  \
+  \  erp01   running"

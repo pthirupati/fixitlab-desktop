@@ -1,5 +1,4 @@
-#!/bin/bash
-AVAIL=$(df -i /var/cache 2>/dev/null | tail -1 | awk '{print $4}')
-[ "${AVAIL:-0}" -gt 50 ] && echo PASS && exit 0
-echo "FAIL: free inodes on /var/cache (need >50). Delete unused files under /var/cache/app"
-exit 1
+#!/usr/bin/env bash
+# inode-exhausted: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

@@ -1,106 +1,330 @@
-title: State Restore — Build Lab (set 2)
 slug: academy-database-012-build-restore-2
-technology: database
+title: 'The shipment backup reports success: prove it / Customer names show as garbage after the invoice import'
+summary: '2 tickets at once: A: Write a verification view that lists every missing or altered row B: Repair the
+  double-encoded names without damaging the good ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Database State Restore: backup files and the steps to restore them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The shipment backup reports success: prove it): shipments_src_copy was produced by last night's job, which exited 0. Nobody compared it with shipments_src.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Customer names show as garbage after the invoice import): Some rows of invoices_names hold UTF-8 bytes that were read as latin-1 (for example 'BjÃ¶rk'); other rows were already correct.
 
+  OBJECTIVE: A: Create view v_diff_shipments_src(id, problem) listing every id of shipments_src that is absent from shipments_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair shipments_src_copy so that the view is empty. B: Fix the mis-decoded values in invoices_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on backup files and the
-  steps to restore them.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and the steps to restore them
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at backup files and the steps to restore them.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Write a verification view that lists every missing or altered row
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Repair the double-encoded names without damaging the good ones
+initial_state: 'A: shipments_src_copy was produced by last night''s job, which exited 0. Nobody compared it with
+  shipments_src. B: Some rows of invoices_names hold UTF-8 bytes that were read as latin-1 (for example ''BjÃ¶rk'');
+  other rows were already correct.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and the steps
-    to restore them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Count
+    and SUM(amount) of shipments_src and shipments_src_copy. Ticket B: SELECT id, name, hex(name) FROM invoices_names:
+    a two-byte character has become two characters.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Write a verification view that lists every missing
+    or altered row (Write a verification view that lists every missing or altered row; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Repair the double-encoded names without damaging the
+    good ones (Repair the double-encoded names without damaging the good ones; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A LEFT JOIN from the source finds both missing rows (NULL on the right) and rows
+    whose columns differ. Ticket B: SELECT id, name, hex(name) FROM invoices_names: a two-byte character has become
+    two characters.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\l"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: replace() the broken two-character sequence with the right letter;
+    good rows do not contain the broken sequence. Ticket A: A LEFT JOIN from the source finds both missing rows
+    (NULL on the right) and rows whose columns differ.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_diff_shipments_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem FROM shipments_src s LEFT JOIN shipments_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount; then INSERT OR REPLACE the listed rows. Ticket B: UPDATE invoices_names SET name = replace(name, 'Ã§', 'ç'); and nest one replace per broken sequence.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The shipment backup reports success: prove it =====
+    CREATE VIEW v_diff_shipments_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem
+    FROM shipments_src s LEFT JOIN shipments_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount;
+    INSERT OR REPLACE INTO shipments_src_copy SELECT * FROM shipments_src WHERE id IN (SELECT id FROM v_diff_shipments_src);
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `psql -c "\l"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to restore
-  them.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: Customer names show as garbage after the invoice import =====
+    UPDATE invoices_names SET name = replace(replace(replace(replace(replace(replace(name, 'Ã§', 'ç'), 'Ã©', 'é'), 'Ã«', 'ë'), 'Ã±', 'ñ'), 'Ã¶', 'ö'), 'Ã…', 'Å');
+what_you_will_learn:
+- verify a backup by comparing content, not exit codes
+- recognise and reverse UTF-8 read as latin-1
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Write a verification view that lists every missing or altered row B: Repair the double-encoded names
+    without damaging the good ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The shipment backup reports success: prove it): An exit code proves the job ran, not that the rows are right.
+
+  Ticket B (Customer names show as garbage after the invoice import): Each broken pair is the UTF-8 encoding shown in the wrong charset, so replacing the pair restores the letter.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'The shipment backup reports success: prove it'
+  description: Write a verification view that lists every missing or altered row
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Write a verification view that lists every missing or altered row
+- id: task_2
+  title: Customer names show as garbage after the invoice import
+  description: Repair the double-encoded names without damaging the good ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Repair the double-encoded names without damaging the good ones
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_backup_verify_0.sql
+    content: |
+      CREATE TABLE shipments_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_src (id, area, amount) VALUES
+        (1, 'west', 339),
+        (2, 'south', 379),
+        (3, 'east', 152),
+        (4, 'east', 33),
+        (5, 'east', 458),
+        (6, 'south', 194),
+        (7, 'north', 439),
+        (8, 'west', 71),
+        (9, 'east', 193),
+        (10, 'east', 198),
+        (11, 'north', 9),
+        (12, 'north', 189),
+        (13, 'east', 294),
+        (14, 'south', 245),
+        (15, 'east', 62),
+        (16, 'south', 429),
+        (17, 'east', 453),
+        (18, 'south', 331),
+        (19, 'north', 453),
+        (20, 'east', 299),
+        (21, 'west', 319),
+        (22, 'south', 131),
+        (23, 'west', 387),
+        (24, 'north', 409),
+        (25, 'east', 489),
+        (26, 'west', 412),
+        (27, 'east', 238),
+        (28, 'north', 220),
+        (29, 'west', 91),
+        (30, 'south', 234),
+        (31, 'south', 126),
+        (32, 'north', 400),
+        (33, 'east', 10);
+      CREATE TABLE shipments_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_src_copy (id, area, amount) VALUES
+        (1, 'west', 339),
+        (2, 'south', 379),
+        (3, 'east', 152),
+        (5, 'east', 458),
+        (6, 'south', 194),
+        (7, 'north', 439),
+        (8, 'west', 71),
+        (9, 'east', 193),
+        (10, 'east', 198),
+        (11, 'north', 9),
+        (12, 'north', 189),
+        (13, 'east', 294),
+        (14, 'south', 245),
+        (15, 'east', 62),
+        (16, 'south', 429),
+        (17, 'east', 453),
+        (18, 'south', 331),
+        (19, 'north', 453),
+        (20, 'east', 300),
+        (21, 'west', 319),
+        (22, 'south', 131),
+        (23, 'west', 387),
+        (24, 'north', 409),
+        (26, 'west', 412),
+        (27, 'east', 238),
+        (28, 'north', 220),
+        (29, 'west', 91),
+        (30, 'south', 234),
+        (32, 'north', 400),
+        (33, 'east', 10);
+    readonly: true
+  - path: ticket_b_schema_cs_mojibake_1.sql
+    content: |
+      CREATE TABLE invoices_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO invoices_names (id, name) VALUES
+        (1, 'BjÃ¶rk'),
+        (2, 'SeÃ±or'),
+        (3, 'FranÃ§ois'),
+        (4, 'ZoÃ«'),
+        (5, 'Renée'),
+        (6, 'Ångström');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The shipment backup reports success: prove it =====
+      -- The shipment backup reports success: prove it
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Customer names show as garbage after the invoice import =====
+      -- Customer names show as garbage after the invoice import
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the copy now equals the source'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (4, 'east', 33),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 299),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (25, 'east', 489),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (31, 'south', 126),\n  (32, 'north', 400),\n  (33, 'east', 10);\nCREATE TABLE shipments_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src_copy (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 300),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (32, 'north', 400),\n  (33, 'east', 10);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM shipments_src_copy ORDER BY id') == orig().execute('SELECT * FROM shipments_src ORDER BY id').fetchall()
+  - name: 'A: the view is empty afterwards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (4, 'east', 33),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 299),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (25, 'east', 489),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (31, 'south', 126),\n  (32, 'north', 400),\n  (33, 'east', 10);\nCREATE TABLE shipments_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src_copy (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 300),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (32, 'north', 400),\n  (33, 'east', 10);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM v_diff_shipments_src') == []
+  - name: 'B: the first name is repaired'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO invoices_names (id, name) VALUES\n  (1, 'BjÃ¶rk'),\n  (2, 'SeÃ±or'),\n  (3, 'FranÃ§ois'),\n  (4, 'ZoÃ«'),\n  (5, 'Renée'),\n  (6, 'Ångström');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT name FROM invoices_names WHERE id = 1') == 'Björk'
+  hidden_tests:
+  - name: 'A: the view detects new damage'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (4, 'east', 33),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 299),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (25, 'east', 489),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (31, 'south', 126),\n  (32, 'north', 400),\n  (33, 'east', 10);\nCREATE TABLE shipments_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src_copy (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 300),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (32, 'north', 400),\n  (33, 'east', 10);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM shipments_src_copy WHERE id = 2')
+      db.execute('UPDATE shipments_src_copy SET amount = amount + 5 WHERE id = 3')
+      assert sorted(rows('SELECT id, problem FROM v_diff_shipments_src')) == [(2, 'missing'), (3, 'different')]
+  - name: 'A: the source is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (4, 'east', 33),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 299),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (25, 'east', 489),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (31, 'south', 126),\n  (32, 'north', 400),\n  (33, 'east', 10);\nCREATE TABLE shipments_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_src_copy (id, area, amount) VALUES\n  (1, 'west', 339),\n  (2, 'south', 379),\n  (3, 'east', 152),\n  (5, 'east', 458),\n  (6, 'south', 194),\n  (7, 'north', 439),\n  (8, 'west', 71),\n  (9, 'east', 193),\n  (10, 'east', 198),\n  (11, 'north', 9),\n  (12, 'north', 189),\n  (13, 'east', 294),\n  (14, 'south', 245),\n  (15, 'east', 62),\n  (16, 'south', 429),\n  (17, 'east', 453),\n  (18, 'south', 331),\n  (19, 'north', 453),\n  (20, 'east', 300),\n  (21, 'west', 319),\n  (22, 'south', 131),\n  (23, 'west', 387),\n  (24, 'north', 409),\n  (26, 'west', 412),\n  (27, 'east', 238),\n  (28, 'north', 220),\n  (29, 'west', 91),\n  (30, 'south', 234),\n  (32, 'north', 400),\n  (33, 'east', 10);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM shipments_src ORDER BY id') == orig().execute('SELECT * FROM shipments_src ORDER BY id').fetchall()
+  - name: 'B: every name is correct'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO invoices_names (id, name) VALUES\n  (1, 'BjÃ¶rk'),\n  (2, 'SeÃ±or'),\n  (3, 'FranÃ§ois'),\n  (4, 'ZoÃ«'),\n  (5, 'Renée'),\n  (6, 'Ångström');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM invoices_names ORDER BY id') == [('Björk',), ('Señor',), ('François',), ('Zoë',), ('Renée',), ('Ångström',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_diff_shipments_src(id, problem) listing every id of shipments_src that is absent from shipments_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair shipments_src_copy so that the view is empty.
+    Ticket B: Fix the mis-decoded values in invoices_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to
-    restore them.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - psql -c "\l"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and the steps to restore them:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `psql --version`
-
-  3. In the terminal, run `psql -c "\l"`
-
-  Write down the pieces you would add.'

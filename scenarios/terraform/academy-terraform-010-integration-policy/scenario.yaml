@@ -1,4 +1,4 @@
-title: Policy As Code — Integration Lab (set 1)
+title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and a hand-made queue is unmanaged'
 slug: academy-terraform-010-integration-policy
 technology: terraform
 category: Project
@@ -6,60 +6,70 @@ difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Terraform Policy As Code: checks applied to a plan before apply. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Terraform practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files in the editor, a Terraform CLI console and a modelled
+  AWS account.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on checks applied to a plan before
-  apply.
+  SYMPTOM: The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only allows
+  port 80. The queue billing-events was created in the console.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify checks applied to a plan before apply
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at checks applied to a plan before apply.
+  OBJECTIVE: Restrict SSH in aws_security_group.bastion to the office range and apply. Add an ingress rule for TCP
+  443 from 0.0.0.0/0 to aws_security_group.edge and apply. Manage billing-events as aws_sqs_queue.billing with a
+  clean plan, without recreating it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
+  language, resource types and CLI flags exists, and nothing is created in a real cloud.'
+objectives:
+- Restrict SSH in aws_security_group.bastion to the office range and apply.
+- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
+- Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
+initial_state: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
+  allows port 80. The queue billing-events was created in the console.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Policy As Code: checks applied to a plan
-    before apply.'
+  content: Where to look. (1) sg_ssh.tf, the ingress block. (2) sg_https.tf. (3) sqs_import.tf is a placeholder
+    for it.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `terraform plan -out=tf.plan`. Read everything it shows.'
+  content: What is wrong. (1) The ingress rule for 22 uses 0.0.0.0/0. (2) There is no 443 ingress block. (3) The
+    queue is in the account but not in state.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `terraform show -json tf.plan`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Edit cidr_blocks, then plan and apply. (2) Add a second ingress block.
+    (3) Write the resource block, then terraform import.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `terraform validate`. Put the three results together.'
+  content: Target state. (1) Port 22 only from 198.51.100.0/24. (2) Ingress 443 from anywhere, port 80 kept. (3)
+    aws_sqs_queue.billing in state for billing-events, nothing planned.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `terraform plan -out=tf.plan`
+    1. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
 
-    2. In the terminal, run `terraform show -json tf.plan`
+    2. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
 
-    3. In the terminal, run `terraform validate`
-
-    Write down each dependency you can see.'
+    3. a hand-made queue is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in
+    state for billing-events, nothing planned.'
 cross_technology: true
 vmware_link: true
-summary: 'Practice walkthrough for Policy As Code (not scored): look at checks applied to a plan before
-  apply.'
-estimated_minutes: 20
+summary: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a hand-made queue is unmanaged.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic terraform literacy
@@ -68,7 +78,10 @@ tags:
 - hands-on
 - terraform
 linked_tutorial: terraform-iac-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The ingress rule for 22 uses 0.0.0.0/0.
+- There is no 443 ingress block.
+- The queue is in the account but not in state.
 environment:
   nodes:
   - role: primary
@@ -84,25 +97,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Policy As Code (not scored): look at checks applied to a plan before
-    apply.'
+  summary: 'SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
+    HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept. A hand-made queue
+    is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in state for billing-events,
+    nothing planned.'
   files_changed: []
   commands_run:
-  - terraform plan -out=tf.plan
-  - terraform show -json tf.plan
-  - terraform validate
+  - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
+  - terraform apply -auto-approve
+  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
+    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
+    \  }\n`"
+  - terraform apply -auto-approve
+  - "Add to sqs_import.tf:\nresource \"aws_sqs_queue\" \"billing\" {\n  name = \"billing-events\"\n}"
+  - terraform import aws_sqs_queue.billing billing-events
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-is_active: false
-retired_reason: Template clone whose grader passed after any init, plan and apply regardless of its text
-  (147 of 150 Terraform labs graded as 'Run terraform plan before apply'); replaced by the graded terraform-*/tf-*
-  labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at checks applied to a plan before apply:
+solution_explanation: '1. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22
+  only from 198.51.100.0/24.
 
-  1. In the terminal, run `terraform plan -out=tf.plan`
+  2. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
 
-  2. In the terminal, run `terraform show -json tf.plan`
-
-  3. In the terminal, run `terraform validate`
-
-  Write down each dependency you can see.'
+  3. The queue is in the account but not in state. Write the resource block, then terraform import. aws_sqs_queue.billing
+  in state for billing-events, nothing planned.'
+graded_family: terraform_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: sg_ssh
+    command: '# task:sg_ssh'
+    next_on: task_check
+    title: Restrict SSH in aws_security_group.bastion to the office range and apply.
+    instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
+  - step: 2
+    task: sg_https
+    command: '# task:sg_https'
+    next_on: task_check
+    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
+    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
+    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
+  - step: 3
+    task: sqs_import
+    command: '# task:sqs_import'
+    next_on: task_check
+    title: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recre…
+    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
+tasks:
+- id: task_1
+  title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and a hand-made queue is unmanaged'
+  description: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a hand-made queue is unmanaged.'
+  background: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
+    allows port 80. The queue billing-events was created in the console.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language,
+  resource types and CLI flags exists, and nothing is created in a real cloud.'

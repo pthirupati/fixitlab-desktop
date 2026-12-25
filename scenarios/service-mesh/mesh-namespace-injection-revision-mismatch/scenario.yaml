@@ -1,4 +1,5 @@
-title: Namespace Labeled for the Wrong Istio Revision
+title: 'Service mesh: the old inventory URL returns 404, one bad geo pod keeps receiving requests and a deny rule
+  blocks reads'
 slug: mesh-namespace-injection-revision-mismatch
 technology: service-mesh
 category: Fix
@@ -11,57 +12,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Namespace Labeled for the Wrong Istio Revision. New pods in `web` come up without
-  a sidecar even though the namespace is labeled for injection. It uses `istio-injection=enabled` while
-  the cluster runs a revisioned control plane that only injects for `istio.io/rev=`.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: New web pods come up with the istio-proxy sidecar; The revision-label mismatch is confirmed
-  as root cause; The revisioned injector matches the namespace after relabeling.
+  SYMPTOM:
+
+  1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- New web pods come up with the istio-proxy sidecar
-- The revision-label mismatch is confirmed as root cause
-- The revisioned injector matches the namespace after relabeling
-initial_state: New pods in `web` come up without a sidecar even though the namespace is labeled for injection.
-  It uses `istio-injection=enabled` while the cluster runs a revisioned control plane that only injects
-  for `istio.io/rev=`.
+  OBJECTIVE: Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  The failing geo pod is ejected by outlier detection; documents can be read (GET) but DELETE is refused.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Rewrite a request path
+- Eject unhealthy endpoints
+- Narrow a DENY policy
+initial_state: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+  `/stock`.
+
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: New pods in `web` come up without a sidecar even though the namespace is labeled
-    for injection. It uses `istio-injection=enabled` while the cluster runs a revisioned control plane
-    that only injects for `istio.io/rev=`. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice warehouse
+    -n logistics -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get
+    authorizationpolicy -n library -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The route forwards the old path unchanged. (2) Nothing removes the unhealthy
+    endpoint from load balancing. (3) The DENY rule also lists GET.'
 - order: 3
   cost: 25
-  content: 'First goal: New web pods come up with the istio-proxy sidecar.'
+  content: 'How to approach each repair: (1) Add rewrite: {uri: /stock} to the /inventory route. (2) Add a DestinationRule
+    with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent: 50). (3) The DENY rule should list only
+    DELETE.'
 - order: 4
   cost: 40
-  content: 'Then: The revision-label mismatch is confirmed as root cause; The revisioned injector matches
-    the namespace after relabeling.'
+  content: 'What has to be true when you finish: (1) http://warehouse.logistics/inventory works by being rewritten
+    to /stock. (2) The failing geo pod is ejected by outlier detection. (3) documents can be read (GET) but DELETE
+    is refused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The revision-label mismatch is confirmed as root cause; The revisioned injector matches the
-    namespace after relabeling.'
-summary: 'Namespace Labeled for the Wrong Istio Revision (practice, not scored): New web pods come up
-  with the istio-proxy sidecar; The revision-label mismatch is confirmed as root cause; The revisioned
-  injector matches the namespace after relabeling.'
+  content: "Full solution:\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n\
+    \    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n\
+    \      uri: /stock\nkubectl apply -f logistics.yaml\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+    \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n  \
+    \  outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n     \
+    \ maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+    kind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n\
+    \      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\n\
+    kubectl apply -f library.yaml"
+summary: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  The failing geo pod is ejected by outlier detection; documents can be read (GET) but DELETE is refused.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -72,7 +93,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rewrite.uri
+- outlierDetection
+- DENY is evaluated before ALLOW
 environment:
   nodes:
   - role: primary
@@ -90,33 +114,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Namespace Labeled for the Wrong Istio Revision (practice, not scored): New web pods come up
-    with the istio-proxy sidecar; The revision-label mismatch is confirmed as root cause; The revisioned
-    injector matches the namespace after relabeling.'
-  files_changed: []
+  summary: "Edit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n\
+    \        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri:\
+    \ /stock\nkubectl apply -f logistics.yaml\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+    \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n  \
+    \  outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n     \
+    \ maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+    kind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n\
+    \      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\n\
+    kubectl apply -f library.yaml"
+  files_changed:
+  - logistics.yaml
+  - atlas.yaml
+  - library.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'New pods in `web` come up without a sidecar even though the namespace is labeled
-  for injection. It uses `istio-injection=enabled` while the cluster runs a revisioned control plane that
-  only injects for `istio.io/rev=`.
+  - kubectl apply -f logistics.yaml
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f library.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://warehouse.logistics/inventory works by being rewritten to /stock. Cause: The route\
+  \ forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n \
+  \ http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+  \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n2. The failing geo pod is ejected by outlier\
+  \ detection. Cause: Nothing removes the unhealthy endpoint from load balancing.\nEdit atlas.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+  \  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts:\
+  \ 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\n\
+  spec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n\
+  \      baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\n\n3. documents can be\
+  \ read (GET) but DELETE is refused. Cause: The DENY rule also lists GET.\nEdit library.yaml so that it reads:\n\
+  apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\n\
+  spec:\n  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n\
+  \        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the old inventory URL returns 404, one bad geo pod keeps receiving requests and a deny rule
+    blocks reads'
+  description: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to
+    /stock; The failing geo pod is ejected by outlier detection; documents can be read (GET) but DELETE is refused.'
+  background: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+    `/stock`.
 
+    2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. New web pods come up with the istio-proxy sidecar
-
-  2. The revision-label mismatch is confirmed as root cause
-
-  3. The revisioned injector matches the namespace after relabeling'
+    3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

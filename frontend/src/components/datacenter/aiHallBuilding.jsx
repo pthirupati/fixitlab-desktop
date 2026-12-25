@@ -1,41 +1,22 @@
 /* eslint-disable react/no-unknown-property -- react-three-fiber elements */
 // The building itself: outside, walls, floors and ceilings, stairs, lift, rooms and furniture.
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import * as THREE from 'three'
-import { Box, Screen, Sign, mat, usable, useCanvasTexture } from './aiHallKit'
+import { Box, Instances, Screen, Sign, mat, speckle, usable, useCanvasTexture } from './aiHallKit'
 import { FLOOR_H, FURNITURE, LIFT, PLANT, STAIRS, WALLS } from './aiHallLayout'
 
 const PI = Math.PI
 const AUTO = { ...usable('', null) }
 
-/** Many identical boxes in one draw call. `items` are [x, y, z]. */
-function Instances({ items, size, color, metal, rough, basic }) {
-  const ref = useRef(null)
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4()
-    items.forEach((p, i) => {
-      m.makeScale(size[0], size[1], size[2])
-      m.setPosition(p[0], p[1], p[2])
-      ref.current.setMatrixAt(i, m)
-    })
-    ref.current.instanceMatrix.needsUpdate = true
-    ref.current.computeBoundingSphere()
-  }, [items, size])
-  return (
-    <instancedMesh ref={ref} args={[undefined, undefined, items.length]} material={mat(color, { metal, rough, basic })}>
-      <boxGeometry args={[1, 1, 1]} />
-    </instancedMesh>
-  )
-}
-
 function Floor({ size, at, base, line, tile = 0.6, rough = 0.8 }) {
   const tex = useCanvasTexture((g, w, h) => {
     g.fillStyle = base
     g.fillRect(0, 0, w, h)
+    speckle(g, w, h, 900)
     g.strokeStyle = line
     g.lineWidth = 3
     g.strokeRect(0, 0, w, h)
-  }, 64, 64, `${base}${line}`)
+  }, 128, 128, `${base}${line}`)
   const map = useMemo(() => {
     const t = tex.clone()
     t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -183,6 +164,12 @@ function Rooms({ hall, level, onBadge, onDesk, onStore, onTickets }) {
         {[6.9, 8, 9.1].map((z) => <Chair key={z} at={[-3.8, 0, z]} turn={PI / 2} />)}
         <Box size={[0.4, 0.6, 0.4]} color="#57534e" at={[4.4, 0.3, 11.4]} />
         <mesh position={[4.4, 1, 11.4]} material={mat('#166534', { rough: 0.9, metal: 0 })}><coneGeometry args={[0.35, 0.9, 8]} /></mesh>
+        {/* security desk: the guard watches the camera wall */}
+        <Desk f={f('security-desk')} color="#374151" />
+        <Screen at={[-3.95, 1.1, 5]} size={[0.5, 0.3]} lines={[['CCTV · hall', '#7dd3fc'], [hall.badge ? 'visitor badged' : 'visitor at door', '#86efac']]} />
+        <Screen at={[-3.3, 1.1, 5]} size={[0.5, 0.3]} lines={[['Access log', '#7dd3fc'], [`${hall.issues.length} alarms`, hall.issues.length ? '#fca5a5' : '#86efac']]} />
+        <Person at={[-4.6, 0, 4.7]} shirt="#111827" />
+        <Sign text="Security" width={0.8} at={[-3.6, 2.4, 4.09]} />
         <Sign text="Authorised personnel only · badge required" width={2.4} at={[0, 2.75, 4.09]} color="#fde68a" />
         <Sign text="← Parts store & dock" width={1.6} at={[-9.5, 2.75, 3.9]} turn={PI} />
         <Sign text="Staging room" width={1.2} at={[9.5, 2.75, 3.9]} turn={PI} />
@@ -199,7 +186,7 @@ function Rooms({ hall, level, onBadge, onDesk, onStore, onTickets }) {
               {spares.slice(n * 9, n * 9 + 9).map(([key, count], i) => (
                 <group key={key} position={[s.x - 1.15 + (i % 3) * 1.15, 0.47 + Math.floor(i / 3) * 0.65, s.z]}>
                   <Box size={[Math.min(0.9, 0.3 + count * 0.12), 0.28, 0.42]} color="#b08850" rough={0.9} metal={0} at={[0, 0, 0]} />
-                  <Sign text={`${key.replace(':', ' ')} ×${count}`} width={0.6} bg="#f5f0e6" color="#111827" at={[0, 0, -0.22]} turn={PI} />
+                  <Sign text={`${key.split(':').slice(0, 2).join(' ').replace('any cable', 'cable')} ×${count}`} width={0.6} bg="#f5f0e6" color="#111827" at={[0, 0, -0.22]} turn={PI} />
                 </group>
               ))}
             </group>
@@ -307,7 +294,7 @@ function Rooms({ hall, level, onBadge, onDesk, onStore, onTickets }) {
         {[-5.8, 0.6].flatMap((x) => [-1, 1].map((s) => <Box key={`${x}${s}`} size={[0.07, 2.45, 0.07]} color="#64748b" metal={0.7} at={[x, y + 1.22, s * 1.5]} />))}
         <Sign text={`Cold aisle · inlet ${hall.inlet_c} °C`} width={1.1} at={[0.66, y + 2.66, 0]} turn={PI / 2} color={hot ? '#fca5a5' : '#7dd3fc'} />
         {Array.from({ length: 10 }, (_, i) => <Box key={i} size={[0.56, 0.008, 0.56]} color={hot ? '#7f1d1d' : '#1e3a5f'} at={[0.3 - i * 0.6, y + 0.006, 0]} />)}
-        {Array.from({ length: 9 }, (_, i) => <Box key={i} size={[0.56, 0.008, 0.56]} color="#5b4a3a" at={[0 - i * 0.66, y + 0.006, -3.5]} />)}
+        {Array.from({ length: 9 }, (_, i) => <Box key={i} size={[0.56, 0.008, 0.56]} color="#8b8276" at={[0 - i * 0.66, y + 0.006, -3.5]} />)}
         <Sign text="Hot aisle" width={1} at={[0.9, y + 2.5, -3.5]} turn={PI / 2} color="#fdba74" />
         <Sign text="A · GPU" width={0.6} at={[0.34, y + 2.3, -2]} turn={PI / 2} />
         <Sign text="B · compute + storage" width={0.9} at={[0.34, y + 2.3, 2]} turn={PI / 2} />
@@ -330,6 +317,13 @@ function Rooms({ hall, level, onBadge, onDesk, onStore, onTickets }) {
       <Box size={[0.3, 1.8, 2.4]} color="#1f2937" at={[-13.7, y + 1.2, -7.5]} />
       {Array.from({ length: 36 }, (_, i) => <Box key={i} size={[0.02, 0.04, 0.04]} color={i % 5 ? '#facc15' : '#38bdf8'} basic at={[-13.54, y + 0.6 + Math.floor(i / 12) * 0.45, -8.5 + (i % 12) * 0.18]} />)}
       <Sign text="Meet-me frame · carrier fibre" width={1.9} at={[-13.5, y + 2.4, -7.5]} turn={PI / 2} />
+      <Sign text="Meet-me room" width={1.3} at={[-11.5, y + 2.7, -9]} turn={PI / 2} />
+      {[['carrier A', -11], ['carrier B', -6.6]].map(([name, z]) => (
+        <group key={name}>
+          <Box size={[0.5, 1.6, 0.5]} color="#0f172a" metal={0.5} at={[-13.4, y + 0.8, z]} />
+          <Sign text={name} width={0.45} at={[-13.13, y + 1.4, z]} turn={PI / 2} />
+        </group>
+      ))}
       {/* fire suppression cylinders and extinguisher */}
       {[0, 1, 2, 3].map((i) => <mesh key={i} position={[-13.5, y + 0.75, 8 + i * 0.5]} material={mat('#b91c1c', { metal: 0.5, rough: 0.4 })}><cylinderGeometry args={[0.18, 0.18, 1.5, 14]} /></mesh>)}
       <Sign text="FM-200 fire suppression" width={1.8} at={[-13.88, y + 2, 8.75]} turn={PI / 2} color="#fecaca" bg="#7f1d1d" />

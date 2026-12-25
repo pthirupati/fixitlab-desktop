@@ -203,3 +203,16 @@ describe('staff MFA enrolment required (403 mfa_enrollment_required)', () => {
     expect(window.location.href).toBe('/profile')
   })
 })
+
+describe('refreshSession', () => {
+  it('sends one request however many callers ask at once, then allows a later one', async () => {
+    const axios = (await import('axios')).default
+    const { refreshSession } = await import('./client')
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { access: 'new' } })
+    expect(await Promise.all([refreshSession(), refreshSession(), refreshSession()])).toEqual(['new', 'new', 'new'])
+    expect(post).toHaveBeenCalledTimes(1)
+    await refreshSession()
+    expect(post).toHaveBeenCalledTimes(2)
+    post.mockRestore()
+  })
+})

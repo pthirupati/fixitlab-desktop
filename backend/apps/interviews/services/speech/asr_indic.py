@@ -83,6 +83,9 @@ def _load(language: str):
 
 def _pieces(audio):
     """Speech stretches of at most ~30 s (attention memory grows with length); silence dropped."""
+    from ..local_whisper import allow_missing_av
+
+    allow_missing_av()
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     spans = get_speech_timestamps(audio, VadOptions(max_speech_duration_s=28, speech_pad_ms=300,

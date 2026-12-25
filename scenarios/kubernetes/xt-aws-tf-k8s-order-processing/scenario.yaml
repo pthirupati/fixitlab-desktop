@@ -1,0 +1,198 @@
+title: 'Orders Stuck: Database Access, Queue Timeout and Crashing Consumers'
+slug: xt-aws-tf-k8s-order-processing
+technology: kubernetes
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'Orders Stuck: Database Access, Queue Timeout and Crashing Consumers: The memory limit fits the application
+  (300Mi to 1Gi); order-consumer has 2 ready replicas; orders-app-01 reaches orders-db on 5432; Only the application
+  is allowed; The visibility timeout is 120 seconds; The queue was updated in place.'
+what_you_will_learn:
+- Add a rule whose source is the application security group, then delete the old CIDR rule.
+- Change the argument and apply.
+- Raise the limit (and the request) on the Deployment; do not remove the limit.
+description: 'TICKET: Orders are accepted but never fulfilled. orders-app-01 times out talking to the RDS instance
+  orders-db. Allow PostgreSQL from the application''s security group only, and remove the rule left over from the
+  old VPC (10.0.9.0/24). The database stays private. Messages on the SQS queue orders-events are processed twice
+  because consumers need up to 90 seconds. Set the visibility timeout to 120 seconds in Terraform. Pods of order-consumer
+  in namespace orders restart over and over. The application needs about 300Mi; keep a memory limit of at most 1Gi.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) orders-app-01 times out talking to the RDS instance orders-db. Allow PostgreSQL from the application's
+  security group only, and remove the rule left over from the old VPC (10.0.9.0/24). The database stays private.
+  (2) Messages on the SQS queue orders-events are processed twice because consumers need up to 90 seconds. Set the
+  visibility timeout to 120 seconds in Terraform. (3) Pods of order-consumer in namespace orders restart over and
+  over. The application needs about 300Mi; keep a memory limit of at most 1Gi.
+objectives:
+- The memory limit fits the application (300Mi to 1Gi)
+- order-consumer has 2 ready replicas
+- orders-app-01 reaches orders-db on 5432
+- Only the application is allowed
+- The visibility timeout is 120 seconds
+- The queue was updated in place
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) EC2 > Security Groups > orders-db-sg,
+    and RDS > orders-db > Connectivity. (2) main.tf and `terraform plan`. (3) `kubectl describe pod` in orders:
+    look at Last State.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) orders-db-sg only allows the old application subnet 10.0.9.0/24. (2) visibility_timeout_seconds
+    is 5, so the message reappears while it is still being processed.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The container is OOMKilled: its memory limit is 128Mi, below the 300Mi
+    it uses.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Add a rule whose source is the application security group, then delete the
+    old CIDR rule. (2) Change the argument and apply. (3) Raise the limit (and the request) on the Deployment; do
+    not remove the limit.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) orders-db-sg: add TCP 5432 from sg-0bb00000000000004 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+    (2) set visibility_timeout_seconds = 120 on aws_sqs_queue.orders; terraform apply -auto-approve
+
+    (3) kubectl set resources deployment/order-consumer -n orders --limits=memory=512Mi --requests=memory=256Mi
+
+    Expected afterwards:
+
+    (1) EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000004
+
+    (2) terraform plan -> `No changes.` after the apply
+
+    (3) kubectl get pods -n orders -> the order-consumer pods Running and READY 1/1 without new restarts'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-limit
+    command: '# task:k8s:b3-limit'
+    next_on: task_check
+    title: The memory limit fits the application (300Mi to 1Gi)
+    instruction: kubectl set resources. Press Check this task when you are done.
+    expected_output: kubectl get pods -n orders -> the order-consumer pods Running and READY 1/1 without new restarts
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: order-consumer has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n orders -> the order-consumer pods Running and READY 1/1 without new restarts
+  - step: 3
+    task: aws:b1-connect
+    command: '# task:aws:b1-connect'
+    next_on: task_check
+    title: orders-app-01 reaches orders-db on 5432
+    instruction: Add the rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000004'
+  - step: 4
+    task: aws:b1-narrow
+    command: '# task:aws:b1-narrow'
+    next_on: task_check
+    title: Only the application is allowed
+    instruction: Delete the stale rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000004'
+  - step: 5
+    task: terraform:b2-timeout
+    command: '# task:terraform:b2-timeout'
+    next_on: task_check
+    title: The visibility timeout is 120 seconds
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+  - step: 6
+    task: terraform:b2-inplace
+    command: '# task:terraform:b2-inplace'
+    next_on: task_check
+    title: The queue was updated in place
+    instruction: Keep the name. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes.` after the apply
+tasks:
+- id: task_1
+  title: 'Orders Stuck: Database Access, Queue Timeout and Crashing Consumers'
+  description: 'Orders Stuck: Database Access, Queue Timeout and Crashing Consumers: The memory limit fits the application
+    (300Mi to 1Gi); order-consumer has 2 ready replicas; orders-app-01 reaches orders-db on 5432; Only the application
+    is allowed; The visibility timeout is 120 seconds; The queue was updated in place.'
+  background: Orders are accepted but never fulfilled. orders-app-01 times out talking to the RDS instance orders-db.
+    Allow PostgreSQL from the application's security group only, and remove the rule left over from the old VPC
+    (10.0.9.0/24). The database stays private. Messages on the SQS queue orders-events are processed twice because
+    consumers need up to 90 seconds. Set the visibility timeout to 120 seconds in Terraform. Pods of order-consumer
+    in namespace orders restart over and over. The application needs about 300Mi; keep a memory limit of at most
+    1Gi.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) orders-db-sg: add TCP 5432 from sg-0bb00000000000004 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+    (2) set visibility_timeout_seconds = 120 on aws_sqs_queue.orders; terraform apply -auto-approve
+
+    (3) kubectl set resources deployment/order-consumer -n orders --limits=memory=512Mi --requests=memory=256Mi'
+  files_changed: []
+  commands_run:
+  - 'orders-db-sg: add TCP 5432 from sg-0bb00000000000004 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24'
+  - set visibility_timeout_seconds = 120 on aws_sqs_queue.orders; terraform apply -auto-approve
+  - kubectl set resources deployment/order-consumer -n orders --limits=memory=512Mi --requests=memory=256Mi
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) orders-db-sg only allows the old application subnet 10.0.9.0/24. (2) visibility_timeout_seconds is 5, so the
+  message reappears while it is still being processed. (3) The container is OOMKilled: its memory limit is 128Mi,
+  below the 300Mi it uses.
+
+
+  Fix:
+
+  (1) orders-db-sg: add TCP 5432 from sg-0bb00000000000004 (orders-app-sg); delete TCP 5432 from 10.0.9.0/24
+
+  (2) set visibility_timeout_seconds = 120 on aws_sqs_queue.orders; terraform apply -auto-approve
+
+  (3) kubectl set resources deployment/order-consumer -n orders --limits=memory=512Mi --requests=memory=256Mi
+
+
+  Expected output:
+
+  (1) EC2 > Security Groups > orders-db-sg -> one inbound rule: 5432 from sg-0bb00000000000004
+
+  (2) terraform plan -> `No changes.` after the apply
+
+  (3) kubectl get pods -n orders -> the order-consumer pods Running and READY 1/1 without new restarts'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

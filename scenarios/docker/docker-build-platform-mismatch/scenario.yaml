@@ -1,4 +1,5 @@
-title: Image Built for Wrong Architecture
+title: 'Docker: jobrunner can fork without bound, collector can overwrite host configuration and portal cannot resolve
+  its cache'
 slug: docker-build-platform-mismatch
 technology: docker
 category: Build
@@ -10,50 +11,82 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Image Built for Wrong Architecture. A build producing an image for the wrong CPU
-  architecture.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: ''exec format error''; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
+
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A build producing an image for the wrong CPU architecture.
-objectives: &id001
-- 'Confirm the issue: ''exec format error'''
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `jobrunner` has a process limit of at most 512; `collector` mounts
+  the host configuration directory read-only; `portal` reaches `ledger-cache` by name and answers on port 9390.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+  of 512 or lower.
+
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.'
+objectives:
+- Contain fork bombs with a PID limit
+- Mount host configuration read-only
+- Use a user-defined network for name resolution
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A build producing an image for the wrong CPU architecture. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.PidsLimit}}'
+    jobrunner (2) docker inspect -f '{{.Mounts}}' collector (3) docker logs portal; docker network ls
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) `jobrunner` has no PID limit. (2) The bind mount was made without :ro.
+    (3) Both containers are on the default bridge, which has no DNS for container names.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: ''exec format error''.'
+  content: 'How to approach each repair: (1) docker update --pids-limit 200 jobrunner (2) docker rm -f collector;
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine (3) Create a user-defined network,
+    connect ledger-cache to it, and recreate portal with --network.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `jobrunner` has a process limit of at most 512. (2) `collector`
+    mounts the host configuration directory read-only. (3) `portal` reaches `ledger-cache` by name and answers on
+    port 9390.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker update --pids-limit 200 jobrunner
 
-    2. In the terminal, run `docker ps -a`
+    docker rm -f collector
 
-    Make this change:
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-    FROM --platform=linux/amd64 <image>'
-summary: 'Image Built for Wrong Architecture (practice, not scored): Confirm the issue: ''exec format
-  error''; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
+summary: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; `collector` mounts the
+  host configuration directory read-only; `portal` reaches `ledger-cache` by name and answers on port 9390.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The pids cgroup limit
+- The ro mount flag
+- Embedded DNS on user-defined networks
 environment:
   nodes:
   - role: primary
@@ -80,27 +116,71 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Image Built for Wrong Architecture (practice, not scored): Confirm the issue: ''exec format
-    error''; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  summary: 'docker update --pids-limit 200 jobrunner
+
+    docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A build producing an image for the wrong CPU architecture.
+  - docker update --pids-limit 200 jobrunner
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker network create finance
+  - docker network connect finance ledger-cache
+  - docker rm portal
+  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
+
+  docker update --pids-limit 200 jobrunner
 
 
-  Walkthrough:
+  2. `collector` mounts the host configuration directory read-only. Cause: The bind mount was made without :ro.
 
-  1. In the terminal, run `docker images`
+  docker rm -f collector
 
-  2. In the terminal, run `docker ps -a`
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
 
-  Make this change:
+  3. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
+  bridge, which has no DNS for container names.
 
-  FROM --platform=linux/amd64 <image>'
+  docker network create finance
+
+  docker network connect finance ledger-cache
+
+  docker rm portal
+
+  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: jobrunner can fork without bound, collector can overwrite host configuration and portal cannot
+    resolve its cache'
+  description: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; `collector` mounts
+    the host configuration directory read-only; `portal` reaches `ledger-cache` by name and answers on port 9390.'
+  background: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+    of 512 or lower.
+
+    2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
+
+    3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

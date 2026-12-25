@@ -1,4 +1,5 @@
-title: Pods Unschedulable From Topology Spread
+title: 'Kubernetes: the journal volume claim stays Pending, painter is OOMKilled and relay is restarted by its liveness
+  probe'
 slug: k8s-topology-spread-unschedulable
 technology: kubernetes
 category: Fix
@@ -10,50 +11,75 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pods Unschedulable From Topology Spread. A Kubernetes Deployment Pending due to
-  an unsatisfiable topology spread constraint.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes Deployment Pending due to an unsatisfiable topology spread constraint.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; painter
+  runs 2 ready replicas with a memory limit of 200Mi to 512Mi; relay runs 2 ready replicas and keeps a liveness
+  probe.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
+objectives:
+- Bind a volume claim
+- Size memory requests and limits
+- Repair a liveness probe
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes Deployment Pending due to an unsatisfiable topology spread constraint.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n render (Last State) (3) kubectl describe pod
+    -n stream
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get events -A`. In the terminal, run `kubectl
-    get nodes`.
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) The memory limit
+    of 96Mi is below the working set. (3) The liveness probe checks port 9999, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) kubectl set resources deployment painter -n render --requests=memory=256Mi
+    --limits=memory=384Mi (3) The application listens on 8080: point the liveness probe there.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. (3) relay runs 2 ready replicas and
+    keeps a liveness probe.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get events -A`
-
-    2. In the terminal, run `kubectl get nodes`
-
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Pods Unschedulable From Topology Spread (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set resources deployment\
+    \ painter -n render --requests=memory=256Mi --limits=memory=384Mi\nkubectl patch deployment relay -n stream\
+    \ --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+    , \"value\": 8080}]'"
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; painter
+  runs 2 ready replicas with a memory limit of 200Mi to 512Mi; relay runs 2 ready replicas and keeps a liveness
+  probe.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +89,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- StorageClasses
+- OOMKilled
+- Liveness failures restart containers
 environment:
   nodes:
   - role: primary
@@ -81,32 +110,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pods Unschedulable From Topology Spread (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set resources deployment painter -n\
+    \ render --requests=memory=256Mi --limits=memory=384Mi\nkubectl patch deployment relay -n stream --type=json\
+    \ -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\", \"value\"\
+    : 8080}]'"
   files_changed: []
   commands_run:
-  - kubectl get events -A
-  - kubectl get nodes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes Deployment Pending due to an unsatisfiable topology spread constraint.
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. painter runs 2 ready\
+  \ replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below the working set.\n\
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi\n\n3. relay runs\
+  \ 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing listens.\n\
+  kubectl patch deployment relay -n stream --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+  , \"value\": 8080}]'"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the journal volume claim stays Pending, painter is OOMKilled and relay is restarted by its
+    liveness probe'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; relay runs 2 ready replicas and keeps a
+    liveness probe.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
+    2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+    512Mi.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get events -A`
-
-  2. In the terminal, run `kubectl get nodes`
-
-
-  Goals:
-
-  1. Confirm the workload is unhealthy
-
-  2. Apply the documented fix and roll out
-
-  3. Verify all pods are Running'
+    3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

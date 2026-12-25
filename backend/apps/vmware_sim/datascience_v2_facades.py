@@ -226,6 +226,8 @@ def _run_sql_sqlite(
     """
     import sqlite3
 
+    from common import sql_guard
+
     con = sqlite3.connect(":memory:")
     con.row_factory = sqlite3.Row
 
@@ -253,8 +255,10 @@ def _run_sql_sqlite(
         meta = meta or {}
         _load(str(tname), meta.get("columns") or [], meta.get("rows") or [])
 
-    cur = con.execute(sql)
-    fetched = cur.fetchmany(50)
+    sql_guard.confine(con)  # learner SQL: nothing outside this in-memory database, limited time and memory
+    with sql_guard.time_limit(con, 3.0):
+        cur = con.execute(sql)
+        fetched = cur.fetchmany(50)
     if not fetched:
         # DDL / empty SELECT
         if cur.description is None:

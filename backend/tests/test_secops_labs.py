@@ -65,7 +65,7 @@ class RegistryTests(SimpleTestCase):
     def test_every_lab_has_a_scenario_file_matching_the_registry(self):
         import yaml
         sl.LABS._load()
-        for slug in sl.LABS.labs:
+        for slug in sl.lab_slugs():  # the modular repair labs are checked by test_practice_dso_labs
             tech = sl.META[slug]["tech"]
             d = yaml.safe_load((ROOT / "scenarios" / tech / slug / "scenario.yaml").read_text(encoding="utf-8"))
             self.assertEqual(d["simulation_type"], "secops")

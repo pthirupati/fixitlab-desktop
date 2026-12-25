@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Container Logs — Daily Operations (set 1)'
+title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, Prometheus scrapes a port nothing serves and almost
+  every trace is sampled away'
 slug: academy-opentelemetry-003-operate-logs
 technology: opentelemetry
 category: Operations
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,71 +12,135 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Container Logs: how container output reaches the pipeline.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on how container output reaches
-  the pipeline.
+  SYMPTOM:
+
+  1. `frontend` exports fail with a protocol error.
+
+  2. The Prometheus target for the Collector is down.
+
+  3. Only about one request in ten has a trace.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how container output reaches the pipeline
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at how container output reaches the pipeline.
+  OBJECTIVE: Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape
+  the Collector''s metrics; At least 95% of requests are traced in Tempo.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Match protocol and port
+- Align the scrape port
+- Find where traces are being dropped
+initial_state: '1. `frontend` exports fail with a protocol error.
+
+  2. The Prometheus target for the Collector is down.
+
+  3. Only about one request in ten has a trace.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Container Logs: how container output reaches
-    the pipeline.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the frontend environment in
+    services.yaml (2) exporters.prometheus and environment.txt (3) the traces pipeline
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker ps -a`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) OTLP/gRPC is sent to the HTTP port 4318. (2) The exporter listens on 9999
+    while Prometheus scrapes 8889. (3) probabilistic_sampler keeps 10%.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u otelcol -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
+    (2) environment.txt names the scraped address: otel-collector:8889. (3) A leftover probabilistic_sampler limits
+    traces to 10%.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl cat otelcol`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Telemetry from frontend reaches the Collector. (2) Prometheus
+    can scrape the Collector''s metrics. (3) At least 95% of requests are traced in Tempo.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker ps -a`
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    3. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Container Logs (not scored): look at how container output reaches
-    the pipeline.'
-  files_changed: []
+  summary: 'In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - docker ps -a
-  - journalctl -u otelcol -n 20
-  - systemctl cat otelcol
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at how container output reaches the pipeline:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port
+  4318.
 
-  1. In the terminal, run `docker ps -a`
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-  2. In the terminal, run `journalctl -u otelcol -n 20`
 
-  3. In the terminal, run `systemctl cat otelcol`
+  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
+  8889.
 
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Container Logs (not scored): look at how container output reaches the
-  pipeline.'
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+
+  3. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- OTLP transports
+- Pull-based metric export
+- Head sampling in the Collector
+summary: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape the
+  Collector''s metrics; At least 95% of requests are traced in Tempo.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, Prometheus scrapes a port nothing serves and almost
+    every trace is sampled away'
+  description: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape
+    the Collector''s metrics; At least 95% of requests are traced in Tempo.'
+  background: '1. `frontend` exports fail with a protocol error.
+
+    2. The Prometheus target for the Collector is down.
+
+    3. Only about one request in ten has a trace.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

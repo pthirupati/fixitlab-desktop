@@ -66,7 +66,7 @@ export default function Certifications() {
   return (
     <>
       <MarketingPageShell
-        eyebrow="Get certified"
+        eyebrow="Practice tracks"
         title="Certification Prep Tracks"
         subtitle="Each track maps every published exam objective to live, hands-on labs you already have access to — then a timed practice exam scores you the way the real one does."
       >

@@ -1,115 +1,159 @@
-title: Windows Group Policy Loopback Breaking Sessions
+title: Account lockout switched off, a disabled inbound firewall rule and a temporary firewall block that was left
+  behind
 slug: win-gpo-loopback-broken
 technology: windows
 category: Fix
+scenario_type: fix
 difficulty: medium
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Windows Group Policy Loopback Breaking Sessions. A Windows AD environment where
-  GPO loopback processing is set incorrectly, applying wrong settings to session users.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Password guessing is unlimited:
+  the domain has no lockout threshold. (2) Monitoring can no longer reach the agent on tcp/9182. (3) Users cannot
+  reach the application on tcp/8443 since a test last week. Fix all of them without breaking or loosening anything
+  that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Confirm the wrong policy is applied via loopback; Correct the loopback processing mode/merge;
-  Verify gpresult shows the intended settings.
+  SYMPTOM: Password guessing is unlimited: the domain has no lockout threshold. Monitoring can no longer reach the
+  agent on tcp/9182. Users cannot reach the application on tcp/8443 since a test last week.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Windows AD environment where GPO loopback processing is set incorrectly, applying wrong
-  settings to session users.
-objectives: &id001
-- Confirm the wrong policy is applied via loopback
-- Correct the loopback processing mode/merge
-- Verify gpresult shows the intended settings
+  OBJECTIVE: Accounts lock after 3 to 10 bad attempts. The inbound allow rule for the monitoring agent is enabled.
+  The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+initial_state: 'Password guessing is unlimited: the domain has no lockout threshold. Monitoring can no longer reach
+  the agent on tcp/9182. Users cannot reach the application on tcp/8443 since a test last week.'
+objectives:
+- Accounts lock after 3 to 10 bad attempts.
+- The inbound allow rule for the monitoring agent is enabled.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+- Leave everything that already works exactly as it was.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Windows AD environment where GPO loopback processing is set incorrectly, applying
-    wrong settings to session users. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) Read LockoutThreshold in the domain password policy.
+    (2) Find the rule for the agent and check Enabled. (3) Look for Block rules: a block always beats an allow.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `Get-Service`. In the terminal, run `Get-EventLog -LogName
-    System -Newest 10`.
+  content: 'What shows each one: (1) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (2) a disabled
+    inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`. (3) a temporary firewall
+    block that was left behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the wrong policy is applied via loopback.'
+  content: 'Cause of fault 1: LockoutThreshold is 0 (never lock). Still to find after that: a disabled inbound firewall
+    rule, a temporary firewall block that was left behind.'
 - order: 4
   cost: 40
-  content: 'Then: Correct the loopback processing mode/merge; Verify gpresult shows the intended settings.'
+  content: 'All the causes: (1) LockoutThreshold is 0 (never lock). (2) ''Monitoring Agent (TCP-In)'' is disabled.
+    (3) A rule called ''TEMP block 8443'' is still active.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `Get-Service`
-
-    2. In the terminal, run `Get-EventLog -LogName System -Newest 10`
-
-    Then: Correct the loopback processing mode/merge; Verify gpresult shows the intended settings.'
-summary: 'Windows Group Policy Loopback Breaking Sessions (practice, not scored): Confirm the wrong policy
-  is applied via loopback; Correct the loopback processing mode/merge; Verify gpresult shows the intended
-  settings.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (2) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent
+    (TCP-In)''` (3) In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+summary: Accounts lock after 3 to 10 bad attempts. The inbound allow rule for the monitoring agent is enabled. The
+  rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- fix
-- hands-on
+- gpo
+- integration
+- observability
+- security
+- services
+- troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- A threshold stops online password guessing without locking people out for one typo.
+- Inbound traffic with no matching allow rule is dropped.
+- Block rules take precedence over allow rules in Windows Firewall.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Windows Group Policy Loopback Breaking Sessions (practice, not scored): Confirm the wrong
-    policy is applied via loopback; Correct the loopback processing mode/merge; Verify gpresult shows
-    the intended settings.'
+  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
+    on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
   files_changed: []
   commands_run:
-  - Get-Service
-  - Get-EventLog -LogName System -Newest 10
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'A Windows AD environment where GPO loopback processing is set incorrectly, applying
-  wrong settings to session users.
+solution_explanation: '1. Account lockout switched off: A threshold stops online password guessing without locking
+  people out for one typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+  -LockoutThreshold 5`
 
+  2. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
 
-  Walkthrough:
-
-  1. In the terminal, run `Get-Service`
-
-  2. In the terminal, run `Get-EventLog -LogName System -Newest 10`
-
-
-  Goals:
-
-  1. Confirm the wrong policy is applied via loopback
-
-  2. Correct the loopback processing mode/merge
-
-  3. Verify gpresult shows the intended settings'
+  3. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: pw-lockout
+    command: '# task:pw-lockout'
+    next_on: task_check
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Accounts lock after 3 to 10 bad attempts
+  - step: 2
+    task: fw-allow
+    command: '# task:fw-allow'
+    next_on: task_check
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
+  - step: 3
+    task: fw-block
+    command: '# task:fw-block'
+    next_on: task_check
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+tasks:
+- id: task_1
+  title: Account lockout switched off, a disabled inbound firewall rule and a temporary firewall block that was
+    left behind
+  description: Accounts lock after 3 to 10 bad attempts. The inbound allow rule for the monitoring agent is enabled.
+    The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+  background: '3 problems have been reported. (1) Password guessing is unlimited: the domain has no lockout threshold.
+    (2) Monitoring can no longer reach the agent on tcp/9182. (3) Users cannot reach the application on tcp/8443
+    since a test last week. Fix all of them without breaking or loosening anything that works today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: account lockout switched off; a disabled inbound firewall rule; a temporary firewall
+      block that was left behind.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

@@ -13,6 +13,10 @@ from apps.labs.code_exec import grade_submission
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import data_science_fix_catalog as cat  # noqa: E402
+from build_coding_labs import load, tests as spec_tests  # noqa: E402
+
+# Labs that replaced a repeat of a catalog task have their own source in scripts/coding_specs/data_science.py.
+OWN_SPECS = {lab["slug"]: lab for lab in load("data-science")}
 
 
 def _tests(spec):
@@ -96,7 +100,12 @@ class DataScienceFixScenarioFileTests(SimpleTestCase):
         for f, d in self._files():
             slug = d["slug"]
             if slug in cat.NAMED or slug in index:
-                want = cat.build(slug, index.get(slug))
+                own = OWN_SPECS.get(slug)
+                if own:
+                    codes = [t["code"] for t in spec_tests("data-science", own)]
+                    want = {"visible": [(None, c) for c in codes], "hidden": [], "stub": own["starter"].rstrip() + "\n"}
+                else:
+                    want = cat.build(slug, index.get(slug))
             else:
                 continue  # ds-csv-*, ds-dashboard-*, … were already real labs
             checked += 1

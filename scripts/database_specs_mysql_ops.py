@@ -67,7 +67,7 @@ CREATE TEMP TRIGGER replica_sql_conflict AFTER UPDATE OF Replica_SQL_Running ON 
 WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
      AND EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
 BEGIN
-  UPDATE __lab.replica_status SET Replica_SQL_Running = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,
+  UPDATE replica_status SET Replica_SQL_Running = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,
     Last_Error = 'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
     Last_SQL_Error = 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY';
 END;
@@ -75,9 +75,9 @@ CREATE TEMP TRIGGER replica_sql_apply AFTER UPDATE OF Replica_SQL_Running ON __l
 WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
      AND NOT EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
 BEGIN
-  INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-  UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-  UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error = '', Last_SQL_Errno = 0, Last_SQL_Error = '',
+  INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+  UPDATE relay_log SET applied = 1 WHERE applied = 0;
+  UPDATE replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error = '', Last_SQL_Errno = 0, Last_SQL_Error = '',
     Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044';
 END;
 """
@@ -402,15 +402,15 @@ INSERT INTO sys.innodb_lock_waits VALUES ('2026-10-26 08:49:23', 58, '`lab`.`ord
 UPDATE performance_schema.global_status SET VARIABLE_VALUE='212' WHERE VARIABLE_NAME='Innodb_row_lock_waits';
 CREATE TEMP TRIGGER blocker_released AFTER DELETE ON information_schema.processlist WHEN OLD.ID = 31
 BEGIN
-  UPDATE information_schema.processlist SET COMMAND = 'Sleep', STATE = '', INFO = NULL, TIME = 0 WHERE ID IN (44, 45);
-  UPDATE main.orders SET status = 'shipped', total_cents = 1600 WHERE id = 7;
-  DELETE FROM information_schema.innodb_trx WHERE trx_mysql_thread_id IN (31, 44, 45);
-  DELETE FROM sys.innodb_lock_waits;
+  UPDATE processlist SET COMMAND = 'Sleep', STATE = '', INFO = NULL, TIME = 0 WHERE ID IN (44, 45);
+  UPDATE orders SET status = 'shipped', total_cents = 1600 WHERE id = 7;
+  DELETE FROM innodb_trx WHERE trx_mysql_thread_id IN (31, 44, 45);
+  DELETE FROM innodb_lock_waits;
 END;
 CREATE TEMP TRIGGER victim_rolled_back AFTER DELETE ON information_schema.processlist WHEN OLD.ID IN (44, 45)
 BEGIN
-  DELETE FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = OLD.ID;
-  DELETE FROM sys.innodb_lock_waits WHERE waiting_pid = OLD.ID;
+  DELETE FROM innodb_trx WHERE trx_mysql_thread_id = OLD.ID;
+  DELETE FROM innodb_lock_waits WHERE waiting_pid = OLD.ID;
 END;
 """
 add(

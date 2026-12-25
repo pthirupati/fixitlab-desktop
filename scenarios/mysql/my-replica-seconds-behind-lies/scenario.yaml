@@ -44,23 +44,25 @@ initial_state: The lag alert fires for a quiet replica that has applied every ev
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Look at ''idle-caught'': its last event is 100,000 seconds old, but the replica has
-    applied every byte the source wrote. Is that lag?'
+  content: ORIENT - Compare the channels 'idle-caught' and 'broken' in replica_status. One has old timestamps but
+    nothing left to apply; the other has a dead SQL thread. What does the current view say about each?
 - order: 2
   cost: 10
-  content: APPROACH - Seconds_Behind_Source is meaningless when the SQL thread is stopped (MySQL reports
-    NULL there). A NULL must become an explicit state, not a missing alert.
+  content: 'APPROACH - Timestamps alone cannot describe health. Ask in order: are both threads running? has exec_pos
+    reached source_pos? only then, how old is the last applied event?'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Order your CASE: errors and stopped threads first, then ''fully applied'', and
-    only then the timestamp arithmetic.'
+  content: 'WHICH TOOL - A stopped thread means seconds_behind is NULL and the state says so: ''error'' if last_error
+    is set, otherwise ''stopped''. The alert should key on state, not on a number.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - 'Applied everything' is exec_pos >= source_pos. Compare positions, not clocks.
+  content: NARROW DOWN - Caught up (exec_pos >= source_pos) is 'ok' with 0, whatever the age. Otherwise the lag
+    is now_ts - last_event_ts and only more than 30 is 'lagging'.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Write two CASE expressions over the same conditions: one returns the state
-    text, the other the number or NULL.'
+  content: 'NEAR-SOLUTION - In solution.sql create replica_health(channel, state, seconds_behind) with two CASE
+    expressions that test the conditions in the same order: thread stopped, then exec_pos >= source_pos, then the
+    time difference.'
 summary: 'Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag
   number, and an errored one is an incident.'
 estimated_minutes: 25

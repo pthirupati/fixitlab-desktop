@@ -1,2 +1,4 @@
-#!/bin/bash
-ssh -o BatchMode=yes -o StrictHostKeyChecking=no labuser@remote-server echo fixitlab-ok 2>/dev/null | grep -q fixitlab-ok
+#!/usr/bin/env bash
+# ssh-copy-id-remote: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

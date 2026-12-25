@@ -15,7 +15,7 @@ from . import graded_labs
 from . import terraform_cli as cli
 from . import terraform_provider as prov
 
-LABS = graded_labs.LabSet("terraform", families=("terraform_labs_core", "terraform_labs_ops", "terraform_labs_struct", "terraform_labs_refactor", "terraform_labs_lang"))
+LABS = graded_labs.LabSet("terraform", families=("terraform_labs_core", "terraform_labs_ops", "terraform_labs_struct", "terraform_labs_refactor", "terraform_labs_lang", "terraform_labs_practice"))
 
 LIMITATIONS = [
     "A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language, resource types and CLI flags exists, and anything else fails with an explicit error.",

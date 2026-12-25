@@ -1,4 +1,4 @@
-#!/bin/bash
-! grep -q 'invalid.ntp.example' /etc/chrony/chrony.conf && echo PASS && exit 0
-echo FAIL: remove invalid pool from /etc/chrony/chrony.conf and restart chrony
-exit 1
+#!/usr/bin/env bash
+# chrony-not-syncing: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

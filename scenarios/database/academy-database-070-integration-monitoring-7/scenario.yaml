@@ -1,104 +1,280 @@
-title: Monitoring — Integration Lab (set 7)
 slug: academy-database-070-integration-monitoring-7
-technology: database
-category: Project
+title: Which invoice statement is really costing the server time? / Transaction id wraparound is approaching on
+  the booking database
+summary: '2 tickets at once: A: Build a view that ranks invoice statements by total time with their share of all
+  time B: List the tables past the freeze limit and freeze them, oldest first'
 difficulty: hard
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Project
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which invoice statement is really costing the server time?): invoices_digest holds per-statement totals. The team keeps tuning the slowest single call, which runs twice a day, while the server stays busy.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Transaction id wraparound is approaching on the booking database): Logs warn that the database must be vacuumed. bookings_xids holds relfrozenxid per table; the current id is 968000000, the freeze limit 200000000.
 
+  OBJECTIVE: A: Create view v_top_invoices_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal. B: Create view v_freeze_bookings_xids(name, age) for tables with age = 968000000 - frozen_xid greater than 200000000, oldest first. Then 'freeze' those tables by setting their frozen_xid to 968000000; leave the others.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Build a view that ranks invoice statements by total time with their share of all time
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- List the tables past the freeze limit and freeze them, oldest first
+initial_state: 'A: invoices_digest holds per-statement totals. The team keeps tuning the slowest single call, which
+  runs twice a day, while the server stays busy. B: Logs warn that the database must be vacuumed. bookings_xids
+  holds relfrozenxid per table; the current id is 968000000, the freeze limit 200000000.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Sort
+    invoices_digest by total_ms, then by total_ms / calls. They name different statements. Ticket B: Age is how
+    many transactions have passed since the table was last frozen.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build a view that ranks invoice statements by total
+    time with their share of all time (Build a view that ranks invoice statements by total time with their share
+    of all time; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: List the tables
+    past the freeze limit and freeze them, oldest first (List the tables past the freeze limit and freeze them,
+    oldest first; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Rank on the total; the share is total_ms divided by a scalar subquery with SUM(total_ms).
+    Multiply by 100.0 to avoid integer division. Ticket B: Age is how many transactions have passed since the table
+    was last frozen.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Filter on 968000000 - frozen_xid > 200000000; a VACUUM FREEZE resets
+    the age to zero. Ticket A: Rank on the total; the share is total_ms divided by a scalar subquery with SUM(total_ms).
+    Multiply by 100.0 to avoid integer division.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_top_invoices_digest AS SELECT name, total_ms, ROUND(1.0*total_ms/calls,1) AS avg_ms, ROUND(100.0*total_ms/(SELECT SUM(total_ms) FROM invoices_digest),1) AS pct FROM invoices_digest ORDER BY total_ms DESC LIMIT 3; Ticket B: UPDATE bookings_xids SET frozen_xid = 968000000 WHERE 968000000 - frozen_xid > 200000000; plus the view.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which invoice statement is really costing the server time? =====
+    CREATE VIEW v_top_invoices_digest AS SELECT name, total_ms, ROUND(1.0 * total_ms / calls, 1) AS avg_ms,
+      ROUND(100.0 * total_ms / (SELECT SUM(total_ms) FROM invoices_digest), 1) AS pct FROM invoices_digest ORDER BY total_ms DESC LIMIT 3;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Transaction id wraparound is approaching on the booking database =====
+    UPDATE bookings_xids SET frozen_xid = 968000000 WHERE 968000000 - frozen_xid > 200000000;
+    CREATE VIEW v_freeze_bookings_xids AS SELECT name, 968000000 - frozen_xid AS age FROM bookings_xids WHERE 968000000 - frozen_xid > 200000000 ORDER BY age DESC;
+what_you_will_learn:
+- rank slow statements by total time, not by one call
+- monitor and prevent transaction id wraparound
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Build a view that ranks invoice statements by total time with their share of all time B: List the
+    tables past the freeze limit and freeze them, oldest first'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which invoice statement is really costing the server time?): Total time is what the server spends; a slow statement that runs twice matters less than a quick one that runs 90,000 times.
+
+  Ticket B (Transaction id wraparound is approaching on the booking database): Transaction ids are finite; old tables must be frozen before the counter laps them.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Which invoice statement is really costing the server time?
+  description: Build a view that ranks invoice statements by total time with their share of all time
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build a view that ranks invoice statements by total time with their share of all time
+- id: task_2
+  title: Transaction id wraparound is approaching on the booking database
+  description: List the tables past the freeze limit and freeze them, oldest first
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List the tables past the freeze limit and freeze them, oldest first
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- monitoring
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_slow_digest_1.sql
+    content: |
+      CREATE TABLE invoices_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);
+      INSERT INTO invoices_digest (id, name, calls, total_ms, rows_sent) VALUES
+        (1, 'invoice_search', 230, 4370, 690),
+        (2, 'invoice_lookup', 210, 4200, 210),
+        (3, 'invoice_cleanup', 90000, 3600000, 90000),
+        (4, 'invoice_export', 350, 8400, 700),
+        (5, 'invoice_login', 80, 320, 160),
+        (6, 'invoice_report', 2, 18000, 2),
+        (7, 'invoice_sync', 380, 2660, 380),
+        (8, 'invoice_ping', 200, 2400, 200);
+    readonly: true
+  - path: ticket_b_schema_vac_wraparound_2.sql
+    content: |
+      CREATE TABLE bookings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);
+      INSERT INTO bookings_xids (name, frozen_xid) VALUES
+        ('booking_0', 839000000),
+        ('booking_1', 535000000),
+        ('booking_2', 573000000),
+        ('booking_3', 833000000),
+        ('booking_4', 923000000),
+        ('booking_5', 917000000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which invoice statement is really costing the server time? =====
+      -- Which invoice statement is really costing the server time?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Transaction id wraparound is approaching on the booking database =====
+      -- Transaction id wraparound is approaching on the booking database
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the top statement is the one with the most total time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO invoices_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'invoice_search', 230, 4370, 690),\n  (2, 'invoice_lookup', 210, 4200, 210),\n  (3, 'invoice_cleanup', 90000, 3600000, 90000),\n  (4, 'invoice_export', 350, 8400, 700),\n  (5, 'invoice_login', 80, 320, 160),\n  (6, 'invoice_report', 2, 18000, 2),\n  (7, 'invoice_sync', 380, 2660, 380),\n  (8, 'invoice_ping', 200, 2400, 200);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM v_top_invoices_digest LIMIT 1') == [('invoice_cleanup',)]
+  - name: 'B: no table is past the limit'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO bookings_xids (name, frozen_xid) VALUES\n  ('booking_0', 839000000),\n  ('booking_1', 535000000),\n  ('booking_2', 573000000),\n  ('booking_3', 833000000),\n  ('booking_4', 923000000),\n  ('booking_5', 917000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(frozen_xid) FROM bookings_xids') >= 768000000
+  hidden_tests:
+  - name: 'A: the three rows and their numbers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO invoices_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'invoice_search', 230, 4370, 690),\n  (2, 'invoice_lookup', 210, 4200, 210),\n  (3, 'invoice_cleanup', 90000, 3600000, 90000),\n  (4, 'invoice_export', 350, 8400, 700),\n  (5, 'invoice_login', 80, 320, 160),\n  (6, 'invoice_report', 2, 18000, 2),\n  (7, 'invoice_sync', 380, 2660, 380),\n  (8, 'invoice_ping', 200, 2400, 200);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      tot = scalar('SELECT SUM(total_ms) FROM invoices_digest')
+      want = [(n, tm, round(tm / c, 1), round(100 * tm / tot, 1)) for n, c, tm in orig().execute('SELECT name, calls, total_ms FROM invoices_digest ORDER BY total_ms DESC LIMIT 3')]
+      got = rows('SELECT name, total_ms, avg_ms, pct FROM v_top_invoices_digest')
+      assert got == want, got
+  - name: 'A: the view follows new traffic'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO invoices_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'invoice_search', 230, 4370, 690),\n  (2, 'invoice_lookup', 210, 4200, 210),\n  (3, 'invoice_cleanup', 90000, 3600000, 90000),\n  (4, 'invoice_export', 350, 8400, 700),\n  (5, 'invoice_login', 80, 320, 160),\n  (6, 'invoice_report', 2, 18000, 2),\n  (7, 'invoice_sync', 380, 2660, 380),\n  (8, 'invoice_ping', 200, 2400, 200);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_digest VALUES (99, 'burst', 10, 99000000, 10)")
+      assert rows('SELECT name FROM v_top_invoices_digest LIMIT 1') == [('burst',)]
+  - name: 'B: young tables were left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO bookings_xids (name, frozen_xid) VALUES\n  ('booking_0', 839000000),\n  ('booking_1', 535000000),\n  ('booking_2', 573000000),\n  ('booking_3', 833000000),\n  ('booking_4', 923000000),\n  ('booking_5', 917000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = dict(orig().execute('SELECT name, frozen_xid FROM bookings_xids'))
+      for n, x in rows('SELECT name, frozen_xid FROM bookings_xids'):
+          assert x == (968000000 if 968000000 - o[n] > 200000000 else o[n]), (n, x)
+  - name: 'B: the view orders offenders by age'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_xids (name TEXT PRIMARY KEY, frozen_xid INTEGER NOT NULL);\nINSERT INTO bookings_xids (name, frozen_xid) VALUES\n  ('booking_0', 839000000),\n  ('booking_1', 535000000),\n  ('booking_2', 573000000),\n  ('booking_3', 833000000),\n  ('booking_4', 923000000),\n  ('booking_5', 917000000);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE bookings_xids SET frozen_xid = 468000000 WHERE name = ?', ('booking_1',))
+      db.execute('UPDATE bookings_xids SET frozen_xid = 268000000 WHERE name = ?', ('booking_2',))
+      assert rows('SELECT name FROM v_freeze_bookings_xids') == [('booking_2',), ('booking_1',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_top_invoices_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.
+    Ticket B: Create view v_freeze_bookings_xids(name, age) for tables with age = 968000000 - frozen_xid greater than 200000000, oldest first. Then 'freeze' those tables by setting their frozen_xid to 968000000; leave the others.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down each dependency you can see.'

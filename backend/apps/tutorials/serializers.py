@@ -27,12 +27,10 @@ class TutorialSectionSerializer(serializers.ModelSerializer):
         heading = (obj.heading or "").lower()
         if not any(k in heading for k in ("assess", "assessment", "quiz", "checkpoint", "practice question")):
             return None
-        # Generate a real, scored end-of-module quiz (5 questions) keyed to the
-        # tutorial's topic + module. Deterministic so it is stable per module.
-        from .quiz_bank import build_module_quiz
+        # A scored end-of-module quiz built from this lesson's own content; stable per lesson.
+        from .quiz_bank import quiz_for_tutorial
 
-        tutorial = obj.tutorial
-        return build_module_quiz(tutorial.topic, tutorial.title)
+        return quiz_for_tutorial(obj.tutorial)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

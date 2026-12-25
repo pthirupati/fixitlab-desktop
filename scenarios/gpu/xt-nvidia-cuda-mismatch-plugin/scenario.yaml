@@ -1,0 +1,169 @@
+title: CUDA Requirement Error and a Node That Advertises No GPUs
+slug: xt-nvidia-cuda-mismatch-plugin
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'CUDA Requirement Error and a Node That Advertises No GPUs: The plugin image is v0.16.2; The plugin is
+  Ready on gpu-nvidia-01; /opt/ml/run-infer.sh uses an image the driver supports; Container infer runs with the
+  GPUs.'
+what_you_will_learn:
+- Change the image tag in the script to the 12.4 build and start the container.
+- Set the released image tag and add the toleration. If a pod of the old template stays in ImagePullBackOff, delete
+  it so the DaemonSet creates a fresh one.
+description: 'TICKET: Both the Docker fallback and the cluster path to the GPUs are broken. The inference container
+  started by /opt/ml/run-infer.sh fails with a CUDA requirement error. The driver must not be changed today: run
+  a matching image as the container `infer` and fix the script. The GPU node gpu-nvidia-01 advertises no GPUs: the
+  nvidia-device-plugin DaemonSet in kube-system is not running there. The released version is v0.16.2.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) The inference container started by /opt/ml/run-infer.sh fails with a CUDA requirement error.
+  The driver must not be changed today: run a matching image as the container `infer` and fix the script. (2) The
+  GPU node gpu-nvidia-01 advertises no GPUs: the nvidia-device-plugin DaemonSet in kube-system is not running there.
+  The released version is v0.16.2.'
+objectives:
+- The plugin image is v0.16.2
+- The plugin is Ready on gpu-nvidia-01
+- /opt/ml/run-infer.sh uses an image the driver supports
+- Container infer runs with the GPUs
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `nvidia-smi` (CUDA Version)
+    and /opt/ml/run-infer.sh. (2) `kubectl get ds nvidia-device-plugin -n kube-system` and `kubectl describe pod`
+    of the plugin.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The script starts a CUDA 12.6 image on a driver that supports up to CUDA 12.4.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The DaemonSet does not tolerate the GPU taint nvidia.com/gpu and points
+    at the unpublished tag latest-rc.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Change the image tag in the script to the 12.4 build and start the container.
+    (2) Set the released image tag and add the toleration. If a pod of the old template stays in ImagePullBackOff,
+    delete it so the DaemonSet creates a fresh one.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (2) kubectl set image daemonset/nvidia-device-plugin plugin=registry.fixitlab.local/gpu/nvidia-device-plugin:v0.16.2
+    -n kube-system; kubectl patch daemonset nvidia-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+    (2) kubectl get ds nvidia-device-plugin -n kube-system -> `DESIRED 1  READY 1`'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-image
+    command: '# task:k8s:b2-image'
+    next_on: task_check
+    title: The plugin image is v0.16.2
+    instruction: kubectl set image daemonset. Press Check this task when you are done.
+    expected_output: kubectl get ds nvidia-device-plugin -n kube-system -> `DESIRED 1  READY 1`
+  - step: 2
+    task: k8s:b2-running
+    command: '# task:k8s:b2-running'
+    next_on: task_check
+    title: The plugin is Ready on gpu-nvidia-01
+    instruction: Add the toleration. Press Check this task when you are done.
+    expected_output: kubectl get ds nvidia-device-plugin -n kube-system -> `DESIRED 1  READY 1`
+  - step: 3
+    task: linux:b1-script
+    command: '# task:linux:b1-script'
+    next_on: task_check
+    title: /opt/ml/run-infer.sh uses an image the driver supports
+    instruction: Edit the tag. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+  - step: 4
+    task: linux:b1-run
+    command: '# task:linux:b1-run'
+    next_on: task_check
+    title: Container infer runs with the GPUs
+    instruction: docker run -d --name infer --gpus all. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+tasks:
+- id: task_1
+  title: CUDA Requirement Error and a Node That Advertises No GPUs
+  description: 'CUDA Requirement Error and a Node That Advertises No GPUs: The plugin image is v0.16.2; The plugin
+    is Ready on gpu-nvidia-01; /opt/ml/run-infer.sh uses an image the driver supports; Container infer runs with
+    the GPUs.'
+  background: 'Both the Docker fallback and the cluster path to the GPUs are broken. The inference container started
+    by /opt/ml/run-infer.sh fails with a CUDA requirement error. The driver must not be changed today: run a matching
+    image as the container `infer` and fix the script. The GPU node gpu-nvidia-01 advertises no GPUs: the nvidia-device-plugin
+    DaemonSet in kube-system is not running there. The released version is v0.16.2.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (2) kubectl set image daemonset/nvidia-device-plugin plugin=registry.fixitlab.local/gpu/nvidia-device-plugin:v0.16.2
+    -n kube-system; kubectl patch daemonset nvidia-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - sed -i 's/cuda12.6/cuda12.4/' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+  - 'kubectl set image daemonset/nvidia-device-plugin plugin=registry.fixitlab.local/gpu/nvidia-device-plugin:v0.16.2
+    -n kube-system; kubectl patch daemonset nvidia-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+    {"tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The script starts a CUDA 12.6 image on a driver that supports up to CUDA 12.4. (2) The DaemonSet does not
+  tolerate the GPU taint nvidia.com/gpu and points at the unpublished tag latest-rc.
+
+
+  Fix:
+
+  (1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+  (2) kubectl set image daemonset/nvidia-device-plugin plugin=registry.fixitlab.local/gpu/nvidia-device-plugin:v0.16.2
+  -n kube-system; kubectl patch daemonset nvidia-device-plugin -n kube-system -p ''{"spec": {"template": {"spec":
+  {"tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+  (2) kubectl get ds nvidia-device-plugin -n kube-system -> `DESIRED 1  READY 1`'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

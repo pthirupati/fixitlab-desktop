@@ -9,6 +9,7 @@ import uuid
 
 from django.test import SimpleTestCase
 
+from tests.composite_labs import composites
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import netapp_engine as na
 from apps.vmware_sim.netapp_labs import DB_HOST_IQN, LABS
@@ -305,7 +306,7 @@ class NetappLabTests(SimpleTestCase):
 
     def test_registry_matches_fix_table(self):
         from tests.test_storage_boot_labs import NA  # boot/HA labs keep their fail-then-pass recipes there
-        self.assertEqual(set(LABS), set(FIXES) | set(NA))
+        self.assertEqual(set(LABS) - composites("netapp"), set(FIXES) | set(NA))
 
     def test_every_lab_fails_at_start_and_passes_after_its_own_fix(self):
         for slug, fix in FIXES.items():

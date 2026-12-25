@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Flame } from 'lucide-react'
+import { localDayKey } from '../utils/dayKey'
 
 /**
  * GitHub-style activity heatmap showing lab activity over the past year.
@@ -15,7 +16,7 @@ export default function ActivityHeatmap({ recentActivity = [] }) {
     recentActivity.forEach(item => {
       const d = item.created_at || item.date || item.ended_at
       if (d) {
-        const key = new Date(d).toISOString().slice(0, 10)
+        const key = localDayKey(d)
         map[key] = (map[key] || 0) + 1
       }
     })
@@ -34,7 +35,7 @@ export default function ActivityHeatmap({ recentActivity = [] }) {
       for (let d = 0; d < 7; d++) {
         const date = new Date(startDate)
         date.setDate(startDate.getDate() + (w * 7) + d)
-        const key = date.toISOString().slice(0, 10)
+        const key = localDayKey(date)
         const count = activityMap[key] || 0
         const future = date > today
         week.push({ date: key, count, future })

@@ -1,87 +1,234 @@
-is_active: false
-title: Restore ai-ml caching (lab 37)
+title: 'Cosine Similarity Between Vectors / Exploding gradients: clip by global norm and skip corrupt steps'
 slug: ai-ml-lab-37
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning caching: memory available for cached predictions.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Cosine Similarity Between Vectors): Ticket: Cosine Similarity Between Vectors.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Exploding gradients: clip by global norm and skip corrupt steps): Exploding gradients: clip by global norm and skip corrupt steps. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Loss reaches 1e30 in a few steps and then NaN; the per-element clamp somebody added does not help, and one corrupt batch poisons every weight.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on memory available
-  for cached predictions.
+  OBJECTIVE: A: Complete the cosine similarity between vectors ai ml lab and verify success with the checker B: Implement in solution.py:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
-scenario_type: fix
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The model is a scalar recurrence h = a * w**25, chosen because its gradient explodes analytically; it is not an LSTM. Real training also logs the pre-clip norm and alerts when many steps are skipped.
+difficulty: hard
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify memory available for cached predictions
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at memory available for cached predictions.
+objectives:
+- Compute the dot product of two equal-length vectors
+- Divide by the product of the Euclidean norms
+- Return 0.0 safely when either vector is all zeros
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Embeddings are compared by the angle between them, not their raw magnitude. Implement cosine_similarity(a,
+  b) from scratch with stdlib math — dot product over the product of norms — so two vectors pointing the same direction
+  score 1.0 regardless of length, and orthogonal vectors score 0.0. B: Loss reaches 1e30 in a few steps and then
+  NaN; the per-element clamp somebody added does not help, and one corrupt batch poisons every weight. solution.py
+  is runnable; the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (Cosine Similarity Between Vectors): Cosine similarity is the dot product of the two vectors divided by the product of their magnitudes:
+  sum(ai*bi) / (sqrt(sum(ai^2)) * sqrt(sum(bi^2))). It measures the angle, so a vector and any
+  positive scaling of it score exactly 1.0. When either vector has zero magnitude the denominator is
+  0, so we return 0.0 to avoid dividing by zero.
+
+  Reference solution (solution.py):
+
+  import math
+
+  def cosine_similarity(a, b):
+      na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+      if na == 0 or nb == 0:
+          return 0.0
+      return sum(x * y for x, y in zip(a, b)) / (na * nb)
+
+  Ticket B (Exploding gradients: clip by global norm and skip corrupt steps): Exploding gradients are a numerical fact of deep or recurrent products: a modest error in a weight is raised to a large power. Clipping by global norm caps the length of the update while keeping its direction, which is why frameworks implement torch.nn.utils.clip_grad_norm_ this way; per-element clamping changes the direction. A non-finite norm means the batch is corrupt, and the safe action is to skip the optimiser step entirely and count it.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
+
+  Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+  """
+  import math
+
+
+  def global_norm(grads):
+      return math.sqrt(sum(g * g for row in grads for g in row))
+
+
+  def clip_by_global_norm(grads, max_norm):
+      if max_norm <= 0:
+          raise ValueError("max_norm must be positive")
+      norm = global_norm(grads)
+      if not math.isfinite(norm):
+          return None, norm
+      if norm <= max_norm:
+          return [list(row) for row in grads], norm
+      scale = max_norm / norm
+      return [[g * scale for g in row] for row in grads], norm
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: memory available for cached predictions.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement cosine_similarity(a, b) -> float using only the standard library (import math).
+    a and b are equal-length lists of numbers. Return the dot product divided by the product of the
+    two Euclidean norms. If either vector has zero magnitude, return 0.0 (do not divide by zero). Ticket B: ORIENT — Run it. global_norm returns the largest absolute value and clip_by_global_norm never clips, so the unclipped and the 'clipped' run explode identically and the NaN batch is applied.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `free -h`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the cosine similarity between vectors ai ml
+    lab and verify success with the checker (Compute the dot product of two equal-length vectors; Divide by the
+    product of the Euclidean norms; Return 0.0 safely when either vector is all zeros). Ticket B: Implement global-norm
+    gradient clipping (direction preserved, no in-place edits) and the skip-on-non-finite rule so a recurrent model
+    trains through a corrupt batch. (Reproduce the problem: press Run and read what the code or the prompt produces;
+    Change the part of solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden
+    tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `du -sh /var/cache`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: `cosine_similarity` is a stub: write the body so the visible example gives what
+    it expects. One rule that is easy to miss: If either vector has zero magnitude, return 0.0 (do not divide by
+    zero). Hidden checks also cover: positive scaling is still 1.0, opposite direction scores -1.0, known angle
+    value. Ticket B: ORIENT — Run it. global_norm returns the largest absolute value and clip_by_global_norm never
+    clips, so the unclipped and the ''clipped'' run explode identically and the NaN batch is applied.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — global_norm is math.sqrt(sum(g * g for row in grads
+    for g in row)). Use g * g, not g ** 2: for huge floats the power raises OverflowError while the product becomes
+    inf, which you want to detect. Ticket A: `cosine_similarity` is a stub: write the body so the visible example
+    gives what it expects. One rule that is easy to miss: If either vector has zero magnitude, return 0.0 (do not
+    divide by zero). Hidden checks also cover: positive scaling is still 1.0, opposite direction scores -1.0, known
+    angle value.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `free -h`
+    import math
 
-    2. In the terminal, run `du -sh /var/cache`
+    def cosine_similarity(a, b):
+        na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+        if na == 0 or nb == 0:
+            return 0.0
+        return sum(x * y for x, y in zip(a, b)) / (na * nb) Ticket B: NEAR-SOLUTION — Final branch: scale = max_norm / norm and return [[g * scale for g in row] for row in grads], norm. W.train treats a None result as a skipped step, which is how the NaN batch at step 7 is survived.
 
-    3. In the terminal, run `df -h`
+    Reference solution (solution.py):
+    # ===== Ticket A: Cosine Similarity Between Vectors =====
 
-    Write down what you would save and how you would restore it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: restore caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at memory available for cached predictions.'
-estimated_minutes: 20
+    import math
+
+    def cosine_similarity(a, b):
+        na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+        if na == 0 or nb == 0:
+            return 0.0
+        return sum(x * y for x, y in zip(a, b)) / (na * nb)
+
+
+    # ===== Ticket B: Exploding gradients: clip by global norm and skip corrupt steps =====
+    """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
+
+    Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+    """
+    import math
+
+
+    def global_norm(grads):
+        return math.sqrt(sum(g * g for row in grads for g in row))
+
+
+    def clip_by_global_norm(grads, max_norm):
+        if max_norm <= 0:
+            raise ValueError("max_norm must be positive")
+        norm = global_norm(grads)
+        if not math.isfinite(norm):
+            return None, norm
+        if norm <= max_norm:
+            return [list(row) for row in grads], norm
+        scale = max_norm / norm
+        return [[g * scale for g in row] for row in grads], norm
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    import math
+
+
+    def identity_clip(grads, max_norm):
+        return grads, math.sqrt(sum(g * g for row in grads for g in row))
+
+
+    def train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):
+        """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small
+        error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).
+        clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means 'skip this step'."""
+        w, a, T = 1.2, 1.0, 25
+        hist, norms, skipped = [], [], 0
+        for step in range(steps):
+            try:
+                h = a * w ** T
+                loss = (h - 1.0) ** 2
+            except OverflowError:
+                loss = float("inf")
+            hist.append(loss)
+            if not math.isfinite(loss):
+                break
+            gw = 2 * (h - 1.0) * a * T * w ** (T - 1)
+            ga = 2 * (h - 1.0) * w ** T
+            grads = [[gw], [ga]]
+            if step == bad_step:
+                grads = [[float("nan")], [float("nan")]]
+            clipped, norm = clip_fn(grads, max_norm)
+            norms.append(norm)
+            if clipped is None:
+                skipped += 1
+                continue
+            w -= lr * clipped[0][0]
+            a -= lr * clipped[1][0]
+        return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}
+
+
+    if __name__ == "__main__":
+        raw = train(identity_clip)
+        print("unclipped: losses", ["%.3g" % v for v in raw["loss_history"][:6]], "... steps run:", len(raw["loss_history"]))
+        res = train(clip_by_global_norm, max_norm=1.0)
+        print("clipped:   steps", len(res["loss_history"]), "skipped", res["skipped"], "final loss %.3g" % res["loss_history"][-1])
+        print("largest gradient norm seen: %.3g" % max(n for n in res["norms"] if math.isfinite(n)))
+summary: '2 tickets at once: A: Complete the cosine similarity between vectors ai ml lab and verify success with
+  the checker B: Implement global-norm gradient clipping (direction preserved, no in-place edits) and the skip-on-non-finite
+  rule so a recurrent model trains through a corrupt batch.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute the dot product of two equal-length vectors
+- Divide by the product of the Euclidean norms
+- Return 0.0 safely when either vector is all zeros
+- Global-norm clipping versus per-element clamping
+- Why the update direction must be preserved
+- Skipping optimiser steps on non-finite gradients
+- Avoiding in-place edits of gradient buffers
 environment:
   nodes:
   - role: primary
@@ -100,31 +247,245 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Restore ai-ml caching (lab 37)
-  description: Restore healthy behavior for Restore ai-ml caching (lab 37) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: Cosine Similarity Between Vectors
+  description: Restore healthy behavior for Cosine Similarity Between Vectors by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: 'Exploding gradients: clip by global norm and skip corrupt steps'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at memory available for cached predictions.'
-  files_changed: []
-  commands_run:
-  - free -h
-  - du -sh /var/cache
-  - df -h
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Exploding gradients are a numerical
+    fact of deep or recurrent products: a modest error in a weight is raised to a large power. Clipping by global
+    norm caps the length of the update while keeping its direction, which is why frameworks implement torch.nn.utils.clip_grad_norm_
+    this way; per-element clamping changes the direction. A non-finite norm means the batch is corrupt, and the
+    safe action is to skip the optimiser step entirely and count it. Fix is in: global_norm, clip_by_global_norm.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at memory available for cached predictions:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Cosine Similarity Between Vectors =====
+      import math
 
-  1. In the terminal, run `free -h`
+      def cosine_similarity(a, b):
+          # TODO: dot(a, b) / (norm(a) * norm(b)); return 0.0 if either norm is 0.
+          pass
 
-  2. In the terminal, run `du -sh /var/cache`
 
-  3. In the terminal, run `df -h`
+      # ===== Ticket B: Exploding gradients: clip by global norm and skip corrupt steps =====
+      """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
 
-  Write down what you would save and how you would restore it.'
+      Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+      """
+      import math
+
+
+      def global_norm(grads):
+          """grads is a list of per-parameter lists of floats. Return the L2 norm over ALL numbers together."""
+          return max(abs(g) for row in grads for g in row)
+
+
+      def clip_by_global_norm(grads, max_norm):
+          """Return (clipped_grads, norm).
+
+          * norm = global_norm(grads); max_norm must be > 0 (ValueError otherwise)
+          * if norm is not finite return (None, norm): the caller skips the whole step
+          * if norm <= max_norm return an unchanged COPY of grads
+          * otherwise multiply EVERY number by max_norm / norm (the direction is preserved, the new global norm is max_norm)
+          Never modify `grads` in place.
+          """
+          return grads, global_norm(grads)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      import math
+
+
+      def identity_clip(grads, max_norm):
+          return grads, math.sqrt(sum(g * g for row in grads for g in row))
+
+
+      def train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):
+          """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small
+          error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).
+          clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means 'skip this step'."""
+          w, a, T = 1.2, 1.0, 25
+          hist, norms, skipped = [], [], 0
+          for step in range(steps):
+              try:
+                  h = a * w ** T
+                  loss = (h - 1.0) ** 2
+              except OverflowError:
+                  loss = float("inf")
+              hist.append(loss)
+              if not math.isfinite(loss):
+                  break
+              gw = 2 * (h - 1.0) * a * T * w ** (T - 1)
+              ga = 2 * (h - 1.0) * w ** T
+              grads = [[gw], [ga]]
+              if step == bad_step:
+                  grads = [[float("nan")], [float("nan")]]
+              clipped, norm = clip_fn(grads, max_norm)
+              norms.append(norm)
+              if clipped is None:
+                  skipped += 1
+                  continue
+              w -= lr * clipped[0][0]
+              a -= lr * clipped[1][0]
+          return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}
+
+
+      if __name__ == "__main__":
+          raw = train(identity_clip)
+          print("unclipped: losses", ["%.3g" % v for v in raw["loss_history"][:6]], "... steps run:", len(raw["loss_history"]))
+          res = train(clip_by_global_norm, max_norm=1.0)
+          print("clipped:   steps", len(res["loss_history"]), "skipped", res["skipped"], "final loss %.3g" % res["loss_history"][-1])
+          print("largest gradient norm seen: %.3g" % max(n for n in res["norms"] if math.isfinite(n)))
+    readonly: false
+  visible_tests:
+  - name: 'A: identical direction scores 1.0'
+    code: |
+      import math
+      assert math.isclose(cosine_similarity([1, 0], [1, 0]), 1.0, rel_tol=1e-9), cosine_similarity([1, 0], [1, 0])
+  - name: 'A: orthogonal vectors score 0.0'
+    code: |
+      import math
+      assert math.isclose(cosine_similarity([1, 0], [0, 1]), 0.0, abs_tol=1e-9), cosine_similarity([1, 0], [0, 1])
+  - name: 'B: global_norm is the L2 norm over all numbers'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n', W.__dict__)
+      assert abs(global_norm([[3.0], [4.0]]) - 5.0) < 1e-12
+      assert abs(global_norm([[1.0, 2.0], [2.0]]) - 3.0) < 1e-12
+  - name: 'B: training with your clipping stays finite and learns'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n', W.__dict__)
+      import math
+      r = W.train(clip_by_global_norm, max_norm=1.0)
+      assert all(math.isfinite(v) for v in r["loss_history"]), "loss became non-finite"
+      assert r["loss_history"][-1] < 1e-3, r["loss_history"][-1]
+  hidden_tests:
+  - name: 'A: positive scaling is still 1.0'
+    code: |
+      import math
+      assert math.isclose(cosine_similarity([1, 2, 3], [2, 4, 6]), 1.0, rel_tol=1e-9), cosine_similarity([1, 2, 3], [2, 4, 6])
+  - name: 'A: opposite direction scores -1.0'
+    code: |
+      import math
+      assert math.isclose(cosine_similarity([1, 1], [-1, -1]), -1.0, rel_tol=1e-9), cosine_similarity([1, 1], [-1, -1])
+  - name: 'A: known angle value'
+    code: |
+      import math
+      # [1,1] vs [1,0]: cos(45deg) = 1/sqrt(2)
+      assert math.isclose(cosine_similarity([1, 1], [1, 0]), 1 / math.sqrt(2), rel_tol=1e-9), cosine_similarity([1, 1], [1, 0])
+  - name: 'A: zero vector returns 0.0'
+    code: |
+      assert cosine_similarity([0, 0, 0], [1, 2, 3]) == 0.0, cosine_similarity([0, 0, 0], [1, 2, 3])
+  - name: 'A: floats supported'
+    code: |
+      import math
+      assert math.isclose(cosine_similarity([0.5, 0.5], [0.5, 0.5]), 1.0, rel_tol=1e-9), cosine_similarity([0.5, 0.5], [0.5, 0.5])
+  - name: 'B: a large gradient is rescaled to exactly max_norm with its direction preserved'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      clipped, norm = clip_by_global_norm([[30.0, 0.0], [40.0]], 5.0)
+      assert abs(norm - 50.0) < 1e-9
+      assert abs(global_norm(clipped) - 5.0) < 1e-9
+      assert abs(clipped[0][0] - 3.0) < 1e-9 and clipped[0][1] == 0.0 and abs(clipped[1][0] - 4.0) < 1e-9
+  - name: 'B: a small gradient is returned unchanged as a copy'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      g = [[0.3, 0.4], [0.0]]
+      clipped, norm = clip_by_global_norm(g, 1.0)
+      assert abs(norm - 0.5) < 1e-12 and clipped == g and clipped is not g and clipped[0] is not g[0]
+      exact, _ = clip_by_global_norm([[3.0], [4.0]], 5.0)
+      assert exact == [[3.0], [4.0]]
+  - name: 'B: the input is never modified'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import copy
+      g = [[30.0, 10.0], [40.0]]
+      snap = copy.deepcopy(g)
+      clip_by_global_norm(g, 1.0)
+      assert g == snap
+  - name: 'B: non-finite gradients mean ''skip the step'''
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import math
+      for bad in (float("nan"), float("inf"), float("-inf")):
+          clipped, norm = clip_by_global_norm([[1.0, bad], [2.0]], 1.0)
+          assert clipped is None and not math.isfinite(norm), bad
+  - name: 'B: max_norm must be positive'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      for bad in (0, -1.0):
+          try:
+              clip_by_global_norm([[1.0]], bad)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError")
+  - name: 'B: the corrupt batch is skipped exactly once and the run converges'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      r = W.train(clip_by_global_norm, max_norm=1.0)
+      assert r["skipped"] == 1, r["skipped"]
+      assert abs(r["w"] - 1.0) < 0.05 and r["loss_history"][-1] < 1e-3
+      assert max(n for n in r["norms"] if n == n) > 100, "world sanity: gradients really are huge"
+  - name: 'B: a tighter or looser clip still trains; the identity clip does not'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import math
+      for m in (1.0, 2.0, 5.0):
+          r = W.train(clip_by_global_norm, max_norm=m)
+          assert all(math.isfinite(v) for v in r["loss_history"]) and r["loss_history"][-1] < 1e-2, m
+      raw = W.train(W.identity_clip)
+      assert not all(math.isfinite(v) for v in raw["loss_history"]) or raw["loss_history"][-1] > 1.0
+  timeout: 20
+  instructions: |
+    Ticket A: Implement cosine_similarity(a, b) -> float using only the standard library (import math).
+    a and b are equal-length lists of numbers. Return the dot product divided by the product of the
+    two Euclidean norms. If either vector has zero magnitude, return 0.0 (do not divide by zero).
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: Implement in solution.py:
+      global_norm(grads): L2 norm over every number of every parameter.
+      clip_by_global_norm(grads, max_norm): (clipped, norm). Scale all numbers by max_norm / norm when the norm is above max_norm, return a copy when it is not, return (None, norm) when the norm is not finite, ValueError for max_norm <= 0.
+    Run shows the unclipped and clipped training runs.
+    Click Run to try it, then Check Solution to grade.

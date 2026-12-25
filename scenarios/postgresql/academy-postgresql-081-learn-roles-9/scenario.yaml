@@ -1,106 +1,528 @@
-title: Ansible Roles — Learn Lab (set 9)
+title: The app role can read payroll and truncate orders / The loan app is rejected by pg_hba.conf although its
+  rule exists
 slug: academy-postgresql-081-learn-roles-9
 technology: postgresql
 category: Learn
-difficulty: easy
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Ansible Roles: automation used to manage the database host.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The app role can read payroll and truncate orders): The app role can read payroll and truncate orders. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted it directly: some of it arrives through a shared group role and some through PUBLIC.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The loan app is rejected by pg_hba.conf although its rule exists): loan_app connects from 10.152.0.0/16 to database loans and gets 'pg_hba.conf rejects connection'. One host, 10.152.9.128, was compromised.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on automation used to manage the database
-  host.
+  OBJECTIVE: A: Reduce an application role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.
+  Task: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
 
+  In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+    - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+      No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+    - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+    - nobody except dba can read payroll any more.
+  Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify automation used to manage the database host
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at automation used to manage the database host.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit loan_pg_hba.conf. loan_app must authenticate with scram-sha-256 to loans from 10.152.0.0/16, except from 10.152.9.128 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership). The server is a model: the tests evaluate your pg_hba.conf with first-match rules.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: trace effective privileges through role membership and PUBLIC'
+- Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted
+  it directly: some of it arrives through a shared group role and some through PUBLIC. solution.sql contains the
+  starting point; the tests fail until you finish it. B: loan_app connects from 10.152.0.0/16 to database loans
+  and gets ''pg_hba.conf rejects connection''. One host, 10.152.9.128, was compromised.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Ansible Roles: automation used to manage
-    the database host.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM effective_privileges WHERE role = ''app_rw'', then trace each row to grants: is the grantee app_rw itself,
+    a group from role_members, or PUBLIC? Ticket B: Read loan_pg_hba.conf from the top: which line matches the app
+    first?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ps aux`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reduce an application role to exactly the privileges
+    it needs through three different leaks, without breaking the ETL or DBA roles. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    trace effective privileges through role membership and PUBLIC). Ticket B: Order the pg_hba rules so the app
+    gets in, the bad host does not, and nothing else does (Order the pg_hba rules so the app gets in, the bad host
+    does not, and nothing else does; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `crontab -l`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s membership
+    instead and give the role its own grants for orders, customers and products. Ticket B: Read loan_pg_hba.conf
+    from the top: which line matches the app first?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u postgresql -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Put the narrowest exception first, then the allow rule, then the
+    catch-all reject. Ticket A: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s membership
+    instead and give the role its own grants for orders, customers and products.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: DELETE FROM role_members WHERE member = 'app_rw'; INSERT app_rw SELECT/INSERT/UPDATE on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE'; DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll'; Ticket B: First line: host all all 10.152.9.128/32 reject, then host loans loan_app 10.152.0.0/16 scram-sha-256.
 
-    1. In the terminal, run `ps aux`
+    Reference solution (loan_pg_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host all all 10.152.9.128/32 reject
+    host loans loan_app 10.152.0.0/16 scram-sha-256
+    host all all 0.0.0.0/0 reject
 
-    2. In the terminal, run `crontab -l`
 
-    3. In the terminal, run `journalctl -u postgresql -n 20`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The app role can read payroll and truncate orders =====
+    -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+    DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+    INSERT INTO grants VALUES
+     ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+     ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+     ('app_rw','products','SELECT');
+    -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+    DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+    DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Ansible Roles (not scored): look at automation used to manage the database
-  host.'
-estimated_minutes: 15
+
+    -- ===== Ticket B: The loan app is rejected by pg_hba.conf although its rule exists =====
+    -- The loan app is rejected by pg_hba.conf although its rule exists
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Reduce an application role to exactly the privileges it needs through three different
+  leaks, without breaking the ETL or DBA roles. B: Order the pg_hba rules so the app gets in, the bad host does
+  not, and nothing else does'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- roles
+- security
+- least-privilege
+- grants
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Trace effective privileges through role membership and PUBLIC
+- Fix leaks at their source instead of patching one role
+- Prove no collateral damage by comparing other roles' effective rights
+- apply pg_hba.conf first-match ordering
+limitations:
+- 'GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification
+  (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).'
+- 'The server is a model: the tests evaluate your pg_hba.conf with first-match rules.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The app role can read payroll and truncate orders
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The loan app is rejected by pg_hba.conf although its rule exists
+  description: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
 solution:
-  summary: 'Practice walkthrough for Ansible Roles (not scored): look at automation used to manage the
-    database host.'
-  files_changed: []
-  commands_run:
-  - ps aux
-  - crontab -l
-  - journalctl -u postgresql -n 20
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at automation used to manage the database host:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Order the pg_hba rules so the
+    app gets in, the bad host does not, and nothing else does'
+  files_changed:
+  - solution.sql
+  - loan_pg_hba.conf
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The app role can read payroll and truncate orders): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ps aux`
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-  2. In the terminal, run `crontab -l`
+  Reference solution (solution.sql):
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-  3. In the terminal, run `journalctl -u postgresql -n 20`
+  Ticket B (The loan app is rejected by pg_hba.conf although its rule exists): Only the first matching line is used, so exceptions must precede the general rule.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.
+      CREATE TABLE roles (name TEXT PRIMARY KEY);
+      CREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));
+      CREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');
+      INSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');
+      INSERT INTO grants VALUES
+       ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),
+       ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),
+       ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),
+       ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),
+       ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),
+       ('PUBLIC','payroll','SELECT'),
+       ('app_rw','orders','TRUNCATE');
+      CREATE VIEW effective_privileges AS
+      WITH RECURSIVE member_of(member, role) AS (
+        SELECT name, name FROM roles
+        UNION
+        SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)
+      SELECT DISTINCT m.member AS role, g.object, g.privilege
+      FROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';
+    readonly: true
+  - path: ticket_b_schema_hba_order_8.sql
+    content: |
+      CREATE TABLE loans_hba_note (host TEXT);
+      INSERT INTO loans_hba_note VALUES ('10.152.9.128');
+    readonly: true
+  - path: loan_pg_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all all 0.0.0.0/0 reject
+      host loans loan_app 10.152.0.0/16 scram-sha-256
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The app role can read payroll and truncate orders =====
+      -- GRANT = INSERT INTO grants, REVOKE = DELETE FROM grants, membership = role_members.
 
-  Write down what normal looks like.'
+
+      -- ===== Ticket B: The loan app is rejected by pg_hba.conf although its rule exists =====
+      -- The loan app is rejected by pg_hba.conf although its rule exists
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: app_rw has exactly the privileges the application needs'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'app_rw'"))
+      want = sorted([('orders', 'SELECT'), ('orders', 'INSERT'), ('orders', 'UPDATE'), ('customers', 'SELECT'), ('customers', 'INSERT'), ('customers', 'UPDATE'), ('products', 'SELECT')])
+      assert got == want, (got, want)
+  - name: 'A: payroll is not readable by app_rw'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND object = 'payroll'") == []
+  - name: 'B: the app can connect'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_hba_note (host TEXT);\nINSERT INTO loans_hba_note VALUES ('10.152.9.128');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['loan_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('loan_app', 'loans', '10.152.3.7') == 'scram-sha-256', decide('loan_app', 'loans', '10.152.3.7')
+  hidden_tests:
+  - name: 'A: etl_reader is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'"))
+      assert got == want and want, (got, want)
+  - name: 'A: dba keeps everything it had on the data tables and payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'"))
+      assert got == want and ('payroll', 'SELECT') in got, (set(want) - set(got))
+  - name: 'A: nobody but dba can read payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows("SELECT DISTINCT role FROM effective_privileges WHERE object = 'payroll' AND privilege = 'SELECT'")]
+      assert sorted(r) == ['dba', 'readwrite_all'], r
+  - name: 'A: app_rw cannot delete or truncate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND privilege IN ('DELETE', 'TRUNCATE')") == []
+  - name: 'A: etl_reader still cannot write'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'etl_reader' AND privilege <> 'SELECT'") == []
+  - name: 'A: the catalog definition and role list were not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM roles') == 5
+      assert 'WITH RECURSIVE member_of' in scalar("SELECT sql FROM sqlite_master WHERE name = 'effective_privileges'")
+  - name: 'B: the compromised host is shut out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_hba_note (host TEXT);\nINSERT INTO loans_hba_note VALUES ('10.152.9.128');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['loan_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('loan_app', 'loans', '10.152.9.128') == 'reject'
+  - name: 'B: its neighbours still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_hba_note (host TEXT);\nINSERT INTO loans_hba_note VALUES ('10.152.9.128');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['loan_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('loan_app', 'loans', '10.152.9.127') == 'scram-sha-256'
+  - name: 'B: everyone else is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_hba_note (host TEXT);\nINSERT INTO loans_hba_note VALUES ('10.152.9.128');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['loan_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      for u, d, a in (('postgres', 'loans', '10.152.1.1'), ('loan_app', 'payroll', '10.152.1.1'), ('loan_app', 'loans', '192.0.2.9')):
+          assert decide(u, d, a) == 'reject', (u, d, a)
+  timeout: 30
+  dialect: postgresql
+  instructions: |-
+    Ticket A: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+    In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+      - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+        No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+      - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+      - nobody except dba can read payroll any more.
+    Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Edit loan_pg_hba.conf. loan_app must authenticate with scram-sha-256 to loans from 10.152.0.0/16, except from 10.152.9.128 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.

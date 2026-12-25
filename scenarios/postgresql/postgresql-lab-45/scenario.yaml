@@ -1,131 +1,461 @@
-is_active: false
-title: Scale postgresql clustering (lab 45)
+title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) / Both
+  doctors went off call at once and the ward was empty'
 slug: postgresql-lab-45
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL clustering: primary and standby roles. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on primary and standby roles.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify primary and standby roles
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at primary and standby roles.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
+
+  TICKET B (Both doctors went off call at once and the ward was empty): Both doctors went off call at once and the ward was empty. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Alice and Bob each requested time off for night-1 within the same second. Each request checked 'is someone else still on call?', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot: this is write skew.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
+  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot both break it.
+  Task: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+    A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+  That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+  (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit locking are the engine-level alternatives and are not executed here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
+- 'Learn to: recognise write skew: two valid snapshot transactions that together break an invariant'
+initial_state: 'A: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The
+  SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds
+  count, and each should show how bad it got. solution.sql contains the starting point; the tests fail until you
+  finish it. B: Alice and Bob each requested time off for night-1 within the same second. Each request checked ''is
+  someone else still on call?'', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot:
+  this is write skew. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: primary and standby roles.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Mark
+    the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER() OVER (PARTITION
+    BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run. Ticket B: Alice
+    and Bob each saw the other still on call and each updated only their own roster row, so no row lock conflicted.
+    Where would the rule have to be checked to see both changes?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find runs of consecutive samples above the threshold
+    with a gaps-and-islands query and report each incident''s start, end, length and worst lag. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: turn noisy samples into incidents with a gaps-and-islands query). Ticket B: Enforce ''at least one doctor
+    on call per shift'' in the database so two concurrent requests cannot both break it. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: recognise write skew: two valid snapshot transactions that together break an invariant).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
+    high samples shares the same (rn_all - rn_high) value. Group by replica and that value. Ticket B: Alice and
+    Bob each saw the other still on call and each updated only their own roster row, so no row lock conflicted.
+    Where would the rule have to be checked to see both changes?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW wal_level;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The question to ask: is there another row with shift = OLD.shift,
+    on_call = 1 and id <> OLD.id? If not, RAISE(ABORT, ...). Ask it only when the row being changed is on call now.
+    Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive high samples
+    shares the same (rn_all - rn_high) value. Group by replica and that value.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: a BEFORE UPDATE ON roster trigger WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift), and a BEFORE DELETE trigger WHEN OLD.on_call = 1, both raising when the COUNT(*) of other on-call rows in OLD.shift is below 1.
 
-    1. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+    CREATE VIEW lag_incidents AS
+    WITH numbered AS (
+      SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+    ),
+    high AS (
+      SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+    )
+    SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+    FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
 
-    3. In the terminal, run `psql -c "SHOW wal_level;"`
+    -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+    CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+    WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: scale clustering on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for clustering (not scored): look at primary and standby roles.'
-estimated_minutes: 20
+    CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+    WHEN OLD.on_call = 1
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
+summary: '2 tickets at once: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query
+  and report each incident''s start, end, length and worst lag. B: Enforce ''at least one doctor on call per shift''
+  in the database so two concurrent requests cannot both break it.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Turn noisy samples into incidents with a gaps-and-islands query
+- Apply a minimum-duration rule with HAVING
+- 'Handle boundaries: strict threshold and an incident still open at the end'
+- 'Recognise write skew: two valid snapshot transactions that together break an invariant'
+- Enforce a cross-row invariant in the database
+- Cover every write path that can break it (update, move, delete)
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit
+  locking are the engine-level alternatives and are not executed here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Scale postgresql clustering (lab 45)
-  description: Restore healthy behavior for Scale postgresql clustering (lab 45) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Both doctors went off call at once and the ward was empty
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at primary and standby roles.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT pg_is_in_recovery();"
-  - psql -c "SELECT * FROM pg_stat_replication;"
-  - psql -c "SHOW wal_level;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at primary and standby roles:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT pg_is_in_recovery();"`
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_replication;"`
+  Reference solution (solution.sql):
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  3. In the terminal, run `psql -c "SHOW wal_level;"`
+  Ticket B (Both doctors went off call at once and the ward was empty): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
+      INSERT INTO lag_samples VALUES
+       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
+       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
+       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
+       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE roster (id INTEGER PRIMARY KEY, shift TEXT NOT NULL, doctor TEXT NOT NULL, on_call INTEGER NOT NULL DEFAULT 1 CHECK (on_call IN (0, 1)));
+      INSERT INTO roster(shift, doctor, on_call) VALUES
+       ('night-1', 'Alice', 1), ('night-1', 'Bob', 1),
+       ('night-2', 'Carol', 1), ('night-2', 'Dan', 1), ('night-2', 'Eve', 1),
+       ('night-3', 'Frank', 1), ('night-3', 'Gina', 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
+
+
+      -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+      -- roster exists (see schema.sql). Add the guard(s).
+    readonly: false
+  visible_tests:
+  - name: 'A: the incidents found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
+  - name: 'B: one of two doctors can go off call'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      assert scalar("SELECT on_call FROM roster WHERE doctor = 'Alice'") == 0
+  - name: 'B: the second request for the same shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")   # request 1
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")   # request 2 would empty the shift
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  hidden_tests:
+  - name: 'A: a single blip is not an incident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
+  - name: 'A: two samples are not enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
+  - name: 'A: an open incident ends at the last sample once it has three samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
+      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
+  - name: 'A: exactly 60 seconds is not above the threshold'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
+  - name: 'A: samples are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
+  - name: 'B: a shift with three keeps two requests'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Dan'")
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Eve'")
+  - name: 'B: the only doctor on call cannot leave even if others are off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Frank'")
+  - name: 'B: deleting the last on-call doctor is rejected too'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("DELETE FROM roster WHERE doctor = 'Frank'")
+      db.execute("DELETE FROM roster WHERE doctor = 'Gina'")  # off call: free to go
+  - name: 'B: moving the last doctor to another shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET shift = 'night-2' WHERE doctor = 'Frank'")
+  - name: 'B: someone can come back on call and then the other may leave'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 1 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  - name: 'B: other shifts are independent and inserts work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("INSERT INTO roster(shift, doctor, on_call) VALUES ('night-4', 'Hana', 0)")
+      assert scalar('SELECT COUNT(*) FROM roster') == 8
+  - name: 'B: the roster data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT doctor, on_call FROM roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+      A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+    That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+    (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

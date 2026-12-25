@@ -1,4 +1,5 @@
-title: Collector Pipeline Silently Drops Spans
+title: 'OpenTelemetry: a duration without a unit crashes the Collector, payment samples on its own and the logs
+  pipeline only writes to the console'
 slug: otel-collector-dropped-spans
 technology: opentelemetry
 category: Fix
@@ -11,60 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Collector Pipeline Silently Drops Spans. Traces stopped appearing in the backend
-  even though the app is emitting spans. The Collector is up, but `otelcol_processor_dropped_spans` is
-  climbing. The traces pipeline references a processor that is defined but never wired into the pipeline''s
-  processor list correctly.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: The traces pipeline correctly wires defined receivers, processors, and exporters; otelcol_processor_dropped_spans
-  stops climbing (spans reach the exporter); The pipeline-wiring root cause is confirmed via otelcol validate
-  + metrics.
+  SYMPTOM:
+
+  1. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+  2. Traces often stop before `payment`.
+
+  3. The Collector receives logs (they show in its output) but Loki stays empty.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The traces pipeline correctly wires defined receivers, processors, and exporters
-- otelcol_processor_dropped_spans stops climbing (spans reach the exporter)
-- The pipeline-wiring root cause is confirmed via otelcol validate + metrics
-initial_state: Traces stopped appearing in the backend even though the app is emitting spans. The Collector
-  is up, but `otelcol_processor_dropped_spans` is climbing. The traces pipeline references a processor
-  that is defined but never wired into the pipeline's processor list correctly.
+  OBJECTIVE: Resolve every reported problem: The Collector configuration validates and the pod stays Running; payment
+  records spans whenever its caller does; The logs pipeline delivers to Loki.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Validate a configuration before applying it
+- Use consistent sampling decisions
+- Wire a pipeline to its backend
+initial_state: '1. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+  2. Traces often stop before `payment`.
+
+  3. The Collector receives logs (they show in its output) but Loki stays empty.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Traces stopped appearing in the backend even though the app is emitting spans. The
-    Collector is up, but `otelcol_processor_dropped_spans` is climbing. The traces pipeline references
-    a processor that is defined but never wired into the pipeline''s processor list correctly. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `otelcol validate --config collector.yaml`
+    (2) OTEL_TRACES_SAMPLER in services.yaml (3) service.pipelines.logs in collector.yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status otelcol`. In the terminal, run `journalctl
-    -u otelcol -n 20`.
+  content: 'What is wrong underneath: (1) batch.timeout is a bare number. (2) payment uses traceidratio 0.2 and
+    ignores the caller''s decision. (3) The logs pipeline exports only to `debug`.'
 - order: 3
   cost: 25
-  content: 'First goal: The traces pipeline correctly wires defined receivers, processors, and exporters.'
+  content: 'How to approach each repair: (1) Run otelcol validate --config collector.yaml: durations need a unit.
+    (2) Use a parent based sampler, or remove the override. (3) The otlphttp/loki exporter is defined but no pipeline
+    uses it.'
 - order: 4
   cost: 40
-  content: 'Then: otelcol_processor_dropped_spans stops climbing (spans reach the exporter); The pipeline-wiring
-    root cause is confirmed via otelcol validate + metrics.'
+  content: 'What has to be true when you finish: (1) The Collector configuration validates and the pod stays Running.
+    (2) payment records spans whenever its caller does. (3) The logs pipeline delivers to Loki.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set processors.batch.timeout to 2s.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    Then: otelcol_processor_dropped_spans stops climbing (spans reach the exporter); The pipeline-wiring
-    root cause is confirmed via otelcol validate + metrics.'
-summary: 'Collector Pipeline Silently Drops Spans (practice, not scored): The traces pipeline correctly
-  wires defined receivers, processors, and exporters; otelcol_processor_dropped_spans stops climbing (spans
-  reach the exporter); The pipeline-wiring root cause is confirmed via otelcol validate + metrics.'
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+summary: 'Resolve every reported problem: The Collector configuration validates and the pod stays Running; payment
+  records spans whenever its caller does; The logs pipeline delivers to Loki.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -75,7 +90,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: jaeger-tracing-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- otelcol validate
+- parentbased samplers
+- Defined components do nothing until a pipeline uses them
 environment:
   nodes:
   - role: primary
@@ -93,33 +111,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Collector Pipeline Silently Drops Spans (practice, not scored): The traces pipeline correctly
-    wires defined receivers, processors, and exporters; otelcol_processor_dropped_spans stops climbing
-    (spans reach the exporter); The pipeline-wiring root cause is confirmed via otelcol validate + metrics.'
-  files_changed: []
+  summary: 'In collector.yaml set processors.batch.timeout to 2s.
+
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'Traces stopped appearing in the backend even though the app is emitting spans.
-  The Collector is up, but `otelcol_processor_dropped_spans` is climbing. The traces pipeline references
-  a processor that is defined but never wired into the pipeline''s processor list correctly.
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. The Collector configuration validates and the pod stays Running. Cause: batch.timeout
+  is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
 
 
-  Walkthrough:
+  2. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
+  decision.
 
-  1. In the terminal, run `systemctl status otelcol`
-
-  2. In the terminal, run `journalctl -u otelcol -n 20`
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  Goals:
+  3. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  1. The traces pipeline correctly wires defined receivers, processors, and exporters
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-  2. otelcol_processor_dropped_spans stops climbing (spans reach the exporter)
 
-  3. The pipeline-wiring root cause is confirmed via otelcol validate + metrics'
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: a duration without a unit crashes the Collector, payment samples on its own and the logs
+    pipeline only writes to the console'
+  description: 'Resolve every reported problem: The Collector configuration validates and the pod stays Running;
+    payment records spans whenever its caller does; The logs pipeline delivers to Loki.'
+  background: '1. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+
+    2. Traces often stop before `payment`.
+
+    3. The Collector receives logs (they show in its output) but Loki stays empty.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

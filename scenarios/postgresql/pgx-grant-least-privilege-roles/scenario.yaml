@@ -44,23 +44,25 @@ initial_state: 'A security scan shows the application login can SELECT payroll a
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Query effective_privileges for app_rw and look at the three sources: the role''s
-    own grants, the groups it belongs to, and PUBLIC. Which rows come from where?'
+  content: 'ORIENT - SELECT * FROM effective_privileges WHERE role = ''app_rw'', then trace each row to grants:
+    is the grantee app_rw itself, a group from role_members, or PUBLIC?'
 - order: 2
   cost: 10
-  content: APPROACH - Removing grants from the group role would also take privileges away from dba. Take
-    app_rw OUT of the group instead, and grant it only what it needs directly.
+  content: 'APPROACH - Three separate leaks: membership in readwrite_all, a direct TRUNCATE grant, and SELECT on
+    payroll given to PUBLIC, which every role inherits.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Everyone is implicitly a member of PUBLIC. A privilege granted to PUBLIC cannot
-    be revoked from one role: it has to be revoked from PUBLIC.'
+  content: WHICH TOOL - Editing readwrite_all's grants would also strip dba. Remove app_rw's membership instead
+    and give the role its own grants for orders, customers and products.
 - order: 4
   cost: 40
-  content: NARROW DOWN - After you change membership, compare dba and etl_reader before and after to prove
-    you changed nothing for them.
+  content: 'NARROW DOWN - Revoke from the grantee that holds the privilege: DELETE the PUBLIC payroll row, and the
+    app_rw TRUNCATE row. etl_reader must look identical afterwards.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - The direct app_rw TRUNCATE grant is a separate row in grants; delete it explicitly.
+  content: 'NEAR-SOLUTION - In solution.sql: DELETE FROM role_members WHERE member = ''app_rw''; INSERT app_rw SELECT/INSERT/UPDATE
+    on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = ''app_rw'' AND privilege
+    = ''TRUNCATE''; DELETE FROM grants WHERE grantee = ''PUBLIC'' AND object = ''payroll'';'
 summary: Reduce an application role to exactly the privileges it needs through three different leaks,
   without breaking the ETL or DBA roles.
 estimated_minutes: 30

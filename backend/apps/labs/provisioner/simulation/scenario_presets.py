@@ -190,7 +190,7 @@ def _drop_academy_broken_sentinel(slug: str, state: RHELOSState) -> None:
 def _preset_wrong_nginx_root(state: RHELOSState) -> None:
     """Nginx runs but serves wrong document root."""
     state._mkdir("/etc/nginx")
-    state._mkdir("/etc/nginx/sites-enabled")
+    state._mkdir("/etc/nginx/conf.d")
     state._mkdir("/var/www/html")
     state._mkdir("/var/www/wrong")
     state._write_file(
@@ -203,10 +203,11 @@ def _preset_wrong_nginx_root(state: RHELOSState) -> None:
     )
     state._write_file(
         "/etc/nginx/nginx.conf",
-        "user nginx;\nworker_processes auto;\ninclude /etc/nginx/sites-enabled/*;\n",
+        "user nginx;\nworker_processes auto;\nevents {\n    worker_connections 1024;\n}\n"
+        "http {\n    include /etc/nginx/conf.d/*.conf;\n}\n",
     )
     state._write_file(
-        "/etc/nginx/sites-enabled/default",
+        "/etc/nginx/conf.d/default.conf",
         "server {\n    listen 80;\n    server_name localhost;\n    root /var/www/wrong;\n    index index.html;\n}\n",
     )
     state.services["nginx"].active = "active"
@@ -215,13 +216,14 @@ def _preset_wrong_nginx_root(state: RHELOSState) -> None:
 
 def _preset_broken_nginx(state: RHELOSState) -> None:
     state._mkdir("/etc/nginx")
-    state._mkdir("/etc/nginx/sites-enabled")
+    state._mkdir("/etc/nginx/conf.d")
     state._write_file(
         "/etc/nginx/nginx.conf",
-        "user nginx;\nworker_processes auto;\ninclude /etc/nginx/sites-enabled/*;\n",
+        "user nginx;\nworker_processes auto;\nevents {\n    worker_connections 1024;\n}\n"
+        "http {\n    include /etc/nginx/conf.d/*.conf;\n}\n",
     )
     state._write_file(
-        "/etc/nginx/sites-enabled/default",
+        "/etc/nginx/conf.d/default.conf",
         "server {\n    listn 80;\n    server_name localhost;\n    root /var/www/html;\n}\n",
     )
     state.services["nginx"].active = "failed"
@@ -307,9 +309,9 @@ def _preset_firewalld_blocked(state: RHELOSState) -> None:
     from .rhel_os import SimService
 
     state._mkdir("/etc/nginx")
-    state._mkdir("/etc/nginx/sites-enabled")
+    state._mkdir("/etc/nginx/conf.d")
     state._write_file(
-        "/etc/nginx/sites-enabled/default",
+        "/etc/nginx/conf.d/default.conf",
         "server {\n    listen 80;\n    server_name localhost;\n    root /var/www/html;\n}\n",
     )
     if "nginx" not in state.services:

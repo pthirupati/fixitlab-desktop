@@ -1,133 +1,371 @@
-is_active: false
-title: Patch postgresql backups (lab 44)
+title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
+  behind / Two workers update the same order and one change disappears
 slug: postgresql-lab-44
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL backups: whether a recent, restorable backup exists. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on whether a recent,
-  restorable backup exists.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2100
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify whether a recent, restorable backup exists
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable backup exists.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
+
+  TICKET B (Two workers update the same order and one change disappears): Both read qty 56 and version 1, then write. The second write silently overwrites the first (lost update) on orders_stock.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build left behind.
+  Task: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
+
+  After your script:
+    - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+    - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+    - the script left no open transaction, and the 5,000 orders are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Add a trigger on orders_stock that rejects any UPDATE whose new version is not exactly old version + 1. Then apply worker A's change (qty - 3) and worker B's change (qty - 5) correctly, so qty ends at 48 and version at 3.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block'
+- Make the database reject stale writes using the version column
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX
+  CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked
+  invalid: it is maintained on every write but never used by queries. solution.sql contains the starting point;
+  the tests fail until you finish it. B: Both read qty 56 and version 1, then write. The second write silently overwrites
+  the first (lost update) on orders_stock.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about backups: whether a recent, restorable backup
-    exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. The concurrent build
+    uses several transactions of its own, so it refuses to start inside yours. Ticket B: If each writer states which
+    version it read, the database can tell that it is out of date.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Run CREATE INDEX CONCURRENTLY outside a transaction
+    block, and drop the invalid index a failed concurrent build left behind. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: know why
+    CREATE INDEX CONCURRENTLY cannot run inside a transaction block). Ticket B: Make the database reject stale writes
+    using the version column (Make the database reject stale writes using the version column; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp with indisvalid
+    = false: a failed concurrent build leaves an invalid index that still slows every INSERT and UPDATE. Ticket
+    B: If each writer states which version it read, the database can tell that it is out of date.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\l"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A BEFORE UPDATE trigger with WHEN NEW.version <> OLD.version + 1
+    raising ABORT enforces optimistic locking. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp
+    with indisvalid = false: a failed concurrent build leaves an invalid index that still slows every INSERT and
+    UPDATE.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid; is empty. Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE TRIGGER orders_stock_version BEFORE UPDATE ON orders_stock WHEN NEW.version <> OLD.version + 1 BEGIN SELECT RAISE(ABORT, 'stale write'); END; then two UPDATEs that bump version.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+    DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+    CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `psql -c "\l"`
-
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: patch backups on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable backup exists.'
-estimated_minutes: 20
+    -- ===== Ticket B: Two workers update the same order and one change disappears =====
+    CREATE TRIGGER orders_stock_version BEFORE UPDATE ON orders_stock WHEN NEW.version <> OLD.version + 1 BEGIN SELECT RAISE(ABORT, 'stale write'); END;
+    UPDATE orders_stock SET qty = qty - 3, version = version + 1 WHERE id = 1 AND version = 1;
+    UPDATE orders_stock SET qty = qty - 5, version = version + 1 WHERE id = 1 AND version = 2;
+summary: '2 tickets at once: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid
+  index a failed concurrent build left behind. B: Make the database reject stale writes using the version column'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- index
+- concurrently
+- invalid-index
+- migration
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+- Find and remove an INVALID index left by a failed concurrent build
+- Choose the concurrent forms to avoid blocking writes on a busy table
+- prevent lost updates with optimistic locking
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Patch postgresql backups (lab 44)
-  description: Restore healthy behavior for Patch postgresql backups (lab 44) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
+    behind
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Two workers update the same order and one change disappears
+  description: Make the database reject stale writes using the version column
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make the database reject stale writes using the version column
 solution:
-  summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable backup
-    exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - psql -c "\l"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at whether a recent, restorable backup exists:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Make the database reject stale
+    writes using the version column'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ls -l /var`
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 
-  2. In the terminal, run `psql --version`
+  Reference solution (solution.sql):
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 
-  3. In the terminal, run `psql -c "\l"`
+  Ticket B (Two workers update the same order and one change disappears): The version check turns a silent overwrite into an error the client can retry.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000) SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, 500 + (n * 31) % 9000 FROM seq;
+      CREATE INDEX idx_orders_customer_tmp ON orders (customer_id);
+      INSERT INTO __lab.invalid_idx VALUES ('idx_orders_customer_tmp');
+      LAB LOG 'ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently; the index was left INVALID';
+    readonly: true
+  - path: ticket_b_schema_lock_version_5.sql
+    content: |
+      CREATE TABLE orders_stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, version INTEGER NOT NULL);
+      INSERT INTO orders_stock VALUES (1, 56, 1), (2, 60, 1);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+      BEGIN;
+      CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+      COMMIT;
 
-  Write down anything you would tighten.'
+
+      -- ===== Ticket B: Two workers update the same order and one change disappears =====
+      -- Two workers update the same order and one change disappears
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the index exists'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer'")[0][0] == 1
+  - name: 'A: no invalid index is left'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_index WHERE NOT indisvalid')[0][0] == 0
+  - name: 'B: both changes are applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, version INTEGER NOT NULL);\nINSERT INTO orders_stock VALUES (1, 56, 1), (2, 60, 1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT qty, version FROM orders_stock WHERE id = 1') == [(48, 3)]
+  hidden_tests:
+  - name: 'A: the index covers customer_id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [r[1] for r in rows("SELECT 0, name FROM pragma_index_info('idx_orders_customer')")] == ['customer_id']
+  - name: 'A: the leftover was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer_tmp'")[0][0] == 0
+  - name: 'A: it was built concurrently'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('CREATE INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-4:]
+  - name: 'A: no transaction was left open'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.xact is False and not db.in_transaction
+  - name: 'A: the data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 5000
+  - name: 'A: the leftover was dropped without a table lock'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('DROP INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-6:]
+  - name: 'B: a write based on an old version is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, version INTEGER NOT NULL);\nINSERT INTO orders_stock VALUES (1, 56, 1), (2, 60, 1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises('UPDATE orders_stock SET qty = 0, version = 2 WHERE id = 1'), 'stale write accepted'
+  - name: 'B: a write that ignores the version is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, version INTEGER NOT NULL);\nINSERT INTO orders_stock VALUES (1, 56, 1), (2, 60, 1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises('UPDATE orders_stock SET qty = 0 WHERE id = 2'), 'unversioned write accepted'
+  - name: 'B: a correct write still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, version INTEGER NOT NULL);\nINSERT INTO orders_stock VALUES (1, 56, 1), (2, 60, 1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE orders_stock SET qty = qty - 1, version = version + 1 WHERE id = 2')
+      assert scalar('SELECT version FROM orders_stock WHERE id = 2') == 2
+  timeout: 30
+  instructions: |-
+    Ticket A: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
+
+    After your script:
+      - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+      - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+      - the script left no open transaction, and the 5,000 orders are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Add a trigger on orders_stock that rejects any UPDATE whose new version is not exactly old version + 1. Then apply worker A's change (qty - 3) and worker B's change (qty - 5) correctly, so qty ends at 48 and version at 3.

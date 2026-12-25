@@ -1,61 +1,75 @@
-title: AWS Lambda Hitting Concurrency Limit
+title: 'Lambda concurrency throttle: the thumbnail function times out, the queue backlog alarm can never fire in
+  time and customer sign-in is disabled'
 slug: aws-lambda-concurrency-throttle
 technology: aws
 category: Fix
+scenario_type: fix
 difficulty: medium
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1500
+time_limit: 4320
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: AWS Lambda Hitting Concurrency Limit. An AWS Lambda function whose reserved concurrency
-  is far below demand, causing Throttles and 429s.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Confirm the function is throttling on concurrency; Adjust reserved/provisioned concurrency
-  and apply; Verify throttle metrics drop to zero.
+  SYMPTOM: make-thumbnails stops after 3 seconds; large images need up to 40 seconds. The backlog alarm waits for
+  100000 messages for 24 periods and tells nobody. Every customer sign-in fails.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An AWS Lambda function whose reserved concurrency is far below demand, causing Throttles
-  and 429s.
-objectives: &id001
-- Confirm the function is throttling on concurrency
-- Adjust reserved/provisioned concurrency and apply
-- Verify throttle metrics drop to zero
+  OBJECTIVE: Raise the timeout of make-thumbnails to between 45 and 300 seconds. Make queue-backlog fire above 500
+  messages after at most 3 periods and notify the ops topic. Enable the Cognito user pool customer-pool.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: make-thumbnails stops after 3 seconds; large images need up to 40 seconds. The backlog alarm waits
+  for 100000 messages for 24 periods and tells nobody. Every customer sign-in fails.
+objectives:
+- Raise the timeout of make-thumbnails to between 45 and 300 seconds.
+- Make queue-backlog fire above 500 messages after at most 3 periods and notify the ops topic.
+- Enable the Cognito user pool customer-pool.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An AWS Lambda function whose reserved concurrency is far below demand, causing Throttles
-    and 429s. Look before changing anything.'
+  content: Where to look. (1) Lambda > make-thumbnails > Configuration. (2) CloudWatch > Alarms > queue-backlog.
+    (3) Cognito > User pools, Status column.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `aws lambda list-functions`. In the terminal, run `aws
-    logs describe-log-groups`.
+  content: What is wrong. (1) make-thumbnails has a 3 second timeout. (2) Threshold 100000, 24 evaluation periods
+    and no action. (3) The user pool customer-pool is Disabled.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the function is throttling on concurrency.'
+  content: Which control changes it. (1) Edit the general configuration. (2) Edit the alarm queue-backlog. (3) Open
+    customer-pool and use Enable.
 - order: 4
   cost: 40
-  content: 'Then: Adjust reserved/provisioned concurrency and apply; Verify throttle metrics drop to zero.'
+  content: Target state. (1) Timeout between 45 and 300 seconds; memory unchanged. (2) Threshold 500, 3 or fewer
+    evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops. (3) customer-pool shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws lambda list-functions`
+    1. the thumbnail function times out: Edit the general configuration. Timeout between 45 and 300 seconds; memory
+    unchanged.
 
-    2. In the terminal, run `aws logs describe-log-groups`
+    2. the queue backlog alarm can never fire in time: Edit the alarm queue-backlog. Threshold 500, 3 or fewer evaluation
+    periods, action arn:aws:sns:us-east-1:123456789012:ops.
 
-    Then: Adjust reserved/provisioned concurrency and apply; Verify throttle metrics drop to zero.'
-summary: 'AWS Lambda Hitting Concurrency Limit (practice, not scored): Confirm the function is throttling
-  on concurrency; Adjust reserved/provisioned concurrency and apply; Verify throttle metrics drop to zero.'
-estimated_minutes: 25
+    3. customer sign-in is disabled: Open customer-pool and use Enable. customer-pool shows the status Active.'
+summary: 'Fix 3 problems: the thumbnail function times out; the queue backlog alarm can never fire in time; customer
+  sign-in is disabled.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -64,7 +78,10 @@ tags:
 - hands-on
 - aws
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- make-thumbnails has a 3 second timeout.
+- Threshold 100000, 24 evaluation periods and no action.
+- The user pool customer-pool is Disabled.
 environment:
   nodes:
   - role: primary
@@ -80,34 +97,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AWS Lambda Hitting Concurrency Limit (practice, not scored): Confirm the function is throttling
-    on concurrency; Adjust reserved/provisioned concurrency and apply; Verify throttle metrics drop to
-    zero.'
+  summary: 'The thumbnail function times out: Edit the general configuration. Timeout between 45 and 300 seconds;
+    memory unchanged. The queue backlog alarm can never fire in time: Edit the alarm queue-backlog. Threshold 500,
+    3 or fewer evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops. Customer sign-in is disabled:
+    Open customer-pool and use Enable. customer-pool shows the status Active.'
   files_changed: []
   commands_run:
-  - aws lambda list-functions
-  - aws logs describe-log-groups
+  - update_lambda_config(name='make-thumbnails', timeout=60)
+  - put_metric_alarm(name='queue-backlog', thresholdValue=500, evaluationPeriods=3, alarmActions=['arn:aws:sns:us-east-1:123456789012:ops'])
+  - 'update_generic_resource(service=''cognito'', resource=''user-pools'', id=''cognito-customer-pool'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'An AWS Lambda function whose reserved concurrency is far below demand, causing
-  Throttles and 429s.
+solution_explanation: '1. make-thumbnails has a 3 second timeout. Edit the general configuration. Timeout between
+  45 and 300 seconds; memory unchanged.
 
+  2. Threshold 100000, 24 evaluation periods and no action. Edit the alarm queue-backlog. Threshold 500, 3 or fewer
+  evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.
 
-  Walkthrough:
-
-  1. In the terminal, run `aws lambda list-functions`
-
-  2. In the terminal, run `aws logs describe-log-groups`
-
-
-  Goals:
-
-  1. Confirm the function is throttling on concurrency
-
-  2. Adjust reserved/provisioned concurrency and apply
-
-  3. Verify throttle metrics drop to zero'
+  3. The user pool customer-pool is Disabled. Open customer-pool and use Enable. customer-pool shows the status
+  Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: lambda_timeout
+    command: '# task:lambda_timeout'
+    next_on: task_check
+    title: Raise the timeout of make-thumbnails to between 45 and 300 seconds.
+    instruction: Edit the general configuration. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Raise the timeout of make-thumbnails to between 45 and 300 seconds.
+  - step: 2
+    task: alarm_tune
+    command: '# task:alarm_tune'
+    next_on: task_check
+    title: Make queue-backlog fire above 500 messages after at most 3 periods and notify t…
+    instruction: Edit the alarm queue-backlog. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Make queue-backlog fire above 500 messages after at most 3 periods and notify the ops topic.
+  - step: 3
+    task: pool_off
+    command: '# task:pool_off'
+    next_on: task_check
+    title: Enable the Cognito user pool customer-pool.
+    instruction: Open customer-pool and use Enable. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Enable the Cognito user pool customer-pool.
+tasks:
+- id: task_1
+  title: 'Lambda concurrency throttle: the thumbnail function times out, the queue backlog alarm can never fire
+    in time and customer sign-in is disabled'
+  description: 'Fix 3 problems: the thumbnail function times out; the queue backlog alarm can never fire in time;
+    customer sign-in is disabled.'
+  background: make-thumbnails stops after 3 seconds; large images need up to 40 seconds. The backlog alarm waits
+    for 100000 messages for 24 periods and tells nobody. Every customer sign-in fails.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

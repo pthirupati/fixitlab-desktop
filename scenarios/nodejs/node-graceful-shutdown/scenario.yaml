@@ -1,87 +1,144 @@
-is_active: false
-title: Implement graceful shutdown
+title: 'Node: run shutdown hooks in order, once'
 slug: node-graceful-shutdown
 technology: nodejs
 category: Build
-description: 'CONTEXT: Implement graceful shutdown. Deploy kills in-flight requests abruptly.
+description: 'CONTEXT: Ticket: Node: run shutdown hooks in order, once.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Understand the current failure mode affecting Implement graceful shutdown; Restore expected
-  service behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `createShutdownManager` that gives wrong
+  results or misses cases. It must make `(()=>{const m=createShutdownManager(); m.register(''db'',()=>{});
+  m.register(''http'',()=>{...` give `{"closed": ["http", "db"], "failed": []}`, among the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix createShutdownManager() so SIGTERM closes resources safely.
+
+  It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
+
+  shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A hook
+  that throws must not stop
+
+  the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
+  message], ...]}.
+
+  Calling shutdown() again must not run any hook and returns the same result object as the first call.
+
+  register() after shutdown has started throws Error(''shutting down'').
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Understand the current failure mode affecting Implement graceful shutdown
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
-initial_state: Deploy kills in-flight requests abruptly.
+objectives:
+- Fix createShutdownManager() so SIGTERM closes resources safely.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.js has a first version of `createShutdownManager` that gives wrong results or
+  misses cases. It must make `(()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{...`
+  give `{"closed": ["http", "db"], "failed": []}`, among the other checks.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Deploy kills in-flight requests abruptly. Look before changing anything.'
+  content: 'Read the task closely:
+
+    Fix createShutdownManager() so SIGTERM closes resources safely.
+
+    It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
+
+    shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A
+    hook that throws must not stop
+
+    the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
+    message], ...'
 - order: 2
   cost: 10
-  content: Start here. Read the task and the starter file in the editor. Press Run / Preview and read
-    the output.
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    (()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{}); return
+    m.shutdown()})()
+
+    should give {"closed": ["http", "db"], "failed": []}'
 - order: 3
   cost: 25
-  content: 'First goal: Understand the current failure mode affecting Implement graceful shutdown.'
+  content: '`createShutdownManager` already runs but is wrong: find what disagrees with the task and fix
+    it. One rule that is easy to miss: register() after shutdown has started throws Error(''shutting down'').'
 - order: 4
   cost: 40
-  content: 'Then: Restore expected service behavior with a minimal, documented change; Verify the fix
-    holds under a realistic smoke test.'
+  content: 'One line of a working answer:
+
+    try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]); }'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. Read the task and the starter file in the editor
-
-    2. Press Run / Preview and read the output
-
-    3. Change one thing at a time until the behaviour matches the objectives
-
-    Then: Restore expected service behavior with a minimal, documented change; Verify the fix holds under
-    a realistic smoke test.'
+  content: "Reference solution (solution.js):\nfunction createShutdownManager() {\n  const hooks = [];\n\
+    \  let result = null;\n  return {\n    register(name, fn) {\n      if (result) throw new Error('shutting\
+    \ down');\n      hooks.push({ name, fn });\n    },\n    shutdown() {\n      if (result) return result;\n\
+    \      result = { closed: [], failed: [] };\n      for (const h of hooks.slice().reverse()) {\n  \
+    \      try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]);\
+    \ }\n      }\n      return result;\n    },\n  };\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: Deploy kills in-flight requests abruptly.
+  instructions: 'Fix createShutdownManager() so SIGTERM closes resources safely.
+
+    It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
+
+    shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A
+    hook that throws must not stop
+
+    the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
+    message], ...]}.
+
+    Calling shutdown() again must not run any hook and returns the same result object as the first call.
+
+    register() after shutdown has started throws Error(''shutting down'').
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function createShutdownManager() {\n  const hooks = [];\n  return {\n    register(name,\
+      \ fn) { hooks.push({ name, fn }); },\n    shutdown() {\n      const closed = [];\n      for (const\
+      \ h of hooks) { h.fn(); closed.push(h.name); }\n      return { closed, failed: [] };\n    },\n \
+      \ };\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{});
+      return m.shutdown()})()); assert(__eq(__got, ({"closed": ["http", "db"], "failed": []})), ''got
+      '' + JSON.stringify(__got));'
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const m=createShutdownManager(); m.register(''a'',()=>{}); m.register(''b'',()=>{throw
+      new Error(''boom'')}); m.register(''c'',()=>{}); return m.shutdown()})()); assert(__eq(__got, ({"closed":
+      ["c", "a"], "failed": [["b", "boom"]]})), ''got '' + JSON.stringify(__got));'
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0; const m=createShutdownManager(); m.register('a',()=>{n++}); const x=m.shutdown(),
+      y=m.shutdown(); return [n, x===y]})()); assert(__eq(__got, ([1, true])), 'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const m=createShutdownManager(); m.shutdown(); try{m.register('z',()=>{}); return
+      'accepted'}catch(e){return e.message}})()); assert(__eq(__got, ("shutting down")), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const m=createShutdownManager(); return m.shutdown()})()); assert(__eq(__got,
+      ({"closed": [], "failed": []})), ''got '' + JSON.stringify(__got));'
   timeout: 8
-summary: 'Implement graceful shutdown (practice, not scored): Understand the current failure mode affecting
-  Implement graceful shutdown; Restore expected service behavior with a minimal, documented change; Verify
-  the fix holds under a realistic smoke test.'
+summary: 'Node: run shutdown hooks in order, once: write createShutdownManager so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,7 +148,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix createShutdownManager() so SIGTERM closes resources safely.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -110,68 +170,22 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Implement graceful shutdown
-  description: Restore healthy behavior for Implement graceful shutdown by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: run shutdown hooks in order, once'
+  description: Fix createShutdownManager() so SIGTERM closes resources safely.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Implement graceful shutdown (practice, not scored): Understand the current failure mode affecting
-    Implement graceful shutdown; Restore expected service behavior with a minimal, documented change;
-    Verify the fix holds under a realistic smoke test.'
-  files_changed: []
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
   commands_run: []
-  manual_steps:
-  - Read the task and the starter file in the editor
-  - Press Run / Preview and read the output
-  - Change one thing at a time until the behaviour matches the objectives
   reference_docs: nodejs-fundamentals
-guided_mode:
-  enabled: true
-  steps:
-  - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: check.sh
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
-  - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
-  - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: check.sh
-    expected_output: all hidden tests pass
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'Deploy kills in-flight requests abruptly.
-
-
-  Walkthrough:
-
-  1. Read the task and the starter file in the editor
-
-  2. Press Run / Preview and read the output
-
-  3. Change one thing at a time until the behaviour matches the objectives
-
-
-  Goals:
-
-  1. Understand the current failure mode affecting Implement graceful shutdown
-
-  2. Restore expected service behavior with a minimal, documented change
-
-  3. Verify the fix holds under a realistic smoke test'
+solution_explanation: "Reference solution (solution.js):\nfunction createShutdownManager() {\n  const\
+  \ hooks = [];\n  let result = null;\n  return {\n    register(name, fn) {\n      if (result) throw new\
+  \ Error('shutting down');\n      hooks.push({ name, fn });\n    },\n    shutdown() {\n      if (result)\
+  \ return result;\n      result = { closed: [], failed: [] };\n      for (const h of hooks.slice().reverse())\
+  \ {\n        try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]);\
+  \ }\n      }\n      return result;\n    },\n  };\n}"

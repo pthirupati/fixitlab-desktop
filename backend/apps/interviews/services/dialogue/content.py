@@ -6,6 +6,8 @@ English and are matched against transliterated speech too (see speech/terms.py).
 also draw on the larger v2 question bank.
 """
 
+from . import content_tech, talk
+
 # topic -> entries
 TECH = {
     "linux": [
@@ -590,3 +592,27 @@ INTENTS = {
               r"पता नहीं|नहीं पता|मालूम नहीं|अगला सवाल|छोड़|తెలియదు|తెలీదు|ఐడియా లేదు|తర్వాతి ప్రశ్న|వదిలేయ",
     "no": r"^\W*(no\b|nope|nothing|that'?s all|that is all|i'?m good|नहीं|बस|కాదు|లేదు|లేవు|వద్దు|అంతే)",
 }
+
+
+def _extend() -> None:
+    """Add the wider bank and the extra spoken lines (content_more.py, content_tech.py, talk.py)."""
+    from . import content_more as more
+
+    for topic, entries in content_tech.TECH.items():
+        TECH.setdefault(topic, []).extend(entries)
+    for lang, lines in talk.LINES.items():
+        for key, options in lines.items():
+            PHRASES[lang][key] = options if isinstance(options, list) else [options]
+
+    for topic, entries in more.TECH.items():
+        TECH[topic].extend(entries)
+    GENERIC.extend(more.GENERIC)
+    BEHAVIOURAL.extend(more.BEHAVIOURAL)
+    for lang, lines in more.PHRASES.items():
+        for key, options in lines.items():
+            have = PHRASES[lang].get(key, [])
+            # new wording first where a line must fit a template; otherwise added to the rotation
+            PHRASES[lang][key] = options if key == "about_term" else have + [o for o in options if o not in have]
+
+
+_extend()

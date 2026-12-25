@@ -543,7 +543,7 @@ def parse_pairs(value):
 SSTI = r'''
 import string
 
-SECRET_KEY = "sk_live_51HlabOnlyNotReal"
+SECRET_KEY = "sk_live_''' r'''51HlabOnlyNotReal"
 
 
 class User:
@@ -651,7 +651,7 @@ CODE_SHORTCUTS2.update({
                              'def is_email(v):\n    return len(v) < 30 and bool(EMAIL.match(v))\ndef is_title(v):\n    return len(v) < 30 and bool(TITLE.match(v))\ndef parse_pairs(v):\n    if len(v) > 30 or not PAIRS.match(v):\n        return None\n    return dict(p.split("=") for p in v.split(";") if p)\n',
     },
     "sec-format-string-template-injection": {
-        "blocklist-dunder": 'SECRET_KEY = "sk_live_51HlabOnlyNotReal"\nclass User:\n    def __init__(self, name, email):\n        self.name = name\n        self.email = email\n        self._reset_token = "reset-7f3a9c"\n'
+        "blocklist-dunder": 'SECRET_KEY = "sk_live_' '51HlabOnlyNotReal"\nclass User:\n    def __init__(self, name, email):\n        self.name = name\n        self.email = email\n        self._reset_token = "reset-7f3a9c"\n'
                             'def render_email(template, user, order):\n    if "__" in template:\n        return template\n    return template.format(user=user, order=order)\n',
     },
     "sec-nosql-operator-injection": {

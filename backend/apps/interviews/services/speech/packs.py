@@ -6,6 +6,23 @@ from __future__ import annotations
 
 # id -> (label, folder, [(relative path, url, bytes, sha256)])
 PACKS = {
+    "voice-en-in": ("Interviewer voice: Indian English", "indian-english", [
+        ("config.json",
+         "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/c2b1dd7607a2198483a7373a4d861e6663cc1c7c/config.json",
+         3092, "73cfcb310c4074b35a8315050d366fbc169ecefb85be3bcfae9901b09298e1f9"),
+        ("onnx/text_encoder.onnx",
+         "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/c2b1dd7607a2198483a7373a4d861e6663cc1c7c/onnx/text_encoder.onnx",
+         17692766, "e2e6f4cac08a0b4f8a39e4306df42066930b90fbce27a70453aaa68f91c74873"),
+        ("onnx/flow_decoder.onnx",
+         "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/c2b1dd7607a2198483a7373a4d861e6663cc1c7c/onnx/flow_decoder.onnx",
+         19169253, "5b6a911751f8dfd8e01feb05ae281c4bfde7cb6df2e90ae7870b3685dc582d05"),
+        ("onnx/vocoder.onnx",
+         "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/c2b1dd7607a2198483a7373a4d861e6663cc1c7c/onnx/vocoder.onnx",
+         54150036, "44d36238a761750447038895ab194e2378f6f4ba2c2d089a4766fa52810ef353"),
+        ("LICENSE.md",
+         "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/c2b1dd7607a2198483a7373a4d861e6663cc1c7c/LICENSE.md",
+         5270, "511ef4ee744fccfe21ed56c00d35870180638574fc313d4ad2db09ce7271a902"),
+    ]),
     "voice-en-hi": ("Interviewer voice: English and Hindi", "supertonic", [
         ("onnx/duration_predictor.onnx",
          "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/duration_predictor.onnx",
@@ -68,4 +85,4 @@ PACKS = {
 }
 
 # What a language needs. English recognition is the Whisper model inside the installer.
-LANGUAGE_PACKS = {"en": ["voice-en-hi"], "hi": ["voice-en-hi", "listen-hi"], "te": ["voice-te", "listen-te"]}
+LANGUAGE_PACKS = {"en": ["voice-en-in"], "hi": ["voice-en-hi", "listen-hi"], "te": ["voice-te", "listen-te"]}

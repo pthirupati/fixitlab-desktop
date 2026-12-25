@@ -1,136 +1,556 @@
-is_active: false
-title: Tune sqlite connectivity (lab 40)
+title: Wrapping the column in a function makes the index useless / A foreign-key migration that cannot lose a single
+  order
 slug: sqlite-lab-40
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite connectivity: whether the file opens and passes an integrity
-  check. Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on whether the file opens and
-  passes an integrity check.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify whether the file opens and passes an integrity check
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at whether the file opens and passes an integrity
-  check.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
+
+  TICKET B (A foreign-key migration that cannot lose a single order): A foreign-key migration that cannot lose a single order. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The legacy shop schema has no constraints. 37 orders point at customers that do not exist (or at nobody), and 20 customers exist twice under the same email. Finance wants the constraints, and wants every cent accounted for.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Add the missing foreign key and unique email to a legacy schema without losing the orders that violate them.
+  Task: Write the migration in solution.sql. schema.sql (read-only) is the legacy database: customers(id, email, name) and orders(id, customer_id, total_cents), with no constraints.
+
+  After your script:
+    1. orders.customer_id is NOT NULL and a declared FOREIGN KEY to customers(id); PRAGMA foreign_key_check is empty.
+    2. customers.email is NOT NULL and UNIQUE. Duplicate customers are merged into the one with the LOWEST id and their
+       orders are repointed to it.
+    3. Orders that belong to no customer are NOT deleted: copy them (id, customer_id, total_cents, reason) into a new table
+       orders_quarantine first, then remove them from orders.
+    4. Every other order keeps its id, its total and the same customer EMAIL it had before.
+
+  SQLite cannot add a constraint to an existing table: rebuild it (create new, copy, drop old, rename). Remember that foreign keys are only enforced when PRAGMA foreign_keys is ON for the connection.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite. SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise a non-sargable predicate'
+- 'Learn to: quarantine bad rows instead of deleting them'
+initial_state: 'A: ''Logins on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The legacy shop schema has no constraints.
+  37 orders point at customers that do not exist (or at nobody), and 20 customers exist twice under the same email.
+  Finance wants the constraints, and wants every cent accounted for. solution.sql contains the starting point; the
+  tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: whether the file opens and
-    passes an integrity check.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s
+    WHERE clause actually compare? Ticket B: Measure before changing: how many orders have customer_id NULL or missing
+    from customers, and how many customers.email values occur twice? The migration must account for both without
+    losing money.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 --version`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a day filter that applies a function to the
+    indexed column into a range the index can use, with identical results. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    a non-sargable predicate). Ticket B: Add the missing foreign key and unique email to a legacy schema without
+    losing the orders that violate them. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: quarantine bad rows instead of deleting
+    them).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: A day is a range of strings: everything from the first possible text of the 14th
+    up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last moment. Ticket
+    B: Measure before changing: how many orders have customer_id NULL or missing from customers, and how many customers.email
+    values occur twice? The migration must account for both without losing money.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -l app.db`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Orphans include NULL: WHERE customer_id IS NULL OR customer_id NOT
+    IN (SELECT id FROM customers). Quarantine needs id, customer_id, total_cents and a reason. Ticket A: A day is
+    a range of strings: everything from the first possible text of the 14th up to, but excluding, the first text
+    of the 15th. A half-open range avoids guessing the last moment.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'. Ticket B: In solution.sql: CREATE TABLE orders_quarantine AS SELECT ..., 'customer missing' AS reason FROM orders WHERE <orphan>; DELETE those; UPDATE orders SET customer_id = (MIN id with the same email); DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email); rebuild both tables; verify with PRAGMA foreign_key_check.
 
-    1. In the terminal, run `sqlite3 --version`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`
 
-    3. In the terminal, run `ls -l app.db`
+    -- ===== Ticket B: A foreign-key migration that cannot lose a single order =====
+    PRAGMA foreign_keys = OFF;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: tune connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at whether the file opens and passes
-  an integrity check.'
-estimated_minutes: 20
+    -- 1. Keep what cannot be attached to a customer.
+    CREATE TABLE orders_quarantine AS
+      SELECT id, customer_id, total_cents, 'customer missing' AS reason
+      FROM orders
+      WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+    DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
+
+    -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+    UPDATE orders SET customer_id = (
+      SELECT MIN(c2.id) FROM customers c2
+      WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+    DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
+
+    -- 3. Rebuild both tables with the constraints.
+    CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+    INSERT INTO customers_new SELECT id, email, name FROM customers;
+    DROP TABLE customers;
+    ALTER TABLE customers_new RENAME TO customers;
+
+    CREATE TABLE orders_new (
+      id INTEGER PRIMARY KEY,
+      customer_id INTEGER NOT NULL REFERENCES customers(id),
+      total_cents INTEGER NOT NULL);
+    INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+    DROP TABLE orders;
+    ALTER TABLE orders_new RENAME TO orders;
+
+    PRAGMA foreign_keys = ON;
+summary: '2 tickets at once: A: Rewrite a day filter that applies a function to the indexed column into a range
+  the index can use, with identical results. B: Add the missing foreign key and unique email to a legacy schema
+  without losing the orders that violate them.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+- Quarantine bad rows instead of deleting them
+- Merge duplicates and repoint children before adding UNIQUE
+- Rebuild a table to add constraints in SQLite and verify with foreign_key_check
+limitations:
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+- SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Tune sqlite connectivity (lab 40)
-  description: Restore healthy behavior for Tune sqlite connectivity (lab 40) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Wrapping the column in a function makes the index useless
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: A foreign-key migration that cannot lose a single order
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at whether the file opens and passes
-    an integrity check.'
-  files_changed: []
-  commands_run:
-  - sqlite3 --version
-  - sqlite3 app.db "PRAGMA integrity_check;"
-  - ls -l app.db
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at whether the file opens and passes an integrity check:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 --version`
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`
+  Reference solution (solution.sql):
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  3. In the terminal, run `ls -l app.db`
+  Ticket B (A foreign-key migration that cannot lose a single order): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  PRAGMA foreign_keys = OFF;
+
+  -- 1. Keep what cannot be attached to a customer.
+  CREATE TABLE orders_quarantine AS
+    SELECT id, customer_id, total_cents, 'customer missing' AS reason
+    FROM orders
+    WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
+
+  -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+  UPDATE orders SET customer_id = (
+    SELECT MIN(c2.id) FROM customers c2
+    WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+  DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
+
+  -- 3. Rebuild both tables with the constraints.
+  CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+  INSERT INTO customers_new SELECT id, email, name FROM customers;
+  DROP TABLE customers;
+  ALTER TABLE customers_new RENAME TO customers;
+
+  CREATE TABLE orders_new (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+  DROP TABLE orders;
+  ALTER TABLE orders_new RENAME TO orders;
+
+  PRAGMA foreign_keys = ON;
+
+  Reference solution (solution.sql):
+  PRAGMA foreign_keys = OFF;
+
+  -- 1. Keep what cannot be attached to a customer.
+  CREATE TABLE orders_quarantine AS
+    SELECT id, customer_id, total_cents, 'customer missing' AS reason
+    FROM orders
+    WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
+
+  -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+  UPDATE orders SET customer_id = (
+    SELECT MIN(c2.id) FROM customers c2
+    WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+  DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
+
+  -- 3. Rebuild both tables with the constraints.
+  CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+  INSERT INTO customers_new SELECT id, email, name FROM customers;
+  DROP TABLE customers;
+  ALTER TABLE customers_new RENAME TO customers;
+
+  CREATE TABLE orders_new (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+  DROP TABLE orders;
+  ALTER TABLE orders_new RENAME TO orders;
+
+  PRAGMA foreign_keys = ON;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)
+      SELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)
+      SELECT n,
+             CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,
+             500 + (n * 53) % 4000
+      FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
+
+
+      -- ===== Ticket B: A foreign-key migration that cannot lose a single order =====
+      -- Legacy tables customers and orders already exist (see schema.sql).
+      -- Plan: quarantine orphans, merge duplicate customers, rebuild both tables with constraints.
+    readonly: false
+  visible_tests:
+  - name: 'A: the day filter searches the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'A: it still returns the rows of the day'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  - name: 'B: no foreign key violations remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == [], rows('PRAGMA foreign_key_check')
+  - name: 'B: orders declares a foreign key to customers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' and r[3] == 'customer_id' for r in fk), fk
+  - name: 'B: orphan orders are kept in orders_quarantine'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'orders_quarantine' in tables(), tables()
+      assert scalar('SELECT COUNT(*) FROM orders_quarantine') == 43
+  hidden_tests:
+  - name: 'A: exactly the same ids as the function version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'A: midnight is in, the next midnight is out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'A: the last moment of the day is in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'A: it does not use a function on the column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'A: the table and index are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'A: the view exposes the same columns'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  - name: 'B: the quarantine holds exactly the orphan orders'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = [r[0] for r in rows('SELECT id FROM orders_quarantine ORDER BY id')]
+      assert got == [16, 32, 48, 64, 80, 96, 97, 112, 128, 144, 160, 176, 192, 194, 208, 224, 240, 256, 272, 288, 291, 304, 320, 336, 352, 368, 384, 388, 400, 416, 432, 448, 464, 480, 485, 496, 512, 528, 544, 560, 576, 582, 592], got[:5]
+      assert {'id', 'customer_id', 'total_cents', 'reason'} <= set(columns('orders_quarantine')), columns('orders_quarantine')
+  - name: 'B: no valid order was lost or changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);\nINSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)\nSELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);\nINSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)\nSELECT n,\n       CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,\n       500 + (n * 53) % 4000\nFROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {r[0]: (r[1], r[2]) for r in o.execute('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      got = {r[0]: (r[1], r[2]) for r in rows('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      assert got == want, (len(got), len(want))
+  - name: 'B: money adds up across orders and quarantine'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      total = scalar('SELECT SUM(total_cents) FROM orders') + scalar('SELECT SUM(total_cents) FROM orders_quarantine')
+      assert total == 1491900, total
+  - name: 'B: duplicate customers were merged into the lowest id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 100
+      assert sorted(r[0] for r in rows('SELECT id FROM customers')) == list(range(1, 101))
+  - name: 'B: a duplicate email is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES ('user5@shop.test', 'dup')")
+  - name: 'B: an order for a missing customer is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (424242, 1)')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (NULL, 1)')
+  - name: 'B: a customer needs an email'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES (NULL, 'x')")
+  timeout: 30
+  instructions: |
+    Ticket A: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Write the migration in solution.sql. schema.sql (read-only) is the legacy database: customers(id, email, name) and orders(id, customer_id, total_cents), with no constraints.
+
+    After your script:
+      1. orders.customer_id is NOT NULL and a declared FOREIGN KEY to customers(id); PRAGMA foreign_key_check is empty.
+      2. customers.email is NOT NULL and UNIQUE. Duplicate customers are merged into the one with the LOWEST id and their
+         orders are repointed to it.
+      3. Orders that belong to no customer are NOT deleted: copy them (id, customer_id, total_cents, reason) into a new table
+         orders_quarantine first, then remove them from orders.
+      4. Every other order keeps its id, its total and the same customer EMAIL it had before.
+
+    SQLite cannot add a constraint to an existing table: rebuild it (create new, copy, drop old, rename). Remember that foreign keys are only enforced when PRAGMA foreign_keys is ON for the connection.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

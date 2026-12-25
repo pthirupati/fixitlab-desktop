@@ -44,7 +44,7 @@ describe('information pages', () => {
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy()
   })
 
-  it('Support lists the three addresses and copies diagnostic info', async () => {
+  it('Support lists the support and general addresses and copies diagnostic info', async () => {
     show(<Support />)
     for (const address of [SUPPORT_EMAIL, GENERAL_EMAIL, PRIVACY_EMAIL]) expect(screen.getByText(address)).toBeTruthy()
     await waitFor(() => expect(screen.getByText('Email support').getAttribute('href')).toContain('9.9.9'))

@@ -24,7 +24,7 @@ from . import graded_labs
 from . import wireshark_dfilter as dfl
 from .wireshark_captures import Capture
 
-LABS = graded_labs.LabSet("wireshark", families=("wireshark_labs_defs",))
+LABS = graded_labs.LabSet("wireshark", families=("wireshark_labs_defs", "wireshark_labs_practice"))
 
 SPEC: dict[str, dict] = {}     # slug -> {capture, findings, point, initial_capture_filter}
 
@@ -58,7 +58,11 @@ def _builders() -> dict:
 
 @functools.lru_cache(maxsize=32)
 def capture_for(slug: str) -> Capture:
-    return _builders()[slug.lower()]()
+    builders = _builders()
+    if slug.lower() in builders:
+        return builders[slug.lower()]()
+    from . import wireshark_labs_practice as composed
+    return composed.capture(slug.lower())
 
 
 def has_lab(slug: str | None) -> bool:

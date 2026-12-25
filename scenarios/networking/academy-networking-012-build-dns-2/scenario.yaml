@@ -1,103 +1,189 @@
-title: Dns — Build Lab (set 2)
+title: DHCP pool handing out a wrong gateway, MTU mismatch stuck in OSPF exchange and BGP MD5 password mismatch
 slug: academy-networking-012-build-dns-2
 technology: networking
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 900
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Networking Dns: resolver settings and lookups. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Every client of the 10.31.0.0/24
+  pool, like PC-PL, gets a gateway that does not exist. (2) The neighbour R1 to BR-MT hangs in EXSTART and routes
+  are never exchanged. (3) BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password is `edge-b-pw`.
+  Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on resolver settings and
-  lookups.
+  SYMPTOM: Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. The neighbour
+  R1 to BR-MT hangs in EXSTART and routes are never exchanged. BGP to provider ISP-B (198.51.24.2) stays down; the
+  provider''s password is `edge-b-pw`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify resolver settings and lookups
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at resolver settings and lookups.
+  OBJECTIVE: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. The R1 to BR-MT link
+  uses MTU 1500 on both ends, the neighbourship is FULL and PC-MT reaches SRV1. The authenticated session to 198.51.24.2
+  is Established and SRV1 reaches 203.0.24.1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
+- The R1 to BR-MT link uses MTU 1500 on both ends, the neighbourship is FULL and PC-MT reaches SRV1.
+- The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+- Leave everything that already works exactly as it was.
+initial_state: Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. The neighbour
+  R1 to BR-MT hangs in EXSTART and routes are never exchanged. BGP to provider ISP-B (198.51.24.2) stays down; the
+  provider's password is `edge-b-pw`.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dns: resolver settings and lookups.'
+  content: 'Several separate faults are present. Start here: (1) `ip route` on PC-PL, then `show running-config`
+    for the DHCP pool on R1. (2) `show ip ospf neighbor` shows the state; `show interfaces gi0/0` on BR-MT shows
+    the MTU. (3) `show ip bgp neighbors` on R1 gives the reason the session is not up.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `cat /etc/resolv.conf`. Read everything it shows.'
+  content: 'What shows each one: (1) DHCP pool handing out a wrong gateway: `show ip dhcp pool`. (2) MTU mismatch
+    stuck in OSPF exchange: `show interfaces gi0/0`. (3) BGP MD5 password mismatch: `show ip bgp neighbors`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `dig localhost`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps
+    the old lease until it renews. Still to find after that: MTU mismatch stuck in OSPF exchange, BGP MD5 password
+    mismatch.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent hosts localhost`. Put the three results together.'
+  content: 'All the causes: (1) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client
+    keeps the old lease until it renews. (2) BR-MT Gi0/0 has MTU 1400 while R1 uses 1500. (3) R1 sends a different
+    MD5 password than the provider''s `edge-b-pw`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/resolv.conf`
-
-    2. In the terminal, run `dig localhost`
-
-    3. In the terminal, run `getent hosts localhost`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Dns (not scored): look at resolver settings and lookups.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL:
+    dhclient -v eth0. (2) On BR-MT: configure terminal; interface gi0/0; mtu 1500; end. (3) On R1: configure terminal;
+    router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
+summary: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. The R1 to BR-MT link
+  uses MTU 1500 on both ends, the neighbourship is FULL and PC-MT reaches SRV1. The authenticated session to 198.51.24.2
+  is Established and SRV1 reaches 203.0.24.1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- backup
+- bgp
+- dhcp
+- dns
+- harden
+- mtu
 - networking
+- ospf
+- production
+- security
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- DHCP options only reach a client when it obtains or renews a lease.
+- Database description packets carry the MTU, and a mismatch stalls the adjacency in EXSTART.
+- A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Dns (not scored): look at resolver settings and lookups.'
+  summary: 'On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v
+    eth0. On BR-MT: configure terminal; interface gi0/0; mtu 1500; end. On R1: configure terminal; router bgp 65001;
+    neighbor 198.51.24.2 password edge-b-pw; end.'
   files_changed: []
   commands_run:
-  - cat /etc/resolv.conf
-  - dig localhost
-  - getent hosts localhost
+  - R1 | configure terminal
+  - R1 | ip dhcp pool LAN31
+  - R1 | default-router 10.31.0.1
+  - R1 | end
+  - PC-PL | dhclient -v eth0
+  - BR-MT | configure terminal
+  - BR-MT | interface gi0/0
+  - BR-MT | mtu 1500
+  - BR-MT | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | neighbor 198.51.24.2 password edge-b-pw
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at resolver settings and lookups:
+solution_explanation: '1. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains
+  or renews a lease. On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient
+  -v eth0.
 
-  1. In the terminal, run `cat /etc/resolv.conf`
+  2. MTU mismatch stuck in OSPF exchange: Database description packets carry the MTU, and a mismatch stalls the
+  adjacency in EXSTART. On BR-MT: configure terminal; interface gi0/0; mtu 1500; end.
 
-  2. In the terminal, run `dig localhost`
-
-  3. In the terminal, run `getent hosts localhost`
-
-  Write down the pieces you would add.'
+  3. BGP MD5 password mismatch: A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
+  On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: DHCP pool handing out a wrong gateway, MTU mismatch stuck in OSPF exchange and BGP MD5 password mismatch
+  description: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. The R1 to BR-MT
+    link uses MTU 1500 on both ends, the neighbourship is FULL and PC-MT reaches SRV1. The authenticated session
+    to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+  background: 3 problems have been reported. (1) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway
+    that does not exist. (2) The neighbour R1 to BR-MT hangs in EXSTART and routes are never exchanged. (3) BGP
+    to provider ISP-B (198.51.24.2) stays down; the provider's password is `edge-b-pw`. Fix all of them without
+    breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: DHCP pool handing out a wrong gateway; MTU mismatch stuck in OSPF exchange; BGP
+      MD5 password mismatch.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dhcp-gateway
+    command: '# task:dhcp-gateway'
+    next_on: task_check
+    title: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+    instruction: '`ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+  - step: 2
+    task: ospf-mtu
+    command: '# task:ospf-mtu'
+    next_on: task_check
+    title: The R1 to BR-MT link uses MTU 1500 on both ends, the neighbourship is FULL and …
+    instruction: '`show ip ospf neighbor` shows the state; `show interfaces gi0/0` on BR-MT shows the MTU. Press
+      Check this task when you are done; the check reads the live state.'
+    expected_output: The R1 to BR-MT link uses MTU 1500 on both ends, the neighbourship is FULL and PC-MT reaches
+      SRV1
+  - step: 3
+    task: bgp-password
+    command: '# task:bgp-password'
+    next_on: task_check
+    title: The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.…
+    instruction: '`show ip bgp neighbors` on R1 gives the reason the session is not up. Press Check this task when
+      you are done; the check reads the live state.'
+    expected_output: The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1

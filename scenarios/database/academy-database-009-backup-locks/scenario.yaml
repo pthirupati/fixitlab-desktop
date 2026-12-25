@@ -1,108 +1,305 @@
-title: Locks And Contention — Backup Lab (set 1)
 slug: academy-database-009-backup-locks
-technology: database
+title: 'Everything on shipments hangs: find the session at the root of the lock queue / Leaked transactions hold
+  the invoice connection pool'
+summary: '2 tickets at once: A: Report the root blockers with the number of sessions stuck behind each, and end
+  the worst one B: Mark only the leaked sessions for termination and report them per application'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Locks And Contention: blocked sessions and the locks they
-  wait for. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Everything on shipments hangs: find the session at the root of the lock queue): shipments_waits lists who waits for whom. Killing waiting sessions changed nothing; the queue re-forms behind the same blocker.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Leaked transactions hold the invoice connection pool): invoices_backends shows the server sessions. Some have been 'idle in transaction' for minutes and hold locks and pool slots.
 
+  OBJECTIVE: A: Create view v_roots_shipments_waits(pid, waiting) with every session that blocks others but waits for nobody, and how many sessions are blocked directly or indirectly. Then end the root that blocks the most sessions: delete it from shipments_waits_sessions and delete the waits on it. B: Set terminate = 1 for sessions that are 'idle in transaction' for more than 600 seconds (seconds column), and create view v_leaks_invoices_backends(app, leaked) counting the marked sessions per app. Do not mark idle or active sessions.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on blocked sessions
-  and the locks they wait for.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify blocked sessions and the locks they wait for
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at blocked sessions and the locks they wait
-  for.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Report the root blockers with the number of sessions stuck behind each, and end the worst one
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Mark only the leaked sessions for termination and report them per application
+initial_state: 'A: shipments_waits lists who waits for whom. Killing waiting sessions changed nothing; the queue
+  re-forms behind the same blocker. B: invoices_backends shows the server sessions. Some have been ''idle in transaction''
+  for minutes and hold locks and pool slots.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Locks And Contention: blocked sessions and
-    the locks they wait for.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: In
+    shipments_waits, which blockers never appear in the waiter column? Ticket B: ''idle'' is a free connection;
+    ''idle in transaction'' is one that never finished.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT * FROM pg_locks;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Report the root blockers with the number of sessions
+    stuck behind each, and end the worst one (Report the root blockers with the number of sessions stuck behind
+    each, and end the worst one; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket
+    B: Mark only the leaked sessions for termination and report them per application (Mark only the leaked sessions
+    for termination and report them per application; Pass Check Solution: hidden tests cover rows and cases you
+    have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A recursive CTE that carries the root along counts direct and indirect waiters.
+    Ticket B: ''idle'' is a free connection; ''idle in transaction'' is one that never finished.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW deadlock_timeout;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Both conditions are needed: the state and more than 600 seconds.
+    Ticket A: A recursive CTE that carries the root along counts direct and indirect waiters.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: WITH RECURSIVE chain(root, pid) AS (SELECT blocker, waiter FROM shipments_waits WHERE blocker NOT IN (SELECT waiter FROM shipments_waits) UNION SELECT chain.root, w.waiter FROM chain JOIN shipments_waits w ON w.blocker = chain.pid); then delete session 866. Ticket B: UPDATE invoices_backends SET terminate = 1 WHERE state = 'idle in transaction' AND seconds > 600; then a GROUP BY app view.
 
-    1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Everything on shipments hangs: find the session at the root of the lock queue =====
+    CREATE VIEW v_roots_shipments_waits AS WITH RECURSIVE chain(root, pid) AS (
+      SELECT blocker, waiter FROM shipments_waits WHERE blocker NOT IN (SELECT waiter FROM shipments_waits)
+      UNION SELECT chain.root, w.waiter FROM chain JOIN shipments_waits w ON w.blocker = chain.pid)
+    SELECT root AS pid, COUNT(*) AS waiting FROM chain GROUP BY root;
+    DELETE FROM shipments_waits_sessions WHERE pid = 866;
+    DELETE FROM shipments_waits WHERE blocker = 866;
 
-    2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
 
-    3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-  locks they wait for.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Leaked transactions hold the invoice connection pool =====
+    UPDATE invoices_backends SET terminate = 1 WHERE state = 'idle in transaction' AND seconds > 600;
+    CREATE VIEW v_leaks_invoices_backends AS SELECT app, COUNT(*) AS leaked FROM invoices_backends WHERE terminate = 1 GROUP BY app;
+what_you_will_learn:
+- find the root blocker of a lock queue
+- tell idle connections from idle transactions
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Report the root blockers with the number of sessions stuck behind each, and end the worst one B:
+    Mark only the leaked sessions for termination and report them per application'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Everything on shipments hangs: find the session at the root of the lock queue): Only ending the head of the chain releases the sessions behind it.
+
+  Ticket B (Leaked transactions hold the invoice connection pool): Only open transactions hold locks and pinned pool slots; idle connections are healthy.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Everything on shipments hangs: find the session at the root of the lock queue'
+  description: Report the root blockers with the number of sessions stuck behind each, and end the worst one
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report the root blockers with the number of sessions stuck behind each, and end the worst one
+- id: task_2
+  title: Leaked transactions hold the invoice connection pool
+  description: Mark only the leaked sessions for termination and report them per application
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Mark only the leaked sessions for termination and report them per application
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- locks
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_lock_chain_0.sql
+    content: |
+      CREATE TABLE shipments_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);
+      INSERT INTO shipments_waits_sessions (pid, state, query) VALUES
+        (866, 'idle in transaction', 'UPDATE shipments SET n = 1'),
+        (847, 'active', 'ALTER TABLE'),
+        (513, 'active', 'SELECT'),
+        (593, 'active', 'UPDATE'),
+        (344, 'active', 'SELECT'),
+        (884, 'idle', 'SELECT'),
+        (713, 'idle in transaction', 'DELETE'),
+        (336, 'active', 'INSERT');
+      CREATE TABLE shipments_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);
+      INSERT INTO shipments_waits (waiter, blocker) VALUES
+        (847, 866),
+        (513, 847),
+        (593, 847),
+        (344, 593),
+        (336, 713);
+    readonly: true
+  - path: ticket_b_schema_pool_idle_1.sql
+    content: |
+      CREATE TABLE invoices_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);
+      INSERT INTO invoices_backends (pid, app, state, seconds, terminate) VALUES
+        (101, 'invoice-api', 'idle in transaction', 630, 0),
+        (102, 'invoice-worker', 'idle', 1800, 0),
+        (103, 'invoice-cron', 'active', 2400, 0),
+        (104, 'invoice-worker', 'idle in transaction', 989, 0),
+        (105, 'invoice-worker', 'idle in transaction', 989, 0),
+        (106, 'invoice-worker', 'idle in transaction', 107, 0),
+        (107, 'invoice-worker', 'idle in transaction', 543, 0),
+        (108, 'invoice-cron', 'idle in transaction', 499, 0),
+        (109, 'invoice-cron', 'idle', 181, 0),
+        (110, 'invoice-worker', 'active', 186, 0),
+        (111, 'invoice-cron', 'idle', 564, 0),
+        (112, 'invoice-api', 'idle in transaction', 1072, 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Everything on shipments hangs: find the session at the root of the lock queue =====
+      -- Everything on shipments hangs: find the session at the root of the lock queue
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Leaked transactions hold the invoice connection pool =====
+      -- Leaked transactions hold the invoice connection pool
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the worst blocker was ended'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO shipments_waits_sessions (pid, state, query) VALUES\n  (866, 'idle in transaction', 'UPDATE shipments SET n = 1'),\n  (847, 'active', 'ALTER TABLE'),\n  (513, 'active', 'SELECT'),\n  (593, 'active', 'UPDATE'),\n  (344, 'active', 'SELECT'),\n  (884, 'idle', 'SELECT'),\n  (713, 'idle in transaction', 'DELETE'),\n  (336, 'active', 'INSERT');\nCREATE TABLE shipments_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO shipments_waits (waiter, blocker) VALUES\n  (847, 866),\n  (513, 847),\n  (593, 847),\n  (344, 593),\n  (336, 713);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM shipments_waits_sessions WHERE pid = 866') == []
+  - name: 'B: leaked sessions are marked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO invoices_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'invoice-api', 'idle in transaction', 630, 0),\n  (102, 'invoice-worker', 'idle', 1800, 0),\n  (103, 'invoice-cron', 'active', 2400, 0),\n  (104, 'invoice-worker', 'idle in transaction', 989, 0),\n  (105, 'invoice-worker', 'idle in transaction', 989, 0),\n  (106, 'invoice-worker', 'idle in transaction', 107, 0),\n  (107, 'invoice-worker', 'idle in transaction', 543, 0),\n  (108, 'invoice-cron', 'idle in transaction', 499, 0),\n  (109, 'invoice-cron', 'idle', 181, 0),\n  (110, 'invoice-worker', 'active', 186, 0),\n  (111, 'invoice-cron', 'idle', 564, 0),\n  (112, 'invoice-api', 'idle in transaction', 1072, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT terminate FROM invoices_backends WHERE pid = 101') == 1
+  hidden_tests:
+  - name: 'A: only that session was killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO shipments_waits_sessions (pid, state, query) VALUES\n  (866, 'idle in transaction', 'UPDATE shipments SET n = 1'),\n  (847, 'active', 'ALTER TABLE'),\n  (513, 'active', 'SELECT'),\n  (593, 'active', 'UPDATE'),\n  (344, 'active', 'SELECT'),\n  (884, 'idle', 'SELECT'),\n  (713, 'idle in transaction', 'DELETE'),\n  (336, 'active', 'INSERT');\nCREATE TABLE shipments_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO shipments_waits (waiter, blocker) VALUES\n  (847, 866),\n  (513, 847),\n  (593, 847),\n  (344, 593),\n  (336, 713);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM shipments_waits_sessions') == 7
+  - name: 'A: the view now shows the remaining roots'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO shipments_waits_sessions (pid, state, query) VALUES\n  (866, 'idle in transaction', 'UPDATE shipments SET n = 1'),\n  (847, 'active', 'ALTER TABLE'),\n  (513, 'active', 'SELECT'),\n  (593, 'active', 'UPDATE'),\n  (344, 'active', 'SELECT'),\n  (884, 'idle', 'SELECT'),\n  (713, 'idle in transaction', 'DELETE'),\n  (336, 'active', 'INSERT');\nCREATE TABLE shipments_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO shipments_waits (waiter, blocker) VALUES\n  (847, 866),\n  (513, 847),\n  (593, 847),\n  (344, 593),\n  (336, 713);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT pid, waiting FROM v_roots_shipments_waits')) == sorted([(847, 3), (713, 1)])
+  - name: 'A: indirect waiters are counted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_waits_sessions (pid INTEGER PRIMARY KEY, state TEXT NOT NULL, query TEXT NOT NULL);\nINSERT INTO shipments_waits_sessions (pid, state, query) VALUES\n  (866, 'idle in transaction', 'UPDATE shipments SET n = 1'),\n  (847, 'active', 'ALTER TABLE'),\n  (513, 'active', 'SELECT'),\n  (593, 'active', 'UPDATE'),\n  (344, 'active', 'SELECT'),\n  (884, 'idle', 'SELECT'),\n  (713, 'idle in transaction', 'DELETE'),\n  (336, 'active', 'INSERT');\nCREATE TABLE shipments_waits (waiter INTEGER NOT NULL, blocker INTEGER NOT NULL);\nINSERT INTO shipments_waits (waiter, blocker) VALUES\n  (847, 866),\n  (513, 847),\n  (593, 847),\n  (344, 593),\n  (336, 713);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('INSERT INTO shipments_waits VALUES (884, 344)')
+      assert (847, 4) in rows('SELECT pid, waiting FROM v_roots_shipments_waits')
+  - name: 'B: exactly the leaks'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO invoices_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'invoice-api', 'idle in transaction', 630, 0),\n  (102, 'invoice-worker', 'idle', 1800, 0),\n  (103, 'invoice-cron', 'active', 2400, 0),\n  (104, 'invoice-worker', 'idle in transaction', 989, 0),\n  (105, 'invoice-worker', 'idle in transaction', 989, 0),\n  (106, 'invoice-worker', 'idle in transaction', 107, 0),\n  (107, 'invoice-worker', 'idle in transaction', 543, 0),\n  (108, 'invoice-cron', 'idle in transaction', 499, 0),\n  (109, 'invoice-cron', 'idle', 181, 0),\n  (110, 'invoice-worker', 'active', 186, 0),\n  (111, 'invoice-cron', 'idle', 564, 0),\n  (112, 'invoice-api', 'idle in transaction', 1072, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT pid FROM invoices_backends WHERE terminate = 1 ORDER BY pid') == [(101,), (104,), (105,), (112,)]
+  - name: 'B: the per-app counts match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO invoices_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'invoice-api', 'idle in transaction', 630, 0),\n  (102, 'invoice-worker', 'idle', 1800, 0),\n  (103, 'invoice-cron', 'active', 2400, 0),\n  (104, 'invoice-worker', 'idle in transaction', 989, 0),\n  (105, 'invoice-worker', 'idle in transaction', 989, 0),\n  (106, 'invoice-worker', 'idle in transaction', 107, 0),\n  (107, 'invoice-worker', 'idle in transaction', 543, 0),\n  (108, 'invoice-cron', 'idle in transaction', 499, 0),\n  (109, 'invoice-cron', 'idle', 181, 0),\n  (110, 'invoice-worker', 'active', 186, 0),\n  (111, 'invoice-cron', 'idle', 564, 0),\n  (112, 'invoice-api', 'idle in transaction', 1072, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT app, leaked FROM v_leaks_invoices_backends')) == sorted(rows('SELECT app, COUNT(*) FROM invoices_backends WHERE terminate = 1 GROUP BY app'))
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_roots_shipments_waits(pid, waiting) with every session that blocks others but waits for nobody, and how many sessions are blocked directly or indirectly. Then end the root that blocks the most sessions: delete it from shipments_waits_sessions and delete the waits on it.
+    Ticket B: Set terminate = 1 for sessions that are 'idle in transaction' for more than 600 seconds (seconds column), and create view v_leaks_invoices_backends(app, leaked) counting the marked sessions per app. Do not mark idle or active sessions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Locks And Contention (not scored): look at blocked sessions and the
-    locks they wait for.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT * FROM pg_locks;"
-  - psql -c "SELECT pid, state, query FROM pg_stat_activity;"
-  - psql -c "SHOW deadlock_timeout;"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at blocked sessions and the locks they wait for:
-
-  1. In the terminal, run `psql -c "SELECT * FROM pg_locks;"`
-
-  2. In the terminal, run `psql -c "SELECT pid, state, query FROM pg_stat_activity;"`
-
-  3. In the terminal, run `psql -c "SHOW deadlock_timeout;"`
-
-  Write down what you would save and how you would restore it.'

@@ -1,0 +1,165 @@
+title: 'Kubernetes: the portal Ingress points nowhere, exporter crash loops on a bad command and edge has no autoscaler'
+slug: sim-k8s-ingress-404
+category: Fix
+difficulty: medium
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
+
+
+  OBJECTIVE: Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+  Deployment exporter in namespace reports is running (2 ready replicas); A HorizontalPodAutoscaler scales deployment
+  edge between 2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
+lab_mode: simulation
+simulation_type: kubernetes
+is_free: false
+jira_priority: Medium
+max_score: 100
+time_limit: 900
+dual_terminal: false
+requires_companion_hosts: false
+objectives:
+- Repair an Ingress backend
+- Fix a container command
+- Add horizontal autoscaling
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe ingress web
+    -n portal; kubectl get service -n portal (2) kubectl describe pod -n reports (3) kubectl get hpa -n front
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) The backend names Service web-svc on port 80; the Service is web on 8080.
+    (2) The command override points at /app/serv, which is not in the image. (3) No HorizontalPodAutoscaler was
+    created.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) Point the backend at service web, port 8080. (2) The image already
+    has the right entrypoint: remove the command override from the Deployment. (3) kubectl autoscale deployment
+    edge -n front --min=2 --max=6 --cpu-percent=70'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) Ingress web routes portal.example.com to Service web on port
+    8080. (2) Deployment exporter in namespace reports is running (2 ready replicas). (3) A HorizontalPodAutoscaler
+    scales deployment edge between 2 and 6 replicas at 70% CPU.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+technology: kubernetes
+summary: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080; Deployment
+  exporter in namespace reports is running (2 ready replicas); A HorizontalPodAutoscaler scales deployment edge
+  between 2 and 6 replicas at 70% CPU.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Ingress rules and Service ports
+- command versus the image entrypoint
+- HorizontalPodAutoscaler
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+  files_changed: []
+  commands_run:
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend
+  names Service web-svc on port 80; the Service is web on 8080.
+
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
+
+
+  2. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
+  at /app/serv, which is not in the image.
+
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the portal Ingress points nowhere, exporter crash loops on a bad command and edge has no autoscaler'
+  description: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+    Deployment exporter in namespace reports is running (2 ready replicas); A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
+  background: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

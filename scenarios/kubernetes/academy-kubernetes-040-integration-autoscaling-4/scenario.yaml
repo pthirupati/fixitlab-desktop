@@ -1,9 +1,9 @@
-title: Autoscaling — Integration Lab (set 4)
+title: 'Kubernetes: a quota blocks the workers, cruncher cannot use its dedicated node and encoder matches no node'
 slug: academy-kubernetes-040-integration-autoscaling-4
 technology: kubernetes
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +11,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Autoscaling: autoscaler targets and current replicas. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on autoscaler targets and current
+  SYMPTOM:
+
+  1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `encoder` pods in namespace `media` are Pending.
+
+
+  OBJECTIVE: Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to
+  10); cruncher runs on the dedicated node batch-1, which keeps its taint; encoder in namespace media runs 2 ready
   replicas.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify autoscaler targets and current replicas
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at autoscaler targets and current replicas.
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Adjust a namespace quota
+- Tolerate a taint instead of removing it
+- Fix a node selector
+initial_state: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+  at most 10 pods.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `encoder` pods in namespace `media` are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Autoscaling: autoscaler targets and current
-    replicas.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe quota -n team;
+    kubectl get events -n team (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl describe
+    pod -n media; kubectl get nodes --show-labels
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get hpa -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) ResourceQuota team-quota allows only 2 pods. (2) The node is tainted dedicated=batch
+    and the pods do not tolerate it. (3) The pods require the label accel=fast, which no node has.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl top pods -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Raise the pods quota to 6, then restart the rollout so the missing
+    pods are created. (2) Add a toleration for dedicated=batch:NoSchedule to the pod template. (3) No node is labelled
+    accel=fast. Remove the nodeSelector (or label a worker).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get deployments -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) workers runs 4 ready replicas and team-quota still limits pods
+    (4 to 10). (2) cruncher runs on the dedicated node batch-1, which keeps its taint. (3) encoder in namespace
+    media runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get hpa -A`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    2. In the terminal, run `kubectl top pods -A`
+    kubectl rollout restart deployment/workers -n team
 
-    3. In the terminal, run `kubectl get deployments -A`
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-    Write down each dependency you can see.'
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
 cross_technology: true
 vmware_link: true
-summary: 'Practice walkthrough for Autoscaling (not scored): look at autoscaler targets and current replicas.'
+summary: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+  cruncher runs on the dedicated node batch-1, which keeps its taint; encoder in namespace media runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ResourceQuota
+- Taints and tolerations
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -84,25 +114,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Autoscaling (not scored): look at autoscaler targets and current
-    replicas.'
+  summary: 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   files_changed: []
   commands_run:
-  - kubectl get hpa -A
-  - kubectl top pods -A
-  - kubectl get deployments -A
-  reference_docs: kubernetes-fundamentals
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  reference_docs: kubernetes-platform-zero-hero
 hosted_as: vmware
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at autoscaler targets and current replicas:
+solution_explanation: '1. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota
+  team-quota allows only 2 pods.
 
-  1. In the terminal, run `kubectl get hpa -A`
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-  2. In the terminal, run `kubectl top pods -A`
+  kubectl rollout restart deployment/workers -n team
 
-  3. In the terminal, run `kubectl get deployments -A`
 
-  Write down each dependency you can see.'
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
+
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+
+  3. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
+
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: a quota blocks the workers, cruncher cannot use its dedicated node and encoder matches no
+    node'
+  description: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4
+    to 10); cruncher runs on the dedicated node batch-1, which keeps its taint; encoder in namespace media runs
+    2 ready replicas.'
+  background: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+    at most 10 pods.
+
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+    3. `encoder` pods in namespace `media` are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

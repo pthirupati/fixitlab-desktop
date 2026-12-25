@@ -1,0 +1,163 @@
+title: ROCm Permission Denied for a User and a Pending amd.com/gpu Pod
+slug: xt-amd-kfd-permissions-and-pod
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'ROCm Permission Denied for a User and a Pending amd.com/gpu Pod: trainer runs on gpu-amd-01; trainer requests
+  one amd.com/gpu; mluser is in the render group; mluser is in the video group.'
+what_you_will_learn:
+- Add the two groups with usermod -aG, so the existing memberships are kept.
+- Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node's taint in place.
+description: 'TICKET: The research team cannot use the AMD node, neither from a shell nor from the cluster. ROCm
+  jobs run by the account mluser fail with ''Permission denied'' on /dev/kfd while root works. Give the account
+  the access the ROCm documentation asks for, without running jobs as root. The GPU workload trainer in namespace
+  research stays Pending. It must run one replica on gpu-amd-01 and request one amd.com/gpu.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) ROCm jobs run by the account mluser fail with 'Permission denied' on /dev/kfd while root works.
+  Give the account the access the ROCm documentation asks for, without running jobs as root. (2) The GPU workload
+  trainer in namespace research stays Pending. It must run one replica on gpu-amd-01 and request one amd.com/gpu.
+objectives:
+- trainer runs on gpu-amd-01
+- trainer requests one amd.com/gpu
+- mluser is in the render group
+- mluser is in the video group
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `id mluser` and `ls -l /dev/kfd
+    /dev/dri`. (2) `kubectl describe pod` in research, `kubectl get node gpu-amd-01 --show-labels` and its taints.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) mluser is in neither the render nor the video group.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The nodeSelector asks for accelerator=nvidia, the gpu-amd-01 taint amd.com/gpu=present:NoSchedule
+    is not tolerated and no GPU is requested.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Add the two groups with usermod -aG, so the existing memberships are kept.
+    (2) Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node''s taint in place.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) usermod -aG render,video mluser
+
+    (2) kubectl patch deployment trainer -n research -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "trainer", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+    [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) id mluser -> groups including render, video and mlteam
+
+    (2) kubectl get pods -n research -o wide -> the trainer pod Running on gpu-amd-01'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-placed
+    command: '# task:k8s:b2-placed'
+    next_on: task_check
+    title: trainer runs on gpu-amd-01
+    instruction: nodeSelector and toleration. Press Check this task when you are done.
+    expected_output: kubectl get pods -n research -o wide -> the trainer pod Running on gpu-amd-01
+  - step: 2
+    task: k8s:b2-limit
+    command: '# task:k8s:b2-limit'
+    next_on: task_check
+    title: trainer requests one amd.com/gpu
+    instruction: resources.limits. Press Check this task when you are done.
+    expected_output: kubectl get pods -n research -o wide -> the trainer pod Running on gpu-amd-01
+  - step: 3
+    task: linux:b1-render
+    command: '# task:linux:b1-render'
+    next_on: task_check
+    title: mluser is in the render group
+    instruction: usermod -aG. Press Check this task when you are done.
+    expected_output: id mluser -> groups including render, video and mlteam
+  - step: 4
+    task: linux:b1-video
+    command: '# task:linux:b1-video'
+    next_on: task_check
+    title: mluser is in the video group
+    instruction: usermod -aG. Press Check this task when you are done.
+    expected_output: id mluser -> groups including render, video and mlteam
+tasks:
+- id: task_1
+  title: ROCm Permission Denied for a User and a Pending amd.com/gpu Pod
+  description: 'ROCm Permission Denied for a User and a Pending amd.com/gpu Pod: trainer runs on gpu-amd-01; trainer
+    requests one amd.com/gpu; mluser is in the render group; mluser is in the video group.'
+  background: The research team cannot use the AMD node, neither from a shell nor from the cluster. ROCm jobs run
+    by the account mluser fail with 'Permission denied' on /dev/kfd while root works. Give the account the access
+    the ROCm documentation asks for, without running jobs as root. The GPU workload trainer in namespace research
+    stays Pending. It must run one replica on gpu-amd-01 and request one amd.com/gpu.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) usermod -aG render,video mluser
+
+    (2) kubectl patch deployment trainer -n research -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "trainer", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+    [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - usermod -aG render,video mluser
+  - 'kubectl patch deployment trainer -n research -p ''{"spec": {"template": {"spec": {"containers": [{"name": "trainer",
+    "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations": [{"key":
+    "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) mluser is in neither the render nor the video group. (2) The nodeSelector asks for accelerator=nvidia, the
+  gpu-amd-01 taint amd.com/gpu=present:NoSchedule is not tolerated and no GPU is requested.
+
+
+  Fix:
+
+  (1) usermod -aG render,video mluser
+
+  (2) kubectl patch deployment trainer -n research -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "trainer", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+  [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) id mluser -> groups including render, video and mlteam
+
+  (2) kubectl get pods -n research -o wide -> the trainer pod Running on gpu-amd-01'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

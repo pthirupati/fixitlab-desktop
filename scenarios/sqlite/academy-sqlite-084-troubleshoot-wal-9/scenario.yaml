@@ -1,4 +1,4 @@
-title: Tune SQLite for concurrent writers
+title: 'SQLite: enforce foreign keys and clean up orphans'
 slug: academy-sqlite-084-troubleshoot-wal-9
 technology: sqlite
 category: Fix
@@ -11,44 +11,60 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Tune SQLite for concurrent writers. A team runs this service on SQLite and has
-  raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL
-  editor on a real SQLite engine. You write one SQL script; Check Solution runs it on a fresh database
-  and tests the resulting tables, rows, indexes and query plans.\n\nSYMPTOM / STARTING STATE: Locked-database
-  errors under load and risk of corruption after power loss.\n\nOBJECTIVE: Production reports 'database
-  is locked' errors under load, and a power loss corrupted\nrecent writes. The startup script sets risky
-  pragmas. Fix it:\n\n  - use WAL journalling (readers no longer block the writer)\n  - keep durability
-  on: synchronous NORMAL (safe with WAL) — never OFF\n  - make writers wait for a lock for a few seconds
-  (busy_timeout, in milliseconds)\n  - let the WAL checkpoint automatically (wal_autocheckpoint, in pages)
-  — 0 lets it grow forever\n\nNote: the browser grader uses an in-memory database, which always reports
-  journal_mode\n'memory'; set journal_mode = WAL anyway — it is what you would run on the real file.\nThe
-  other three pragmas are verified.\n\nEdit solution.sql, then Check Solution to grade it.\n\nVERIFY:
-  Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks behaviour,
-  not wording."
+description: "CONTEXT: Ticket: SQLite: enforce foreign keys and clean up orphans.\n\nENVIRONMENT: FixitLab\
+  \ code editor. Edit solution.sql, press Run for the visible checks, then Check Solution.\n\nSYMPTOM\
+  \ / STARTING STATE: solution.sql holds the current script (Keys of deleted accounts still authenticate),\
+  \ which does not meet this requirement yet: Fix the database where foreign keys were never enforced\
+  \ and deleted accounts left their API keys behind.\n\nOBJECTIVE: Fix the database where foreign keys\
+  \ were never enforced and deleted accounts left their API keys behind.\n\nRequirements:\n  - turn foreign\
+  \ key enforcement on for this connection\n  - delete the api_keys rows whose account does not exist\n\
+  \  - PRAGMA foreign_key_check must report nothing\n  - deleting an account removes its keys\n  - add\
+  \ an index on api_keys(account_id), so that cascade does not scan the table while holding the\n    write\
+  \ lock\n\nVERIFY: Check Solution passes all hidden tests."
 objectives:
-- Complete solution.sql so the visible tests pass
-- Pass Check Solution (hidden tests assert real behaviour)
-- Understand why each constraint, index or pragma is needed
-initial_state: Locked-database errors under load and risk of corruption after power loss. solution.sql
-  contains the starting point; the tests fail until you finish it.
+- Fix the database where foreign keys were never enforced and deleted accounts left their API keys behind.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.sql holds the current script (Keys of deleted accounts still authenticate), which
+  does not meet this requirement yet: Fix the database where foreign keys were never enforced and deleted
+  accounts left their API keys behind.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — PRAGMA name; (with no value) reads a setting; PRAGMA name = value; changes it.
+  content: "Read the task closely:\nFix the database where foreign keys were never enforced and deleted\
+    \ accounts left their API keys behind.\n\nRequirements:\n  - turn foreign key enforcement on for this\
+    \ connection\n  - delete the api_keys rows whose account does not exist\n  - PRAGMA foreign_key_check\
+    \ must report nothing\n  - deleting an account removes its keys\n  - add an index on api_keys(account_id),\
+    \ so that cascade does not scan the ..."
 - order: 2
   cost: 10
-  content: APPROACH — busy_timeout = 0 means 'fail immediately' when another writer holds the lock.
+  content: "Press Run and study the first failing check. A passing answer satisfies:\ndef raises(stmt,\
+    \ params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n  \
+    \      return True\n    return False\nassert scalar('PRAGMA foreign_keys') == 1\nassert raises(\"\
+    INSERT INTO api_keys(account_id, label) VALUES (42, 'x')\")"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — synchronous = OFF skips fsync: fast, but a power loss can corrupt the file.'
+  content: 'the starter code already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: Requirements: - turn foreign key enforcement on for this connection
+    - delete the api_keys rows whose account does not exist - PRAGMA foreign_key_check must report nothing
+    - deleting an account removes its keys - add an index on api_keys(account_id), so that cascade does
+    not scan the table while holding the write lock Hidden checks also cover: orphans removed, delete
+    cascades, child column indexed.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — With WAL, synchronous = NORMAL is the recommended balance.
+  content: 'One line of a working answer:
+
+    INSERT INTO api_keys(account_id, label) VALUES (1, ''ci''), (2, ''deploy''), (7, ''ghost''), (9, ''old'');'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — wal_autocheckpoint = 0 disables checkpoints; the -wal file then grows without
-    bound.
-summary: Complete the write-ahead log — troubleshoot lab sqlite lab and verify success with the checker
+  content: "Reference solution (solution.sql):\nCREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT\
+    \ NOT NULL);\nCREATE TABLE api_keys (id INTEGER PRIMARY KEY,\n                       account_id INTEGER\
+    \ NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\n                       label TEXT NOT NULL);\n\
+    INSERT INTO accounts(id, name) VALUES (1, 'acme'), (2, 'globex');\nINSERT INTO api_keys(account_id,\
+    \ label) VALUES (1, 'ci'), (2, 'deploy'), (7, 'ghost'), (9, 'old');\nPRAGMA foreign_keys = ON;\nDELETE\
+    \ FROM api_keys WHERE account_id NOT IN (SELECT id FROM accounts);\nCREATE INDEX idx_api_keys_account\
+    \ ON api_keys(account_id);"
+summary: 'SQLite: enforce foreign keys and clean up orphans: write solution.sql so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,9 +75,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- 'The incident symptom is clear: crash recovery or replication lags'
-- Root cause is isolated with evidence, not guesswork
-- Service behavior returns to normal after the fix
+- Fix the database where foreign keys were never enforced and deleted accounts left their API keys behind.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -76,9 +92,9 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Tune SQLite for concurrent writers
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  title: 'SQLite: enforce foreign keys and clean up orphans'
+  description: Fix the database where foreign keys were never enforced and deleted accounts left their
+    API keys behind.
   validation:
     type: script
     script: hidden_tests
@@ -88,89 +104,50 @@ solution:
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: sqlite-embedded-zero-hero
+  reference_docs: sqlite-fundamentals
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
-  kind: impl
-  instructions: "Production reports 'database is locked' errors under load, and a power loss corrupted\nrecent
-    writes. The startup script sets risky pragmas. Fix it:\n\n  - use WAL journalling (readers no longer
-    block the writer)\n  - keep durability on: synchronous NORMAL (safe with WAL) — never OFF\n  - make
-    writers wait for a lock for a few seconds (busy_timeout, in milliseconds)\n  - let the WAL checkpoint
-    automatically (wal_autocheckpoint, in pages) — 0 lets it grow forever\n\nNote: the browser grader
-    uses an in-memory database, which always reports journal_mode\n'memory'; set journal_mode = WAL anyway
-    — it is what you would run on the real file.\nThe other three pragmas are verified.\n\nEdit solution.sql,
-    then Check Solution to grade it.\n"
+  kind: fix
+  instructions: "Fix the database where foreign keys were never enforced and deleted accounts left their\
+    \ API keys behind.\n\nRequirements:\n  - turn foreign key enforcement on for this connection\n  -\
+    \ delete the api_keys rows whose account does not exist\n  - PRAGMA foreign_key_check must report\
+    \ nothing\n  - deleting an account removes its keys\n  - add an index on api_keys(account_id), so\
+    \ that cascade does not scan the table while holding the\n    write lock\nClick Run to try it, then\
+    \ Check Solution to grade.\n"
   files:
   - path: solution.sql
-    content: '-- Production reports ''database is locked'' under load, and the last power loss corrupted
-      writes.
-
-      PRAGMA journal_mode = DELETE;
-
-      PRAGMA synchronous = OFF;
-
-      PRAGMA busy_timeout = 0;
-
-      PRAGMA wal_autocheckpoint = 0;
-
-      CREATE TABLE invoices (id INTEGER PRIMARY KEY, client_id INTEGER, status TEXT);
-
-      INSERT INTO invoices(client_id, status) VALUES (1, ''draft''), (2, ''sent'');
-
-      '
+    content: "-- Keys of deleted accounts still authenticate.\nPRAGMA foreign_keys = OFF;\nCREATE TABLE\
+      \ accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE api_keys (id INTEGER PRIMARY\
+      \ KEY,\n                       account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\n\
+      \                       label TEXT NOT NULL);\nINSERT INTO accounts(id, name) VALUES (1, 'acme'),\
+      \ (2, 'globex');\nINSERT INTO api_keys(account_id, label) VALUES (1, 'ci'), (2, 'deploy'), (7, 'ghost'),\
+      \ (9, 'old');\n-- TODO: enforce the relationship and repair the data\n"
     readonly: false
   visible_tests:
-  - name: writers wait for locks instead of failing at once
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA busy_timeout') >= 1000, scalar('PRAGMA
-      busy_timeout')"
-  - name: durability is not disabled
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') != 0, 'synchronous=OFF
-      risks corruption on power loss'"
+  - name: enforcement on
+    code: "def raises(stmt, params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA foreign_keys') == 1\nassert raises(\"\
+      INSERT INTO api_keys(account_id, label) VALUES (42, 'x')\")"
   hidden_tests:
-  - name: busy timeout is sane (not unbounded)
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 1000 <= scalar('PRAGMA busy_timeout') <= 60000"
-  - name: synchronous is NORMAL or FULL
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') in (1, 2)"
-  - name: WAL auto-checkpoint is enabled and bounded
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 100 <= scalar('PRAGMA wal_autocheckpoint') <= 10000,
-      scalar('PRAGMA wal_autocheckpoint')"
-  - name: data survived
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('SELECT COUNT(*) FROM invoices') == 2"
+  - name: orphans removed
+    code: 'assert rows(''SELECT label FROM api_keys ORDER BY id'') == [(''ci'',), (''deploy'',)]
+
+      assert rows(''PRAGMA foreign_key_check'') == []'
+  - name: delete cascades
+    code: 'db.execute(''DELETE FROM accounts WHERE id = 1'')
+
+      assert rows(''SELECT label FROM api_keys'') == [(''deploy'',)]'
+  - name: child column indexed
+    code: 'plan = explain(''SELECT id FROM api_keys WHERE account_id = 2'')
+
+      assert ''INDEX'' in plan and ''SCAN'' not in plan, plan'
   timeout: 8
-solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
-
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE invoices (id INTEGER PRIMARY KEY, client_id INTEGER, status TEXT);
-
-  INSERT INTO invoices(client_id, status) VALUES (1, ''draft''), (2, ''sent'');
-
-
-  Reference solution (solution.sql):
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE invoices (id INTEGER PRIMARY KEY, client_id INTEGER, status TEXT);
-
-  INSERT INTO invoices(client_id, status) VALUES (1, ''draft''), (2, ''sent'');'
+solution_explanation: "Reference solution (solution.sql):\nCREATE TABLE accounts (id INTEGER PRIMARY KEY,\
+  \ name TEXT NOT NULL);\nCREATE TABLE api_keys (id INTEGER PRIMARY KEY,\n                       account_id\
+  \ INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\n                       label TEXT NOT\
+  \ NULL);\nINSERT INTO accounts(id, name) VALUES (1, 'acme'), (2, 'globex');\nINSERT INTO api_keys(account_id,\
+  \ label) VALUES (1, 'ci'), (2, 'deploy'), (7, 'ghost'), (9, 'old');\nPRAGMA foreign_keys = ON;\nDELETE\
+  \ FROM api_keys WHERE account_id NOT IN (SELECT id FROM accounts);\nCREATE INDEX idx_api_keys_account\
+  \ ON api_keys(account_id);"

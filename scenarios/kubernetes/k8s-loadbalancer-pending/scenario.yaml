@@ -1,0 +1,167 @@
+title: 'Kubernetes: a quota blocks the workers, the doorman rollout is paused and the basket Service forwards to
+  the wrong port'
+slug: k8s-loadbalancer-pending
+category: Fix
+difficulty: medium
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  2. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+
+  OBJECTIVE: Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to
+  10); doorman has rolled out release 1.1 on all replicas; http://basket.cart:8080/ answers from inside the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 900
+max_score: 100
+is_free: false
+objectives:
+- Adjust a namespace quota
+- Resume a paused rollout
+- Correct a Service target port
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe quota -n team;
+    kubectl get events -n team (2) kubectl rollout status deployment/doorman -n gate (3) kubectl describe service
+    basket -n cart
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) ResourceQuota team-quota allows only 2 pods. (2) The Deployment rollout
+    is paused. (3) targetPort is 9090 while the application listens on 8080.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) Raise the pods quota to 6, then restart the rollout so the missing
+    pods are created. (2) kubectl rollout resume deployment/doorman -n gate (3) The container listens on 8080: set
+    the Service targetPort to 8080.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) workers runs 4 ready replicas and team-quota still limits pods
+    (4 to 10). (2) doorman has rolled out release 1.1 on all replicas. (3) http://basket.cart:8080/ answers from
+    inside the cluster.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl rollout resume deployment/doorman -n gate
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+initial_state: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+  at most 10 pods.
+
+  2. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
+technology: kubernetes
+summary: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+  doorman has rolled out release 1.1 on all replicas; http://basket.cart:8080/ answers from inside the cluster.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- ResourceQuota
+- rollout pause and resume
+- port versus targetPort
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl rollout resume deployment/doorman -n gate
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  files_changed: []
+  commands_run:
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - kubectl rollout resume deployment/doorman -n gate
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota
+  team-quota allows only 2 pods.
+
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team
+
+
+  2. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+
+  kubectl rollout resume deployment/doorman -n gate
+
+
+  3. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while the application listens
+  on 8080.
+
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: a quota blocks the workers, the doorman rollout is paused and the basket Service forwards
+    to the wrong port'
+  description: 'Resolve every reported problem: workers runs 4 ready replicas and team-quota still limits pods (4
+    to 10); doorman has rolled out release 1.1 on all replicas; http://basket.cart:8080/ answers from inside the
+    cluster.'
+  background: '1. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to
+    at most 10 pods.
+
+    2. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+    3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

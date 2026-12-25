@@ -1,4 +1,5 @@
-title: Pods CrashLoop on Read-Only Root Filesystem
+title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they never
+  use and tokens is missing its Secret'
 slug: k8s-crashloop-readonly-rootfs
 technology: kubernetes
 category: Build
@@ -10,51 +11,81 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pods CrashLoop on Read-Only Root Filesystem. A Kubernetes workload with readOnlyRootFilesystem
-  but no emptyDir for scratch writes, crash-looping.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the crash stems from a read-only filesystem; Mount a writable emptyDir for scratch
-  paths and roll out; Verify pods are Running.
+  SYMPTOM:
+
+  1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes workload with readOnlyRootFilesystem but no emptyDir for scratch writes, crash-looping.
-objectives: &id001
-- Confirm the crash stems from a read-only filesystem
-- Mount a writable emptyDir for scratch paths and roll out
-- Verify pods are Running
+  OBJECTIVE: Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and
+  nothing more; display pods run without a mounted ServiceAccount token; Secret token-keys (key signing-key) exists
+  and tokens runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
+  its own namespace.
+
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.'
+objectives:
+- Grant least-privilege RBAC
+- Remove unused API credentials from pods
+- Create the Secret a workload depends on
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes workload with readOnlyRootFilesystem but no emptyDir for scratch writes,
-    crash-looping. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl auth can-i list pods
+    -n ops --as=system:serviceaccount:ops:watcher (2) kubectl get deploy display -n kiosk -o yaml (3) kubectl describe
+    pod -n auth
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) No Role or binding grants the ServiceAccount anything. (2) Token automounting
+    is left at its default. (3) Secret token-keys was never created.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the crash stems from a read-only filesystem.'
+  content: 'How to approach each repair: (1) Create a Role on pods and a RoleBinding to ops:watcher. (2) Set spec.template.spec.automountServiceAccountToken
+    to false. (3) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>'
 - order: 4
   cost: 40
-  content: 'Then: Mount a writable emptyDir for scratch paths and roll out; Verify pods are Running.'
+  content: 'What has to be true when you finish: (1) ServiceAccount ops/watcher can get, list and watch pods in
+    ops, and nothing more. (2) display pods run without a mounted ServiceAccount token. (3) Secret token-keys (key
+    signing-key) exists and tokens runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    Then: Mount a writable emptyDir for scratch paths and roll out; Verify pods are Running.'
-summary: 'Pods CrashLoop on Read-Only Root Filesystem (practice, not scored): Confirm the crash stems
-  from a read-only filesystem; Mount a writable emptyDir for scratch paths and roll out; Verify pods are
-  Running.'
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+summary: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing
+  more; display pods run without a mounted ServiceAccount token; Secret token-keys (key signing-key) exists and
+  tokens runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +95,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Role and RoleBinding
+- automountServiceAccountToken
+- secretKeyRef
 environment:
   nodes:
   - role: primary
@@ -82,34 +116,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pods CrashLoop on Read-Only Root Filesystem (practice, not scored): Confirm the crash stems
-    from a read-only filesystem; Mount a writable emptyDir for scratch paths and roll out; Verify pods
-    are Running.'
+  summary: 'kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes workload with readOnlyRootFilesystem but no emptyDir for scratch writes,
-  crash-looping.
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause:
+  No Role or binding grants the ServiceAccount anything.
+
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
 
-  Walkthrough:
+  2. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
 
-  1. In the terminal, run `kubectl get pods -A`
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
-  2. In the terminal, run `kubectl get events -A`
 
+  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
 
-  Goals:
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they
+    never use and tokens is missing its Secret'
+  description: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops,
+    and nothing more; display pods run without a mounted ServiceAccount token; Secret token-keys (key signing-key)
+    exists and tokens runs 2 ready replicas.'
+  background: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
+    its own namespace.
 
-  1. Confirm the crash stems from a read-only filesystem
+    2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.
 
-  2. Mount a writable emptyDir for scratch paths and roll out
-
-  3. Verify pods are Running'
+    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

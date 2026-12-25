@@ -1,0 +1,199 @@
+title: Data Exposure Response Across S3, the API Security Group and the Cluster
+slug: xt-aws-tf-k8s-export-exposure
+technology: kubernetes
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'Data Exposure Response Across S3, the API Security Group and the Cluster: The Service partner-api selects
+  its pods; http://partner-api/ answers 200 inside partner; No policy statement is public; Block Public Access is
+  fully on; No rule is open to 0.0.0.0/0; 8443/tcp is allowed from 10.0.0.0/8.'
+what_you_will_learn:
+- Remove the public statement, then turn Block Public Access on so it cannot come back.
+- Change that ingress block in code and apply; editing the group in a console would be drift.
+- Correct the Service's selector; the Deployment labels are right.
+description: 'TICKET: An external researcher reported exposed customer data, and the same review found two more
+  problems. Security reports that the S3 bucket acme-customer-exports (customer exports) is readable by anyone.
+  Remove the public grant and turn on all four Block Public Access settings. The data must stay. In the Terraform
+  code, aws_security_group.api must no longer allow SSH from the internet and must allow 8443/tcp from 10.0.0.0/8
+  only. Apply it. Requests to the Service partner-api in namespace partner fail although its pods are Running.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) Security reports that the S3 bucket acme-customer-exports (customer exports) is readable by anyone.
+  Remove the public grant and turn on all four Block Public Access settings. The data must stay. (2) In the Terraform
+  code, aws_security_group.api must no longer allow SSH from the internet and must allow 8443/tcp from 10.0.0.0/8
+  only. Apply it. (3) Requests to the Service partner-api in namespace partner fail although its pods are Running.
+objectives:
+- The Service partner-api selects its pods
+- http://partner-api/ answers 200 inside partner
+- No policy statement is public
+- Block Public Access is fully on
+- No rule is open to 0.0.0.0/0
+- 8443/tcp is allowed from 10.0.0.0/8
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) S3 > acme-customer-exports > Permissions.
+    (2) main.tf and `terraform plan`. (3) `kubectl get endpoints partner-api -n partner` and compare the Service
+    selector with the pod labels.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) A bucket policy allows s3:GetObject to Principal * and Block Public Access is off.
+    (2) The group has a 0.0.0.0/0 SSH rule and nothing for 8443.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Service selects app=partnerapi but the pods are labelled app=partner-api,
+    so it has no endpoints.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Remove the public statement, then turn Block Public Access on so it cannot
+    come back. (2) Change that ingress block in code and apply; editing the group in a console would be drift. (3)
+    Correct the Service''s selector; the Deployment labels are right.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) S3 > acme-customer-exports > Permissions: delete the bucket policy; edit Block public access and tick all
+    four
+
+    (2) replace the 22 / 0.0.0.0/0 ingress block with 8443 / 10.0.0.0/8; terraform apply -auto-approve
+
+    (3) kubectl patch service partner-api -n partner -p ''{"spec":{"selector":{"app":"partner-api"}}}''
+
+    Expected afterwards:
+
+    (1) S3 > acme-customer-exports > Permissions -> `Bucket and objects not public`
+
+    (2) terraform plan -> `No changes. Your infrastructure matches the configuration.`
+
+    (3) kubectl get endpoints partner-api -n partner -> two pod addresses on port 8080'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-selector
+    command: '# task:k8s:b3-selector'
+    next_on: task_check
+    title: The Service partner-api selects its pods
+    instruction: kubectl patch service. Press Check this task when you are done.
+    expected_output: kubectl get endpoints partner-api -n partner -> two pod addresses on port 8080
+  - step: 2
+    task: k8s:b3-reach
+    command: '# task:k8s:b3-reach'
+    next_on: task_check
+    title: http://partner-api/ answers 200 inside partner
+    instruction: Test from the toolbox pod. Press Check this task when you are done.
+    expected_output: kubectl get endpoints partner-api -n partner -> two pod addresses on port 8080
+  - step: 3
+    task: aws:b1-policy
+    command: '# task:aws:b1-policy'
+    next_on: task_check
+    title: No policy statement is public
+    instruction: Edit or delete the bucket policy. Press Check this task when you are done.
+    expected_output: S3 > acme-customer-exports > Permissions -> `Bucket and objects not public`
+  - step: 4
+    task: aws:b1-block
+    command: '# task:aws:b1-block'
+    next_on: task_check
+    title: Block Public Access is fully on
+    instruction: Permissions tab. Press Check this task when you are done.
+    expected_output: S3 > acme-customer-exports > Permissions -> `Bucket and objects not public`
+  - step: 5
+    task: terraform:b2-closed
+    command: '# task:terraform:b2-closed'
+    next_on: task_check
+    title: No rule is open to 0.0.0.0/0
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes. Your infrastructure matches the configuration.`
+  - step: 6
+    task: terraform:b2-port
+    command: '# task:terraform:b2-port'
+    next_on: task_check
+    title: 8443/tcp is allowed from 10.0.0.0/8
+    instruction: Edit and apply. Press Check this task when you are done.
+    expected_output: terraform plan -> `No changes. Your infrastructure matches the configuration.`
+tasks:
+- id: task_1
+  title: Data Exposure Response Across S3, the API Security Group and the Cluster
+  description: 'Data Exposure Response Across S3, the API Security Group and the Cluster: The Service partner-api
+    selects its pods; http://partner-api/ answers 200 inside partner; No policy statement is public; Block Public
+    Access is fully on; No rule is open to 0.0.0.0/0; 8443/tcp is allowed from 10.0.0.0/8.'
+  background: An external researcher reported exposed customer data, and the same review found two more problems.
+    Security reports that the S3 bucket acme-customer-exports (customer exports) is readable by anyone. Remove the
+    public grant and turn on all four Block Public Access settings. The data must stay. In the Terraform code, aws_security_group.api
+    must no longer allow SSH from the internet and must allow 8443/tcp from 10.0.0.0/8 only. Apply it. Requests
+    to the Service partner-api in namespace partner fail although its pods are Running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) S3 > acme-customer-exports > Permissions: delete the bucket policy; edit Block public access and
+    tick all four
+
+    (2) replace the 22 / 0.0.0.0/0 ingress block with 8443 / 10.0.0.0/8; terraform apply -auto-approve
+
+    (3) kubectl patch service partner-api -n partner -p ''{"spec":{"selector":{"app":"partner-api"}}}'''
+  files_changed: []
+  commands_run:
+  - 'S3 > acme-customer-exports > Permissions: delete the bucket policy; edit Block public access and tick all four'
+  - replace the 22 / 0.0.0.0/0 ingress block with 8443 / 10.0.0.0/8; terraform apply -auto-approve
+  - kubectl patch service partner-api -n partner -p '{"spec":{"selector":{"app":"partner-api"}}}'
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) A bucket policy allows s3:GetObject to Principal * and Block Public Access is off. (2) The group has a 0.0.0.0/0
+  SSH rule and nothing for 8443. (3) The Service selects app=partnerapi but the pods are labelled app=partner-api,
+  so it has no endpoints.
+
+
+  Fix:
+
+  (1) S3 > acme-customer-exports > Permissions: delete the bucket policy; edit Block public access and tick all
+  four
+
+  (2) replace the 22 / 0.0.0.0/0 ingress block with 8443 / 10.0.0.0/8; terraform apply -auto-approve
+
+  (3) kubectl patch service partner-api -n partner -p ''{"spec":{"selector":{"app":"partner-api"}}}''
+
+
+  Expected output:
+
+  (1) S3 > acme-customer-exports > Permissions -> `Bucket and objects not public`
+
+  (2) terraform plan -> `No changes. Your infrastructure matches the configuration.`
+
+  (3) kubectl get endpoints partner-api -n partner -> two pod addresses on port 8080'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

@@ -3,110 +3,162 @@ slug: rhel-grub-cmdline-missing-param
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL Missing Kernel Boot Parameter. A RHEL host missing a needed kernel boot parameter.
+description: 'CONTEXT: rhel-12 was handed over with open items: (1) The kernel command line lacks audit=1, required
+  by the platform team. (2) The kernel parameter kernel.panic is 0; this workload needs 10, also after reboot. (3)
+  kdump cannot start: no memory is reserved; reserve 384M.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-12). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Feature inactive at boot; Apply the documented fix in /etc/default/grub;
-  Verify the configuration is corrected.
+  SYMPTOM: The kernel command line lacks audit=1, required by the platform team. The kernel parameter kernel.panic
+  is 0; this workload needs 10, also after reboot. kdump cannot start: no memory is reserved; reserve 384M.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host missing a needed kernel boot parameter.
-objectives: &id001
-- 'Confirm the issue: Feature inactive at boot'
-- Apply the documented fix in /etc/default/grub
-- Verify the configuration is corrected
+  OBJECTIVE: Add audit=1 to all boot entries. Set kernel.panic to 10 now and persistently. Reserve 384M for the
+  capture kernel.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Add audit=1 to all boot entries
+- Set kernel.panic to 10 now and persistently
+- Reserve 384M for the capture kernel
+initial_state: 'The kernel command line lacks audit=1, required by the platform team. The kernel parameter kernel.panic
+  is 0; this workload needs 10, also after reboot. kdump cannot start: no memory is reserved; reserve 384M.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host missing a needed kernel boot parameter. Look before changing anything.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `grubby --info=ALL`, `cat
+    /proc/cmdline`. (2) `sysctl kernel.panic`, `ls /etc/sysctl.d`. (3) `grubby --info=ALL`, `grep crashkernel /proc/cmdline`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/default/grub`. In the terminal, run `uname
-    -r`.
+  content: (1) grubby edits boot entries; the change applies at the next boot. (2) sysctl -w is temporary; a file
+    in /etc/sysctl.d is applied at boot. (3) kdump needs a crashkernel= reservation made at boot.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Feature inactive at boot.'
+  content: 'Commands to work with: (1) grubby --update-kernel=ALL --args=ARG (2) write key = value into /etc/sysctl.d/NAME.conf;
+    sysctl --system (3) grubby --update-kernel=ALL --args=crashkernel=SIZE'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/default/grub; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: grubby --update-kernel=ALL --args=audit=1; echo ''kernel.panic =
+    10'' > /etc/sysctl.d/90-panic.conf; sysctl --system'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/default/grub`
-
-    2. In the terminal, run `uname -r`
-
-    3. In the terminal, run `journalctl -b -p err -n 20`
-
-    Put this in /etc/default/grub:
-
-    add the parameter to GRUB_CMDLINE_LINUX, then run grub2-mkconfig'
-summary: 'RHEL Missing Kernel Boot Parameter (practice, not scored): Confirm the issue: Feature inactive
-  at boot; Apply the documented fix in /etc/default/grub; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: grubby --update-kernel=ALL --args=audit=1; echo ''kernel.panic = 10'' > /etc/sysctl.d/90-panic.conf;
+    sysctl --system; grubby --update-kernel=ALL --args=crashkernel=384M'
+summary: Add audit=1 to all boot entries. Set kernel.panic to 10 now and persistently. Reserve 384M for the capture
+  kernel.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- grubby
+- kdump
+- kernel
+- sysctl
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Add audit=1 to all boot entries
+- Set kernel.panic to 10 now and persistently
+- Reserve 384M for the capture kernel
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-12
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL Missing Kernel Boot Parameter
+  description: Add audit=1 to all boot entries. Set kernel.panic to 10 now and persistently. Reserve 384M for the
+    capture kernel.
+  background: 'The kernel command line lacks audit=1, required by the platform team. The kernel parameter kernel.panic
+    is 0; this workload needs 10, also after reboot. kdump cannot start: no memory is reserved; reserve 384M.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL Missing Kernel Boot Parameter (practice, not scored): Confirm the issue: Feature inactive
-    at boot; Apply the documented fix in /etc/default/grub; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/default/grub
+  summary: '(1) grubby edits boot entries; the change applies at the next boot. (2) sysctl -w is temporary; a file
+    in /etc/sysctl.d is applied at boot. (3) kdump needs a crashkernel= reservation made at boot. Commands: grubby
+    --update-kernel=ALL --args=audit=1; echo ''kernel.panic = 10'' > /etc/sysctl.d/90-panic.conf; sysctl --system;
+    grubby --update-kernel=ALL --args=crashkernel=384M'
+  files_changed: []
   commands_run:
-  - cat /etc/default/grub
-  - uname -r
-  - journalctl -b -p err -n 20
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about boot; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host missing a needed kernel boot parameter.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/default/grub`
-
-  2. In the terminal, run `uname -r`
-
-  3. In the terminal, run `journalctl -b -p err -n 20`
-
-
-  Put this in /etc/default/grub:
-
-  add the parameter to GRUB_CMDLINE_LINUX, then run grub2-mkconfig'
+  - '(1) grubby edits boot entries; the change applies at the next boot. (2) sysctl -w is temporary; a file in /etc/sysctl.d
+    is applied at boot. (3) kdump needs a crashkernel= reservation made at boot. Commands: grubby --update-kernel=ALL
+    --args=audit=1; echo ''kernel.panic = 10'' > /etc/sysctl.d/90-panic.conf; sysctl --system; grubby --update-kernel=ALL
+    --args=crashkernel=384M'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Every installed kernel boots with audit=1
+    instruction: Every installed kernel boots with audit=1. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: Every installed kernel boots with audit=1
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: kernel.panic is 10 in the running kernel
+    instruction: kernel.panic is 10 in the running kernel. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: kernel.panic is 10 in the running kernel
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: kernel.panic=10 is persisted for the next boot
+    instruction: kernel.panic=10 is persisted for the next boot. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: kernel.panic=10 is persisted for the next boot
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: Every kernel reserves crashkernel=384M
+    instruction: Every kernel reserves crashkernel=384M. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: Every kernel reserves crashkernel=384M
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) grubby edits boot entries; the change applies at the next boot. (2) sysctl -w is temporary;
+  a file in /etc/sysctl.d is applied at boot. (3) kdump needs a crashkernel= reservation made at boot. Commands:
+  grubby --update-kernel=ALL --args=audit=1; echo ''kernel.panic = 10'' > /etc/sysctl.d/90-panic.conf; sysctl --system;
+  grubby --update-kernel=ALL --args=crashkernel=384M'

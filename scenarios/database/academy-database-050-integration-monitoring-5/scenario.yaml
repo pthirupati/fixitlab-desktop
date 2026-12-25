@@ -1,104 +1,422 @@
-title: Monitoring — Integration Lab (set 5)
+title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) / The
+  invoice backup reports success: prove it'
 slug: academy-database-050-integration-monitoring-5
 technology: database
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The invoice backup reports success: prove it): invoices_src_copy was produced by last night's job, which exited 0. Nobody compared it with invoices_src.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  OBJECTIVE: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
+  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
 
+  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_diff_invoices_src(id, problem) listing every id of invoices_src that is absent from invoices_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair invoices_src_copy so that the view is empty.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
+- Write a verification view that lists every missing or altered row
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The
+  SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds
+  count, and each should show how bad it got. solution.sql contains the starting point; the tests fail until you
+  finish it. B: invoices_src_copy was produced by last night''s job, which exited 0. Nobody compared it with invoices_src.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Mark
+    the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER() OVER (PARTITION
+    BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run. Ticket B: Count
+    and SUM(amount) of invoices_src and invoices_src_copy.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find runs of consecutive samples above the threshold
+    with a gaps-and-islands query and report each incident''s start, end, length and worst lag. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: turn noisy samples into incidents with a gaps-and-islands query). Ticket B: Write a verification view that
+    lists every missing or altered row (Write a verification view that lists every missing or altered row; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
+    high samples shares the same (rn_all - rn_high) value. Group by replica and that value. Ticket B: Count and
+    SUM(amount) of invoices_src and invoices_src_copy.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A LEFT JOIN from the source finds both missing rows (NULL on the
+    right) and rows whose columns differ. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering,
+    a run of consecutive high samples shares the same (rn_all - rn_high) value. Group by replica and that value.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE VIEW v_diff_invoices_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem FROM invoices_src s LEFT JOIN invoices_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount; then INSERT OR REPLACE the listed rows.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+    CREATE VIEW lag_incidents AS
+    WITH numbered AS (
+      SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+    ),
+    high AS (
+      SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+    )
+    SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+    FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
+    -- ===== Ticket B: The invoice backup reports success: prove it =====
+    CREATE VIEW v_diff_invoices_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem
+    FROM invoices_src s LEFT JOIN invoices_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount;
+    INSERT OR REPLACE INTO invoices_src_copy SELECT * FROM invoices_src WHERE id IN (SELECT id FROM v_diff_invoices_src);
+summary: '2 tickets at once: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query
+  and report each incident''s start, end, length and worst lag. B: Write a verification view that lists every missing
+  or altered row'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- monitoring
+- replication
+- lag
+- gaps-and-islands
+- window-functions
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Turn noisy samples into incidents with a gaps-and-islands query
+- Apply a minimum-duration rule with HAVING
+- 'Handle boundaries: strict threshold and an incident still open at the end'
+- verify a backup by comparing content, not exit codes
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'The invoice backup reports success: prove it'
+  description: Write a verification view that lists every missing or altered row
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Write a verification view that lists every missing or altered row
 solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Write a verification view that
+    lists every missing or altered row'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  Reference solution (solution.sql):
+  CREATE VIEW lag_incidents AS
+  WITH numbered AS (
+    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
+  ),
+  high AS (
+    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
+  )
+  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
+  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
 
-  3. In the terminal, run `df -h`
+  Ticket B (The invoice backup reports success: prove it): An exit code proves the job ran, not that the rows are right.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
+      INSERT INTO lag_samples VALUES
+       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
+       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
+       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
+       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+    readonly: true
+  - path: ticket_b_schema_backup_verify_1.sql
+    content: |
+      CREATE TABLE invoices_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO invoices_src (id, area, amount) VALUES
+        (1, 'partner', 28),
+        (2, 'partner', 373),
+        (3, 'wholesale', 235),
+        (4, 'partner', 240),
+        (5, 'wholesale', 399),
+        (6, 'partner', 55),
+        (7, 'public', 470),
+        (8, 'public', 386),
+        (9, 'retail', 382),
+        (10, 'public', 382),
+        (11, 'public', 440),
+        (12, 'wholesale', 458),
+        (13, 'wholesale', 169),
+        (14, 'partner', 194),
+        (15, 'wholesale', 348),
+        (16, 'partner', 356),
+        (17, 'wholesale', 58),
+        (18, 'wholesale', 436),
+        (19, 'public', 222),
+        (20, 'wholesale', 480),
+        (21, 'public', 196),
+        (22, 'public', 143),
+        (23, 'wholesale', 371),
+        (24, 'partner', 432),
+        (25, 'wholesale', 479),
+        (26, 'public', 108),
+        (27, 'partner', 92),
+        (28, 'retail', 488),
+        (29, 'public', 491),
+        (30, 'partner', 311),
+        (31, 'public', 205),
+        (32, 'wholesale', 74),
+        (33, 'wholesale', 180),
+        (34, 'partner', 415);
+      CREATE TABLE invoices_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO invoices_src_copy (id, area, amount) VALUES
+        (2, 'partner', 374),
+        (3, 'wholesale', 235),
+        (4, 'partner', 240),
+        (5, 'wholesale', 399),
+        (6, 'partner', 55),
+        (7, 'public', 470),
+        (8, 'public', 386),
+        (9, 'retail', 382),
+        (10, 'public', 382),
+        (12, 'wholesale', 458),
+        (13, 'wholesale', 169),
+        (14, 'partner', 194),
+        (15, 'wholesale', 348),
+        (16, 'partner', 356),
+        (17, 'wholesale', 58),
+        (18, 'wholesale', 436),
+        (19, 'public', 222),
+        (20, 'wholesale', 480),
+        (21, 'public', 196),
+        (22, 'public', 143),
+        (23, 'wholesale', 371),
+        (25, 'wholesale', 479),
+        (26, 'public', 108),
+        (27, 'partner', 92),
+        (28, 'retail', 488),
+        (29, 'public', 491),
+        (30, 'partner', 311),
+        (31, 'public', 205),
+        (32, 'wholesale', 74),
+        (33, 'wholesale', 180),
+        (34, 'partner', 415);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
+      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
 
-  Write down each dependency you can see.'
+
+      -- ===== Ticket B: The invoice backup reports success: prove it =====
+      -- The invoice backup reports success: prove it
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the incidents found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
+  - name: 'B: the copy now equals the source'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src (id, area, amount) VALUES\n  (1, 'partner', 28),\n  (2, 'partner', 373),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (11, 'public', 440),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (24, 'partner', 432),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\nCREATE TABLE invoices_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src_copy (id, area, amount) VALUES\n  (2, 'partner', 374),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM invoices_src_copy ORDER BY id') == orig().execute('SELECT * FROM invoices_src ORDER BY id').fetchall()
+  - name: 'B: the view is empty afterwards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src (id, area, amount) VALUES\n  (1, 'partner', 28),\n  (2, 'partner', 373),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (11, 'public', 440),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (24, 'partner', 432),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\nCREATE TABLE invoices_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src_copy (id, area, amount) VALUES\n  (2, 'partner', 374),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM v_diff_invoices_src') == []
+  hidden_tests:
+  - name: 'A: a single blip is not an incident'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
+  - name: 'A: two samples are not enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
+  - name: 'A: an open incident ends at the last sample once it has three samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
+      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
+  - name: 'A: exactly 60 seconds is not above the threshold'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
+      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
+  - name: 'A: samples are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
+  - name: 'B: the view detects new damage'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src (id, area, amount) VALUES\n  (1, 'partner', 28),\n  (2, 'partner', 373),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (11, 'public', 440),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (24, 'partner', 432),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\nCREATE TABLE invoices_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src_copy (id, area, amount) VALUES\n  (2, 'partner', 374),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM invoices_src_copy WHERE id = 2')
+      db.execute('UPDATE invoices_src_copy SET amount = amount + 5 WHERE id = 3')
+      assert sorted(rows('SELECT id, problem FROM v_diff_invoices_src')) == [(2, 'missing'), (3, 'different')]
+  - name: 'B: the source is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src (id, area, amount) VALUES\n  (1, 'partner', 28),\n  (2, 'partner', 373),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (11, 'public', 440),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (24, 'partner', 432),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\nCREATE TABLE invoices_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO invoices_src_copy (id, area, amount) VALUES\n  (2, 'partner', 374),\n  (3, 'wholesale', 235),\n  (4, 'partner', 240),\n  (5, 'wholesale', 399),\n  (6, 'partner', 55),\n  (7, 'public', 470),\n  (8, 'public', 386),\n  (9, 'retail', 382),\n  (10, 'public', 382),\n  (12, 'wholesale', 458),\n  (13, 'wholesale', 169),\n  (14, 'partner', 194),\n  (15, 'wholesale', 348),\n  (16, 'partner', 356),\n  (17, 'wholesale', 58),\n  (18, 'wholesale', 436),\n  (19, 'public', 222),\n  (20, 'wholesale', 480),\n  (21, 'public', 196),\n  (22, 'public', 143),\n  (23, 'wholesale', 371),\n  (25, 'wholesale', 479),\n  (26, 'public', 108),\n  (27, 'partner', 92),\n  (28, 'retail', 488),\n  (29, 'public', 491),\n  (30, 'partner', 311),\n  (31, 'public', 205),\n  (32, 'wholesale', 74),\n  (33, 'wholesale', 180),\n  (34, 'partner', 415);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM invoices_src ORDER BY id') == orig().execute('SELECT * FROM invoices_src ORDER BY id').fetchall()
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_diff_invoices_src(id, problem) listing every id of invoices_src that is absent from invoices_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair invoices_src_copy so that the view is empty.

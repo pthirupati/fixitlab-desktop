@@ -16,7 +16,7 @@ from . import peoplesoft_ops as ops_mod
 from .peoplesoft_ops import (add_message, effective_process_groups, find_run, new_request, node_ping, pump, saw,
                              visible_depts)
 
-LABS = graded_labs.LabSet("peoplesoft")
+LABS = graded_labs.LabSet("peoplesoft", families=("peoplesoft_labs_practice",))
 
 LIMITS = [
     "A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security), "

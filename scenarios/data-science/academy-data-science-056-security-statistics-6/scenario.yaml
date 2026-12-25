@@ -1,4 +1,4 @@
-title: Spot anomalies in the parcels
+title: Spot weight fraud in the parcels
 slug: academy-data-science-056-security-statistics-6
 technology: data-science
 category: Harden
@@ -11,43 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Spot anomalies in the parcels. A data team relies on this code in production and
-  has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: The anomaly
-  alert fires on constant data (ZeroDivisionError) and misses real spikes.\n\nOBJECTIVE: Security wants
-  to flag suspicious weight_kg values in the parcels. Use the standard\nlibrary (`statistics`) — no numpy.\n\n
-  \ describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the non-None values\n     - stdev
-  is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the 90th percentile with linear interpolation
-  (position (n-1)*0.9 in sorted data)\n     - everything rounded to 4 decimals; no data -> n 0 and all
-  None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL list, None positions count) of values
-  whose\n     |value - mean| / stdev > k, using the sample stdev of the non-None values;\n     fewer than
-  2 values or a zero stdev -> []\n\nVERIFY: Check Solution passes every visible and hidden test. Any correct
-  implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Spot weight fraud in the parcels. A data team relies on this code in production
+  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Senders declare 2 kg for 9 kg boxes and nobody compares the label with the
+  depot scale.
+
+
+  OBJECTIVE: Compare declared and measured weight_kg.
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: The anomaly alert fires on constant data (ZeroDivisionError) and misses real spikes. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Senders declare 2 kg for 9 kg boxes and nobody compares the label with the depot scale.
+  solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — Filter out None first; most edge cases come from short or constant data.
+  content: ORIENT — Scales are not exact, so a small difference is noise. Require the gap to be large
+    both in kilograms and relative to the label.
 - order: 2
   cost: 10
-  content: APPROACH — statistics.stdev is the sample stdev (n-1); statistics.pstdev is the population
-    one.
+  content: APPROACH — Compute diff once per parcel; apply the two thresholds with `and`; keep the sign
+    so under-declaring can be told apart.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — Percentile with interpolation: pos = (n-1)*p; blend sorted[floor] and sorted[floor+1].'
+  content: 'WHICH TOOL — declared * tolerance_pct / 100 is the relative limit; sorted(key=lambda t: -abs(t[1]))
+    is stable for ties.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — Guard stdev == 0 before dividing.
+  content: NARROW DOWN — Check for None before subtracting and treat declared <= 0 as flagged. For senders,
+    count only mismatched ids where measured exceeds declared.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — enumerate the ORIGINAL list so returned indexes still line up with it.
-summary: Complete the statistics — security lab data science lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.py: if declared <= 0 or (abs(diff) > min_kg and abs(diff) > declared
+    * tolerance_pct / 100): out.append((parcel_id, round(diff, 3))).'
+summary: 'Spot weight fraud in the parcels: implement weight_mismatches, repeat_senders in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -75,7 +85,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Spot anomalies in the parcels
+  title: Spot weight fraud in the parcels
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -93,72 +103,72 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "Security wants to flag suspicious weight_kg values in the parcels. Use the standard\nlibrary
-    (`statistics`) — no numpy.\n\n  describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the
-    non-None values\n     - stdev is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the
-    90th percentile with linear interpolation (position (n-1)*0.9 in sorted data)\n     - everything rounded
-    to 4 decimals; no data -> n 0 and all None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL
-    list, None positions count) of values whose\n     |value - mean| / stdev > k, using the sample stdev
-    of the non-None values;\n     fewer than 2 values or a zero stdev -> []\n\nClick Run to try it, then
-    Check Solution to grade.\n"
+  instructions: "Compare declared and measured weight_kg.\n\n  weight_mismatches(parcels, tolerance_pct=10,\
+    \ min_kg=0.5) -> list of (parcel_id, diff_kg), largest diff first\n     - parcels are {'parcel_id',\
+    \ 'sender', 'declared_kg', 'weight_kg'}\n     - diff = weight_kg - declared_kg (positive = under-declared),\
+    \ rounded to 3 decimals\n     - flag only when |diff| > min_kg AND |diff| > tolerance_pct % of declared_kg\n\
+    \     - skip parcels with either weight None; declared_kg <= 0 is always flagged if measured\n   \
+    \  - order by |diff| descending, ties keep input order\n\n  repeat_senders(parcels, mismatched_ids,\
+    \ min_count=2) -> sorted senders with at least min_count\n     UNDER-declared parcels among mismatched_ids\n\
+    \nClick Run to try it, then Check Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def describe(values):\n    \"\"\"Descriptive statistics of the non-None values.\"\"\"\n
-      \   raise NotImplementedError('implement describe')\n\ndef outliers(values, k=3.0):\n    \"\"\"Indexes
-      of values more than k sample-stdevs from the mean.\"\"\"\n    raise NotImplementedError('implement
-      outliers')\n"
+    content: "def weight_mismatches(parcels, tolerance_pct=10, min_kg=0.5):\n    \"\"\"Parcels whose measured\
+      \ weight disagrees with the label.\"\"\"\n    raise NotImplementedError('implement weight_mismatches')\n\
+      \n\ndef repeat_senders(parcels, mismatched_ids, min_count=2):\n    \"\"\"Senders behind repeated\
+      \ mismatches.\"\"\"\n    raise NotImplementedError('implement repeat_senders')\n"
     readonly: false
   visible_tests:
-  - name: 'describe: n, mean, median, stdev, p90'
-    code: 'r = describe([1, 2, 3, 4, 5])
+  - name: both thresholds must be exceeded
+    code: 'p = [{''parcel_id'': 1, ''sender'': ''a'', ''declared_kg'': 2, ''weight_kg'': 9}, {''parcel_id'':
+      2, ''sender'': ''a'', ''declared_kg'': 2, ''weight_kg'': 2.4}, {''parcel_id'': 3, ''sender'': ''a'',
+      ''declared_kg'': 100, ''weight_kg'': 108}]
 
-      assert r == {''n'': 5, ''mean'': 3.0, ''median'': 3, ''stdev'': 1.5811, ''p90'': 4.6}, r'
-  - name: outliers returns the index of the spike
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=2.0) == [8]
+      assert weight_mismatches(p) == [(1, 7)]'
+  - name: repeat offenders
+    code: 'p = [{''parcel_id'': i, ''sender'': s, ''declared_kg'': 1, ''weight_kg'': 5} for i, s in enumerate([''z'',
+      ''a'', ''z'', ''a'', ''q''])]
+
+      assert repeat_senders(p, [0, 1, 2, 3, 4]) == [''a'', ''z'']'
   hidden_tests:
-  - name: None values are skipped by describe
-    code: 'r = describe([None, 2, 4, None])
+  - name: over-declared is flagged but negative, biggest first
+    code: 'p = [{''parcel_id'': ''x'', ''sender'': ''s'', ''declared_kg'': 5, ''weight_kg'': 7}, {''parcel_id'':
+      ''y'', ''sender'': ''s'', ''declared_kg'': 20, ''weight_kg'': 10}]
 
-      assert r[''n''] == 2 and r[''mean''] == 3.0 and r[''median''] == 3.0, r'
-  - name: a single value has no stdev
-    code: 'r = describe([7])
+      assert weight_mismatches(p) == [(''y'', -10), (''x'', 2)]'
+  - name: missing and zero declarations
+    code: 'p = [{''parcel_id'': 1, ''sender'': ''s'', ''declared_kg'': None, ''weight_kg'': 3}, {''parcel_id'':
+      2, ''sender'': ''s'', ''declared_kg'': 0, ''weight_kg'': 0.2}, {''parcel_id'': 3, ''sender'': ''s'',
+      ''declared_kg'': 1, ''weight_kg'': None}]
 
-      assert r[''n''] == 1 and r[''stdev''] is None and r[''p90''] == 7, r'
-  - name: empty input is all None with n == 0
-    code: 'assert describe([]) == {''n'': 0, ''mean'': None, ''median'': None, ''stdev'': None, ''p90'':
-      None}'
-  - name: p90 interpolates linearly between ranks
-    code: assert describe([10, 20])['p90'] == 19.0 and describe(list(range(1, 11)))['p90'] == 9.1
-  - name: stdev is the SAMPLE stdev (n-1)
-    code: assert describe([2, 4, 4, 4, 5, 5, 7, 9])['stdev'] == 2.1381
-  - name: outlier indexes count None positions too
-    code: 'v = [None] + [10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12]
+      assert weight_mismatches(p) == [(2, 0.2)]'
+  - name: tolerances are adjustable
+    code: 'p = [{''parcel_id'': 1, ''sender'': ''s'', ''declared_kg'': 100, ''weight_kg'': 108}]
 
-      assert outliers(v, k=2.0) == [9], outliers(v, k=2.0)'
-  - name: a constant series has no outliers and no crash
-    code: assert outliers([5, 5, 5, 5]) == []
-  - name: too little data has no outliers
-    code: assert outliers([]) == [] and outliers([1]) == [] and outliers([None, 3]) == []
-  - name: the threshold is respected
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=4.0) == []
+      assert weight_mismatches(p, tolerance_pct=5) == [(1, 8)] and weight_mismatches(p, tolerance_pct=5,
+      min_kg=20) == []'
+  - name: only listed, under-declared parcels count
+    code: 'p = [{''parcel_id'': 1, ''sender'': ''s'', ''declared_kg'': 9, ''weight_kg'': 1}, {''parcel_id'':
+      2, ''sender'': ''s'', ''declared_kg'': 1, ''weight_kg'': 9}]
+
+      assert repeat_senders(p, [1, 2], min_count=1) == [''s''] and repeat_senders(p, [1, 2]) == [] and
+      repeat_senders(p, [], min_count=1) == []'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport
-  statistics\n\n\ndef describe(values):\n    vals = [v for v in values if v is not None]\n    n = len(vals)\n
-  \   if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\": None, \"stdev\": None, \"p90\":
-  None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n    hi = min(lo + 1, n -
-  1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\": n,\n        \"mean\":
-  round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals), 4),\n        \"stdev\":
-  round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90, 4),\n    }\n\n\ndef
-  outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if len(vals) < 2:\n        return
-  []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n    if sd == 0:\n        return
-  []\n    return [i for i, v in enumerate(values) if v is not None and abs(v - mean) / sd > k]\n\nReference
-  solution (solution.py):\nimport statistics\n\n\ndef describe(values):\n    vals = [v for v in values
-  if v is not None]\n    n = len(vals)\n    if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\":
-  None, \"stdev\": None, \"p90\": None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n
-  \   hi = min(lo + 1, n - 1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\":
-  n,\n        \"mean\": round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals),
-  4),\n        \"stdev\": round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90,
-  4),\n    }\n\n\ndef outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if
-  len(vals) < 2:\n        return []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n
-  \   if sd == 0:\n        return []\n    return [i for i, v in enumerate(values) if v is not None and
-  abs(v - mean) / sd > k]"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\ndef weight_mismatches(parcels,\
+  \ tolerance_pct=10, min_kg=0.5):\n    out = []\n    for p in parcels:\n        declared, measured =\
+  \ p[\"declared_kg\"], p[\"weight_kg\"]\n        if declared is None or measured is None:\n         \
+  \   continue\n        diff = measured - declared\n        if declared <= 0 or (abs(diff) > min_kg and\
+  \ abs(diff) > declared * tolerance_pct / 100):\n            out.append((p[\"parcel_id\"], round(diff,\
+  \ 3)))\n    return sorted(out, key=lambda t: -abs(t[1]))\n\n\ndef repeat_senders(parcels, mismatched_ids,\
+  \ min_count=2):\n    wanted, counts = set(mismatched_ids), {}\n    for p in parcels:\n        if p[\"\
+  parcel_id\"] in wanted and (p[\"weight_kg\"] or 0) > (p[\"declared_kg\"] or 0):\n            counts[p[\"\
+  sender\"]] = counts.get(p[\"sender\"], 0) + 1\n    return sorted(s for s, n in counts.items() if n >=\
+  \ min_count)\n\nReference solution (solution.py):\ndef weight_mismatches(parcels, tolerance_pct=10,\
+  \ min_kg=0.5):\n    out = []\n    for p in parcels:\n        declared, measured = p[\"declared_kg\"\
+  ], p[\"weight_kg\"]\n        if declared is None or measured is None:\n            continue\n      \
+  \  diff = measured - declared\n        if declared <= 0 or (abs(diff) > min_kg and abs(diff) > declared\
+  \ * tolerance_pct / 100):\n            out.append((p[\"parcel_id\"], round(diff, 3)))\n    return sorted(out,\
+  \ key=lambda t: -abs(t[1]))\n\n\ndef repeat_senders(parcels, mismatched_ids, min_count=2):\n    wanted,\
+  \ counts = set(mismatched_ids), {}\n    for p in parcels:\n        if p[\"parcel_id\"] in wanted and\
+  \ (p[\"weight_kg\"] or 0) > (p[\"declared_kg\"] or 0):\n            counts[p[\"sender\"]] = counts.get(p[\"\
+  sender\"], 0) + 1\n    return sorted(s for s, n in counts.items() if n >= min_count)"

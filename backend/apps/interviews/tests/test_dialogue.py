@@ -1,5 +1,7 @@
 """The desktop conversation engine: English, Hindi and Telugu, no repeats, no dead ends."""
 
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 
@@ -24,7 +26,9 @@ class DialogueRoundTest(TestCase):
         round_obj = InterviewRound.objects.get(pk=self.rounds[index].pk)
         round_obj.status, round_obj.language = "ready", language
         round_obj.save(update_fields=["status", "language"])
-        return round_obj, engine.start_round(round_obj)
+        started = engine.start_round(round_obj)
+        self.say(round_obj, "I am doing well, thank you.")   # the small talk before the first question
+        return round_obj, started
 
     def say(self, round_obj, text, **meta):
         round_obj.refresh_from_db()
@@ -75,6 +79,28 @@ class DialogueRoundTest(TestCase):
         self.assertFalse(self.say(round_obj, "", audio_unclear=True)["advanced"])
         self.assertTrue(self.say(round_obj, "", user_skip=True)["skipped"])
 
+    PRAISE = r"(?i)makes sense|clear answer|well explained|sound approach|follow your (approach|reasoning)|clear enough|बढ़िया|साफ़|బాగుంది|చక్కగా"
+
+    def test_weak_off_topic_and_repeated_answers_are_not_praised(self):
+        food = "My favourite food is biryani and I like watching cricket on the weekend with my friends."
+        vague = "I think I would just try some things and see what happens with it after that."
+        round_obj, _ = self.start()
+        self.say(round_obj, "I work with containers for a payments team and have done for some years.")
+        replies = [self.say(round_obj, text) for text in (food, vague, food, vague)]
+        for out in replies:
+            self.assertNotRegex(out["reply"], self.PRAISE)
+        self.assertIn("repeated", replies[2]["score"]["flags"])
+        self.assertLessEqual(replies[2]["score"]["score"], 10)
+        self.assertRegex(replies[2]["reply"], r"same answer|already told")
+        self.assertRegex(replies[0]["reply"], r"doesn't answer|drifted")
+
+    def test_a_long_hindi_answer_about_nothing_is_not_praised(self):
+        round_obj, _ = self.start(0, "hi")
+        self.say(round_obj, "मैं एक टीम में काम करता हूँ और कई साल से यही कर रहा हूँ")
+        for text in ("मुझे क्रिकेट देखना बहुत पसंद है और मैं हर रविवार को दोस्तों के साथ मैदान में खेलने जाता हूँ और फिर घर आता हूँ",
+                     "कल मौसम बहुत अच्छा था इसलिए हम सब लंबी सैर पर पहाड़ों की तरफ़ गए और वहाँ खाना खाया और शाम को लौटे"):
+            self.assertNotRegex(self.say(round_obj, text)["reply"], self.PRAISE)
+
     def test_later_round_asks_different_questions(self):
         first, _ = self.start(0)
         self.run_to_end(first, "I would read the logs, check the events and then roll the deployment back safely.")
@@ -113,11 +139,47 @@ class DialogueTextTest(TestCase):
         self.assertIn("kubernetes", to_latin("मैं कुबेरनेटीज़ देखता हूँ"))
         self.assertEqual(brain.matched_keywords("లాగ్స్ చూసి రోల్‌బ్యాక్ చేస్తాను", ["logs", "rollback"]), ["logs", "rollback"])
 
-    def test_model_follow_up_is_filtered(self):
-        self.assertEqual(brain.clean_follow_up('"Which metric told you the node was under pressure?"'),
-                         "Which metric told you the node was under pressure?")
-        for bad in ("Great answer!", "As an AI, what did you do then?", "A? B? Why did it happen that way?", None):
-            self.assertIsNone(brain.clean_follow_up(bad))
+    def test_model_reply_is_filtered_per_language_and_never_repeated(self):
+        raw = '<think>x</think>{"reaction": "You check the events first.", "follow_up": "Which metric showed memory pressure?"}'
+        self.assertEqual(brain.parse_reply(raw, "en", []), ("You check the events first.", "Which metric showed memory pressure?"))
+        self.assertEqual(brain.parse_reply(raw, "en", ["Which metric showed memory pressure?"])[1], "")
+        self.assertEqual(brain.parse_reply(raw, "hi", []), ("", ""))  # wrong language
+        hindi = '{"reaction": "आपने events देखने की बात की।", "follow_up": "Memory pressure किस metric से पता चला?"}'
+        self.assertTrue(all(brain.parse_reply(hindi, "hi", [])))
+        for bad in ('{"reaction": "As an AI, I agree.", "follow_up": "A? B? Why?"}', "not json", None, '{"reaction": 4}'):
+            self.assertEqual(brain.parse_reply(bad, "en", []), ("", ""), bad)
+        praise = '{"reaction": "That is a good start, restarting.", "follow_up": "What would you check before restarting?"}'
+        self.assertEqual(brain.parse_reply(praise, "en", [], weak=True)[0], "")
+        self.assertEqual(brain.parse_reply(praise, "en", ["That is a fair point."])[0], "")
+
+
+@override_settings(DESKTOP_MODE=True, INTERVIEW_ENGINE="v1", INTERVIEW_DIALOGUE=True)
+class ModelLedDialogueTest(DialogueRoundTest):
+    """With a local model the interviewer reacts in its words; without a usable reply nothing changes."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(brain, "reply_from_model", side_effect=lambda *a, **k: ("You restart it after reading the logs.",
+                                                                                     f"What told you it was safe, the {a[4][:4]} time?"))
+        self.model = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    # The mock model always answers, so the scripted redirect is not what gets said here.
+    test_weak_off_topic_and_repeated_answers_are_not_praised = None
+    test_a_long_hindi_answer_about_nothing_is_not_praised = None
+
+    def test_the_models_reaction_and_question_are_spoken_then_it_moves_on(self):
+        round_obj, _ = self.start(0, "en")
+        first = self.say(round_obj, "I run Kubernetes clusters for a payments team and have done so for four years.")
+        self.assertIn("You restart it after reading the logs.", first["reply"])
+        follow = self.say(round_obj, "I would restart it.")
+        self.assertFalse(follow["advanced"])
+        self.assertIn("What told you it was safe", follow["reply"])
+        for _ in range(3):
+            out = self.say(round_obj, "I would restart it.")
+            if out["advanced"]:
+                break
+        self.assertTrue(out["advanced"], "follow-ups on one question must end")
 
 
 @override_settings(DESKTOP_MODE=True)

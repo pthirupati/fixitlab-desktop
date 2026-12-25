@@ -39,6 +39,25 @@ import { detectWebGL } from './webglSupport'
 
 const LazyDatacenterTwin3D = lazyWithRetry(() => import('./DatacenterTwin3D'))
 const LazyAiHall = lazyWithRetry(() => import('./AiHall'))
+const HALL_KEY = 'fixitlab.dc.view'
+
+/** A side panel of the hall must never take the whole lab down with it. */
+class HallBoundary extends Component {
+  state = { failed: false, attempt: 0 }
+
+  static getDerivedStateFromError() { return { failed: true } }
+
+  render() {
+    if (!this.state.failed) return <div key={this.state.attempt}>{this.props.children}</div>
+    return (
+      <div className="p-6 text-sm" role="alert">
+        <p>The AI datacenter hit an error. Your lab is saved on the engine.</p>
+        <button type="button" className="underline mr-3" onClick={() => this.setState((s) => ({ failed: false, attempt: s.attempt + 1 }))}>Try again</button>
+        <button type="button" className="underline" onClick={() => { this.setState({ failed: false }); this.props.onClose() }}>Back to the console</button>
+      </div>
+    )
+  }
+}
 const LazyDcServerChassis3D = lazyWithRetry(() => import('./DcServerChassis3D'))
 
 /**
@@ -157,6 +176,8 @@ const EMPTY_ROOM = Object.freeze({ type: 'data_hall', racks: EMPTY_ARR })
 export const WALKABLE_3D_ROOM_TYPES = Object.freeze([
   'data_hall', 'network', 'mechanical', 'electrical', 'security',
   'campus', 'office', 'ops',
+  // the loading dock is number key 1 and a doorway of the 3D twin: going there must not drop to 2D
+  'logistics',
 ])
 export function isWalkable3dRoom(type) {
   return WALKABLE_3D_ROOM_TYPES.includes(type)
@@ -359,13 +380,21 @@ export default function DatacenterSimulator({
   const [labTasksOpen, setLabTasksOpen] = useState(true)
   const [supportOpen, setSupportOpen] = useState(false)
   const [gpuOpen, setGpuOpen] = useState(true)
-  const [aiHallOpen, setAiHallOpen] = useState(false)
+  // null = not chosen yet: the hall opens by itself unless the lab is worked on the floor console.
+  const [aiHallChoice, setAiHallChoice] = useState(null)
+  const setAiHallOpen = useCallback((open) => {
+    setAiHallChoice(open)
+    try { window.localStorage?.setItem(HALL_KEY, open ? 'hall' : 'console') } catch { /* private mode */ }
+  }, [])
   // The AI GPU hall keeps its own notices, so it talks to the engine directly rather than through run().
   const aiHallAction = useCallback(async (action, payload) => {
     try {
       const res = await datacenterApi.action(sessionId, action, payload)
       // Hall actions answer with the hall only: merge it into the console state already held.
-      if (res?.ai_hall) setState((prev) => (prev?.state ? { ...prev, state: { ...prev.state, ai_hall: res.ai_hall } } : prev))
+      if (res?.ai_hall) {
+        setState((prev) => (prev?.state
+          ? { ...prev, state: { ...prev.state, ai_hall: res.ai_hall, ...(res.lab ? { lab: res.lab } : {}) } } : prev))
+      }
       return res
     } catch (e) {
       return { ok: false, error: e?.response?.data?.error || e?.message || 'Action failed' }
@@ -384,6 +413,11 @@ export default function DatacenterSimulator({
   }, [sessionId, gradedLab, onLiveTick])
   const loggedIn = st?.session?.logged_in
   const goal = st?.goal || EMPTY_OBJ
+  // Hall labs open in the hall. So does a free session, unless the learner last chose the console.
+  const hallLab = slug.startsWith('dc-aihall-')
+  const floorTask = Boolean(st.lab || st.graded || st.support_graded || slug.startsWith('dcgpu-') || slug.startsWith('dc'))
+  const remembered = () => { try { return window.localStorage?.getItem(HALL_KEY) } catch { return null } }
+  const aiHallOpen = aiHallChoice ?? (hallLab || (!floorTask && remembered() !== 'console'))
   const broken = st?.broken || EMPTY_OBJ
   const racks = st.racks || EMPTY_ARR
   const servers = st.servers || EMPTY_ARR
@@ -552,7 +586,7 @@ export default function DatacenterSimulator({
     )
   }
 
-  if (!loggedIn) {
+  if (!loggedIn && !hallLab) {
     const submitLogin = (e) => {
       e.preventDefault()
       if (busy) return
@@ -611,9 +645,12 @@ export default function DatacenterSimulator({
   // Replaces the console while open, so only one WebGL scene is ever alive.
   if (aiHallOpen && st.ai_hall) {
     return (
-      <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading the AI datacenter…</div>}>
-        <LazyAiHall hall={st.ai_hall} onAction={aiHallAction} onClose={() => setAiHallOpen(false)} />
-      </Suspense>
+      <HallBoundary onClose={() => setAiHallOpen(false)}>
+        <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading the AI datacenter…</div>}>
+          <LazyAiHall hall={st.ai_hall} onAction={aiHallAction} onClose={() => setAiHallOpen(false)}
+            lab={hallLab ? st.lab : null} goal={goal} startTab={slug === 'dc-aihall-first-customer' ? 'build' : 'shift'} />
+        </Suspense>
+      </HallBoundary>
     )
   }
 
@@ -715,6 +752,12 @@ export default function DatacenterSimulator({
       {/* Room switcher — collapses into the twin's in-world HUD + hotkeys while immersive */}
       {!immersed3d && (
         <div className="dc-room-tabs">
+          {st.ai_hall && (
+            <button type="button" data-testid="dc-tab-ai-hall" className="dc-room-tab dc-room-tab-hall"
+              onClick={() => setAiHallOpen(true)}>
+              <Cpu size={13} /> AI Datacenter · walk in{st.ai_hall.issues?.length ? ` (${st.ai_hall.issues.length} alarms)` : ''}
+            </button>
+          )}
           {rooms.map((room) => {
             const RoomIcon = ROOM_ICONS[room.type] || Building2
             const active = room.id === currentRoomId

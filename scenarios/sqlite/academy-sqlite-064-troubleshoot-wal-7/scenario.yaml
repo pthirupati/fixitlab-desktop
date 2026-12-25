@@ -1,4 +1,4 @@
-title: Tune SQLite for concurrent writers
+title: 'SQLite: reject stale overwrites with a version check'
 slug: academy-sqlite-064-troubleshoot-wal-7
 technology: sqlite
 category: Fix
@@ -11,44 +11,60 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Tune SQLite for concurrent writers. A team runs this service on SQLite and has
-  raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL
-  editor on a real SQLite engine. You write one SQL script; Check Solution runs it on a fresh database
-  and tests the resulting tables, rows, indexes and query plans.\n\nSYMPTOM / STARTING STATE: Locked-database
-  errors under load and risk of corruption after power loss.\n\nOBJECTIVE: Production reports 'database
-  is locked' errors under load, and a power loss corrupted\nrecent writes. The startup script sets risky
-  pragmas. Fix it:\n\n  - use WAL journalling (readers no longer block the writer)\n  - keep durability
-  on: synchronous NORMAL (safe with WAL) — never OFF\n  - make writers wait for a lock for a few seconds
-  (busy_timeout, in milliseconds)\n  - let the WAL checkpoint automatically (wal_autocheckpoint, in pages)
-  — 0 lets it grow forever\n\nNote: the browser grader uses an in-memory database, which always reports
-  journal_mode\n'memory'; set journal_mode = WAL anyway — it is what you would run on the real file.\nThe
-  other three pragmas are verified.\n\nEdit solution.sql, then Check Solution to grade it.\n\nVERIFY:
-  Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks behaviour,
-  not wording."
+description: "CONTEXT: Ticket: SQLite: reject stale overwrites with a version check.\n\nENVIRONMENT: FixitLab\
+  \ code editor. Edit solution.sql, press Run for the visible checks, then Check Solution.\n\nSYMPTOM\
+  \ / STARTING STATE: solution.sql holds the current script (Two admins edited the same setting; the slower\
+  \ one erased the faster one's change), which does not meet this requirement yet: Add a trigger that\
+  \ stops one writer from silently overwriting another writer's change.\n\nOBJECTIVE: Add a trigger that\
+  \ stops one writer from silently overwriting another writer's change.\nEach row of configs has a version.\
+  \ A writer reads it and must write back version + 1.\n\nRequirements:\n  - an UPDATE is accepted only\
+  \ when NEW.version equals OLD.version + 1\n  - any other UPDATE (same version, older version, skipped\
+  \ version) fails with an error raised by\n    RAISE(ABORT, 'stale version')\n  - inserting and reading\
+  \ rows is unaffected\n  - keep the two existing rows with version 1\n\nVERIFY: Check Solution passes\
+  \ all hidden tests."
 objectives:
-- Complete solution.sql so the visible tests pass
-- Pass Check Solution (hidden tests assert real behaviour)
-- Understand why each constraint, index or pragma is needed
-initial_state: Locked-database errors under load and risk of corruption after power loss. solution.sql
-  contains the starting point; the tests fail until you finish it.
+- Add a trigger that stops one writer from silently overwriting another writer's change.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.sql holds the current script (Two admins edited the same setting; the slower
+  one erased the faster one''s change), which does not meet this requirement yet: Add a trigger that stops
+  one writer from silently overwriting another writer''s change.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — PRAGMA name; (with no value) reads a setting; PRAGMA name = value; changes it.
+  content: "Read the task closely:\nAdd a trigger that stops one writer from silently overwriting another\
+    \ writer's change.\nEach row of configs has a version. A writer reads it and must write back version\
+    \ + 1.\n\nRequirements:\n  - an UPDATE is accepted only when NEW.version equals OLD.version + 1\n\
+    \  - any other UPDATE (same version, older version, skipped version) fails with an error raised by\n\
+    \    RAISE(ABORT, 'stale version')\n  - ..."
 - order: 2
   cost: 10
-  content: APPROACH — busy_timeout = 0 means 'fail immediately' when another writer holds the lock.
+  content: "Press Run and study the first failing check. A passing answer satisfies:\ndef raises(stmt,\
+    \ params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n  \
+    \      return True\n    return False\ndb.execute(\"UPDATE configs SET value = '200', version = 2 WHERE\
+    \ name = 'max_conn'\")\nassert rows(\"SELECT value, version FROM configs WHERE name = 'max_conn'\"\
+    )"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — synchronous = OFF skips fsync: fast, but a power loss can corrupt the file.'
+  content: 'the starter code already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: Requirements: - an UPDATE is accepted only when NEW.version equals
+    OLD.version + 1 - any other UPDATE (same version, older version, skipped version) fails with an error
+    raised by RAISE(ABORT, ''stale version'') - inserting and reading rows is unaffected - keep the two
+    existing rows with version 1 Hidden checks also cover: write without a version bump rejected, skipped
+    and older versions rejected, rows intact and inserts work.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — With WAL, synchronous = NORMAL is the recommended balance.
+  content: 'One line of a working answer:
+
+    CREATE TABLE configs (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT
+    1);'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — wal_autocheckpoint = 0 disables checkpoints; the -wal file then grows without
-    bound.
-summary: Complete the write-ahead log — troubleshoot lab sqlite lab and verify success with the checker
+  content: "Reference solution (solution.sql):\nCREATE TABLE configs (name TEXT PRIMARY KEY, value TEXT\
+    \ NOT NULL, version INTEGER NOT NULL DEFAULT 1);\nINSERT INTO configs(name, value) VALUES ('max_conn',\
+    \ '100'), ('timeout', '30');\nCREATE TRIGGER configs_version BEFORE UPDATE ON configs\nWHEN NEW.version\
+    \ <> OLD.version + 1\nBEGIN\n  SELECT RAISE(ABORT, 'stale version');\nEND;"
+summary: 'SQLite: reject stale overwrites with a version check: write solution.sql so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,9 +75,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- 'The incident symptom is clear: crash recovery or replication lags'
-- Root cause is isolated with evidence, not guesswork
-- Service behavior returns to normal after the fix
+- Add a trigger that stops one writer from silently overwriting another writer's change.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -76,9 +92,8 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Tune SQLite for concurrent writers
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  title: 'SQLite: reject stale overwrites with a version check'
+  description: Add a trigger that stops one writer from silently overwriting another writer's change.
   validation:
     type: script
     script: hidden_tests
@@ -88,89 +103,54 @@ solution:
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: sqlite-embedded-zero-hero
+  reference_docs: sqlite-fundamentals
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
-  kind: impl
-  instructions: "Production reports 'database is locked' errors under load, and a power loss corrupted\nrecent
-    writes. The startup script sets risky pragmas. Fix it:\n\n  - use WAL journalling (readers no longer
-    block the writer)\n  - keep durability on: synchronous NORMAL (safe with WAL) — never OFF\n  - make
-    writers wait for a lock for a few seconds (busy_timeout, in milliseconds)\n  - let the WAL checkpoint
-    automatically (wal_autocheckpoint, in pages) — 0 lets it grow forever\n\nNote: the browser grader
-    uses an in-memory database, which always reports journal_mode\n'memory'; set journal_mode = WAL anyway
-    — it is what you would run on the real file.\nThe other three pragmas are verified.\n\nEdit solution.sql,
-    then Check Solution to grade it.\n"
+  kind: fix
+  instructions: "Add a trigger that stops one writer from silently overwriting another writer's change.\n\
+    Each row of configs has a version. A writer reads it and must write back version + 1.\n\nRequirements:\n\
+    \  - an UPDATE is accepted only when NEW.version equals OLD.version + 1\n  - any other UPDATE (same\
+    \ version, older version, skipped version) fails with an error raised by\n    RAISE(ABORT, 'stale\
+    \ version')\n  - inserting and reading rows is unaffected\n  - keep the two existing rows with version\
+    \ 1\nClick Run to try it, then Check Solution to grade.\n"
   files:
   - path: solution.sql
-    content: '-- Production reports ''database is locked'' under load, and the last power loss corrupted
-      writes.
+    content: '-- Two admins edited the same setting; the slower one erased the faster one''s change.
 
-      PRAGMA journal_mode = DELETE;
+      CREATE TABLE configs (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT
+      1);
 
-      PRAGMA synchronous = OFF;
+      INSERT INTO configs(name, value) VALUES (''max_conn'', ''100''), (''timeout'', ''30'');
 
-      PRAGMA busy_timeout = 0;
-
-      PRAGMA wal_autocheckpoint = 0;
-
-      CREATE TABLE shipments (id INTEGER PRIMARY KEY, supplier_id INTEGER, status TEXT);
-
-      INSERT INTO shipments(supplier_id, status) VALUES (1, ''packed''), (2, ''in_transit'');
+      -- TODO: enforce the version rule
 
       '
     readonly: false
   visible_tests:
-  - name: writers wait for locks instead of failing at once
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA busy_timeout') >= 1000, scalar('PRAGMA
-      busy_timeout')"
-  - name: durability is not disabled
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') != 0, 'synchronous=OFF
-      risks corruption on power loss'"
+  - name: next version accepted
+    code: "def raises(stmt, params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute(\"UPDATE configs SET value = '200', version =\
+      \ 2 WHERE name = 'max_conn'\")\nassert rows(\"SELECT value, version FROM configs WHERE name = 'max_conn'\"\
+      ) == [('200', 2)]\nassert raises(\"UPDATE configs SET value = '150', version = 2 WHERE name = 'max_conn'\"\
+      )"
   hidden_tests:
-  - name: busy timeout is sane (not unbounded)
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 1000 <= scalar('PRAGMA busy_timeout') <= 60000"
-  - name: synchronous is NORMAL or FULL
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') in (1, 2)"
-  - name: WAL auto-checkpoint is enabled and bounded
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 100 <= scalar('PRAGMA wal_autocheckpoint') <= 10000,
-      scalar('PRAGMA wal_autocheckpoint')"
-  - name: data survived
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('SELECT COUNT(*) FROM shipments') == 2"
+  - name: write without a version bump rejected
+    code: "def raises(stmt, params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises(\"UPDATE configs SET value = '1' WHERE name\
+      \ = 'timeout'\")\nassert scalar(\"SELECT value FROM configs WHERE name = 'timeout'\") == '30'"
+  - name: skipped and older versions rejected
+    code: "def raises(stmt, params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises(\"UPDATE configs SET version = 3 WHERE name\
+      \ = 'timeout'\")\nassert raises(\"UPDATE configs SET version = 0 WHERE name = 'timeout'\")"
+  - name: rows intact and inserts work
+    code: "def raises(stmt, params=()):\n    try:\n        db.execute(stmt, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert rows('SELECT name, version FROM configs ORDER BY\
+      \ name') == [('max_conn', 1), ('timeout', 1)]\ndb.execute(\"INSERT INTO configs(name, value) VALUES\
+      \ ('x', 'y')\")\nassert raises(\"UPDATE configs SET value = 'z' WHERE name = 'x'\")"
   timeout: 8
-solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
-
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE shipments (id INTEGER PRIMARY KEY, supplier_id INTEGER, status TEXT);
-
-  INSERT INTO shipments(supplier_id, status) VALUES (1, ''packed''), (2, ''in_transit'');
-
-
-  Reference solution (solution.sql):
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE shipments (id INTEGER PRIMARY KEY, supplier_id INTEGER, status TEXT);
-
-  INSERT INTO shipments(supplier_id, status) VALUES (1, ''packed''), (2, ''in_transit'');'
+solution_explanation: "Reference solution (solution.sql):\nCREATE TABLE configs (name TEXT PRIMARY KEY,\
+  \ value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);\nINSERT INTO configs(name, value) VALUES\
+  \ ('max_conn', '100'), ('timeout', '30');\nCREATE TRIGGER configs_version BEFORE UPDATE ON configs\n\
+  WHEN NEW.version <> OLD.version + 1\nBEGIN\n  SELECT RAISE(ABORT, 'stale version');\nEND;"

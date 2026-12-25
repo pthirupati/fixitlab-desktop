@@ -1,9 +1,10 @@
-title: 'Service Mesh: Canary — Backup and Recovery (set 6)'
+title: 'Service mesh: profile returns 503 for its new subset, avatar routes to subsets nobody defined and anyone
+  can modify audit records'
 slug: academy-service-mesh-059-backup-canary-6
 technology: service-mesh
 category: Backup & Recovery
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,68 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Canary: traffic weights between versions. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on traffic weights
-  between versions.
+  SYMPTOM:
+
+  1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify traffic weights between versions
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at traffic weights between versions.
+  OBJECTIVE: Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All
+  avatar requests are answered by v2; audit accepts GET only; POST and DELETE get 403.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Make subset labels match pods
+- Define the subsets a route uses
+- Write a least-privilege policy
+initial_state: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Canary: traffic weights between versions.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n members
+    --show-labels; kubectl get destinationrule -n members -o yaml (2) kubectl get destinationrule -n gallery (3)
+    kubectl get authorizationpolicy -n records
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Subset v2 selects version=v-2, which no pod carries. (2) No DestinationRule
+    defines subset v2. (3) No authorization policy exists.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get destinationrules -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Compare the subset labels in the DestinationRule with the pod labels.
+    (2) Add a DestinationRule for host avatar defining subsets v1 and v2 by the version label. (3) Add an ALLOW
+    AuthorizationPolicy selecting app=audit whose only operation is GET (write it in records.yaml).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A --show-labels`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) All traffic to profile is answered by version v2 without errors.
+    (2) All avatar requests are answered by v2. (3) audit accepts GET only; POST and DELETE get 403.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `kubectl get destinationrules -A`
-
-    3. In the terminal, run `kubectl get pods -A --show-labels`
-
-    Write down what you would save and how you would restore it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit gallery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
+    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
+    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
+    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit records.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace:\
+    \ records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    -\
+    \ operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
 solution:
-  summary: 'Practice walkthrough for Canary (not scored): look at traffic weights between versions.'
-  files_changed: []
+  summary: "Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit gallery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
+    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
+    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
+    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit records.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace:\
+    \ records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    -\
+    \ operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+  files_changed:
+  - members.yaml
+  - gallery.yaml
+  - records.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - kubectl get destinationrules -A
-  - kubectl get pods -A --show-labels
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at traffic weights between versions:
+  - kubectl apply -f members.yaml
+  - kubectl apply -f gallery.yaml
+  - kubectl apply -f records.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects\
+  \ version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+  \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+  \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+  \ members.yaml\n\n2. All avatar requests are answered by v2. Cause: No DestinationRule defines subset v2.\nEdit\
+  \ gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n       \
+  \ host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\n3. audit accepts GET only;\
+  \ POST and DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml so that it reads:\napiVersion:\
+  \ security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace: records\nspec:\n\
+  \  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    - operation:\n     \
+  \   methods:\n        - GET\nkubectl apply -f records.yaml"
+what_you_will_learn:
+- DestinationRule subsets
+- VirtualService and DestinationRule work as a pair
+- An ALLOW policy denies everything it does not list
+summary: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All avatar
+  requests are answered by v2; audit accepts GET only; POST and DELETE get 403.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: profile returns 503 for its new subset, avatar routes to subsets nobody defined and anyone
+    can modify audit records'
+  description: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors;
+    All avatar requests are answered by v2; audit accepts GET only; POST and DELETE get 403.'
+  background: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
 
-  2. In the terminal, run `kubectl get destinationrules -A`
-
-  3. In the terminal, run `kubectl get pods -A --show-labels`
-
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Canary (not scored): look at traffic weights between versions.'
+    3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

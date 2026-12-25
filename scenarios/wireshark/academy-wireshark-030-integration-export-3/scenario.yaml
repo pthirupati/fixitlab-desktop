@@ -1,111 +1,185 @@
-title: Exporting Captures — Integration Lab (set 3)
+title: A large upload to an unknown internet host, a download cut off by a reset and a name the resolver fails on
 slug: academy-wireshark-030-integration-export-3
 technology: wireshark
-category: Project
+category: Fix
 difficulty: hard
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Exporting Captures: writing a capture to a file and reading
-  it back. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Egress volume jumped and nobody
+  knows which server received it. (2) Exports from export-srv (10.0.6.10) end half-finished. (3) The partner VPN
+  client on 10.0.0.29 reports a name resolution failure. Fix all of them without breaking or loosening anything
+  that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on writing a capture to a file and
-  reading it back.
+  SYMPTOM: Egress volume jumped and nobody knows which server received it. Exports from export-srv (10.0.6.10) end
+  half-finished. The partner VPN client on 10.0.0.29 reports a name resolution failure.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify writing a capture to a file and reading it back
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at writing a capture to a file and reading it
-  back.
+  OBJECTIVE: Find the external host receiving the bulk upload, isolate that conversation and record its address.
+  Isolate the reset that kills the export and record which host sent it. Isolate the failed answers and record the
+  name the resolver cannot resolve.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Leave everything that already works exactly as it was.
+initial_state: Egress volume jumped and nobody knows which server received it. Exports from export-srv (10.0.6.10)
+  end half-finished. The partner VPN client on 10.0.0.29 reports a name resolution failure.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporting Captures: writing a capture to
-    a file and reading it back.'
+  content: 'Several separate faults are present. Start here: (1) Statistics > Conversations sorted by bytes shows
+    the outlier. (2) Follow the export conversation to its last frame. (3) Response code 2 is ''server failure''.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as cap.pcap.
-    Read everything it shows.'
+  content: 'What shows each one: (1) a large upload to an unknown internet host: `tcp.len > 1000`. (2) a download
+    cut off by a reset: `tcp.flags.reset == 1`. (3) a name the resolver fails on: `dns.flags.rcode == 2`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the saved capture and read the packet list. Compare
-    it with what the first step showed.'
+  content: 'Cause of fault 1: An internal host pushes a large volume of data to an external address. Still to find
+    after that: a download cut off by a reset, a name the resolver fails on.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, note the file name and packet count of the saved capture.
-    Put the three results together.'
+  content: 'All the causes: (1) An internal host pushes a large volume of data to an external address. (2) The server
+    aborted an established connection with a reset in the middle of the transfer. (3) The resolver itself fails
+    to resolve the partner''s zone, after a long delay.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as cap.pcap
-
-    2. In the Wireshark console, open the saved capture and read the packet list
-
-    3. In the Wireshark console, note the file name and packet count of the saved capture
-
-    Write down each dependency you can see.'
+  content: 'Full fix: (1) Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+    the data'' = 198.51.100.77. (2) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and
+    record ''Address of the host that sent the reset'' = 10.0.6.10. (3) Apply the display filter `dns.flags.rcode
+    == 2` and record ''Name that gets a server failure'' = vpn.partner.example.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporting Captures (not scored): look at writing a capture to a file
-  and reading it back.'
-estimated_minutes: 20
+summary: Find the external host receiving the bulk upload, isolate that conversation and record its address. Isolate
+  the reset that kills the export and record which host sent it. Isolate the failed answers and record the name
+  the resolver cannot resolve.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- capture
+- dns
+- export
+- observability
+- production
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Conversation statistics find volume anomalies that are invisible packet by packet.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Exporting Captures (not scored): look at writing a capture to a file
-    and reading it back.'
+  summary: Apply the display filter `ip.addr == 198.51.100.77` and record 'External address receiving the data'
+    = 198.51.100.77. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address
+    of the host that sent the reset' = 10.0.6.10. Apply the display filter `dns.flags.rcode == 2` and record 'Name
+    that gets a server failure' = vpn.partner.example.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - capture a few packets and save the capture as cap.pcap
-  - open the saved capture and read the packet list
-  - note the file name and packet count of the saved capture
+  commands_run:
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at writing a capture to a file and reading it back:
+solution_explanation: '1. A large upload to an unknown internet host: Conversation statistics find volume anomalies
+  that are invisible packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External
+  address receiving the data'' = 198.51.100.77.
 
-  1. In the Wireshark console, capture a few packets and save the capture as cap.pcap
+  2. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.
 
-  2. In the Wireshark console, open the saved capture and read the packet list
-
-  3. In the Wireshark console, note the file name and packet count of the saved capture
-
-  Write down each dependency you can see.'
+  3. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
+  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+  = vpn.partner.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: exfil
+    command: '# task:exfil'
+    next_on: task_check
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
+  - step: 2
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+  - step: 3
+    task: dns-servfail
+    command: '# task:dns-servfail'
+    next_on: task_check
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+tasks:
+- id: task_1
+  title: A large upload to an unknown internet host, a download cut off by a reset and a name the resolver fails
+    on
+  description: Find the external host receiving the bulk upload, isolate that conversation and record its address.
+    Isolate the reset that kills the export and record which host sent it. Isolate the failed answers and record
+    the name the resolver cannot resolve.
+  background: 3 problems have been reported. (1) Egress volume jumped and nobody knows which server received it.
+    (2) Exports from export-srv (10.0.6.10) end half-finished. (3) The partner VPN client on 10.0.0.29 reports a
+    name resolution failure. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a large upload to an unknown internet host; a download cut off by a reset; a
+      name the resolver fails on.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

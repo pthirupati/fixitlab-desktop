@@ -1,132 +1,512 @@
-is_active: false
-title: Automate sqlite performance (lab 42)
+title: 'Orders jumped from ''cancelled'' to ''shipped'' / Two tellers, one balance: the lost update'
 slug: sqlite-lab-42
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite performance: query plans and indexes. Nothing is marked pass
-  or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on query plans and indexes.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify query plans and indexes
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at query plans and indexes.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Orders jumped from 'cancelled' to 'shipped'): Orders jumped from 'cancelled' to 'shipped'. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A buggy admin script moved a cancelled order to 'shipped' and a delivered one back to 'new'. The valid transitions are written down in allowed_transitions but nothing enforces them.
+
+  TICKET B (Two tellers, one balance: the lost update): Two tellers, one balance: the lost update. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Two tellers opened account 1 at the same time, both saw 10,000, both saved a new balance. The second save silently overwrote the first: a withdrawal vanished.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Enforce a state machine in the database from a transitions table, so rules can change without changing code.
+  Task: allowed_transitions(from_status, to_status) lists every legal status change. Write triggers in solution.sql so that, on orders:
+
+    - a new order must be inserted with status 'new';
+    - an UPDATE that changes status must follow a row of allowed_transitions, otherwise it is rejected and the row is unchanged;
+    - updates that keep the same status, and updates of other columns (note, customer), are always allowed;
+    - the rule is DATA-DRIVEN: the checks add and remove rows in allowed_transitions and expect the trigger to follow, so do not hard-code the list of transitions.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make concurrent read-modify-write updates safe by enforcing a version check inside the database.
+  Task: Every writer follows the same protocol: read (balance, version), compute the new balance, then
+
+      UPDATE accounts SET balance_cents = :new, version = :version_read + 1 WHERE id = :id;
+
+  Today nothing checks that the row is still at the version the writer read, so the later of two concurrent writers wins and the earlier write is lost. You cannot rely on every application to be careful: enforce it in the database with a trigger in solution.sql.
+
+  Rules for an UPDATE of accounts:
+    - it must carry version = (current version) + 1; anything else (a stale version, no version bump, skipping ahead) is rejected with an error and changes nothing;
+    - a balance below zero is rejected;
+    - inserts, and writers that follow the protocol, keep working, on every account independently.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A table-driven trigger is portable in spirit; MySQL/PostgreSQL would signal with SIGNAL SQLSTATE or RAISE EXCEPTION. SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: enforce lifecycle rules in the database'
+- 'Learn to: recognise the lost-update anomaly in a read-modify-write cycle'
+initial_state: 'A: A buggy admin script moved a cancelled order to ''shipped'' and a delivered one back to ''new''.
+  The valid transitions are written down in allowed_transitions but nothing enforces them. solution.sql contains
+  the starting point; the tests fail until you finish it. B: Two tellers opened account 1 at the same time, both
+  saw 10,000, both saved a new balance. The second save silently overwrote the first: a withdrawal vanished. solution.sql
+  contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about performance: query plans and indexes.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    legal moves are rows of allowed_transitions, but nothing consults them when orders.status changes. Which two
+    kinds of write on orders can put an illegal status there? Ticket B: Replay it: both tellers read account 1 at
+    version 1. After A saves version 2, B saves a balance computed from the old row. What in B''s UPDATE reveals
+    that it is stale?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Enforce a state machine in the database from a transitions
+    table, so rules can change without changing code. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: enforce lifecycle rules in the
+    database). Ticket B: Make concurrent read-modify-write updates safe by enforcing a version check inside the
+    database. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: recognise the lost-update anomaly in a read-modify-write cycle).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: BEFORE UPDATE OF status ON orders WHEN NEW.status IS NOT OLD.status fires only on
+    a real status change; because it aborts the statement, a bulk update with one bad row changes nothing. Ticket
+    B: Replay it: both tellers read account 1 at version 1. After A saves version 2, B saves a balance computed
+    from the old row. What in B''s UPDATE reveals that it is stale?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A BEFORE UPDATE trigger on accounts may run SELECT RAISE(ABORT,
+    ''message'') WHERE <condition>, which cancels the statement and leaves the row unchanged. Ticket A: BEFORE UPDATE
+    OF status ON orders WHEN NEW.status IS NOT OLD.status fires only on a real status change; because it aborts
+    the statement, a bulk update with one bad row changes nothing.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: the insert trigger does SELECT RAISE(ABORT, 'new orders must start as new') WHERE NEW.status <> 'new'; the update trigger does SELECT RAISE(ABORT, 'illegal status transition') WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE from_status = OLD.status AND to_status = NEW.status). Ticket B: In solution.sql: CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'stale version') WHERE NEW.version <> OLD.version + 1; SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0; END;
 
-    1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Orders jumped from 'cancelled' to 'shipped' =====
+    CREATE TRIGGER orders_status_insert BEFORE INSERT ON orders
+    BEGIN
+      SELECT RAISE(ABORT, 'new orders must start as new') WHERE NEW.status <> 'new';
+    END;
 
-    2. In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`
+    CREATE TRIGGER orders_status_transition BEFORE UPDATE OF status ON orders
+    WHEN NEW.status IS NOT OLD.status
+    BEGIN
+      SELECT RAISE(ABORT, 'illegal status transition')
+      WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE from_status = OLD.status AND to_status = NEW.status);
+    END;
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`
 
-    Write down the commands you would put in a script.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: automate performance on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for performance (not scored): look at query plans and indexes.'
-estimated_minutes: 20
+    -- ===== Ticket B: Two tellers, one balance: the lost update =====
+    CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+    BEGIN
+      SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+      WHERE NEW.version <> OLD.version + 1;
+      SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+    END;
+summary: '2 tickets at once: A: Enforce a state machine in the database from a transitions table, so rules can change
+  without changing code. B: Make concurrent read-modify-write updates safe by enforcing a version check inside the
+  database.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Enforce lifecycle rules in the database
+- Drive a trigger from a transitions table instead of hard-coding
+- Limit the trigger to real status changes
+- Recognise the lost-update anomaly in a read-modify-write cycle
+- Enforce optimistic locking in the database instead of trusting clients
+- Use RAISE(ABORT) so a rejected statement leaves no partial effect
+limitations:
+- A table-driven trigger is portable in spirit; MySQL/PostgreSQL would signal with SIGNAL SQLSTATE or RAISE EXCEPTION.
+- SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL
+  and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Automate sqlite performance (lab 42)
-  description: Restore healthy behavior for Automate sqlite performance (lab 42) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Orders jumped from 'cancelled' to 'shipped'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Two tellers, one balance: the lost update'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for performance (not scored): look at query plans and indexes.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"
-  - sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"
-  - sqlite3 app.db "PRAGMA optimize;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at query plans and indexes:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Orders jumped from 'cancelled' to 'shipped'): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+  CREATE TRIGGER orders_status_insert BEFORE INSERT ON orders
+  BEGIN
+    SELECT RAISE(ABORT, 'new orders must start as new') WHERE NEW.status <> 'new';
+  END;
 
-  2. In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`
+  CREATE TRIGGER orders_status_transition BEFORE UPDATE OF status ON orders
+  WHEN NEW.status IS NOT OLD.status
+  BEGIN
+    SELECT RAISE(ABORT, 'illegal status transition')
+    WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE from_status = OLD.status AND to_status = NEW.status);
+  END;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`
+  Reference solution (solution.sql):
+  CREATE TRIGGER orders_status_insert BEFORE INSERT ON orders
+  BEGIN
+    SELECT RAISE(ABORT, 'new orders must start as new') WHERE NEW.status <> 'new';
+  END;
 
-  Write down the commands you would put in a script.'
+  CREATE TRIGGER orders_status_transition BEFORE UPDATE OF status ON orders
+  WHEN NEW.status IS NOT OLD.status
+  BEGIN
+    SELECT RAISE(ABORT, 'illegal status transition')
+    WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE from_status = OLD.status AND to_status = NEW.status);
+  END;
+
+  Ticket B (Two tellers, one balance: the lost update): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+  BEGIN
+    SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+    WHERE NEW.version <> OLD.version + 1;
+    SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+  BEGIN
+    SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+    WHERE NEW.version <> OLD.version + 1;
+    SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE allowed_transitions (from_status TEXT NOT NULL, to_status TEXT NOT NULL, PRIMARY KEY (from_status, to_status));
+      INSERT INTO allowed_transitions VALUES
+       ('new','paid'), ('new','cancelled'), ('paid','shipped'), ('paid','refunded'), ('shipped','delivered'), ('shipped','returned'), ('returned','refunded');
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT NOT NULL, status TEXT NOT NULL, note TEXT);
+      INSERT INTO orders VALUES (1,'ana','new',NULL),(2,'ben','paid',NULL),(3,'cat','shipped',NULL),(4,'dan','delivered',NULL),(5,'eve','cancelled',NULL);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY,
+        owner TEXT NOT NULL,
+        balance_cents INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO accounts(id, owner, balance_cents) VALUES (1, 'north', 10000), (2, 'south', 5000), (3, 'east', 750);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Orders jumped from 'cancelled' to 'shipped' =====
+      -- orders and allowed_transitions exist (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: Two tellers, one balance: the lost update =====
+      -- accounts exists (see schema.sql). Add the guard.
+    readonly: false
+  visible_tests:
+  - name: 'A: a legal transition succeeds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE orders SET status = 'paid' WHERE id = 1")
+      assert scalar('SELECT status FROM orders WHERE id = 1') == 'paid'
+  - name: 'A: an illegal transition is rejected and changes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'shipped' WHERE id = 5")
+      assert scalar('SELECT status FROM orders WHERE id = 5') == 'cancelled'
+  - name: 'B: a writer that follows the protocol succeeds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  - name: 'B: a stale writer is rejected and the first write survives'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      # both tellers read version 1
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')   # teller A
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')  # teller B, stale
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  hidden_tests:
+  - name: 'A: a delivered order cannot go back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'new' WHERE id = 4")
+  - name: 'A: skipping a step is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'shipped' WHERE id = 1")
+  - name: 'A: the full happy path works step by step'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for s in ('paid', 'shipped', 'delivered'):
+          db.execute('UPDATE orders SET status = ? WHERE id = 1', (s,))
+      assert scalar('SELECT status FROM orders WHERE id = 1') == 'delivered'
+  - name: 'A: same-status and other-column updates are fine'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE orders SET status = 'paid', note = 'ok' WHERE id = 2")
+      db.execute("UPDATE orders SET note = 'call customer' WHERE id = 5")
+      assert scalar('SELECT note FROM orders WHERE id = 5') == 'call customer'
+  - name: 'A: new orders start as new'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO orders(customer, status) VALUES ('x', 'paid')")
+      db.execute("INSERT INTO orders(customer, status) VALUES ('x', 'new')")
+  - name: 'A: adding a transition to the table changes behaviour'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'paid' WHERE id = 5")
+      db.execute("INSERT INTO allowed_transitions VALUES ('cancelled', 'paid')")
+      db.execute("UPDATE orders SET status = 'paid' WHERE id = 5")
+  - name: 'A: removing a transition from the table also changes behaviour'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("DELETE FROM allowed_transitions WHERE from_status = 'new' AND to_status = 'cancelled'")
+      assert raises("UPDATE orders SET status = 'cancelled' WHERE id = 1")
+  - name: 'A: a bulk update is all or nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'refunded' WHERE id IN (2, 3)")   # 2 may refund, 3 may not
+      assert rows('SELECT id, status FROM orders WHERE id IN (2, 3) ORDER BY id') == [(2, 'paid'), (3, 'shipped')]
+  - name: 'B: a rejected writer can re-read and retry'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')
+      v = scalar('SELECT version FROM accounts WHERE id = 1')
+      db.execute('UPDATE accounts SET balance_cents = 8500, version = ? WHERE id = 1', (v + 1,))
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(8500, 3)]
+  - name: 'B: a writer that forgets the version is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = balance_cents - 10 WHERE id = 1')
+      assert scalar('SELECT balance_cents FROM accounts WHERE id = 1') == 10000
+  - name: 'B: skipping versions ahead is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = 1, version = 5 WHERE id = 1')
+  - name: 'B: overdrafts are rejected even with the right version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = -1, version = 2 WHERE id = 3')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 3') == [(750, 1)]
+  - name: 'B: accounts are independent'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 4000, version = 2 WHERE id = 2')
+      db.execute('UPDATE accounts SET balance_cents = 9500, version = 2 WHERE id = 1')
+      assert scalar('SELECT SUM(version) FROM accounts') == 2 + 2 + 1
+  - name: 'B: new accounts can still be opened and then updated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO accounts(owner, balance_cents) VALUES ('west', 100)")
+      assert scalar("SELECT version FROM accounts WHERE owner = 'west'") == 1
+      db.execute("UPDATE accounts SET balance_cents = 50, version = 2 WHERE owner = 'west'")
+      assert scalar("SELECT balance_cents FROM accounts WHERE owner = 'west'") == 50
+  - name: 'B: the data itself was not altered by the fix'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, balance_cents, version FROM accounts ORDER BY id') == [(1, 10000, 1), (2, 5000, 1), (3, 750, 1)]
+  timeout: 30
+  instructions: |
+    Ticket A: allowed_transitions(from_status, to_status) lists every legal status change. Write triggers in solution.sql so that, on orders:
+
+      - a new order must be inserted with status 'new';
+      - an UPDATE that changes status must follow a row of allowed_transitions, otherwise it is rejected and the row is unchanged;
+      - updates that keep the same status, and updates of other columns (note, customer), are always allowed;
+      - the rule is DATA-DRIVEN: the checks add and remove rows in allowed_transitions and expect the trigger to follow, so do not hard-code the list of transitions.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Every writer follows the same protocol: read (balance, version), compute the new balance, then
+
+        UPDATE accounts SET balance_cents = :new, version = :version_read + 1 WHERE id = :id;
+
+    Today nothing checks that the row is still at the version the writer read, so the later of two concurrent writers wins and the earlier write is lost. You cannot rely on every application to be careful: enforce it in the database with a trigger in solution.sql.
+
+    Rules for an UPDATE of accounts:
+      - it must carry version = (current version) + 1; anything else (a stale version, no version bump, skipping ahead) is rejected with an error and changes nothing;
+      - a balance below zero is rejected;
+      - inserts, and writers that follow the protocol, keep working, on every account independently.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

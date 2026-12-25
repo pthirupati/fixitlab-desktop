@@ -1,87 +1,347 @@
-is_active: false
-title: Harden ai-ml storage (lab 34)
+title: One Gradient-Descent Step by Hand / Overfitting vs underfitting from learning-curve numbers
 slug: ai-ml-lab-34
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning storage: dataset and model disk use. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (One Gradient-Descent Step by Hand): Ticket: One Gradient-Descent Step by Hand.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (Overfitting vs underfitting from learning-curve numbers): Overfitting vs underfitting from learning-curve numbers. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. The team picks the model with the best training score and 'fixes' every weak result by adding capacity.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on dataset and model
-  disk use.
+  OBJECTIVE: A: Complete the one gradient-descent step by hand ai ml lab and verify success with the checker B: A piecewise-constant classifier is swept over 13 complexities (number of bins). The helpers in solution.py turn the score pairs into decisions:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
-scenario_type: fix
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: One synthetic 1-D problem and one train/validation split; a real study would use cross-validation. The thresholds (0.70 and 0.08) are teaching values, not universal constants.
+difficulty: hard
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify dataset and model disk use
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at dataset and model disk use.
+objectives:
+- Implement a numerically stable sigmoid
+- Predict with a linear combination plus bias, then apply the sigmoid
+- Apply one full-batch gradient-descent update to the weights and bias
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Every neural network ultimately reduces to this single move — predict, measure the error, nudge
+  the weights downhill. Implement the logistic prediction (sigmoid of a linear combination), the binary cross-entropy
+  loss, and a single gradient-descent weight update over a tiny fixed dataset, all in stdlib math. One honest step
+  is the whole of training in miniature. B: The team picks the model with the best training score and ''fixes''
+  every weak result by adding capacity. solution.py is runnable; the tests fail until you fix it.'
+solution_explanation: |-
+  Ticket A (One Gradient-Descent Step by Hand): sigmoid(z) = 1 / (1 + e^-z), guarded for large-magnitude z so it never overflows. predict computes
+  the dot product of weights and features plus the bias, then squashes it through the sigmoid.
+  gradient_step runs one full-batch update: for each example the error is (prediction - label); the
+  gradient for weight j is the mean over the batch of error * feature_j, and the bias gradient is the
+  mean error. Each parameter moves against its gradient scaled by the learning rate
+  (w_j -= lr * grad_j). Because the data, weights, and learning rate are fixed, the updated
+  parameters are fully deterministic, and the loss after the step is lower than before.
+
+  Reference solution (solution.py):
+
+  import math
+
+  def sigmoid(z):
+      if z >= 0:
+          return 1.0 / (1.0 + math.exp(-z))
+      e = math.exp(z)
+      return e / (1.0 + e)
+
+  def predict(weights, bias, features):
+      return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
+
+  def gradient_step(weights, bias, data, lr):
+      n = len(data)
+      gw, gb = [0.0] * len(weights), 0.0
+      for feats, label in data:
+          err = predict(weights, bias, feats) - label
+          for j, x in enumerate(feats):
+              gw[j] += err * x / n
+          gb += err / n
+      return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb)
+
+  Ticket B (Overfitting vs underfitting from learning-curve numbers): Training score alone cannot choose a model: it rises with capacity forever. Validation score is the estimate of generalisation, so complexity is chosen on it, simplest first on ties. Underfit is a train-score problem (add capacity or features); overfit is a gap problem (regularise, simplify, or add data if the validation curve is still climbing).
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Read learning curves. Fix the three decision helpers so the team stops shipping overfit models.
+
+  Run prints the curve and what YOUR helpers conclude about it.
+  """
+
+  TARGET = 0.70      # a model whose TRAIN score is below this cannot even learn the training set
+  MAX_GAP = 0.08     # train minus validation above this means the model memorised noise
+
+
+  def diagnose(train, val, target=TARGET, max_gap=MAX_GAP):
+      """Return 'underfit', 'overfit' or 'good_fit' for one (train, val) score pair.
+
+      underfit : train < target
+      overfit  : train >= target and train - val > max_gap
+      good_fit : otherwise
+      """
+      if train < target:
+          return "underfit"
+      if train - val > max_gap:
+          return "overfit"
+      return "good_fit"
+
+
+  def best_complexity(curve):
+      """curve = [(complexity, train, val), ...] in ANY order. Return the complexity with the best VALIDATION score;
+      on a tie (within 1e-9) return the simplest (smallest) complexity."""
+      best = None
+      for c, _tr, va in sorted(curve, key=lambda row: row[0]):
+          if best is None or va > best[1] + 1e-9:
+              best = (c, va)
+      return best[0]
+
+
+  def more_data_helps(sizes, train, val, max_gap=MAX_GAP):
+      """True only if collecting more training data should raise the validation score:
+      the final train-val gap exceeds max_gap AND validation was still rising at the last step (val[-1] > val[-2]).
+      Raise ValueError if the three lists differ in length or hold fewer than two points."""
+      if not (len(sizes) == len(train) == len(val)) or len(val) < 2:
+          raise ValueError("need three equal-length lists with at least two points")
+      return (train[-1] - val[-1]) > max_gap and val[-1] > val[-2]
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: dataset and model disk use.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement a single logistic-regression training step (import math allowed):
+      sigmoid(z) -> float: 1 / (1 + e^-z), numerically stable for large |z|.
+      predict(weights, bias, features) -> float: sigmoid(dot(weights, features) + bias).
+      gradient_step(weights, bias, data, lr) -> (new_weights, new_bias):
+        data is a list of (features, label) with label in {0, 1}. Do ONE full-batch ... Ticket B: ORIENT — Run and read the table before changing code. Where do train and validation move together, and where do they pull apart?
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `df -h`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the one gradient-descent step by hand ai ml
+    lab and verify success with the checker (Implement a numerically stable sigmoid; Predict with a linear combination
+    plus bias, then apply the sigmoid; Apply one full-batch gradient-descent update to the weights and bias). Ticket
+    B: Turn train/validation scores into the right call: underfit, overfit or good fit, which complexity to ship,
+    and whether more data would help. (Reproduce the problem: press Run and read what the code or the prompt produces;
+    Change the part of solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden
+    tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `du -sh /var`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: `sigmoid` is a stub: write the body so the visible example gives what it expects.
+    One rule that is easy to miss: Do not mutate the input weights list. Hidden checks also cover: sigmoid is stable
+    for large magnitudes, sigmoid is symmetric, one gradient step is deterministic and exact. Ticket B: ORIENT —
+    Run and read the table before changing code. Where do train and validation move together, and where do they
+    pull apart?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `du -sh /opt`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — diagnose() currently looks only at validation. Ask
+    what each of the two scores alone can and cannot tell you; the diagnosis needs the TRAIN score first, then the
+    gap. Ticket A: `sigmoid` is a stub: write the body so the visible example gives what it expects. One rule that
+    is easy to miss: Do not mutate the input weights list. Hidden checks also cover: sigmoid is stable for large
+    magnitudes, sigmoid is symmetric, one gradient step is deterministic and exact.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `df -h`
+    import math
 
-    2. In the terminal, run `du -sh /var`
+    def sigmoid(z):
+        if z >= 0:
+            return 1.0 / (1.0 + math.exp(-z))
+        e = math.exp(z)
+        return e / (1.0 + e)
 
-    3. In the terminal, run `du -sh /opt`
+    def predict(weights, bias, features):
+        return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: harden storage on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for storage (not scored): look at dataset and model disk use.'
-estimated_minutes: 20
+    def gradient_step(weights, bias, data, lr):
+        n = len(data)
+        gw, gb = [0.0] * len(weights), 0.0
+        for feats, label in data:
+            err = predict(weights, bias, feats) - label
+            for j, x in enumerate(feats):
+                gw[j] += err * x / n
+            gb += err / n
+        return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb) Ticket B: NEAR-SOLUTION — diagnose: train < target -> underfit; elif train - val > max_gap -> overfit; else good_fit. more_data_helps: validate lengths, then (train[-1]-val[-1]) > max_gap and val[-1] > val[-2].
+
+    Reference solution (solution.py):
+    # ===== Ticket A: One Gradient-Descent Step by Hand =====
+
+    import math
+
+    def sigmoid(z):
+        if z >= 0:
+            return 1.0 / (1.0 + math.exp(-z))
+        e = math.exp(z)
+        return e / (1.0 + e)
+
+    def predict(weights, bias, features):
+        return sigmoid(sum(w * x for w, x in zip(weights, features)) + bias)
+
+    def gradient_step(weights, bias, data, lr):
+        n = len(data)
+        gw, gb = [0.0] * len(weights), 0.0
+        for feats, label in data:
+            err = predict(weights, bias, feats) - label
+            for j, x in enumerate(feats):
+                gw[j] += err * x / n
+            gb += err / n
+        return [w - lr * g for w, g in zip(weights, gw)], float(bias - lr * gb)
+
+
+    # ===== Ticket B: Overfitting vs underfitting from learning-curve numbers =====
+    """Read learning curves. Fix the three decision helpers so the team stops shipping overfit models.
+
+    Run prints the curve and what YOUR helpers conclude about it.
+    """
+
+    TARGET = 0.70      # a model whose TRAIN score is below this cannot even learn the training set
+    MAX_GAP = 0.08     # train minus validation above this means the model memorised noise
+
+
+    def diagnose(train, val, target=TARGET, max_gap=MAX_GAP):
+        """Return 'underfit', 'overfit' or 'good_fit' for one (train, val) score pair.
+
+        underfit : train < target
+        overfit  : train >= target and train - val > max_gap
+        good_fit : otherwise
+        """
+        if train < target:
+            return "underfit"
+        if train - val > max_gap:
+            return "overfit"
+        return "good_fit"
+
+
+    def best_complexity(curve):
+        """curve = [(complexity, train, val), ...] in ANY order. Return the complexity with the best VALIDATION score;
+        on a tie (within 1e-9) return the simplest (smallest) complexity."""
+        best = None
+        for c, _tr, va in sorted(curve, key=lambda row: row[0]):
+            if best is None or va > best[1] + 1e-9:
+                best = (c, va)
+        return best[0]
+
+
+    def more_data_helps(sizes, train, val, max_gap=MAX_GAP):
+        """True only if collecting more training data should raise the validation score:
+        the final train-val gap exceeds max_gap AND validation was still rising at the last step (val[-1] > val[-2]).
+        Raise ValueError if the three lists differ in length or hold fewer than two points."""
+        if not (len(sizes) == len(train) == len(val)) or len(val) < 2:
+            raise ValueError("need three equal-length lists with at least two points")
+        return (train[-1] - val[-1]) > max_gap and val[-1] > val[-2]
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    import math
+
+    BINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]
+
+
+    def _noise(g):
+        return sum(g.rand() for _ in range(6)) / 6 - 0.5
+
+
+    def _make(n, seed):
+        g = LCG(seed)
+        pts = []
+        for _ in range(n):
+            x = g.rand()
+            pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))
+        return pts
+
+
+    def _fit(train, nb):
+        counts = [[0, 0] for _ in range(nb)]
+        for x, y in train:
+            counts[min(int(x * nb), nb - 1)][y] += 1
+        return [1 if c[1] > c[0] else 0 for c in counts]
+
+
+    def _acc(model, pts):
+        nb = len(model)
+        return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)
+
+
+    def curve(n_train=120):
+        """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.
+        Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""
+        train, val = _make(n_train, 3), _make(120, 4)
+        out = []
+        for nb in BINS:
+            m = _fit(train, nb)
+            out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))
+        return out
+
+
+    def size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):
+        """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""
+        val = _make(120, 4)
+        tr_s, va_s = [], []
+        for n in sizes:
+            train = _make(n, 3)
+            m = _fit(train, n_bins)
+            tr_s.append(round(_acc(m, train), 4))
+            va_s.append(round(_acc(m, val), 4))
+        return list(sizes), tr_s, va_s
+
+
+    if __name__ == "__main__":
+        rows = curve()
+        print("bins  train   val   verdict")
+        for nb, tr, va in rows:
+            print("%4d  %.3f  %.3f  %s" % (nb, tr, va, diagnose(tr, va)))
+        print("you would ship n_bins =", best_complexity(rows))
+        sizes, tr, va = size_curve(48)
+        print("n_bins=48 learning curve, more data helps?", more_data_helps(sizes, tr, va))
+summary: '2 tickets at once: A: Complete the one gradient-descent step by hand ai ml lab and verify success with
+  the checker B: Turn train/validation scores into the right call: underfit, overfit or good fit, which complexity
+  to ship, and whether more data would help.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Implement a numerically stable sigmoid
+- Predict with a linear combination plus bias, then apply the sigmoid
+- Apply one full-batch gradient-descent update to the weights and bias
+- Reading train and validation scores together
+- Selecting model complexity on validation, simplest first
+- When more data helps and when it does not
+- Why an underfit verdict needs the train score
 environment:
   nodes:
   - role: primary
@@ -100,31 +360,328 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Harden ai-ml storage (lab 34)
-  description: Restore healthy behavior for Harden ai-ml storage (lab 34) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: One Gradient-Descent Step by Hand
+  description: Restore healthy behavior for One Gradient-Descent Step by Hand by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: Overfitting vs underfitting from learning-curve numbers
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at dataset and model disk use.'
-  files_changed: []
-  commands_run:
-  - df -h
-  - du -sh /var
-  - du -sh /opt
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Training score alone cannot choose
+    a model: it rises with capacity forever. Validation score is the estimate of generalisation, so complexity is
+    chosen on it, simplest first on ties. Underfit is a train-score problem (add capacity or features); overfit
+    is a gap problem (regularise, simplify, or add data if the validation curve is still climbing). Fix is in: diagnose,
+    best_complexity, more_data_helps.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at dataset and model disk use:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: One Gradient-Descent Step by Hand =====
+      import math
 
-  1. In the terminal, run `df -h`
+      def sigmoid(z):
+          # TODO: 1 / (1 + e^-z), stable for large |z|.
+          pass
 
-  2. In the terminal, run `du -sh /var`
+      def predict(weights, bias, features):
+          # TODO: sigmoid(dot(weights, features) + bias).
+          pass
 
-  3. In the terminal, run `du -sh /opt`
+      def gradient_step(weights, bias, data, lr):
+          # TODO: one full-batch gradient-descent update; return (new_weights, new_bias).
+          pass
 
-  Write down anything you would tighten.'
+
+      # ===== Ticket B: Overfitting vs underfitting from learning-curve numbers =====
+      """Read learning curves. Fix the three decision helpers so the team stops shipping overfit models.
+
+      Run prints the curve and what YOUR helpers conclude about it.
+      """
+
+      TARGET = 0.70      # a model whose TRAIN score is below this cannot even learn the training set
+      MAX_GAP = 0.08     # train minus validation above this means the model memorised noise
+
+
+      def diagnose(train, val, target=TARGET, max_gap=MAX_GAP):
+          """Return 'underfit', 'overfit' or 'good_fit' for one (train, val) score pair.
+
+          underfit : train < target
+          overfit  : train >= target and train - val > max_gap
+          good_fit : otherwise
+          """
+          if val < target:
+              return "underfit"
+          return "good_fit"
+
+
+      def best_complexity(curve):
+          """curve = [(complexity, train, val), ...] in ANY order. Return the complexity with the best VALIDATION score;
+          on a tie (within 1e-9) return the simplest (smallest) complexity."""
+          return max(curve, key=lambda row: row[1])[0]
+
+
+      def more_data_helps(sizes, train, val, max_gap=MAX_GAP):
+          """True only if collecting more training data should raise the validation score:
+          the final train-val gap exceeds max_gap AND validation was still rising at the last step (val[-1] > val[-2]).
+          Raise ValueError if the three lists differ in length or hold fewer than two points."""
+          return val[-1] < train[-1]
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      import math
+
+      BINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]
+
+
+      def _noise(g):
+          return sum(g.rand() for _ in range(6)) / 6 - 0.5
+
+
+      def _make(n, seed):
+          g = LCG(seed)
+          pts = []
+          for _ in range(n):
+              x = g.rand()
+              pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))
+          return pts
+
+
+      def _fit(train, nb):
+          counts = [[0, 0] for _ in range(nb)]
+          for x, y in train:
+              counts[min(int(x * nb), nb - 1)][y] += 1
+          return [1 if c[1] > c[0] else 0 for c in counts]
+
+
+      def _acc(model, pts):
+          nb = len(model)
+          return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)
+
+
+      def curve(n_train=120):
+          """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.
+          Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""
+          train, val = _make(n_train, 3), _make(120, 4)
+          out = []
+          for nb in BINS:
+              m = _fit(train, nb)
+              out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))
+          return out
+
+
+      def size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):
+          """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""
+          val = _make(120, 4)
+          tr_s, va_s = [], []
+          for n in sizes:
+              train = _make(n, 3)
+              m = _fit(train, n_bins)
+              tr_s.append(round(_acc(m, train), 4))
+              va_s.append(round(_acc(m, val), 4))
+          return list(sizes), tr_s, va_s
+
+
+      if __name__ == "__main__":
+          rows = curve()
+          print("bins  train   val   verdict")
+          for nb, tr, va in rows:
+              print("%4d  %.3f  %.3f  %s" % (nb, tr, va, diagnose(tr, va)))
+          print("you would ship n_bins =", best_complexity(rows))
+          sizes, tr, va = size_curve(48)
+          print("n_bins=48 learning curve, more data helps?", more_data_helps(sizes, tr, va))
+    readonly: false
+  visible_tests:
+  - name: 'A: sigmoid at zero is 0.5'
+    code: |
+      import math
+      assert math.isclose(sigmoid(0), 0.5, rel_tol=1e-9), sigmoid(0)
+  - name: 'A: prediction uses weights and bias'
+    code: |
+      import math
+      # weights=[2], bias=0, x=[1] -> sigmoid(2)
+      assert math.isclose(predict([2.0], 0.0, [1.0]), 1 / (1 + math.exp(-2)), rel_tol=1e-9), predict([2.0], 0.0, [1.0])
+  - name: 'B: a high train score with a low validation score is overfit'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n', W.__dict__)
+      assert diagnose(0.95, 0.60) == "overfit", diagnose(0.95, 0.60)
+  - name: 'B: the simplest model wins a validation tie'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n', W.__dict__)
+      assert best_complexity([(8, 0.9, 0.8), (4, 0.7, 0.8), (16, 0.99, 0.7)]) == 4
+  hidden_tests:
+  - name: 'A: sigmoid is stable for large magnitudes'
+    code: |
+      import math
+      assert math.isclose(sigmoid(1000), 1.0, abs_tol=1e-9), sigmoid(1000)
+      assert math.isclose(sigmoid(-1000), 0.0, abs_tol=1e-9), sigmoid(-1000)
+  - name: 'A: sigmoid is symmetric'
+    code: |
+      import math
+      assert math.isclose(sigmoid(3) + sigmoid(-3), 1.0, rel_tol=1e-9), (sigmoid(3), sigmoid(-3))
+  - name: 'A: one gradient step is deterministic and exact'
+    code: |
+      import math
+      # Start at all zeros: every prediction is 0.5, so error = 0.5 - label.
+      data = [([1.0, 0.0], 1), ([0.0, 1.0], 0)]
+      w, b = gradient_step([0.0, 0.0], 0.0, data, lr=1.0)
+      # errors: ex0 = 0.5-1 = -0.5 ; ex1 = 0.5-0 = 0.5
+      # grad_w0 = mean(-0.5*1, 0.5*0) = -0.25 ; grad_w1 = mean(-0.5*0, 0.5*1) = 0.25
+      # grad_b  = mean(-0.5, 0.5) = 0.0
+      assert math.isclose(w[0], 0.25, rel_tol=1e-9), w
+      assert math.isclose(w[1], -0.25, rel_tol=1e-9), w
+      assert math.isclose(b, 0.0, abs_tol=1e-9), b
+  - name: 'A: a step lowers the loss on a separable point'
+    code: |
+      def bce(weights, bias, data):
+          import math
+          eps = 1e-12
+          total = 0.0
+          for feats, label in data:
+              p = predict(weights, bias, feats)
+              p = min(max(p, eps), 1 - eps)
+              total += -(label * math.log(p) + (1 - label) * math.log(1 - p))
+          return total / len(data)
+      data = [([2.0], 1), ([-2.0], 0)]
+      w0, b0 = [0.0], 0.0
+      before = bce(w0, b0, data)
+      w1, b1 = gradient_step(w0, b0, data, lr=0.5)
+      after = bce(w1, b1, data)
+      assert after < before, (before, after)
+  - name: 'A: does not mutate the input weights'
+    code: |
+      original = [0.0, 0.0]
+      gradient_step(original, 0.0, [([1.0, 1.0], 1)], lr=0.3)
+      assert original == [0.0, 0.0], original
+  - name: 'A: returns a list of weights and a scalar bias'
+    code: |
+      w, b = gradient_step([0.1, -0.2], 0.05, [([1.0, 2.0], 1)], lr=0.1)
+      assert isinstance(w, list) and len(w) == 2, w
+      assert isinstance(b, float), b
+  - name: 'B: a low train score is underfit even when val equals train'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      assert diagnose(0.55, 0.54) == "underfit"
+      assert diagnose(0.60, 0.62) == "underfit"
+  - name: 'B: a small gap above the target is a good fit'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      assert diagnose(0.85, 0.80) == "good_fit"
+      assert diagnose(0.70, 0.70) == "good_fit"
+      assert diagnose(0.78, 0.71) == "good_fit"
+  - name: 'B: every point of the real curve gets the verdict the rule gives'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      for nb, tr, va in W.curve():
+          want = "underfit" if tr < 0.70 else ("overfit" if tr - va > 0.08 else "good_fit")
+          assert diagnose(tr, va) == want, (nb, tr, va, diagnose(tr, va), want)
+      assert {diagnose(tr, va) for _, tr, va in W.curve()} == {"underfit", "overfit", "good_fit"}
+  - name: 'B: best_complexity maximises validation, not train'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      rows = W.curve()
+      best_val = max(v for _, _, v in rows)
+      want = min(c for c, _, v in rows if abs(v - best_val) < 1e-9)
+      assert best_complexity(rows) == want, (best_complexity(rows), want)
+      assert best_complexity(list(reversed(rows))) == want, "result depends on input order"
+      assert best_complexity(rows) != max(rows, key=lambda r: r[1])[0]
+  - name: 'B: best_complexity handles a single point and does not mutate'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      assert best_complexity([(5, 0.9, 0.9)]) == 5
+      rows = [(8, 0.9, 0.8), (4, 0.7, 0.8)]
+      copy = list(rows)
+      best_complexity(rows)
+      assert rows == copy
+  - name: 'B: more_data_helps: overfit and still improving'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      assert more_data_helps([20, 40, 60], [1.0, 0.98, 0.97], [0.60, 0.66, 0.72]) is True
+  - name: 'B: more_data_helps: plateau, underfit or converged curves say no'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      assert more_data_helps([20, 40, 60], [0.60, 0.58, 0.57], [0.52, 0.56, 0.57]) is False   # small gap
+      assert more_data_helps([20, 40, 60], [0.99, 0.99, 0.99], [0.70, 0.74, 0.74]) is False   # val flat at the end
+      assert more_data_helps([20, 40, 60], [0.99, 0.99, 0.99], [0.75, 0.73, 0.71]) is False   # val falling
+  - name: 'B: more_data_helps validates its input'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\nBINS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]\n\n\ndef _noise(g):\n    return sum(g.rand() for _ in range(6)) / 6 - 0.5\n\n\ndef _make(n, seed):\n    g = LCG(seed)\n    pts = []\n    for _ in range(n):\n        x = g.rand()\n        pts.append((x, 1 if math.sin(6.2832 * 2 * x) + _noise(g) * 4.5 > 0 else 0))\n    return pts\n\n\ndef _fit(train, nb):\n    counts = [[0, 0] for _ in range(nb)]\n    for x, y in train:\n        counts[min(int(x * nb), nb - 1)][y] += 1\n    return [1 if c[1] > c[0] else 0 for c in counts]\n\n\ndef _acc(model, pts):\n    nb = len(model)\n    return sum(model[min(int(x * nb), nb - 1)] == y for x, y in pts) / len(pts)\n\n\ndef curve(n_train=120):\n    """Piecewise-constant classifier with `n_bins` pieces: more bins = a more flexible model.\n    Returns [(n_bins, train_accuracy, validation_accuracy), ...] in increasing complexity."""\n    train, val = _make(n_train, 3), _make(120, 4)\n    out = []\n    for nb in BINS:\n        m = _fit(train, nb)\n        out.append((nb, round(_acc(m, train), 4), round(_acc(m, val), 4)))\n    return out\n\n\ndef size_curve(n_bins, sizes=(20, 40, 60, 80, 100, 120)):\n    """Learning curve for ONE model: (sizes, train_scores, val_scores) as the training set grows."""\n    val = _make(120, 4)\n    tr_s, va_s = [], []\n    for n in sizes:\n        train = _make(n, 3)\n        m = _fit(train, n_bins)\n        tr_s.append(round(_acc(m, train), 4))\n        va_s.append(round(_acc(m, val), 4))\n    return list(sizes), tr_s, va_s\n\n', W.__dict__)
+      for args in (([1], [1.0], [0.5]), ([1, 2], [1.0], [0.5, 0.6]), ([], [], [])):
+          try:
+              more_data_helps(*args)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError for %r" % (args,))
+  timeout: 20
+  instructions: |
+    Ticket A: Implement a single logistic-regression training step (import math allowed):
+      sigmoid(z) -> float: 1 / (1 + e^-z), numerically stable for large |z|.
+      predict(weights, bias, features) -> float: sigmoid(dot(weights, features) + bias).
+      gradient_step(weights, bias, data, lr) -> (new_weights, new_bias):
+        data is a list of (features, label) with label in {0, 1}. Do ONE full-batch gradient-descent
+        update. For each example error = predict(...) - label. The gradient for weight j is the mean
+        of error * features[j] over the batch; the bias gradient is the mean error. Update with
+        w_j := w_j - lr * grad_j and b := b - lr * grad_b. Return the new weights as a list and the
+        new bias. Do not mutate the input weights list.
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: A piecewise-constant classifier is swept over 13 complexities (number of bins). The helpers in solution.py turn the score pairs into decisions:
+      diagnose(train, val): underfit if train < TARGET; overfit if train >= TARGET and train - val > MAX_GAP; else good_fit. (Underfit is judged on the TRAIN score: a low validation score alone is not proof the model is too simple.)
+      best_complexity(curve): choose by VALIDATION score, never train; ties go to the simplest model; input order is arbitrary.
+      more_data_helps(sizes, train, val): True only when the final gap is above MAX_GAP and validation is still rising.
+    Run to see the curve and your verdicts, then Check Solution.
+    Click Run to try it, then Check Solution to grade.

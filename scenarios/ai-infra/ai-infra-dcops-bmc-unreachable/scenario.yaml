@@ -1,79 +1,137 @@
-title: 'DCOps: MAAS IPMI BMC Unreachable'
-slug: ai-infra-dcops-bmc-unreachable
-technology: ai-infra
-category: Troubleshoot
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: baremetal
-time_limit: 1200
+infrastructure_type: simulation
 max_score: 100
-is_free: false
-infrastructure_type: docker
-jira_priority: High
-description: 'CONTEXT: DCOps / Bare Metal ticket (PSINFRA board) — MAAS cannot reach the BMC for gpu-node-02
-  over IPMI, so power control and commissioning both fail. On-call DCOps must restore the out-of-band
-  path before the fleet bring-up can resume.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+title: 'mon-13: BMC cable out / web-11: wrong BMC address'
+summary: '2 tickets at once: A: mon-13 is already marked Broken: its BMC answers nothing (''no route to host'').
+  DC-Ops must reseat the management cable. B: web-11''s power queries time out. Its BMC is on the management VLAN
+  at 10.20.0.<100 + machine id>.'
+difficulty: medium
+time_limit: 1200
+estimated_minutes: 20
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
-  ENVIRONMENT: Bare Metal (MAAS) console + Lab Terminal + Datacenter twin for rack/BMC context. Treat
-  gpu-node-02 as the production canary for this incident.
+  TICKET A (mon-13: BMC cable out): mon-13 is already marked Broken: its BMC answers nothing ('no route to host'). DC-Ops must reseat the management cable.
 
-  SYMPTOM / STARTING STATE: BMC unreachable on gpu-node-02; MAAS commissioning failed because power/IPMI
-  control never responded.
+  TICKET B (web-11: wrong BMC address): web-11's power queries time out. Its BMC is on the management VLAN at 10.20.0.<100 + machine id>.
 
-  OBJECTIVE: Open Bare Metal; restore BMC/IPMI reachability for gpu-node-02; commission the previously
-  failed GPU node; leave FIXED-OK once MAAS shows the node past commissioning.'
+  ENVIRONMENT: A MAAS 3.x rack in the bare-metal console; keep-01 is a healthy machine that is not yours to change.
+
+  OBJECTIVE: A: mon-13's BMC link is restored; mon-13 is commissioned and Ready. B: MAAS can control power on web-11; web-11 is commissioned and Ready.
+
+  RULES: A: Work only on mon-13. B: Work only on web-11. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of MAAS, IPMI and a server rack, not real hardware.
+initial_state: 'A: mon-13 is already marked Broken: its BMC answers nothing (''no route to host''). DC-Ops must
+  reseat the management cable. B: web-11''s power queries time out. Its BMC is on the management VLAN at 10.20.0.<100
+  + machine id>.'
 objectives:
-- Open Bare Metal console
-- Restore BMC/IPMI reachability for gpu-node-02
-- Commission the previously failed GPU node
-initial_state: BMC unreachable on gpu-node-02; commissioning failed.
+- mon-13's BMC link is restored
+- mon-13 is commissioned and Ready
+- MAAS can control power on web-11
+- web-11 is commissioned and Ready
 hints:
 - order: 1
   cost: 0
-  content: Open Bare Metal and check gpu-node-02 Power status — BMC unreachable shows as a power query
-    failure.
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    power on mon-13 and read the error. Ticket B: Compare web-11''s power address with the BMC address rule in the
+    statement (the machine id is in the Machines list).'
 - order: 2
-  cost: 15
-  content: Fix the BMC/IPMI address or credentials for gpu-node-02 so out-of-band power control responds
-    again.
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: mon-13 is already marked Broken: its BMC answers nothing
+    (''no route to host''). DC-Ops must reseat the management cable. (mon-13''s BMC link is restored; mon-13 is
+    commissioned and Ready). Ticket B: web-11''s power queries time out. Its BMC is on the management VLAN at 10.20.0.<100
+    + machine id>. (MAAS can control power on web-11; web-11 is commissioned and Ready).'
 - order: 3
-  cost: 35
-  content: Retry Commission once IPMI answers; watch for the node to progress past the failed state to
-    Ready.
+  cost: 25
+  content: 'Approach. Ticket A: Raise the restore_bmc_link work order (the machine is already Broken and off), mark
+    it fixed and commission it. Ticket B: Compare web-11''s power address with the BMC address rule in the statement
+    (the machine id is in the Machines list).'
 - order: 4
-  cost: 55
-  content: Confirm gpu-node-02 clears commissioning cleanly, then leave FIXED-OK for the DCOps ticket.
-consoles:
-- baremetal
-- terminal
-- bmc
-- datacenter
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-02
-  role: primary
-  hostname: gpu-node-02
-  persona: baremetal
-appears_in:
-- baremetal
-- terminal
-- bmc
-- datacenter
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
+  cost: 40
+  content: 'Approach, the other side. Ticket B: The stored power address points at nobody: set it to 10.20.0.(100
+    + the machine id of web-11). Ticket A: Raise the restore_bmc_link work order (the machine is already Broken
+    and off), mark it fixed and commission it.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: mon-13: work order restore_bmc_link, mark fixed, commission. Ticket B: web-11
+    power configuration: address 10.20.0.(100 + id); then commission.'
+what_you_will_learn:
+- Getting a lost BMC back under management
+- Telling a timeout (wrong address) from an authentication error
+prerequisites:
+- Basic server hardware and PXE concepts
 solution:
-  summary: 'Practice walkthrough for DCOps: MAAS IPMI BMC Unreachable; not scored.'
+  summary: 'A: mon-13: work order restore_bmc_link, mark fixed, commission. B: web-11 power configuration: address
+    10.20.0.(100 + id); then commission.'
   files_changed: []
-  commands_run: []
-solution_explanation: '1. Open Bare Metal and check gpu-node-02 Power status — BMC unreachable shows as
-  a power query failure.
+  commands_run:
+  - 'mon-13: work order restore_bmc_link, mark fixed, commission.'
+  - 'web-11 power configuration: address 10.20.0.(100 + id); then commission.'
+  reference_docs: bare-metal-datacenter-zero-hero
+solution_explanation: |-
+  Ticket A (mon-13: BMC cable out): Raise the restore_bmc_link work order (the machine is already Broken and off), mark it fixed and commission it. mon-13: work order restore_bmc_link, mark fixed, commission.
 
-  2. Fix the BMC/IPMI address or credentials for gpu-node-02 so out-of-band power control responds again.
-
-  3. Retry Commission once IPMI answers; watch for the node to progress past the failed state to Ready.
-
-  4. Confirm gpu-node-02 clears commissioning cleanly, then leave FIXED-OK for the DCOps ticket.'
+  Ticket B (web-11: wrong BMC address): The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11). web-11 power configuration: address 10.20.0.(100 + id); then commission.
+tasks:
+- id: task_1
+  title: mon-13's BMC link is restored
+  description: 'DC-Ops work order: restore_bmc_link.'
+  background: Getting a lost BMC back under management
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'DC-Ops work order: restore_bmc_link.'
+- id: task_2
+  title: mon-13 is commissioned and Ready
+  description: Mark it fixed, then commission.
+  background: Getting a lost BMC back under management
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Mark it fixed, then commission.
+- id: task_3
+  title: MAAS can control power on web-11
+  description: 'The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11).'
+  background: Telling a timeout (wrong address) from an authentication error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The stored power address points at nobody: set it to 10.20.0.(100 + the machine id of web-11).'
+- id: task_4
+  title: web-11 is commissioned and Ready
+  description: Commission it once Check power succeeds.
+  background: Telling a timeout (wrong address) from an authentication error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Commission it once Check power succeeds.
+slug: ai-infra-dcops-bmc-unreachable
+technology: ai-infra
+category: Troubleshoot
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- infra-dcops-bmc-unreachable
+jira_priority: High
+graded_family: practice_composite

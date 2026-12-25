@@ -1,129 +1,158 @@
-title: Cosign Verify Fails on Unsigned Image
+title: An end-of-life unpinned base image, images published without a verifiable signature and runtime detection
+  that was switched off
 slug: devsecops-cosign-unsigned-image
 technology: devsecops-supplychain
 category: Harden
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Cosign Verify Fails on Unsigned Image. Admission control blocks `analytics:3.0`:
-  `cosign verify` fails with `no matching signatures`. The cluster policy requires images to be signed
-  by the team''s key, but this image was pushed straight from a developer laptop without a signing step.
+description: 'CONTEXT: An end-of-life unpinned base image, images published without a verifiable signature and runtime
+  detection that was switched off.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: analytics:3.0 is signed with the team''s cosign key; cosign verify --key succeeds (matching
-  signature found); The signature-required policy stays enabled (not disabled to pass).
+  TICKET: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root container.
+  (2) Signature verification cannot prove which build produced :latest. (3) An attacker opened a root shell in a
+  pod and nothing fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- analytics:3.0 is signed with the team's cosign key
-- cosign verify --key succeeds (matching signature found)
-- The signature-required policy stays enabled (not disabled to pass)
-initial_state: 'Admission control blocks `analytics:3.0`: `cosign verify` fails with `no matching signatures`.
-  The cluster policy requires images to be signed by the team''s key, but this image was pushed straight
-  from a developer laptop without a signing step.'
+  OBJECTIVE: Repair an end-of-life unpinned base image, images published without a verifiable signature and runtime
+  detection that was switched off in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The image builds on a supported digest-pinned base and runs unprivileged
+- Images are pushed under a unique tag and signed keyless by digest with a log entry
+- Shells and privilege escalation in containers raise alerts
+initial_state: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
+  container. (2) Signature verification cannot prove which build produced :latest. (3) An attacker opened a root
+  shell in a pod and nothing fired.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Admission control blocks `analytics:3.0`: `cosign verify` fails with `no matching
-    signatures`. The cluster policy requires images to be signed by the team''s key, but this image was
-    pushed straight from a developer laptop without a signing step. Look before changing anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: The scanner reports an end-of-life
+    base and a root container. Signature verification cannot prove which build produced :latest. An attacker opened
+    a root shell in a pod and nothing fired.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images --digests`. In the terminal, run `git
-    log --oneline -5`.
+  content: Where to look. In Dockerfile, check the FROM line and the runtime user. In ci/sign.sh, check tags, signing
+    target and signing flags. In runtime/falco_rules.yaml, check enabled flags, priorities and the escalation condition.
 - order: 3
-  cost: 25
-  content: 'First goal: analytics:3.0 is signed with the team''s cosign key.'
+  cost: 20
+  content: Background. A digest names exactly one image; a tag can move. Signing a tag signs whatever it pointed
+    to at that instant. Runtime detection is the last layer after build controls.
 - order: 4
-  cost: 40
-  content: 'Then: cosign verify --key succeeds (matching signature found); The signature-required policy
-    stays enabled (not disabled to pass).'
+  cost: 35
+  content: 'Start with Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
+    and add USER 10001. Then ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. For runtime/falco_rules.yaml, apply the same thinking to enabled flags,
+    priorities and the escalation condition.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images --digests`
-
-    2. In the terminal, run `git log --oneline -5`
-
-    3. In the terminal, run `docker inspect nginx:1.25`
-
-    Then: cosign verify --key succeeds (matching signature found); The signature-required policy stays
-    enabled (not disabled to pass).'
-summary: 'Cosign Verify Fails on Unsigned Image (practice, not scored): analytics:3.0 is signed with the
-  team''s cosign key; cosign verify --key succeeds (matching signature found); The signature-required
-  policy stays enabled (not disabled to pass).'
+  cost: 50
+  content: 'Full solution. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
+    and add USER 10001. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and
+    match proc.name in (sudo, su). Run `ci` until all three pass, then press Check.'
+summary: Repair an end-of-life unpinned base image, images published without a verifiable signature and runtime
+  detection that was switched off in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- harden
-- hands-on
-- simulation
+- base
+- sign
+- falco
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A digest names exactly one image; a tag can move.
+- Signing a tag signs whatever it pointed to at that instant.
+- Runtime detection is the last layer after build controls.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Cosign Verify Fails on Unsigned Image (practice, not scored): analytics:3.0 is signed with
-    the team''s cosign key; cosign verify --key succeeds (matching signature found); The signature-required
-    policy stays enabled (not disabled to pass).'
-  files_changed: []
+  summary: 'Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
+    and add USER 10001. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and
+    match proc.name in (sudo, su).'
+  files_changed:
+  - Dockerfile
+  - ci/sign.sh
+  - runtime/falco_rules.yaml
   commands_run:
-  - docker images --digests
-  - git log --oneline -5
-  - docker inspect nginx:1.25
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'Admission control blocks `analytics:3.0`: `cosign verify` fails with `no matching
-  signatures`. The cluster policy requires images to be signed by the team''s key, but this image was
-  pushed straight from a developer laptop without a signing step.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
+  and add USER 10001. Why: A digest names exactly one image; a tag can move.
 
+  2. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file
+  or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images --digests`
-
-  2. In the terminal, run `git log --oneline -5`
-
-  3. In the terminal, run `docker inspect nginx:1.25`
-
-
-  Goals:
-
-  1. analytics:3.0 is signed with the team''s cosign key
-
-  2. cosign verify --key succeeds (matching signature found)
-
-  3. The signature-required policy stays enabled (not disabled to pass)'
+  3. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su). Why:
+  Runtime detection is the last layer after build controls.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The image builds on a supported digest-pinned base and runs unprivileged
+    instruction: 'Edit Dockerfile: the FROM line and the runtime user. Press Check this task when you are done.'
+    expected_output: The image builds on a supported digest-pinned base and runs unprivileged
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
+    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
+    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Shells and privilege escalation in containers raise alerts
+    instruction: 'Edit runtime/falco_rules.yaml: enabled flags, priorities and the escalation condition. Press Check
+      this task when you are done.'
+    expected_output: Shells and privilege escalation in containers raise alerts
+tasks:
+- id: task_1
+  title: An end-of-life unpinned base image, images published without a verifiable signature and runtime detection
+    that was switched off
+  description: Repair an end-of-life unpinned base image, images published without a verifiable signature and runtime
+    detection that was switched off in the project files.
+  background: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
+    container. (2) Signature verification cannot prove which build produced :latest. (3) An attacker opened a root
+    shell in a pod and nothing fired.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

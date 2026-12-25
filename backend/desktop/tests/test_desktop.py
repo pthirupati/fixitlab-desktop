@@ -33,7 +33,9 @@ class DesktopBase(TestCase):
 class RecommendTests(TestCase):
     def test_high_ram_with_docker(self):
         r = recommend(16.0, True)
-        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("docker", "llama3.2:3b"))
+        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("docker", "gemma3:4b"))
+        self.assertIn("Gemma Terms of Use", r["ollama_reason"])
+        self.assertEqual(recommend(7.7, False)["ollama_model"], "gemma3:4b")
 
     def test_low_ram_prefers_simulation_even_with_docker(self):
         r = recommend(6.0, True)

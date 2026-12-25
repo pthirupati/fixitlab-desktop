@@ -1,9 +1,10 @@
-title: Exporters — Integration Lab (set 4)
+title: 'Prometheus: payments route never matching, request metrics thrown away and network alerts merged into one
+  page'
 slug: academy-prometheus-040-integration-exporters-4
 technology: prometheus
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,50 +12,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Exporters: whether targets expose metrics. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on whether targets expose metrics.
+  SYMPTOM:
+
+  1. The payments team never receives its warnings.
+
+  2. nginx is up but it has no request metrics at all.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether targets expose metrics
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at whether targets expose metrics.
+  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
+  counters are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Test routing with real labels
+- Drop only the unwanted series
+- Group notifications sensibly
+initial_state: '1. The payments team never receives its warnings.
+
+  2. nginx is up but it has no request metrics at all.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: whether targets expose metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
+    route (2) metric_relabel_configs of job nginx (3) group_by of the team="net" route
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9100/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the drop regex also matches http_requests_total.
+    (3) everything with the same env is grouped together.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Only the go_ runtime metrics
+    were meant to be dropped. (3) group_by decides which alerts share a notification.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status node_exporter`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) nginx
+    request counters are stored while its go_ series stay dropped. (3) The net route groups notifications by alertname
+    and instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9100/metrics`
+    Correct the matcher to team="payments" and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    3. In the terminal, run `systemctl status node_exporter`
-
-    Write down each dependency you can see.'
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request counters
+  are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- matchers
+- metric_relabel_configs
+- group_by
 environment:
   nodes:
   - role: primary
@@ -82,23 +107,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+
+    Make the drop regex of job nginx `go_.*`, then reload.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9100/metrics
-  - curl -s http://localhost:9090/api/v1/targets
-  - systemctl status node_exporter
+  - Correct the matcher to team="payments" and reload Alertmanager.
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether targets expose metrics:
+solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
 
-  1. In the terminal, run `curl -s http://localhost:9100/metrics`
+  Correct the matcher to team="payments" and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  3. In the terminal, run `systemctl status node_exporter`
+  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
 
-  Write down each dependency you can see.'
+  Make the drop regex of job nginx `go_.*`, then reload.
+
+
+  3. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
+
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: payments route never matching, request metrics thrown away and network alerts merged into
+    one page'
+  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
+    counters are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.'
+  background: '1. The payments team never receives its warnings.
+
+    2. nginx is up but it has no request metrics at all.
+
+    3. Unrelated network problems on different devices arrive as one unreadable notification.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

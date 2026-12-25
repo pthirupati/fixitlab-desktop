@@ -1,117 +1,172 @@
 title: Inode Exhaustion on /var/cache
 slug: inode-exhausted
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q8 inodes — df -i, delete tiny files
-description: 'CONTEXT: Inode Exhaustion on /var/cache. Linux server where /var/cache has exhausted its
-  inodes (df -i at 100%) due to a directory full of small files, so new files can''t be created despite
-  free space.
+dual_terminal: false
+description: 'CONTEXT: srv-23 was handed over with open items: (1) /var/cache/signal/sessions holds hundreds of
+  thousands of stale session files that exhaust inodes; files of the last week are in use. (2) Nothing schedules
+  /usr/local/bin/relay-backup.sh; it must run daily at 03:30. (3) `systemctl start prism-agent` answers ''Unit prism-agent.service
+  is masked''.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-23). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm inode exhaustion with df -i; Find the directory holding the bulk of the small files;
-  Remove the excess files and verify inodes are recovered.
+  SYMPTOM: /var/cache/signal/sessions holds hundreds of thousands of stale session files that exhaust inodes; files
+  of the last week are in use. Nothing schedules /usr/local/bin/relay-backup.sh; it must run daily at 03:30. `systemctl
+  start prism-agent` answers ''Unit prism-agent.service is masked''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm inode exhaustion with df -i
-- Find the directory holding the bulk of the small files
-- Remove the excess files and verify inodes are recovered
-initial_state: Linux server where /var/cache has exhausted its inodes (df -i at 100%) due to a directory
-  full of small files, so new files can't be created despite free space.
+  OBJECTIVE: Delete only the stale files in /var/cache/signal/sessions. Add a daily cron job for /usr/local/bin/relay-backup.sh.
+  Unmask, start and enable prism-agent.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Delete only the stale files in /var/cache/signal/sessions
+- Add a daily cron job for /usr/local/bin/relay-backup.sh
+- Unmask, start and enable prism-agent
+initial_state: /var/cache/signal/sessions holds hundreds of thousands of stale session files that exhaust inodes;
+  files of the last week are in use. Nothing schedules /usr/local/bin/relay-backup.sh; it must run daily at 03:30.
+  `systemctl start prism-agent` answers 'Unit prism-agent.service is masked'.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /var/cache has exhausted its inodes (df -i at 100%) due to a directory
-    full of small files, so new files can''t be created despite free space. Look before changing anything.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `df -i`, `ls /var/cache/signal/sessions
+    | wc -l`. (2) `ls /etc/cron.d`, `crontab -l`. (3) `systemctl status prism-agent` shows the load state.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `df -h`. In the terminal, run `lsblk`.
+  content: (1) find -mtime +N -delete removes by age without expanding a huge glob. (2) /etc/cron.d lines have five
+    time fields, then the user, then the command. (3) A masked unit is linked to /dev/null and can neither be started
+    nor enabled until unmasked.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm inode exhaustion with df -i.'
+  content: 'Commands to work with: (1) find dir -type f -mtime +N -delete (2) echo ''M H * * * user command'' >
+    /etc/cron.d/name (3) systemctl unmask unit; systemctl enable --now unit'
 - order: 4
   cost: 40
-  content: 'Then: Find the directory holding the bulk of the small files; Remove the excess files and
-    verify inodes are recovered.'
+  content: 'Exact commands for the first part: find /var/cache/signal/sessions -type f -mtime +7 -delete; echo ''30
+    3 * * * root /usr/local/bin/relay-backup.sh'' > /etc/cron.d/relay-backup'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `df -h`
-
-    2. In the terminal, run `lsblk`
-
-    Then: Find the directory holding the bulk of the small files; Remove the excess files and verify inodes
-    are recovered.'
-summary: 'Inode Exhaustion on /var/cache (practice, not scored): Confirm inode exhaustion with df -i;
-  Find the directory holding the bulk of the small files; Remove the excess files and verify inodes are
-  recovered.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: find /var/cache/signal/sessions -type f -mtime +7 -delete; echo ''30 3 * * * root /usr/local/bin/relay-backup.sh''
+    > /etc/cron.d/relay-backup; systemctl unmask prism-agent; systemctl enable --now prism-agent'
+summary: Delete only the stale files in /var/cache/signal/sessions. Add a daily cron job for /usr/local/bin/relay-backup.sh.
+  Unmask, start and enable prism-agent.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- cron
+- find
+- inodes
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Delete only the stale files in /var/cache/signal/sessions
+- Add a daily cron job for /usr/local/bin/relay-backup.sh
+- Unmask, start and enable prism-agent
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-23
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Inode Exhaustion on /var/cache
+  description: Delete only the stale files in /var/cache/signal/sessions. Add a daily cron job for /usr/local/bin/relay-backup.sh.
+    Unmask, start and enable prism-agent.
+  background: /var/cache/signal/sessions holds hundreds of thousands of stale session files that exhaust inodes;
+    files of the last week are in use. Nothing schedules /usr/local/bin/relay-backup.sh; it must run daily at 03:30.
+    `systemctl start prism-agent` answers 'Unit prism-agent.service is masked'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Inode Exhaustion on /var/cache (practice, not scored): Confirm inode exhaustion with df -i;
-    Find the directory holding the bulk of the small files; Remove the excess files and verify inodes
-    are recovered.'
+  summary: '(1) find -mtime +N -delete removes by age without expanding a huge glob. (2) /etc/cron.d lines have
+    five time fields, then the user, then the command. (3) A masked unit is linked to /dev/null and can neither
+    be started nor enabled until unmasked. Commands: find /var/cache/signal/sessions -type f -mtime +7 -delete;
+    echo ''30 3 * * * root /usr/local/bin/relay-backup.sh'' > /etc/cron.d/relay-backup; systemctl unmask prism-agent;
+    systemctl enable --now prism-agent'
   files_changed: []
   commands_run:
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where /var/cache has exhausted its inodes (df -i at 100%) due to a
-  directory full of small files, so new files can''t be created despite free space.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `df -h`
-
-  2. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Confirm inode exhaustion with df -i
-
-  2. Find the directory holding the bulk of the small files
-
-  3. Remove the excess files and verify inodes are recovered'
+  - '(1) find -mtime +N -delete removes by age without expanding a huge glob. (2) /etc/cron.d lines have five time
+    fields, then the user, then the command. (3) A masked unit is linked to /dev/null and can neither be started
+    nor enabled until unmasked. Commands: find /var/cache/signal/sessions -type f -mtime +7 -delete; echo ''30 3
+    * * * root /usr/local/bin/relay-backup.sh'' > /etc/cron.d/relay-backup; systemctl unmask prism-agent; systemctl
+    enable --now prism-agent'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Session files older than a week are gone from /var/cache/signal/sessions
+    instruction: Session files older than a week are gone from /var/cache/signal/sessions. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: Session files older than a week are gone from /var/cache/signal/sessions
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /usr/local/bin/relay-backup.sh runs every day at 03:30
+    instruction: /usr/local/bin/relay-backup.sh runs every day at 03:30. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/relay-backup.sh runs every day at 03:30
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: prism-agent.service is unmasked and running
+    instruction: prism-agent.service is unmasked and running. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: prism-agent.service is unmasked and running
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: prism-agent.service is enabled at boot
+    instruction: prism-agent.service is enabled at boot. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: prism-agent.service is enabled at boot
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) find -mtime +N -delete removes by age without expanding a huge glob. (2) /etc/cron.d
+  lines have five time fields, then the user, then the command. (3) A masked unit is linked to /dev/null and can
+  neither be started nor enabled until unmasked. Commands: find /var/cache/signal/sessions -type f -mtime +7 -delete;
+  echo ''30 3 * * * root /usr/local/bin/relay-backup.sh'' > /etc/cron.d/relay-backup; systemctl unmask prism-agent;
+  systemctl enable --now prism-agent'

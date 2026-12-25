@@ -1,104 +1,297 @@
-title: Partitioning — Backup Lab (set 7)
 slug: academy-postgresql-069-backup-partitioning-7
-technology: postgresql
+title: The order log was split by month but the application still writes to one name / Payments rows piled up in
+  the default partition
+summary: '2 tickets at once: A: Present the monthly tables as one orders_log that routes every insert to the right
+  month B: Move the stray rows from payments_hist_default into their monthly partitions without losing or copying
+  any'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The order log was split by month but the application still writes to one name): Three monthly tables (orders_log_2023_02, orders_log_2023_03, orders_log_2023_04) exist; the application inserts into and reads from 'orders_log', which does not exist.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Payments rows piled up in the default partition): The monthly partitions of payments_hist were created late: rows of 2024-08 and 2024-09 sit in payments_hist_default, so reports on the monthly tables miss them.
 
+  OBJECTIVE: A: Create a view orders_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped. B: Move every row of payments_hist_default whose day belongs to payments_hist_2024_08 or payments_hist_2024_09 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Present the monthly tables as one orders_log that routes every insert to the right month
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Move the stray rows from payments_hist_default into their monthly partitions without losing or copying any
+initial_state: 'A: Three monthly tables (orders_log_2023_02, orders_log_2023_03, orders_log_2023_04) exist; the
+  application inserts into and reads from ''orders_log'', which does not exist. B: The monthly partitions of payments_hist
+  were created late: rows of 2024-08 and 2024-09 sit in payments_hist_default, so reports on the monthly tables
+  miss them.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    the CHECK constraints of orders_log_2023_02, orders_log_2023_03, orders_log_2023_04: they tell you each month''s
+    half-open range. Ticket B: Count the rows of payments_hist_default per substr(day, 1, 7).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Present the monthly tables as one orders_log that routes
+    every insert to the right month (Present the monthly tables as one orders_log that routes every insert to the
+    right month; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Move the stray
+    rows from payments_hist_default into their monthly partitions without losing or copying any (Move the stray
+    rows from payments_hist_default into their monthly partitions without losing or copying any; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: A UNION ALL view reads the partitions; a view becomes writable with one INSTEAD
+    OF INSERT trigger per range, each with a WHEN clause. Ticket B: Count the rows of payments_hist_default per
+    substr(day, 1, 7).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For each month: INSERT INTO the partition SELECT the range from
+    the default, then DELETE the same range. Use half-open ranges. Ticket A: A UNION ALL view reads the partitions;
+    a view becomes writable with one INSTEAD OF INSERT trigger per range, each with a WHEN clause.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Add a last trigger WHEN NEW.day is outside 2023-02-01 .. 2023-05-01 that does SELECT RAISE(ABORT, 'no partition for this day'). Start with CREATE VIEW orders_log AS SELECT id, day, amount FROM orders_log_2023_02 UNION ALL SELECT id, day, amount FROM orders_log_2023_03 UNION ALL SELECT id, day, amount FROM orders_log_2023_04; Ticket B: Start with INSERT INTO payments_hist_2024_08 SELECT * FROM payments_hist_default WHERE day >= '2024-08-01' AND day < '2024-09-01'; and the matching DELETE.
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The order log was split by month but the application still writes to one name =====
+    CREATE VIEW orders_log AS SELECT id, day, amount FROM orders_log_2023_02 UNION ALL SELECT id, day, amount FROM orders_log_2023_03 UNION ALL SELECT id, day, amount FROM orders_log_2023_04;
+    CREATE TRIGGER orders_log_to_0 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-02-01' AND NEW.day < '2023-03-01'
+    BEGIN INSERT INTO orders_log_2023_02(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_to_1 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-03-01' AND NEW.day < '2023-04-01'
+    BEGIN INSERT INTO orders_log_2023_03(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_to_2 INSTEAD OF INSERT ON orders_log WHEN NEW.day >= '2023-04-01' AND NEW.day < '2023-05-01'
+    BEGIN INSERT INTO orders_log_2023_04(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER orders_log_reject INSTEAD OF INSERT ON orders_log WHEN NEW.day < '2023-02-01' OR NEW.day >= '2023-05-01'
+    BEGIN SELECT RAISE(ABORT, 'no partition for this day'); END;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Payments rows piled up in the default partition =====
+    INSERT INTO payments_hist_2024_08 SELECT id, day, amount FROM payments_hist_default WHERE day >= '2024-08-01' AND day < '2024-09-01';
+    DELETE FROM payments_hist_default WHERE day >= '2024-08-01' AND day < '2024-09-01';
+    INSERT INTO payments_hist_2024_09 SELECT id, day, amount FROM payments_hist_default WHERE day >= '2024-09-01' AND day < '2024-10-01';
+    DELETE FROM payments_hist_default WHERE day >= '2024-09-01' AND day < '2024-10-01';
+what_you_will_learn:
+- route rows into range partitions and refuse rows that fit none
+- rescue rows from a default partition into range partitions
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Present the monthly tables as one orders_log that routes every insert to the right month B: Move
+    the stray rows from payments_hist_default into their monthly partitions without losing or copying any'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The order log was split by month but the application still writes to one name): The view hides the split; each trigger's range mirrors the CHECK of its table and the fourth makes gaps visible.
+
+  Ticket B (Payments rows piled up in the default partition): Copy and delete use the same predicate, so each row moves exactly once; rows without a month remain visible in the default.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The order log was split by month but the application still writes to one name
+  description: Present the monthly tables as one orders_log that routes every insert to the right month
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Present the monthly tables as one orders_log that routes every insert to the right month
+- id: task_2
+  title: Payments rows piled up in the default partition
+  description: Move the stray rows from payments_hist_default into their monthly partitions without losing or copying
+    any
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move the stray rows from payments_hist_default into their monthly partitions without losing or
+      copying any
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_route_5.sql
+    content: |
+      CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);
+      CREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);
+      CREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);
+      INSERT INTO orders_log_2023_02 (id, day, amount) VALUES
+        (1, '2023-02-05', 40),
+        (2, '2023-02-19', 26);
+      INSERT INTO orders_log_2023_03 (id, day, amount) VALUES
+        (3, '2023-03-02', 57);
+    readonly: true
+  - path: ticket_b_schema_part_default_6.sql
+    content: |
+      CREATE TABLE payments_hist_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);
+      CREATE TABLE payments_hist_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);
+      CREATE TABLE payments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO payments_hist_default (id, day, amount) VALUES
+        (10, '2024-08-22', 2),
+        (11, '2024-09-20', 67),
+        (12, '2024-08-17', 14),
+        (13, '2024-09-16', 14),
+        (14, '2024-08-03', 53),
+        (15, '2024-09-14', 9),
+        (16, '2024-08-05', 14),
+        (17, '2024-09-12', 84),
+        (40, '2024-11-04', 7),
+        (41, '2023-12-30', 9);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The order log was split by month but the application still writes to one name =====
+      -- The order log was split by month but the application still writes to one name
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Payments rows piled up in the default partition =====
+      -- Payments rows piled up in the default partition
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view shows the existing rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM orders_log ORDER BY id') == [(1,), (2,), (3,)]
+  - name: 'B: the monthly tables now hold the rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hist_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hist_default (id, day, amount) VALUES\n  (10, '2024-08-22', 2),\n  (11, '2024-09-20', 67),\n  (12, '2024-08-17', 14),\n  (13, '2024-09-16', 14),\n  (14, '2024-08-03', 53),\n  (15, '2024-09-14', 9),\n  (16, '2024-08-05', 14),\n  (17, '2024-09-12', 84),\n  (40, '2024-11-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM payments_hist_2024_08') + scalar('SELECT COUNT(*) FROM payments_hist_2024_09') == 8
+  hidden_tests:
+  - name: 'A: inserts land in the right month, including both edges'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_log VALUES (10, '2023-02-01', 1)")
+      db.execute("INSERT INTO orders_log VALUES (11, '2023-03-28', 2)")
+      db.execute("INSERT INTO orders_log VALUES (12, '2023-04-01', 3)")
+      assert rows('SELECT id FROM orders_log_2023_02 WHERE id >= 10') == [(10,)]
+      assert rows('SELECT id FROM orders_log_2023_03 WHERE id >= 10') == [(11,)]
+      assert rows('SELECT id FROM orders_log_2023_04 WHERE id >= 10') == [(12,)]
+  - name: 'A: a day with no partition is refused loudly'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_log_2023_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-02-01' AND day < '2023-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-03-01' AND day < '2023-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE orders_log_2023_04 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2023-04-01' AND day < '2023-05-01'), amount INTEGER NOT NULL);\nINSERT INTO orders_log_2023_02 (id, day, amount) VALUES\n  (1, '2023-02-05', 40),\n  (2, '2023-02-19', 26);\nINSERT INTO orders_log_2023_03 (id, day, amount) VALUES\n  (3, '2023-03-02', 57);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO orders_log VALUES (20, '2023-05-01', 1)"), 'silently lost'
+      assert raises("INSERT INTO orders_log VALUES (21, '2022-12-31', 1)"), 'silently lost'
+  - name: 'B: only the rows without a partition stay behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hist_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hist_default (id, day, amount) VALUES\n  (10, '2024-08-22', 2),\n  (11, '2024-09-20', 67),\n  (12, '2024-08-17', 14),\n  (13, '2024-09-16', 14),\n  (14, '2024-08-03', 53),\n  (15, '2024-09-14', 9),\n  (16, '2024-08-05', 14),\n  (17, '2024-09-12', 84),\n  (40, '2024-11-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM payments_hist_default ORDER BY id') == [(40,), (41,)]
+  - name: 'B: every original row exists exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hist_2024_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-08-01' AND day < '2024-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_2024_09 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-09-01' AND day < '2024-10-01'), amount INTEGER NOT NULL);\nCREATE TABLE payments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hist_default (id, day, amount) VALUES\n  (10, '2024-08-22', 2),\n  (11, '2024-09-20', 67),\n  (12, '2024-08-17', 14),\n  (13, '2024-09-16', 14),\n  (14, '2024-08-03', 53),\n  (15, '2024-09-14', 9),\n  (16, '2024-08-05', 14),\n  (17, '2024-09-12', 84),\n  (40, '2024-11-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = sorted(rows('SELECT * FROM payments_hist_2024_08') + rows('SELECT * FROM payments_hist_2024_09') + rows('SELECT * FROM payments_hist_default'))
+      assert got == sorted(orig().execute('SELECT * FROM payments_hist_default').fetchall()), got
+  timeout: 24
+  instructions: |-
+    Ticket A: Create a view orders_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped.
+    Ticket B: Move every row of payments_hist_default whose day belongs to payments_hist_2024_08 or payments_hist_2024_09 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

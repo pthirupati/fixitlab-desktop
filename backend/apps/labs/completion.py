@@ -13,7 +13,14 @@ import logging
 
 from django.utils import timezone
 
+from apps.labs.common_mistakes import with_common_mistakes
+
 logger = logging.getLogger(__name__)
+
+
+def hint_cost(order: int) -> int:
+    """XP charged for the hint at `order` (1-based). The hints API shows this figure and compute_score deducts it."""
+    return (0, 25, 50)[order - 1] if order <= 3 else 10
 
 
 def compute_score(session) -> int:
@@ -30,11 +37,8 @@ def compute_score(session) -> int:
     else:
         window, remaining = session.duration_limit or 1, session.time_remaining
     time_bonus = max(0, int(remaining * 100 / window))
-    tier_penalties = [0, 25, 50]
     used = max(0, int(session.hints_used or 0))
-    hint_penalty = sum(tier_penalties[:used])
-    if used > len(tier_penalties):
-        hint_penalty += (used - len(tier_penalties)) * 10
+    hint_penalty = sum(hint_cost(order) for order in range(1, used + 1))
     return max(10, 100 + time_bonus - hint_penalty)
 
 
@@ -142,5 +146,5 @@ def finalize_validated_session(session, request_user, provisioner):
         "message": completion_message,
         "jira_pending_close": not jira_closed,
         "scenario_completed": jira_closed or session.completion_finalized,
-        "solution": session.scenario.solution_explanation or None,
+        "solution": with_common_mistakes(session.scenario) or None,
     }

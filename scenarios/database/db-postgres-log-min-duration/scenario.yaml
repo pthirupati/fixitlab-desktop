@@ -1,118 +1,192 @@
-title: PostgreSQL Not Logging Slow Queries
 slug: db-postgres-log-min-duration
-technology: database
+title: Slow statements are not logged
+summary: Log statements slower than 500 ms with context, not everything
+difficulty: hard
+time_limit: 900
+estimated_minutes: 15
 category: Fix
-difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: PostgreSQL Not Logging Slow Queries. A PostgreSQL host not logging slow statements.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: log_min_duration_statement is -1 and every statement is logged instead.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Log statements slower than 500 ms with context, not everything. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm the issue: No slow statements in logs; Apply the documented fix in /var/lib/pgsql/data/postgresql.conf;
-  Verify the configuration is corrected.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A PostgreSQL host not logging slow statements.
-objectives: &id001
-- 'Confirm the issue: No slow statements in logs'
-- Apply the documented fix in /var/lib/pgsql/data/postgresql.conf
-- Verify the configuration is corrected
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Log statements slower than 500 ms with context, not everything
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: log_min_duration_statement is -1 and every statement is logged instead.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A PostgreSQL host not logging slow statements. Look before changing anything.'
+  content: Where to look. -1 disables duration logging.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /var/lib/pgsql/data/postgresql.conf`. In the terminal,
-    run `systemctl status postgresql`.
+  content: 'What has to be true when you are done: Log statements slower than 500 ms with context, not everything.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: No slow statements in logs.'
+  content: Approach. Set a threshold, reduce log_statement and add user and database to the prefix.
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /var/lib/pgsql/data/postgresql.conf; Verify the configuration
-    is corrected.'
+  content: 'Read the failing check names: each states one behaviour that ''Slow statements are not logged'' still
+    gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. 500ms, ddl, %m [%p] %u@%d.
 
-    1. In the terminal, run `cat /var/lib/pgsql/data/postgresql.conf`
-
-    2. In the terminal, run `systemctl status postgresql`
-
-    3. In the terminal, run `journalctl -u postgresql -n 20`
-
-    Put this in /var/lib/pgsql/data/postgresql.conf:
-
-    log_min_duration_statement = 500'
-summary: 'PostgreSQL Not Logging Slow Queries (practice, not scored): Confirm the issue: No slow statements
-  in logs; Apply the documented fix in /var/lib/pgsql/data/postgresql.conf; Verify the configuration is
-  corrected.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    log_min_duration_statement = 500ms
+    log_statement = ddl
+    log_line_prefix = %m [%p] %u@%d
+    """
+what_you_will_learn:
+- log slow statements usefully
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Log statements slower than 500 ms with context, not everything
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Log slow statements usefully.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: Slow statements are not logged
+  description: Log statements slower than 500 ms with context, not everything
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Log statements slower than 500 ms with context, not everything
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Log statements slower than 500 ms with context, not everything. Edit the CONFIG text in solution.py;
+    the checks apply it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      log_min_duration_statement = -1
+      log_statement = all
+      log_line_prefix = %m
+      """
+    readonly: false
+  visible_tests:
+  - name: statements over 500 ms are logged
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert 0 < secs('log_min_duration_statement') <= 0.5 or c['log_min_duration_statement'] == '500', 'statements over 500 ms are logged'
+  hidden_tests:
+  - name: not every statement
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['log_statement'] in ('none', 'ddl'), 'not every statement'
+  - name: lines say who and where
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert '%u' in c['log_line_prefix'] and '%d' in c['log_line_prefix'], 'lines say who and where'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'PostgreSQL Not Logging Slow Queries (practice, not scored): Confirm the issue: No slow statements
-    in logs; Apply the documented fix in /var/lib/pgsql/data/postgresql.conf; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /var/lib/pgsql/data/postgresql.conf
-  commands_run:
-  - cat /var/lib/pgsql/data/postgresql.conf
-  - systemctl status postgresql
-  - journalctl -u postgresql -n 20
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A PostgreSQL host not logging slow statements.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /var/lib/pgsql/data/postgresql.conf`
-
-  2. In the terminal, run `systemctl status postgresql`
-
-  3. In the terminal, run `journalctl -u postgresql -n 20`
-
-
-  Put this in /var/lib/pgsql/data/postgresql.conf:
-
-  log_min_duration_statement = 500'

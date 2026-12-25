@@ -1,0 +1,271 @@
+title: Migrate a VMware VMDK guest to KVM
+slug: lx-virt-vmdk-disk-migration
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: legacy-app is leaving vSphere. Its disk was copied to the KVM host and a draft definition
+  is in /root/legacy-app.xml. Bring it up on KVM and keep the VMDK as the rollback copy.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: The draft definition cannot boot: qemu-kvm will not write to a VMDK, and the guest was installed without
+  virtio drivers.
+
+
+  OBJECTIVE: Run legacy-app on KVM from a qcow2 copy of its disk
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Run legacy-app on KVM from a qcow2 copy of its disk
+- Convert with qemu-img and keep the source
+- Choose a disk bus the old guest can boot from
+initial_state: 'The draft definition cannot boot: qemu-kvm will not write to a VMDK, and the guest was installed
+  without virtio drivers.'
+hints:
+- order: 1
+  cost: 0
+  content: '`qemu-img info` the incoming disk, and read the draft XML before defining it.'
+- order: 2
+  cost: 10
+  content: 'Convert, do not rename: `qemu-img convert -f vmdk -O qcow2 /var/lib/libvirt/images/incoming/legacy-app.vmdk
+    /var/lib/libvirt/images/legacy-app.qcow2`.'
+- order: 3
+  cost: 25
+  content: Update the draft's source path and driver type, define, start, then read `virsh console legacy-app`.
+- order: 4
+  cost: 40
+  content: 'An emergency shell complaining about virtio_blk means the initramfs has no virtio driver: attach the
+    disk as sata (dev=''sda'').'
+- order: 5
+  cost: 60
+  content: In /root/legacy-app.xml set path to the qcow2, type='qcow2', and target dev='sda' bus='sata'; `virsh
+    define`, `virsh start`, `virsh autostart`.
+summary: Run legacy-app on KVM from a qcow2 copy of its disk
+estimated_minutes: 35
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- migration
+- vmdk
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- qemu-img convert
+- virtio driver requirements when migrating
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Migrate a VMware VMDK guest to KVM
+  description: Run legacy-app on KVM from a qcow2 copy of its disk
+  background: 'The draft definition cannot boot: qemu-kvm will not write to a VMDK, and the guest was installed
+    without virtio drivers.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Convert the VMDK to qcow2, define the guest with the new disk on a SATA bus (no virtio drivers in the
+    guest), start it and enable autostart.
+  files_changed: []
+  commands_run:
+  - qemu-img convert -p -f vmdk -O qcow2 /var/lib/libvirt/images/incoming/legacy-app.vmdk /var/lib/libvirt/images/legacy-app.qcow2
+  - sed -i -e 's|/var/lib/libvirt/images/incoming/legacy-app.vmdk|/var/lib/libvirt/images/legacy-app.qcow2|' -e
+    "s/type='vmdk'/type='qcow2'/" -e "s/dev='vda' bus='virtio'/dev='sda' bus='sata'/" /root/legacy-app.xml
+  - virsh define /root/legacy-app.xml
+  - virsh start legacy-app
+  - virsh autostart legacy-app
+  reference_docs: linux-zero-hero
+  expected_output: '# qemu-img info -U /var/lib/libvirt/images/legacy-app.qcow2
+
+    image: /var/lib/libvirt/images/legacy-app.qcow2
+
+    file format: qcow2
+
+    virtual size: 30 GiB (32212254720 bytes)
+
+    disk size: 6 GiB
+
+    cluster_size: 65536
+
+    # virsh console legacy-app
+
+    Connected to domain ''legacy-app''
+
+    Escape character is ^] (Ctrl + ])
+
+
+    SeaBIOS (version 1.16.3)
+
+    Booting from Hard Disk...
+
+    XFS (vda1): Ending clean mount; root filesystem 30G
+
+
+    legacy-app login:
+
+
+    (console closed)'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A qcow2 copy of the VMware disk exists
+    instruction: A qcow2 copy of the VMware disk exists. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: A qcow2 copy of the VMware disk exists
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: legacy-app is defined with the qcow2 disk
+    instruction: legacy-app is defined with the qcow2 disk. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: legacy-app is defined with the qcow2 disk
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: legacy-app is running and its guest booted
+    instruction: legacy-app is running and its guest booted. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: legacy-app is running and its guest booted
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: legacy-app starts automatically with the host
+    instruction: legacy-app starts automatically with the host. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: 'legacy-app starts automatically with the host
+
+      # qemu-img info -U /var/lib/libvirt/images/legacy-app.qcow2
+
+      image: /var/lib/libvirt/images/legacy-app.qcow2
+
+      file format: qcow2
+
+      virtual size: 30 GiB (32212254720 bytes)
+
+      disk size: 6 GiB
+
+      cluster_size: 65536
+
+      # virsh console legacy-app
+
+      Connected to domain ''legacy-app''
+
+      Escape character is ^] (Ctrl + ])
+
+
+      SeaBIOS (version 1.16.3)
+
+      Booting from Hard Disk...
+
+      XFS (vda1): Ending clean mount; root filesystem 30G
+
+
+      legacy-app login:
+
+
+      (console closed)'
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: 'Convert the VMDK to qcow2, define the guest with the new disk on a SATA bus (no virtio drivers
+  in the guest), start it and enable autostart.
+
+
+  Commands:
+
+  qemu-img convert -p -f vmdk -O qcow2 /var/lib/libvirt/images/incoming/legacy-app.vmdk /var/lib/libvirt/images/legacy-app.qcow2
+
+  sed -i -e ''s|/var/lib/libvirt/images/incoming/legacy-app.vmdk|/var/lib/libvirt/images/legacy-app.qcow2|'' -e
+  "s/type=''vmdk''/type=''qcow2''/" -e "s/dev=''vda'' bus=''virtio''/dev=''sda'' bus=''sata''/" /root/legacy-app.xml
+
+  virsh define /root/legacy-app.xml
+
+  virsh start legacy-app
+
+  virsh autostart legacy-app
+
+
+  Expected output afterwards:
+
+  # qemu-img info -U /var/lib/libvirt/images/legacy-app.qcow2
+
+  image: /var/lib/libvirt/images/legacy-app.qcow2
+
+  file format: qcow2
+
+  virtual size: 30 GiB (32212254720 bytes)
+
+  disk size: 6 GiB
+
+  cluster_size: 65536
+
+  # virsh console legacy-app
+
+  Connected to domain ''legacy-app''
+
+  Escape character is ^] (Ctrl + ])
+
+
+  SeaBIOS (version 1.16.3)
+
+  Booting from Hard Disk...
+
+  XFS (vda1): Ending clean mount; root filesystem 30G
+
+
+  legacy-app login:
+
+
+  (console closed)'

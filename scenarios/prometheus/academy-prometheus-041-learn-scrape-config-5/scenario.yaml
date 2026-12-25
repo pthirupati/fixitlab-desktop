@@ -1,9 +1,10 @@
-title: Scrape Config — Learn Lab (set 5)
+title: 'Prometheus: slow SNMP exporter timing out, unacknowledged pages repeating weekly and cart targets missing
+  env'
 slug: academy-prometheus-041-learn-scrape-config-5
 technology: prometheus
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,46 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Scrape Config: jobs, intervals and target health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on jobs, intervals and target health.
+  SYMPTOM:
+
+  1. The snmp target fails with ''context deadline exceeded''.
+
+  2. An ops alert paged once and was not sent again for a week while it kept firing.
+
+  3. The cart service is missing from every dashboard filtered on env="prod".
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify jobs, intervals and target health
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at jobs, intervals and target health.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; The ops route repeats unresolved
+  alerts every 1 to 12 hours; The cart series carry env=prod.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Size a scrape timeout
+- Tune notification repetition
+- Attach target labels
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+
+  2. An ops alert paged once and was not sent again for a week while it kept firing.
+
+  3. The cart service is missing from every dashboard filtered on env="prod".'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Scrape Config: jobs, intervals and target
-    health.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    the team="ops" route (3) the labels of job cart
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) repeat_interval is a
+    week. (3) the target group has no env label.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Look at repeat_interval on the ops route. (3) Add labels under the static_configs entry, as the other jobs
+    do.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) The ops route repeats
+    unresolved alerts every 1 to 12 hours. (3) The cart series carry env=prod.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; The ops route repeats unresolved
+  alerts every 1 to 12 hours; The cart series carry env=prod.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -60,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scrape_timeout
+- repeat_interval
+- static labels
 environment:
   nodes:
   - role: primary
@@ -78,20 +106,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
+
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at jobs, intervals and target health:
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down what normal looks like.'
+  2. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
+
+
+  3. The cart series carry env=prod. Cause: the target group has no env label.
+
+  Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: slow SNMP exporter timing out, unacknowledged pages repeating weekly and cart targets missing
+    env'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; The ops route repeats unresolved
+    alerts every 1 to 12 hours; The cart series carry env=prod.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
+
+    2. An ops alert paged once and was not sent again for a week while it kept firing.
+
+    3. The cart service is missing from every dashboard filtered on env="prod".'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,9 +1,10 @@
-title: Autoscaling — Integration Lab (set 3)
+title: 'Kubernetes: loader asks for more CPU than any node has, a quota blocks the workers and parser may run as
+  root'
 slug: academy-kubernetes-030-integration-autoscaling-3
 technology: kubernetes
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +12,80 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Autoscaling: autoscaler targets and current replicas. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on autoscaler targets and current
-  replicas.
+  SYMPTOM:
+
+  1. `loader` pods in namespace `etl` stay Pending.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify autoscaler targets and current replicas
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at autoscaler targets and current replicas.
+  OBJECTIVE: Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
+  workers runs 4 ready replicas and team-quota still limits pods (4 to 10); parser enforces a non-root user and
+  runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Make a workload schedulable
+- Adjust a namespace quota
+- Enforce a non-root security context
+initial_state: '1. `loader` pods in namespace `etl` stay Pending.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Autoscaling: autoscaler targets and current
-    replicas.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n etl
+    (2) kubectl describe quota -n team; kubectl get events -n team (3) kubectl get deploy parser -n intake -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get hpa -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Each pod requests 16 CPUs; the nodes have 4. (2) ResourceQuota team-quota
+    allows only 2 pods. (3) No securityContext is set.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl top pods -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+    (2) Raise the pods quota to 6, then restart the rollout so the missing pods are created. (3) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get deployments -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) loader runs 2 ready replicas with a CPU request of 1 core or
+    less. (2) workers runs 4 ready replicas and team-quota still limits pods (4 to 10). (3) parser enforces a non-root
+    user and runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get hpa -A`
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
 
-    2. In the terminal, run `kubectl top pods -A`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    3. In the terminal, run `kubectl get deployments -A`
+    kubectl rollout restart deployment/workers -n team
 
-    Write down each dependency you can see.'
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
 cross_technology: true
 vmware_link: true
-summary: 'Practice walkthrough for Autoscaling (not scored): look at autoscaler targets and current replicas.'
+summary: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less; workers
+  runs 4 ready replicas and team-quota still limits pods (4 to 10); parser enforces a non-root user and runs 2 ready
+  replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +95,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Requests drive scheduling
+- ResourceQuota
+- runAsNonRoot
 environment:
   nodes:
   - role: primary
@@ -84,25 +116,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Autoscaling (not scored): look at autoscaler targets and current
-    replicas.'
+  summary: 'kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
   files_changed: []
   commands_run:
-  - kubectl get hpa -A
-  - kubectl top pods -A
-  - kubectl get deployments -A
-  reference_docs: kubernetes-fundamentals
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
 hosted_as: vmware
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at autoscaler targets and current replicas:
+solution_explanation: '1. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests
+  16 CPUs; the nodes have 4.
 
-  1. In the terminal, run `kubectl get hpa -A`
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
 
-  2. In the terminal, run `kubectl top pods -A`
 
-  3. In the terminal, run `kubectl get deployments -A`
+  2. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows
+  only 2 pods.
 
-  Write down each dependency you can see.'
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team
+
+
+  3. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
+
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: loader asks for more CPU than any node has, a quota blocks the workers and parser may run
+    as root'
+  description: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
+    workers runs 4 ready replicas and team-quota still limits pods (4 to 10); parser enforces a non-root user and
+    runs 2 ready replicas.'
+  background: '1. `loader` pods in namespace `etl` stay Pending.
+
+    2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
+    pods.
+
+    3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

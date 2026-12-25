@@ -1,6 +1,8 @@
 """Neural interviewer voices on ONNX Runtime.
 
-English and Hindi: Supertonic 3 (reads characters, so no phonemizer is needed).
+English: an Indian English Matcha voice (indian_english.py).
+Hindi: Supertonic 3 (reads characters, so no phonemizer is needed); also reads English for people
+who downloaded it before the Indian English voice existed.
 Telugu: a Piper VITS voice, fed by our own grapheme-to-phoneme rules (telugu.py) so that
 no GPL phonemizer (espeak-ng) has to be shipped.
 """
@@ -16,7 +18,8 @@ import unicodedata
 import wave
 from collections import OrderedDict
 
-from . import store, telugu
+from . import indian_english, store, telugu
+from .sentences import sentences
 from .terms import speakable
 
 logger = logging.getLogger(__name__)
@@ -30,6 +33,8 @@ _sessions: dict = {}
 
 
 def ready(language: str) -> bool:
+    if language[:2] == "en" and store.installed("voice-en-in"):
+        return True
     return store.installed("voice-te" if language[:2] == "te" else "voice-en-hi")
 
 
@@ -125,7 +130,7 @@ def _piper_telugu(text: str, gender: str):
     session = _session(base / f"te_IN-{name}-medium.onnx")
     scales = np.array([0.6, 1.08, 0.7], dtype=np.float32)   # noise, length (slightly unhurried), noise_w
     out = []
-    for sentence in re.split(r"(?<=[.?!])\s+", text.strip()):
+    for sentence in sentences(text):
         phonemes = telugu.phonemize(sentence)
         if not phonemes:
             continue
@@ -142,6 +147,11 @@ def _piper_telugu(text: str, gender: str):
     return (np.concatenate(out) if out else np.zeros(0, dtype=np.float32)), rate
 
 
+def _indian_english(text: str, gender: str):
+    base = store.pack_dir("voice-en-in")
+    return indian_english.synthesize(text, gender, _session, base, _json(base / "config.json"))
+
+
 def synthesize(text: str, language: str = "en", gender: str = "f") -> bytes | None:
     """WAV bytes for ``text``, or None when this language's voice is not downloaded or fails."""
     language = language[:2] if language[:2] in ("en", "hi", "te") else "en"
@@ -155,8 +165,12 @@ def synthesize(text: str, language: str = "en", gender: str = "f") -> bytes | No
             return _cache[key]
         try:
             spoken = speakable(text, language)
-            samples, rate = (_piper_telugu(spoken, gender) if language == "te"
-                             else _supertonic(spoken, language, gender))
+            if language == "te":
+                samples, rate = _piper_telugu(spoken, gender)
+            elif language == "en" and store.installed("voice-en-in"):
+                samples, rate = _indian_english(spoken, gender)
+            else:
+                samples, rate = _supertonic(spoken, language, gender)
             if not samples.size:
                 return None
             data = _wav(samples, rate)

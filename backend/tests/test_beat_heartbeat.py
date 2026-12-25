@@ -24,6 +24,7 @@ Two properties are load-bearing:
 """
 import os
 import pathlib
+import unittest
 import time
 
 from django.test import SimpleTestCase
@@ -101,6 +102,8 @@ class TheThresholdsAreCoherentTests(SimpleTestCase):
         """An hour-long window would mean the alert arrives after the damage."""
         self.assertLessEqual(BEAT_HEARTBEAT_MAX_AGE_SECONDS, 15 * 60)
 
+    @unittest.skipUnless((pathlib.Path(__file__).resolve().parents[2] / "docker-compose.app.yml").exists(),
+                         "server-only file docker-compose.app.yml is not part of the desktop repository")
     def test_the_compose_healthcheck_matches_the_code(self):
         """The threshold lives in two places — Python and a compose shell string.
         If they drift, the healthcheck silently stops meaning what it says."""
@@ -114,6 +117,8 @@ class TheThresholdsAreCoherentTests(SimpleTestCase):
                 f"BEAT_HEARTBEAT_MAX_AGE_SECONDS ({BEAT_HEARTBEAT_MAX_AGE_SECONDS})",
             )
 
+    @unittest.skipUnless((pathlib.Path(__file__).resolve().parents[2] / "docker-compose.app.yml").exists(),
+                         "server-only file docker-compose.app.yml is not part of the desktop repository")
     def test_the_healthcheck_still_checks_the_process_too(self):
         """Guard the guard: a heartbeat file can outlive a dead process by up to
         the staleness window, so the pidfile check is not redundant."""

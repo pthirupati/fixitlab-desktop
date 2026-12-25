@@ -1,0 +1,165 @@
+title: nouveau Took the GPUs and the Embedding Service Is Pending
+slug: xt-nvidia-nouveau-and-pending
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'nouveau Took the GPUs and the Embedding Service Is Pending: embedder runs on gpu-nvidia-01; embedder requests
+  one nvidia.com/gpu; The nvidia driver is loaded; nouveau is blacklisted for the next boot.'
+what_you_will_learn:
+- Unload nouveau, load nvidia, and blacklist nouveau so it does not come back at boot.
+- Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node's taint in place.
+description: 'TICKET: The node rebooted over the weekend and came back without its GPUs. `nvidia-smi` on this GPU
+  server says it cannot communicate with the driver since the last kernel update. The NVIDIA driver must drive the
+  GPUs now and after a reboot. The GPU workload embedder in namespace search stays Pending. It must run one replica
+  on gpu-nvidia-01 and request one nvidia.com/gpu.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) `nvidia-smi` on this GPU server says it cannot communicate with the driver since the last kernel
+  update. The NVIDIA driver must drive the GPUs now and after a reboot. (2) The GPU workload embedder in namespace
+  search stays Pending. It must run one replica on gpu-nvidia-01 and request one nvidia.com/gpu.
+objectives:
+- embedder runs on gpu-nvidia-01
+- embedder requests one nvidia.com/gpu
+- The nvidia driver is loaded
+- nouveau is blacklisted for the next boot
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `nvidia-smi`, `lsmod` and
+    /etc/modprobe.d. (2) `kubectl describe pod` in search, `kubectl get node gpu-nvidia-01 --show-labels` and its
+    taints.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The open-source nouveau module claimed the GPUs and nothing blacklists it.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The nodeSelector asks for accelerator=amd, the gpu-nvidia-01 taint nvidia.com/gpu=present:NoSchedule
+    is not tolerated and no GPU is requested.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Unload nouveau, load nvidia, and blacklist nouveau so it does not come back
+    at boot. (2) Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node''s taint
+    in place.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+    (2) kubectl patch deployment embedder -n search -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "embedder", "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+
+    (2) kubectl get pods -n search -o wide -> the embedder pod Running on gpu-nvidia-01'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-placed
+    command: '# task:k8s:b2-placed'
+    next_on: task_check
+    title: embedder runs on gpu-nvidia-01
+    instruction: nodeSelector and toleration. Press Check this task when you are done.
+    expected_output: kubectl get pods -n search -o wide -> the embedder pod Running on gpu-nvidia-01
+  - step: 2
+    task: k8s:b2-limit
+    command: '# task:k8s:b2-limit'
+    next_on: task_check
+    title: embedder requests one nvidia.com/gpu
+    instruction: resources.limits. Press Check this task when you are done.
+    expected_output: kubectl get pods -n search -o wide -> the embedder pod Running on gpu-nvidia-01
+  - step: 3
+    task: linux:b1-loaded
+    command: '# task:linux:b1-loaded'
+    next_on: task_check
+    title: The nvidia driver is loaded
+    instruction: modprobe -r nouveau; modprobe nvidia. Press Check this task when you are done.
+    expected_output: nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+  - step: 4
+    task: linux:b1-persist
+    command: '# task:linux:b1-persist'
+    next_on: task_check
+    title: nouveau is blacklisted for the next boot
+    instruction: A blacklist line in /etc/modprobe.d. Press Check this task when you are done.
+    expected_output: nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+tasks:
+- id: task_1
+  title: nouveau Took the GPUs and the Embedding Service Is Pending
+  description: 'nouveau Took the GPUs and the Embedding Service Is Pending: embedder runs on gpu-nvidia-01; embedder
+    requests one nvidia.com/gpu; The nvidia driver is loaded; nouveau is blacklisted for the next boot.'
+  background: The node rebooted over the weekend and came back without its GPUs. `nvidia-smi` on this GPU server
+    says it cannot communicate with the driver since the last kernel update. The NVIDIA driver must drive the GPUs
+    now and after a reboot. The GPU workload embedder in namespace search stays Pending. It must run one replica
+    on gpu-nvidia-01 and request one nvidia.com/gpu.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+    (2) kubectl patch deployment embedder -n search -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "embedder", "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - modprobe -r nouveau; modprobe nvidia; echo 'blacklist nouveau' > /etc/modprobe.d/blacklist-nouveau.conf
+  - 'kubectl patch deployment embedder -n search -p ''{"spec": {"template": {"spec": {"containers": [{"name": "embedder",
+    "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The open-source nouveau module claimed the GPUs and nothing blacklists it. (2) The nodeSelector asks for accelerator=amd,
+  the gpu-nvidia-01 taint nvidia.com/gpu=present:NoSchedule is not tolerated and no GPU is requested.
+
+
+  Fix:
+
+  (1) modprobe -r nouveau; modprobe nvidia; echo ''blacklist nouveau'' > /etc/modprobe.d/blacklist-nouveau.conf
+
+  (2) kubectl patch deployment embedder -n search -p ''{"spec": {"template": {"spec": {"containers": [{"name": "embedder",
+  "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+  [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) nvidia-smi -> the GPU table with Driver Version 550.90.07 and CUDA Version 12.4
+
+  (2) kubectl get pods -n search -o wide -> the embedder pod Running on gpu-nvidia-01'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

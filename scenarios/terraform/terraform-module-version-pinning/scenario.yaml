@@ -1,69 +1,77 @@
-title: Terraform Module Using Unpinned Version
+title: 'Module version pinning: a resource has a meaningless name, count-indexed resources must become keyed and
+  a database can be destroyed by a plan'
 slug: terraform-module-version-pinning
 difficulty: easy
 category: Fix
-description: 'CONTEXT: Terraform Module Using Unpinned Version. Terraform project where a module block
-  uses source without a version constraint, or uses a floating ref like ?ref=main. Different team members
-  get different infrastructure depending on when they run terraform init.
+scenario_type: fix
+description: 'CONTEXT: The platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Terraform practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files in the editor, a Terraform CLI console and a modelled
+  AWS account.
 
 
-  OBJECTIVE: Identify the unpinned module source reference in the Terraform configuration; Add a version
-  constraint (Registry module) or a specific Git tag ref to the source; Run terraform init -upgrade to
-  lock the pinned version into .terraform.lock.hcl.
+  SYMPTOM: The code calls the orders queue aws_sqs_queue.q1. Removing a name from the count list would shift indexes.
+  A colleague nearly ran destroy against the ledger database.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: Terraform project where a module block uses source without a version constraint, or uses
-  a floating ref like ?ref=main. Different team members get different infrastructure depending on when
-  they run terraform init.
-objectives: &id001
-- Identify the unpinned module source reference in the Terraform configuration
-- Add a version constraint (Registry module) or a specific Git tag ref to the source
-- Run terraform init -upgrade to lock the pinned version into .terraform.lock.hcl
+  OBJECTIVE: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply. Convert
+  aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything, and apply.
+  Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
+  language, resource types and CLI flags exists, and nothing is created in a real cloud.'
+initial_state: The code calls the orders queue aws_sqs_queue.q1. Removing a name from the count list would shift
+  indexes. A colleague nearly ran destroy against the ledger database.
+objectives:
+- Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
+- Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
+  and apply.
+- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
 lab_mode: simulation
 simulation_type: terraform
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: true
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Terraform project where a module block uses source without a version constraint,
-    or uses a floating ref like ?ref=main. Different team members get different infrastructure depending
-    on when they run terraform init. Look before changing anything.'
+  content: Where to look. (1) sqs_rename.tf and terraform plan. (2) log_foreach.tf and terraform plan. (3) db_protect.tf.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `terraform version`. In the terminal, run `terraform
-    providers`.
+  content: What is wrong. (1) The resource label is q1. (2) The groups are addressed svc[0] and svc[1]. (3) The
+    resource has no lifecycle protection.
 - order: 3
   cost: 25
-  content: 'First goal: Identify the unpinned module source reference in the Terraform configuration.'
+  content: Which control changes it. (1) Rename the block and add moved { from, to }. (2) Use for_each = toset([...])
+    and two moved blocks. (3) Add a lifecycle block.
 - order: 4
   cost: 40
-  content: 'Then: Add a version constraint (Registry module) or a specific Git tag ref to the source;
-    Run terraform init -upgrade to lock the pinned version into .terraform.lock.hcl.'
+  content: Target state. (1) State address aws_sqs_queue.orders, same queue. (2) State addresses svc["auth"] and
+    svc["cart"], same log groups. (3) A destroy plan for the ledger database fails.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `terraform version`
+    1. a resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+    same queue.
 
-    2. In the terminal, run `terraform providers`
+    2. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups.
 
-    Then: Add a version constraint (Registry module) or a specific Git tag ref to the source; Run terraform
-    init -upgrade to lock the pinned version into .terraform.lock.hcl.'
+    3. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
 requires_companion_hosts: false
 dual_terminal: false
 jira_priority: Low
 technology: terraform
-summary: 'Terraform Module Using Unpinned Version (practice, not scored): Identify the unpinned module
-  source reference in the Terraform configuration; Add a version constraint (Registry module) or a specific
-  Git tag ref to the source; Run terraform init -upgrade to lock the pinned version into .terraform.lock.hcl.'
-estimated_minutes: 20
+summary: 'Fix 3 problems: a resource has a meaningless name; count-indexed resources must become keyed; a database
+  can be destroyed by a plan.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic terraform literacy
@@ -72,7 +80,10 @@ tags:
 - hands-on
 - terraform
 linked_tutorial: terraform-iac-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The resource label is q1.
+- The groups are addressed svc[0] and svc[1].
+- The resource has no lifecycle protection.
 environment:
   nodes:
   - role: primary
@@ -88,35 +99,72 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Terraform Module Using Unpinned Version (practice, not scored): Identify the unpinned module
-    source reference in the Terraform configuration; Add a version constraint (Registry module) or a specific
-    Git tag ref to the source; Run terraform init -upgrade to lock the pinned version into .terraform.lock.hcl.'
+  summary: 'A resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+    same queue. Count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State
+    addresses svc["auth"] and svc["cart"], same log groups. A database can be destroyed by a plan: Add a lifecycle
+    block. A destroy plan for the ledger database fails.'
   files_changed: []
   commands_run:
-  - terraform version
-  - terraform providers
+  - In sqs_rename.tf, replace `"aws_sqs_queue" "q1"` with `"aws_sqs_queue" "orders"`
+  - "Add to sqs_rename.tf:\nmoved {\n  from = aws_sqs_queue.q1\n  to   = aws_sqs_queue.orders\n}"
+  - terraform apply -auto-approve
+  - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
+    \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
+  - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
+    auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
+    ]\n}"
+  - terraform apply -auto-approve
+  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
+    \    prevent_destroy = true\n  }\n`"
   reference_docs: terraform-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'Terraform project where a module block uses source without a version constraint,
-  or uses a floating ref like ?ref=main. Different team members get different infrastructure depending
-  on when they run terraform init.
+solution_explanation: '1. The resource label is q1. Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+  same queue.
 
+  2. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved blocks. State addresses
+  svc["auth"] and svc["cart"], same log groups.
 
-  Walkthrough:
-
-  1. In the terminal, run `terraform version`
-
-  2. In the terminal, run `terraform providers`
-
-
-  Goals:
-
-  1. Identify the unpinned module source reference in the Terraform configuration
-
-  2. Add a version constraint (Registry module) or a specific Git tag ref to the source
-
-  3. Run terraform init -upgrade to lock the pinned version into .terraform.lock.hcl'
+  3. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.'
+graded_family: terraform_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: sqs_rename
+    command: '# task:sqs_rename'
+    next_on: task_check
+    title: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved blo…
+    instruction: Rename the block and add moved { from, to }. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
+  - step: 2
+    task: log_foreach
+    command: '# task:log_foreach'
+    next_on: task_check
+    title: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "c…
+    instruction: Use for_each = toset([...]) and two moved blocks. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
+      recreating anything, and apply.
+  - step: 3
+    task: db_protect
+    command: '# task:db_protect'
+    next_on: task_check
+    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
+    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+tasks:
+- id: task_1
+  title: 'Module version pinning: a resource has a meaningless name, count-indexed resources must become keyed and
+    a database can be destroyed by a plan'
+  description: 'Fix 3 problems: a resource has a meaningless name; count-indexed resources must become keyed; a
+    database can be destroyed by a plan.'
+  background: The code calls the orders queue aws_sqs_queue.q1. Removing a name from the count list would shift
+    indexes. A colleague nearly ran destroy against the ledger database.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language,
+  resource types and CLI flags exists, and nothing is created in a real cloud.'

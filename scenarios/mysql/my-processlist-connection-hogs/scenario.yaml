@@ -43,23 +43,26 @@ initial_state: Error 1040 'Too many connections' at peak. Someone proposed killi
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Count what is on the box: 26 rows, but 3 of them (replication, system user, scheduler)
-    are not clients and must not count against max_connections here.'
+  content: ORIENT - Not every processlist row is a client. Identify the replication dump thread, the replica's 'system
+    user' thread and the event_scheduler daemon before counting anything.
 - order: 2
   cost: 10
-  content: APPROACH - A user's share is 100.0 * COUNT(*) / max_connections. Read max_connections from
-    the variables table so the report follows configuration.
+  content: APPROACH - A user's share is 100.0 * client connections / max_connections, with max_connections read
+    from variables, and only shares of 20 or more are listed.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - ''Safe to kill'' means: a client session (not a server thread), asleep, and idle
-    longer than wait_timeout. The server would have closed it itself.'
+  content: 'WHICH TOOL - ''Safe to kill'' is narrower than ''Sleep'': idle strictly longer than the wait_timeout
+    variable, and not owned by system user, event_scheduler, repl or root.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Equal to wait_timeout is not yet over the limit: use >.'
+  content: NARROW DOWN - Filter the server threads in WHERE (by command and user), count sleepers with SUM(CASE
+    WHEN command = 'Sleep' ...), and test the percentage in HAVING.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Filter server threads by BOTH user and command, then GROUP BY user with HAVING
-    on the percentage.
+  content: 'NEAR-SOLUTION - In solution.sql: connection_share(user, total, sleeping, pct_of_max) grouped by user
+    with WHERE command NOT IN (''Binlog Dump'',''Connect'',''Daemon'') and HAVING pct >= 20; kill_candidates: command
+    = ''Sleep'' AND time_s > (SELECT value FROM variables WHERE name = ''wait_timeout'') AND user NOT IN (''system
+    user'',''event_scheduler'',''repl'',''root'').'
 summary: From a processlist snapshot, find the users holding a fifth of max_connections and the idle sessions
   that are safe to kill.
 estimated_minutes: 25

@@ -1,107 +1,180 @@
-title: Latency Analysis — Observability Lab (set 7)
+title: DNS queries nobody answers, a second DHCP server on the LAN and lookups for a name that does not exist
 slug: academy-wireshark-068-observability-latency-7
 technology: wireshark
-category: Optimize
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Latency Analysis: round-trip time between request and reply.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3)
+  A licensing agent on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything
+  that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on round-trip time between request and
-  reply.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Some PCs on 10.0.16.0/24 get addresses
+  and gateways nobody planned. A licensing agent on 10.0.0.27 cannot find its server.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify round-trip time between request and reply
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at round-trip time between request and reply.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the offer
+  of the unauthorised DHCP server and record its address. Isolate the ''no such name'' answers and record the name
+  the client is asking for.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Leave everything that already works exactly as it was.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Some PCs on 10.0.16.0/24 get addresses
+  and gateways nobody planned. A licensing agent on 10.0.0.27 cannot find its server.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Latency Analysis: round-trip time between
-    request and reply.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    Two offers answer one discover. The documented server is 10.0.16.1. (3) DNS response codes are filterable; 3
+    means the name does not exist.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ping -c 4 127.0.0.1`. Read everything it shows.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a second DHCP server
+    on the LAN: `dhcp.option.dhcp == 2`. (3) lookups for a name that does not exist: `dns.flags.rcode == 3`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the IO graph and read packets per second. Compare it
-    with what the first step showed.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: a second DHCP server on the LAN, lookups for a name that does not exist.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -ti`. Put the three results together.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) 10.0.16.200
+    offers leases and, answering first, wins. (3) The client is configured with a misspelled host name.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ping -c 4 127.0.0.1`
-
-    2. In the Wireshark console, open the IO graph and read packets per second
-
-    3. In the terminal, run `ss -ti`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Latency Analysis (not scored): look at round-trip time between request
-  and reply.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
+    and record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the display filter `dns.flags.rcode
+    == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the offer
+  of the unauthorised DHCP server and record its address. Isolate the 'no such name' answers and record the name
+  the client is asking for.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- dhcp
+- dns
+- filters
+- latency
+- observability
+- security
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- Clients take the first offer, so a rogue server takes over the network settings.
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Latency Analysis (not scored): look at round-trip time between request
-    and reply.'
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address
+    of the rogue DHCP server' = 10.0.16.200. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record 'Name that does not resolve' = licence.crop.example.
   files_changed: []
   commands_run:
-  - ping -c 4 127.0.0.1
-  - ss -ti
-  console_steps:
-  - open the IO graph and read packets per second
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at round-trip time between request and reply:
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  1. In the terminal, run `ping -c 4 127.0.0.1`
+  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.
 
-  2. In the Wireshark console, open the IO graph and read packets per second
-
-  3. In the terminal, run `ss -ti`
-
-  Write down the signal and threshold you would use.'
+  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
+  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+  and record ''Name that does not resolve'' = licence.crop.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-noreply
+    command: '# task:dns-noreply'
+    next_on: task_check
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+  - step: 2
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 3
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+tasks:
+- id: task_1
+  title: DNS queries nobody answers, a second DHCP server on the LAN and lookups for a name that does not exist
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    offer of the unauthorised DHCP server and record its address. Isolate the 'no such name' answers and record
+    the name the client is asking for.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) A licensing agent on 10.0.0.27 cannot
+    find its server. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: DNS queries nobody answers; a second DHCP server on the LAN; lookups for a name
+      that does not exist.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

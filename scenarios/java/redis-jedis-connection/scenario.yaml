@@ -6,62 +6,70 @@ difficulty: medium
 time_limit: 900
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Jedis Pool Exhausted — Could Not Get a Connection. Config at /app/src/main/resources/application.yml
-  sets a max pool of 2 and the code leaks borrowed connections; the pool exhausts under load.
+description: 'CONTEXT: Jedis Pool Exhausted — Could Not Get a Connection.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Reproduce the pool-exhaustion exception under load; Find the code path that borrows but never
-  returns a Jedis resource; Ensure every borrow is returned (try-with-resources/finally); Right-size the
-  pool max and verify no exhaustion under load.
+  TICKET: Under load: ''Could not get a resource from the pool''. The pool allows 2 connections and SessionStore
+  never returns them. Return every connection, size the pool 16 to 128, and make callers wait no longer than 500
+  ms to 5 s.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Reproduce the pool-exhaustion exception under load
-- Find the code path that borrows but never returns a Jedis resource
-- Ensure every borrow is returned (try-with-resources/finally)
-- Right-size the pool max and verify no exhaustion under load
-initial_state: 'Config at /app/src/main/resources/application.yml sets a max pool of 2 and the code leaks
-  borrowed connections; the pool exhausts under load.
+  OBJECTIVE: Every borrowed connection is returned to the pool; The pool allows 16 to 128 connections; Waiting for
+  a connection is limited to 500 ms - 5 s.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Every borrowed connection is returned to the pool
+- The pool allows 16 to 128 connections
+- Waiting for a connection is limited to 500 ms - 5 s
+initial_state: 'Under load: ''Could not get a resource from the pool''. The pool allows 2 connections and SessionStore
+  never returns them. Return every connection, size the pool 16 to 128, and make callers wait no longer than 500
+  ms to 5 s.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Config at /app/src/main/resources/application.yml sets a max pool of 2 and the code
-    leaks borrowed connections; the pool exhausts under load. Look before changing anything.'
+  content: 'Jedis Pool Exhausted — Could Not Get a Connection: 3 requirements, listed in README.md; the first is
+    "Every borrowed connection is returned to the pool". The evidence in logs/app.log includes: redis.clients.jedis.exceptions.JedisExhaustedPoolException:
+    Could not get a resource from the pool Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ss -tlnp`. In the terminal, run `journalctl -n 30`.
+  content: Where to look. In src/main/java/com/example/cache/SessionStore.java, check Jedis is AutoCloseable; close()
+    returns it. In src/main/resources/application.yml, check max-active. In src/main/resources/application.yml,
+    check max-wait; -1 means wait forever.
 - order: 3
-  cost: 25
-  content: 'First goal: Reproduce the pool-exhaustion exception under load.'
+  cost: 20
+  content: Background. A borrowed connection that is never closed is gone from the pool; a bigger pool only delays
+    exhaustion.
 - order: 4
-  cost: 40
-  content: 'Then: Find the code path that borrows but never returns a Jedis resource; Ensure every borrow
-    is returned (try-with-resources/finally); Right-size the pool max and verify no exhaustion under load.'
+  cost: 35
+  content: 'Start with src/main/java/com/example/cache/SessionStore.java: wrap each pool.getResource() in try (Jedis
+    jedis = pool.getResource()) { ... }. Then apply the same care to: The pool allows 16 to 128 connections; Waiting
+    for a connection is limited to 500 ms - 5 s.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Find the code path that borrows but never returns a Jedis resource; Ensure every borrow is returned
-    (try-with-resources/finally); Right-size the pool max and verify no exhaustion under load.'
-summary: 'Jedis Pool Exhausted — Could Not Get a Connection (practice, not scored): Reproduce the pool-exhaustion
-  exception under load; Find the code path that borrows but never returns a Jedis resource; Ensure every
-  borrow is returned (try-with-resources/finally); Right-size the pool max and verify no exhaustion under
-  load.'
+  cost: 50
+  content: "Full solution. (1) src/main/java/com/example/cache/SessionStore.java: wrap each pool.getResource() in
+    try (Jedis jedis = pool.getResource()) { ... }. (2) src/main/resources/application.yml: set max-active: 32.
+    (3) src/main/resources/application.yml: set max-wait: 2s.\n\nComplete corrected src/main/resources/application.yml:\nspring:\n
+    \ data:\n    redis:\n      host: redis.prod.internal\n      jedis:\n        pool:\n          max-active: 32\n
+    \         max-wait: 2s\n\nComplete corrected src/main/java/com/example/cache/SessionStore.java:\npackage com.example.cache;\n\nimport
+    redis.clients.jedis.Jedis;\nimport redis.clients.jedis.JedisPool;\n\npublic class SessionStore {\n    private
+    final JedisPool pool;\n\n    public SessionStore(JedisPool pool) {\n        this.pool = pool;\n    }\n\n    public
+    String load(String id) {\n        try (Jedis jedis = pool.getResource()) {\n            return jedis.get(\"session:\"
+    + id);\n        }\n    }\n\n    public void save(String id, String value) {\n        try (Jedis jedis = pool.getResource())
+    {\n            jedis.setex(\"session:\" + id, 1800, value);\n        }\n    }\n}\n\nRun `review` until every
+    line passes, then press Check."
+summary: Every borrowed connection is returned to the pool; The pool allows 16 to 128 connections; Waiting for a
+  connection is limited to 500 ms - 5 s.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -71,55 +79,80 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A borrowed connection that is never closed is gone from the pool; a bigger pool only delays exhaustion.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Jedis Pool Exhausted — Could Not Get a Connection (practice, not scored): Reproduce the pool-exhaustion
-    exception under load; Find the code path that borrows but never returns a Jedis resource; Ensure every
-    borrow is returned (try-with-resources/finally); Right-size the pool max and verify no exhaustion
-    under load.'
-  files_changed: []
+  summary: 'src/main/java/com/example/cache/SessionStore.java: wrap each pool.getResource() in try (Jedis jedis
+    = pool.getResource()) { ... }. src/main/resources/application.yml: set max-active: 32. src/main/resources/application.yml:
+    set max-wait: 2s.'
+  files_changed:
+  - src/main/resources/application.yml
+  - src/main/java/com/example/cache/SessionStore.java
   commands_run:
-  - ss -tlnp
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Config at /app/src/main/resources/application.yml sets a max pool of 2 and the
-  code leaks borrowed connections; the pool exhausts under load.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/java/com/example/cache/SessionStore.java: wrap each pool.getResource() in try
+  (Jedis jedis = pool.getResource()) { ... }.
+
+  2. src/main/resources/application.yml: set max-active: 32.
+
+  3. src/main/resources/application.yml: set max-wait: 2s.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Reproduce the pool-exhaustion exception under load
-
-  2. Find the code path that borrows but never returns a Jedis resource
-
-  3. Ensure every borrow is returned (try-with-resources/finally)
-
-  4. Right-size the pool max and verify no exhaustion under load'
+  Why: A borrowed connection that is never closed is gone from the pool; a bigger pool only delays exhaustion.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Every borrowed connection is returned to the pool
+    instruction: 'Edit src/main/java/com/example/cache/SessionStore.java: Jedis is AutoCloseable; close() returns
+      it. Press Check this task when you are done.'
+    expected_output: Every borrowed connection is returned to the pool
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The pool allows 16 to 128 connections
+    instruction: 'Edit src/main/resources/application.yml: max-active. Press Check this task when you are done.'
+    expected_output: The pool allows 16 to 128 connections
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Waiting for a connection is limited to 500 ms - 5 s
+    instruction: 'Edit src/main/resources/application.yml: max-wait; -1 means wait forever. Press Check this task
+      when you are done.'
+    expected_output: Waiting for a connection is limited to 500 ms - 5 s
+tasks:
+- id: task_1
+  title: Jedis Pool Exhausted — Could Not Get a Connection
+  description: Every borrowed connection is returned to the pool; The pool allows 16 to 128 connections; Waiting
+    for a connection is limited to 500 ms - 5 s.
+  background: 'Under load: ''Could not get a resource from the pool''. The pool allows 2 connections and SessionStore
+    never returns them. Return every connection, size the pool 16 to 128, and make callers wait no longer than 500
+    ms to 5 s.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

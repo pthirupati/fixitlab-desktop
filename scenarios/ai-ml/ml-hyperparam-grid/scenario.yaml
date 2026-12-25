@@ -1,147 +1,173 @@
-is_active: false
-title: Tune hyperparameters
 slug: ml-hyperparam-grid
-technology: ai-ml
+title: The shipment hyperparameter search tunes one knob at a time on the test set
+summary: Search every combination on validation data and report the test score once
+difficulty: hard
+time_limit: 900
+estimated_minutes: 15
 category: Fix
-description: 'CONTEXT: Tune hyperparameters. Default learning rate causes divergence.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Understand the current failure mode affecting Tune hyperparameters; Restore expected service
-  behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
 max_score: 100
-is_free: false
-dual_terminal: false
-objectives: &id001
-- Understand the current failure mode affecting Tune hyperparameters
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
-initial_state: Default learning rate causes divergence.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
+
+  SYMPTOM: The search never combines parameters and picks by test score, so the reported number is optimistic.
+
+  OBJECTIVE: shipments_grid_search must evaluate every combination of the grid, choose the best by validation score, evaluate only that winner on the test set and return (params, test_score).
+
+  LIMITATIONS: Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- Search every combination on validation data and report the test score once
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The search never combines parameters and picks by test score, so the reported number is optimistic.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Default learning rate causes divergence. Look before changing anything.'
+  content: Where to look. Which split decides the winner now, and how many combinations are tried?
 - order: 2
   cost: 10
-  content: Start here. Read the task and the starter file in the editor. Press Run / Preview and read
-    the output.
+  content: 'What has to be true when you are done: Search every combination on validation data and report the test
+    score once.'
 - order: 3
   cost: 25
-  content: 'First goal: Understand the current failure mode affecting Tune hyperparameters.'
+  content: Approach. itertools.product over the value lists gives all combinations; the test split is for the final
+    report only.
 - order: 4
   cost: 40
-  content: 'Then: Restore expected service behavior with a minimal, documented change; Verify the fix
-    holds under a realistic smoke test.'
+  content: 'Read the failing check names: each states one behaviour that ''The shipment hyperparameter search tunes
+    one knob at a time on the test set'' still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. for values in itertools.product(*grid.values()): params = dict(zip(grid, values)).
 
-    1. Read the task and the starter file in the editor
+    Reference solution (solution.py):
+    import itertools
 
-    2. Press Run / Preview and read the output
 
-    3. Change one thing at a time until the behaviour matches the objectives
-
-    Then: Restore expected service behavior with a minimal, documented change; Verify the fix holds under
-    a realistic smoke test.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: Default learning rate causes divergence.
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Tune hyperparameters (practice, not scored): Understand the current failure mode affecting Tune
-  hyperparameters; Restore expected service behavior with a minimal, documented change; Verify the fix
-  holds under a realistic smoke test.'
-estimated_minutes: 20
-xp_reward: 100
+    def shipments_grid_search(grid, fit, train, valid, test):
+        best, best_score = None, None
+        for values in itertools.product(*grid.values()):
+            params = dict(zip(grid, values))
+            score = fit(params, train)(valid)
+            if best_score is None or score > best_score:
+                best, best_score = params, score
+        return best, fit(best, train)(test)
+what_you_will_learn:
+- run an honest grid search
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
+solution:
+  summary: Search every combination on validation data and report the test score once
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Choosing on the test set makes it a second validation set and hides overfitting.
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+tasks:
+- id: task_1
+  title: The shipment hyperparameter search tunes one knob at a time on the test set
+  description: Search every combination on validation data and report the test score once
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Search every combination on validation data and report the test score once
+coding_mode: true
+technology: ai-ml
+is_free: false
+xp_reward: 100
+linked_tutorial: ai-infrastructure-zero-hero
 tags:
 - ai-ml
 - fix
 - hands-on
-linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+- hyperparam
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: shipments_grid_search must evaluate every combination of the grid, choose the best by validation
+    score, evaluate only that winner on the test set and return (params, test_score).
+  files:
+  - path: solution.py
+    content: |
+      def shipments_grid_search(grid, fit, train, valid, test):
+          """grid: name -> list of values. fit(params, rows) returns score(rows). Choose parameters for the shipment model.
+          Return (best_params, test_score)."""
+          best, best_score = None, -1
+          for name, values in grid.items():
+              for value in values:
+                  score = fit({name: value}, train)(test)
+                  if score > best_score:
+                      best, best_score = {name: value}, score
+          return best, best_score
+    readonly: false
+  visible_tests:
+  - name: the best combination is found
+    code: |
+      seen = []
+      def fit(params, rows):
+          assert rows == 'TRAIN', 'fit only on the training data'
+          def score(split):
+              seen.append((dict(params), split))
+              base = 1.0 - abs(params.get('depth', 1) - 4) / 10 - abs(params.get('leaf', 1) - 5) / 20
+              if split == 'TEST':
+                  return round(base - 0.1 + params.get('leaf', 0) / 100, 4)
+              return round(base, 4)
+          return score
+      grid = {'depth': [1, 2, 3, 4, 5], 'leaf': [1, 5, 6, 7, 8, 20]}
+      best, _ = shipments_grid_search(grid, fit, 'TRAIN', 'VALID', 'TEST')
+      assert best == {'depth': 4, 'leaf': 5}, best
+  hidden_tests:
+  - name: the test set is used once, at the end
+    code: |
+      seen = []
+      def fit(params, rows):
+          assert rows == 'TRAIN', 'fit only on the training data'
+          def score(split):
+              seen.append((dict(params), split))
+              base = 1.0 - abs(params.get('depth', 1) - 4) / 10 - abs(params.get('leaf', 1) - 5) / 20
+              if split == 'TEST':
+                  return round(base - 0.1 + params.get('leaf', 0) / 100, 4)
+              return round(base, 4)
+          return score
+      grid = {'depth': [1, 2, 3, 4, 5], 'leaf': [1, 5, 6, 7, 8, 20]}
+      best, s = shipments_grid_search(grid, fit, 'TRAIN', 'VALID', 'TEST')
+      tests = [p for p, sp in seen if sp == 'TEST']
+      assert tests == [best], tests
+      assert s == round(1.0 - 0.1 + 5 / 100, 4), s
+  - name: all 30 combinations were tried
+    code: |
+      seen = []
+      def fit(params, rows):
+          assert rows == 'TRAIN', 'fit only on the training data'
+          def score(split):
+              seen.append((dict(params), split))
+              base = 1.0 - abs(params.get('depth', 1) - 4) / 10 - abs(params.get('leaf', 1) - 5) / 20
+              if split == 'TEST':
+                  return round(base - 0.1 + params.get('leaf', 0) / 100, 4)
+              return round(base, 4)
+          return score
+      grid = {'depth': [1, 2, 3, 4, 5], 'leaf': [1, 5, 6, 7, 8, 20]}
+      shipments_grid_search(grid, fit, 'TRAIN', 'VALID', 'TEST')
+      assert len({tuple(sorted(p.items())) for p, sp in seen if sp == 'VALID'}) == 30
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
-tasks:
-- id: task_1
-  title: Tune hyperparameters
-  description: Restore healthy behavior for Tune hyperparameters by investigating the failure, applying
-    the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
-  validation:
-    type: custom_script
-    script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
-solution:
-  summary: 'Tune hyperparameters (practice, not scored): Understand the current failure mode affecting
-    Tune hyperparameters; Restore expected service behavior with a minimal, documented change; Verify
-    the fix holds under a realistic smoke test.'
-  files_changed: []
-  commands_run: []
-  manual_steps:
-  - Read the task and the starter file in the editor
-  - Press Run / Preview and read the output
-  - Change one thing at a time until the behaviour matches the objectives
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Default learning rate causes divergence.
-
-
-  Walkthrough:
-
-  1. Read the task and the starter file in the editor
-
-  2. Press Run / Preview and read the output
-
-  3. Change one thing at a time until the behaviour matches the objectives
-
-
-  Goals:
-
-  1. Understand the current failure mode affecting Tune hyperparameters
-
-  2. Restore expected service behavior with a minimal, documented change
-
-  3. Verify the fix holds under a realistic smoke test'

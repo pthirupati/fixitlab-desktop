@@ -77,13 +77,11 @@ add(
         ("the table is intact", test("assert scalar('SELECT COUNT(*) FROM jobs') == 40000")),
     ],
     hints=[
-        "EXPLAIN QUERY PLAN the poll. Is the index being used to avoid the sort, or only to find the status?",
-        "An index on status stores 40,000 entries to answer questions about 400 rows. Think about an index that stores only those 400.",
-        "A partial index has a WHERE clause: CREATE INDEX name ON table(columns) WHERE condition. The planner uses it when the query's "
-        "WHERE implies that condition.",
-        "Index columns should match the ORDER BY: (run_at, id). The partial condition replaces status as an index column.",
-        "CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';  If EXPLAIN still shows idx_jobs_status, "
-        "the planner has no statistics telling it that index is useless: ANALYZE, or drop that index.",
+        "Run EXPLAIN QUERY PLAN on the poll. idx_jobs_status finds status = 'queued', but what happens for ORDER BY run_at, id, and how much of that index is 'done' rows?",
+        'The worker only ever looks at queued jobs. An index can contain just those rows if it carries a WHERE clause: a partial index.',
+        "The planner may use a partial index when the query's WHERE implies its condition, here status = 'queued'. Status then does not need to be an indexed column.",
+        'Index (run_at, id) so entries are already in the order of the ORDER BY and the run_at <= bound is a range on them. If the plan still picks idx_jobs_status, remove that index or run ANALYZE.',
+        "In solution.sql: DROP INDEX idx_jobs_status; CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';",
     ],
     solution=_R1,
     shortcuts=[
@@ -179,11 +177,11 @@ add(
             "assert rows('SELECT doctor, on_call FROM roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]")),
     ],
     hints=[
-        "Replay the incident: both requests count the other doctor as 'still on call' because neither has committed yet. The check and the write are not one atomic step.",
-        "When you cannot control how clients interleave, move the rule into the database where it is evaluated at write time, against the rows as they are right then.",
-        "A BEFORE UPDATE trigger can look at the other rows of the shift: SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id.",
-        "The rule can also be broken by DELETE and by moving a doctor to another shift. Guard those paths too, and only fire when the row being changed is currently on call.",
-        "SELECT RAISE(ABORT, '...') WHERE (count of the others) < 1;  inside a trigger body aborts the statement.",
+        'Alice and Bob each saw the other still on call and each updated only their own roster row, so no row lock conflicted. Where would the rule have to be checked to see both changes?',
+        'Check it in the database at write time, against the current rows of the same shift. A trigger on roster runs inside the writing statement and cannot be skipped by any client.',
+        'The question to ask: is there another row with shift = OLD.shift, on_call = 1 and id <> OLD.id? If not, RAISE(ABORT, ...). Ask it only when the row being changed is on call now.',
+        'Three ways to empty a shift: set on_call = 0, move the doctor to another shift, delete the row. The first two are one BEFORE UPDATE trigger; delete needs its own.',
+        'In solution.sql: a BEFORE UPDATE ON roster trigger WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift), and a BEFORE DELETE trigger WHEN OLD.on_call = 1, both raising when the COUNT(*) of other on-call rows in OLD.shift is below 1.',
     ],
     solution=_R2,
     shortcuts=[
@@ -322,12 +320,11 @@ add(
             "assert scalar('SELECT COUNT(*) FROM txns') == 8 and scalar('SELECT COUNT(*) FROM lock_waits') == 8")),
     ],
     hints=[
-        "Draw it: an arrow from each waiter to its holder. A deadlock is a loop of arrows. Which sessions only hang off a loop?",
-        "'Can this transaction reach itself by following waits?' is a reachability question. A recursive CTE walks the arrows, one hop per round.",
-        "WITH RECURSIVE reach(src, cur) AS (SELECT waiter, holder FROM lock_waits UNION SELECT r.src, w.holder FROM reach r JOIN lock_waits w ON w.waiter = r.cur) ... "
-        "UNION (not UNION ALL) stops the recursion once no new pair appears, even on a cycle.",
-        "A transaction is deadlocked when (src, src) is in reach. Two deadlocked transactions are in the same deadlock when each reaches the other.",
-        "For the victim, group the cycle members, order them by rows_changed then txn, and take the first. The group id is the lowest txn id in the group.",
+        'Draw an arrow waiter -> holder for every lock_waits row. Which sessions lie on a loop, and which (look at 401, 301, 302) only queue behind one?',
+        'Deadlocked means: following your own waits brings you back to yourself. That is graph reachability, which a recursive CTE computes.',
+        "reach(src, cur) starts from lock_waits (waiter, holder) and extends cur to that transaction's holder; UNION stops repeats. deadlocked is every src with a row where cur = src.",
+        'Two cycle members belong to the same deadlock when each reaches the other. Label a group with its smallest txn and order its members by txns.rows_changed, then txn, for the victim.',
+        'In solution.sql: CREATE VIEW deadlocked over the recursive reach; then deadlock_victims(deadlock_id, victim) repeating the CTE, grouping mutually reachable members, MIN as deadlock_id, and a LIMIT 1 subquery on txns ORDER BY rows_changed, txn.',
     ],
     solution=_R3,
     shortcuts=[
@@ -441,11 +438,11 @@ add(
         ("the snapshot itself is unchanged", test("assert scalar('SELECT COUNT(*) FROM table_stats') == 6")),
     ],
     hints=[
-        "Work one table by hand: sessions has 80,000 live tuples and an override of 1,000 for the threshold. What is its vacuum trigger, and is 16,050 above it?",
-        "The override replaces only the setting it names. A NULL means the table does not override that setting.",
-        "COALESCE(per-table value, global value) picks the override when present. Read the global values from the settings table by name.",
-        "The limit is threshold + scale_factor * n_live_tup, and the test is strictly greater-than. You can reuse a column alias from SELECT in WHERE in SQLite.",
-        "LEFT JOIN table_reloptions so tables without overrides still appear, then COALESCE both options.",
+        "Work 'sessions' by hand from table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its vacuum trigger, and has it been crossed?",
+        'trigger = threshold + scale_factor * n_live_tup, due only when strictly greater. Each of the two settings is overridden independently; NULL or a missing row means the global value.',
+        'LEFT JOIN table_reloptions so tables without overrides remain, and use COALESCE(r.autovacuum_vacuum_threshold, value read from settings by name); same for the scale factor.',
+        'analyze_due uses n_mod_since_analyze with autovacuum_analyze_threshold and autovacuum_analyze_scale_factor from settings; the vacuum reloptions do not apply to it.',
+        'In solution.sql: vacuum_due(relname, dead, trigger_at) compares n_dead_tup with the COALESCE(...) + COALESCE(...) * n_live_tup limit; analyze_due(relname, modified, trigger_at) compares n_mod_since_analyze with the two global analyze settings.',
     ],
     solution=_R4,
     shortcuts=[
@@ -552,11 +549,11 @@ add(
             "assert 'WITH RECURSIVE member_of' in scalar(\"SELECT sql FROM sqlite_master WHERE name = 'effective_privileges'\")")),
     ],
     hints=[
-        "Query effective_privileges for app_rw and look at the three sources: the role's own grants, the groups it belongs to, and PUBLIC. Which rows come from where?",
-        "Removing grants from the group role would also take privileges away from dba. Take app_rw OUT of the group instead, and grant it only what it needs directly.",
-        "Everyone is implicitly a member of PUBLIC. A privilege granted to PUBLIC cannot be revoked from one role: it has to be revoked from PUBLIC.",
-        "After you change membership, compare dba and etl_reader before and after to prove you changed nothing for them.",
-        "The direct app_rw TRUNCATE grant is a separate row in grants; delete it explicitly.",
+        "SELECT * FROM effective_privileges WHERE role = 'app_rw', then trace each row to grants: is the grantee app_rw itself, a group from role_members, or PUBLIC?",
+        'Three separate leaks: membership in readwrite_all, a direct TRUNCATE grant, and SELECT on payroll given to PUBLIC, which every role inherits.',
+        "Editing readwrite_all's grants would also strip dba. Remove app_rw's membership instead and give the role its own grants for orders, customers and products.",
+        'Revoke from the grantee that holds the privilege: DELETE the PUBLIC payroll row, and the app_rw TRUNCATE row. etl_reader must look identical afterwards.',
+        "In solution.sql: DELETE FROM role_members WHERE member = 'app_rw'; INSERT app_rw SELECT/INSERT/UPDATE on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE'; DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';",
     ],
     solution=_R5,
     shortcuts=[
@@ -653,11 +650,11 @@ add(
             "assert got == want, len(got)", fixture=_F6)),
     ],
     hints=[
-        "Count how each phone prefix is distributed before touching anything: SELECT substr(phone,1,5), COUNT(*) FROM users GROUP BY 1.",
-        "Several prefixes match one number: '+1' and '+1242' both match '+12425550123'. Pick the longest.",
-        "A correlated subquery per user: SELECT country FROM dial_codes WHERE users.phone LIKE prefix || '%' ORDER BY LENGTH(prefix) DESC LIMIT 1.",
-        "COALESCE(that subquery, 'ZZ') covers numbers with no known prefix.",
-        "ALTER TABLE ... ADD COLUMN cannot add NOT NULL without a default and cannot add CHECK later. Create users_new with the constraints, copy, drop, rename, then CREATE INDEX again (dropping the table drops its indexes).",
+        "Compare '+12425550123' against dial_codes: how many prefixes match it? The first attempt picked the wrong one and left unknown numbers empty.",
+        'The usual safe migration shape is: add the column nullable, backfill, verify, then tighten. Only the last step needs a table rebuild in SQLite.',
+        "Per user, pick the matching prefix with the greatest length: a subquery on dial_codes WHERE users.phone LIKE prefix || '%' ORDER BY LENGTH(prefix) DESC LIMIT 1, wrapped in COALESCE(..., 'ZZ').",
+        'NOT NULL and CHECK (length(country) = 2) cannot be added in place. Copy into users_new, drop, rename, and only then create the index on country.',
+        "In solution.sql: ALTER TABLE users ADD COLUMN country TEXT; UPDATE users SET country = COALESCE((...), 'ZZ'); CREATE TABLE users_new (..., country TEXT NOT NULL CHECK (length(country) = 2)); INSERT ... SELECT; DROP TABLE users; ALTER TABLE users_new RENAME TO users; CREATE INDEX idx_users_country ON users(country);",
     ],
     solution=_R6,
     shortcuts=[
@@ -719,11 +716,11 @@ add(
         ("one index is enough", test("assert len(indexes('docs')) <= 2, indexes('docs')")),
     ],
     hints=[
-        "EXPLAIN QUERY PLAN says SCAN docs: nothing in the table can be searched by customer id because the id is hidden inside the text of body.",
-        "An index can be built on an expression: CREATE INDEX name ON table(expression). The index stores the expression's result for each row.",
-        "The planner only uses an expression index when the query's expression is written exactly the same way (same function, same path).",
-        "The selective part of the WHERE clause is the customer id; the type filter can be applied to the few rows found.",
-        "CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));",
+        'EXPLAIN QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what could an ordinary column index sort on?',
+        'You can index the result of an expression. SQLite evaluates it for every row once, at write time, and stores it in order.',
+        "The planner uses it only if the query's expression matches the indexed one exactly: same function, same column, same path '$.customer.id'.",
+        'Index the selective part. About 900 customers but only three types, so the customer id narrows to a few dozen rows and the type filter can run on those.',
+        "In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));",
     ],
     solution=_R7,
     shortcuts=[
@@ -804,11 +801,11 @@ add(
             "assert rows('SELECT app FROM app_pools WHERE pool_max < 5') == []")),
     ],
     hints=[
-        "Add it up first: 6x20 + 4x25 + 2x30 + 4x10 = 320 potential connections against a server that accepts 97 non-reserved ones.",
-        "Budget = max_connections - superuser_reserved_connections = 97. Ten percent headroom means total demand must be at most 87.",
-        "Each instance needs at least peak_active + 2 connections. Add up instances * (peak_active + 2) for all apps: that is the least you can allow, and it must still fit under the budget. Pick pool_max values between that minimum and what fits.",
-        "'idle in transaction' sessions hold locks and a backend for nothing. idle_in_transaction_session_timeout cuts them off; use a value that is longer than your slowest legitimate transaction.",
-        "CREATE VIEW pool_budget AS SELECT (SELECT value FROM server_settings WHERE name='max_connections') - (SELECT value FROM server_settings WHERE name='superuser_reserved_connections') AS budget, ...",
+        'SELECT SUM(instances * pool_max) FROM app_pools and compare it with max_connections minus superuser_reserved_connections.',
+        'The budget is 97 and needs 10% spare, so demand may be at most 87. The fix is smaller pools, not a bigger server: instances and server_settings stay.',
+        'Each app has a floor: pool_max >= peak_active + 2, and no pool below 5. Total instances * floor first, then decide who gets any spare.',
+        'idle_in_tx_timeout_s = 0 means a leaked transaction holds its connection for ever; give every app a value from 1 to 120. pool_budget must compute from the tables, not from typed-in totals.',
+        'In solution.sql UPDATE app_pools (for example pool_max 5 for checkout, search and workers, 6 for reports, timeouts 30 to 60), then CREATE VIEW pool_budget AS SELECT b AS budget, d AS demand, b - d AS headroom FROM (SELECT <max - reserved> AS b, (SELECT SUM(instances * pool_max) FROM app_pools) AS d);',
     ],
     solution="""UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'checkout';
 UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'search';
@@ -913,11 +910,11 @@ add(
         ("one routing row per read", test("assert scalar('SELECT COUNT(*) FROM read_route') == scalar('SELECT COUNT(*) FROM reads')")),
     ],
     hints=[
-        "Take read 1: user 1 wrote at 100000 and reads at 100030. That is 30 ms after the write. Which replicas have replayed 30 ms of history?",
-        "A replica with lag L is behind by L milliseconds, so it has the user's write only if the write is older than L: (read time - write time) > L. Read the rule again: 'lag smaller than the age'.",
-        "Start with the set of usable replicas (lag <= 2000) and then keep the ones that are also safe for this user. A user with no write row has no age to compare, so every usable replica is safe.",
-        "Order the safe replicas by lag then name and take the first one; if there is none, COALESCE to 'primary'.",
-        "A correlated subquery per read works well: (SELECT name FROM replicas WHERE lag_ms <= 2000 AND (no write OR lag_ms < age) ORDER BY lag_ms, name LIMIT 1).",
+        'Read 1: user 1 wrote at 100000 and reads at 100030. Which of the replicas rows can already hold a write that is only 30 ms old?',
+        "A replica that is L ms behind has the write only if L is smaller than the write's age (reads.at_ms - last_writes.at_ms). Separately, over 2000 ms lag is never usable.",
+        'A user with no last_writes row has nothing to read back, so any replica within 2000 ms is safe for them.',
+        "Per read, select safe replicas ordered by lag_ms, name and take the first; when the set is empty fall back to 'primary' with COALESCE.",
+        "In solution.sql: CREATE VIEW read_route AS SELECT r.id AS read_id, COALESCE((SELECT x.name FROM replicas x WHERE x.lag_ms <= 2000 AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id) OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id)) ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target FROM reads r;",
     ],
     solution="""CREATE VIEW read_route AS
 SELECT r.id AS read_id,
@@ -1025,11 +1022,11 @@ add(
             "assert 50 not in dict(rows('SELECT id, changed_columns FROM customer_diff'))")),
     ],
     hints=[
-        "Take customer 2: phone is NULL in the CRM and '222' in billing. What does NULL <> '222' evaluate to? Not true, not false.",
-        "A WHERE clause keeps a row only when the condition is TRUE. UNKNOWN rows vanish, so the comparison needs a NULL-aware operator.",
-        "In SQLite 'a IS NOT b' is true when the values differ and treats two NULLs as equal. PostgreSQL's equivalent is a IS DISTINCT FROM b.",
-        "Build the column list with CASE WHEN ... THEN 'name ' ELSE '' END joined with ||, then TRIM the trailing space.",
-        "Add the two 'missing' directions with UNION ALL and NOT IN (or NOT EXISTS) on the id.",
+        "Customer 2 has phone NULL in crm_customers and '222' in billing_customers. What does NULL <> '222' evaluate to, and what does WHERE do with that?",
+        'You need a comparison that always answers true or false: IS NOT in SQLite (IS DISTINCT FROM in PostgreSQL). Two NULLs count as equal.',
+        'For matched ids build the list with one CASE per column in the order email, phone, tier, concatenate with ||, and TRIM the trailing space.',
+        'The inner join can never show customer 7 or 8. Add them with two UNION ALL branches using NOT IN or NOT EXISTS in each direction.',
+        "In solution.sql: customer_diff = SELECT id, TRIM(CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END || ... phone ... tier) for rows where any column IS NOT, UNION ALL the 'missing in billing' ids, UNION ALL the 'missing in crm' ids.",
     ],
     solution=_R10,
     shortcuts=[

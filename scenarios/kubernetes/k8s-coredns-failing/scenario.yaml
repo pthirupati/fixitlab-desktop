@@ -1,4 +1,5 @@
-title: CoreDNS Failing Cluster DNS
+title: 'Kubernetes: the doorman rollout is paused, loader asks for more CPU than any node has and encoder matches
+  no node'
 slug: k8s-coredns-failing
 technology: kubernetes
 category: Fix
@@ -10,51 +11,70 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: CoreDNS Failing Cluster DNS. A Kubernetes cluster whose CoreDNS ConfigMap has a
-  broken Corefile, breaking service discovery.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm DNS resolution is failing in pods; Fix the CoreDNS Corefile and restart CoreDNS;
-  Verify resolution works and the cluster is healthy.
+  SYMPTOM:
+
+  1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `encoder` pods in namespace `media` are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes cluster whose CoreDNS ConfigMap has a broken Corefile, breaking service discovery.
-objectives: &id001
-- Confirm DNS resolution is failing in pods
-- Fix the CoreDNS Corefile and restart CoreDNS
-- Verify resolution works and the cluster is healthy
+  OBJECTIVE: Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; loader runs 2 ready
+  replicas with a CPU request of 1 core or less; encoder in namespace media runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. `encoder` pods in namespace `media` are Pending.'
+objectives:
+- Resume a paused rollout
+- Make a workload schedulable
+- Fix a node selector
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes cluster whose CoreDNS ConfigMap has a broken Corefile, breaking service
-    discovery. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl rollout status deployment/doorman
+    -n gate (2) kubectl describe pod -n etl (3) kubectl describe pod -n media; kubectl get nodes --show-labels
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get svc -A`. In the terminal, run `kubectl get
-    endpoints -A`.
+  content: 'What is wrong underneath: (1) The Deployment rollout is paused. (2) Each pod requests 16 CPUs; the nodes
+    have 4. (3) The pods require the label accel=fast, which no node has.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm DNS resolution is failing in pods.'
+  content: 'How to approach each repair: (1) kubectl rollout resume deployment/doorman -n gate (2) kubectl set resources
+    deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) No node is labelled accel=fast. Remove the nodeSelector
+    (or label a worker).'
 - order: 4
   cost: 40
-  content: 'Then: Fix the CoreDNS Corefile and restart CoreDNS; Verify resolution works and the cluster
-    is healthy.'
+  content: 'What has to be true when you finish: (1) doorman has rolled out release 1.1 on all replicas. (2) loader
+    runs 2 ready replicas with a CPU request of 1 core or less. (3) encoder in namespace media runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get svc -A`
+    kubectl rollout resume deployment/doorman -n gate
 
-    2. In the terminal, run `kubectl get endpoints -A`
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
 
-    Then: Fix the CoreDNS Corefile and restart CoreDNS; Verify resolution works and the cluster is healthy.'
-summary: 'CoreDNS Failing Cluster DNS (practice, not scored): Confirm DNS resolution is failing in pods;
-  Fix the CoreDNS Corefile and restart CoreDNS; Verify resolution works and the cluster is healthy.'
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+summary: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; loader runs 2 ready
+  replicas with a CPU request of 1 core or less; encoder in namespace media runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +84,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rollout pause and resume
+- Requests drive scheduling
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -82,33 +105,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'CoreDNS Failing Cluster DNS (practice, not scored): Confirm DNS resolution is failing in pods;
-    Fix the CoreDNS Corefile and restart CoreDNS; Verify resolution works and the cluster is healthy.'
+  summary: 'kubectl rollout resume deployment/doorman -n gate
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes cluster whose CoreDNS ConfigMap has a broken Corefile, breaking service
-  discovery.
+  - kubectl rollout resume deployment/doorman -n gate
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+
+  kubectl rollout resume deployment/doorman -n gate
 
 
-  Walkthrough:
+  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
 
-  1. In the terminal, run `kubectl get svc -A`
-
-  2. In the terminal, run `kubectl get endpoints -A`
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
 
 
-  Goals:
+  3. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
 
-  1. Confirm DNS resolution is failing in pods
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the doorman rollout is paused, loader asks for more CPU than any node has and encoder matches
+    no node'
+  description: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; loader runs
+    2 ready replicas with a CPU request of 1 core or less; encoder in namespace media runs 2 ready replicas.'
+  background: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
-  2. Fix the CoreDNS Corefile and restart CoreDNS
+    2. `loader` pods in namespace `etl` stay Pending.
 
-  3. Verify resolution works and the cluster is healthy'
+    3. `encoder` pods in namespace `media` are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

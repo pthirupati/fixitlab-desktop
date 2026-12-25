@@ -21,7 +21,8 @@ Static findings (``flags``), each objective and reproducible:
   hints-ungrounded      no technical atom (path, flag, command, identifier) of check.sh / solution appears in any hint
   no-solution           no `solution` and no fix.sh
   generic-solution      solution is the stock stub ('Identify the misconfiguration affecting this <tech> lab ...', commands_run = bash check.sh)
-  no-grader             no check.sh and no validation_script (the engine must grade it; recorded, not judged)
+  no-grader             no check.sh, no validation_script, and no production grader judged the untouched lab (runtime runs
+                        execute coding tests, prompt rubrics and engine validators; --static cannot see those)
   grader-fail-open      production validator PASSES the unfixed state (runtime check, via scripts/scan_grader_integrity.classify)
   grader-matches-nothing production validator matched no check on the unfixed state and check.sh is not a declared engine stub
   grader-error          production validator raised on the unfixed state
@@ -30,6 +31,7 @@ Static findings (``flags``), each objective and reproducible:
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import hashlib
 import json
 import pathlib
@@ -146,6 +148,9 @@ def load(runtime: dict | None = None) -> list[dict]:
         fix = (d / "fix.sh").read_text(errors="replace") if (d / "fix.sh").exists() else ""
         # comments are not grading logic, and the solution's field names and docs slug are not facts about the fault
         graded = "\n".join(l for l in check.splitlines() if not l.strip().startswith("#"))
+        spec = y.get("coding_spec") or {}
+        if y.get("coding_mode") and (spec.get("hidden_tests") or spec.get("prompt_config")):
+            graded = ""  # the coding grader never reads check.sh, so nothing in it is a fact about the fault
         stated = sol if not isinstance(sol, dict) else json.dumps(
             [sol.get(k) for k in ("summary", "files_changed", "commands_run")])
         grader_atoms = _atoms(graded) | _atoms(str(stated)) | _atoms(fix)
@@ -157,9 +162,11 @@ def load(runtime: dict | None = None) -> list[dict]:
         elif isinstance(sol, dict) and str(sol.get("summary", "")).startswith("Identify the misconfiguration affecting this") \
                 and not sol.get("files_changed") and list(sol.get("commands_run") or []) == ["bash check.sh"] and not fix:
             flags.append("generic-solution")
-        if not check and not y.get("validation_script"):
-            flags.append("no-grader")
         rt = runtime.get(slug) if runtime else None
+        # A lab without its own script still has a grader when the production grading code, run on the untouched lab, judged it.
+        engine_graded = bool(rt) and rt[0] in ("ENGINE-GRADED", "FAIL-CLOSED")
+        if not check and not y.get("validation_script") and not engine_graded:
+            flags.append("no-grader")
         if rt:
             if rt[0] == "FAIL-OPEN":
                 flags.append("grader-fail-open")
@@ -175,7 +182,7 @@ def load(runtime: dict | None = None) -> list[dict]:
             "category": y.get("category"), "difficulty": y.get("difficulty"), "active": active,
             "retired_reason": y.get("retired_reason"), "lab_mode": y.get("lab_mode"),
             "simulation_type": y.get("simulation_type"), "infrastructure_type": y.get("infrastructure_type"),
-            "grader": ("declared-engine-stub" if check and is_declared_stub(check) else "check.sh") if check else ("validation_script" if y.get("validation_script") else "engine/unknown"),
+            "grader": ("declared-engine-stub" if check and is_declared_stub(check) else "check.sh") if check else ("validation_script" if y.get("validation_script") else "engine" if engine_graded else "engine/unknown"),
             "n_hints": len(hints), "n_objectives": len(y.get("objectives") or []),
             "has_solution": bool(sol or fix), "has_fix_sh": bool(fix),
             "guided_authored": bool((y.get("guided_mode") or {}).get("authored")),
@@ -217,6 +224,42 @@ def summarise(recs: list[dict]) -> dict:
     }
 
 
+def coding_class(spec: dict) -> tuple[str, str]:
+    """Run the production coding / prompt grader on the lab's untouched starting files."""
+    from apps.labs.code_exec import compose_user_code_from_files, grade_submission, resolve_runtime
+    from apps.labs.prompt_eval import evaluate_course
+
+    if spec.get("kind") == "prompt":
+        verdict = evaluate_course(spec.get("prompt_config") or {}, {})
+        if not verdict["total"]:
+            return "NO-MATCH", "prompt lab without exercises"
+        return ("FAIL-OPEN" if verdict["all_passed"] else "ENGINE-GRADED"), f"prompt rubric: {verdict['passed_count']}/{verdict['total']} on empty prompts"
+    tests = [{"name": t.get("name", f"t{i}"), "code": t.get("code", ""), "hidden": False}
+             for i, t in enumerate(list(spec.get("visible_tests") or []) + list(spec.get("hidden_tests") or []))]
+    if not tests:
+        return "NO-MATCH", "coding lab without tests"
+    runtime, extra = resolve_runtime(spec), {}
+    if runtime == "sql" and spec.get("dialect"):
+        from apps.public_api.views import sql_lab_inputs
+
+        fixture, code, files, files0 = sql_lab_inputs(spec, {})
+        extra = {"fixture": fixture, "files": files, "files0": files0}
+    else:
+        starter = {f.get("path"): f.get("content", "") for f in spec.get("files") or [] if isinstance(f, dict)}
+        code = compose_user_code_from_files(starter, spec.get("entrypoint") or "")
+    result = grade_submission(runtime, code, tests, timeout=int(spec.get("timeout", 8)), authoring_language=spec.get("language") or "",
+                              api_client=spec.get("api_client") if isinstance(spec.get("api_client"), dict) else None,
+                              dialect=spec.get("dialect"), **extra)
+    if result.needs_review:
+        return "NO-MATCH", f"not auto-graded: {result.error}"
+    if result.all_passed:
+        return "FAIL-OPEN", "starting files pass every test"
+    if not result.outcomes and not result.ran and result.error_code:
+        return "ERROR", f"grader did not run: {result.error}"
+    passed = sum(o.passed for o in result.outcomes)
+    return "ENGINE-GRADED", f"coding tests: {passed}/{len(tests)} pass on the starting files; {result.error}"
+
+
 def runtime_classes() -> dict[str, tuple[str, str]]:
     """Run the production validator on the UNFIXED state of every scenario (read-only), via the grader-integrity scanner."""
     sys.path.insert(0, str(ROOT / "backend"))
@@ -231,6 +274,22 @@ def runtime_classes() -> dict[str, tuple[str, str]]:
     out = {}
     for slug, _tech, sim_type, db_script in sg._iter_from_fs():
         out[slug] = sg.classify(slug, sim_type, db_script)
+    coding = []
+    for path in sorted(SC.glob("*/*/scenario.yaml")):
+        y = yaml.safe_load(path.read_text()) or {}
+        slug = y.get("slug") or path.parent.name
+        # Check on a coding lab grades its tests, whatever check.sh sits beside it: ask that grader when the script said nothing.
+        if y.get("coding_mode") and str(y.get("is_active", True)).lower() != "false"                 and (not (path.parent / "check.sh").exists() or out.get(slug, ("NO-MATCH",))[0] == "NO-MATCH"):
+            coding.append((slug, y.get("coding_spec") or {}))
+
+    def safely(item):
+        try:
+            return item[0], coding_class(item[1])
+        except Exception as exc:  # noqa: BLE001 - recorded as a grader error, never as a pass
+            return item[0], ("ERROR", f"{type(exc).__name__}: {exc}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        out.update(pool.map(safely, coding))
     return out
 
 

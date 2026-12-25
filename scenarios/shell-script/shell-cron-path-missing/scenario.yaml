@@ -3,107 +3,185 @@ slug: shell-cron-path-missing
 technology: shell-script
 category: Fix
 difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 900
 max_score: 100
 is_free: true
-jira_priority: High
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Cron Script Fails on Missing PATH. An ops shell script that breaks under cron because
-  it assumes an interactive PATH.
+description: 'CONTEXT: The team script cron_path_missing.sh has defects reported by its users. `heartbeat`: from
+  cron the job fails with `command not found`. `once`: overlapping runs both do the work. `cron-line`: the generated
+  line runs once per hour or is invalid.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the script fails under cron''s minimal env; Set an explicit PATH / use absolute paths;
-  Verify the script is corrected.
+  SYMPTOM: `heartbeat`: from cron the job fails with `command not found`. `once`: overlapping runs both do the work.
+  `cron-line`: the generated line runs once per hour or is invalid.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops shell script that breaks under cron because it assumes an interactive PATH.
-objectives: &id001
-- Confirm the script fails under cron's minimal env
-- Set an explicit PATH / use absolute paths
-- Verify the script is corrected
+  OBJECTIVE: Repair the subcommands `heartbeat`, `once`, `cron-line` of cron_path_missing.sh so each behaves as
+  README.txt says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'heartbeat: append `beat` to FILE and print its line count; it must work even when PATH is nearly empty, as under
+  cron.'
+- 'once: take the lock by creating the directory run.lock; if it already exists print `busy` and exit 1; otherwise
+  run `bin/work` and remove the lock.'
+- 'cron-line: print the crontab line that runs SCRIPT every MINUTES minutes (1-59); any other value is an error
+  with exit 64.'
+initial_state: '`heartbeat`: from cron the job fails with `command not found`. `once`: overlapping runs both do
+  the work. `cron-line`: the generated line runs once per hour or is invalid.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops shell script that breaks under cron because it assumes an interactive PATH.
-    Look before changing anything.'
+  content: Read README.txt, then try `heartbeat`, `once`, `cron-line` of cron_path_missing.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `crontab -l`. In the terminal, run `journalctl -n 20`.
+  content: 'heartbeat: cron starts jobs with a minimal PATH; set it inside the script. once: mkdir is atomic: it
+    succeeds for exactly one process. Testing and then creating leaves a gap. cron-line: `*/N` in the minute field
+    means every N minutes; quote the asterisks so the shell leaves them alone.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the script fails under cron''s minimal env.'
+  content: 'Constructs to use in cron_path_missing.sh: heartbeat: PATH=/usr/bin:/bin:$PATH  once: mkdir run.lock
+    2>/dev/null || { echo busy; return 1; }  cron-line: printf ''*/%s * * * * %s\n'' "$1" "$2"'
 - order: 4
   cost: 40
-  content: 'Then: Set an explicit PATH / use absolute paths; Verify the script is corrected.'
+  content: "A correct version of the `heartbeat` part of cron_path_missing.sh:\nheartbeat_cmd() {\n  PATH=/usr/bin:/bin:$PATH\n\
+    \  echo beat >> \"$1\"\n  wc -l < \"$1\" | tr -d ' '\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `crontab -l`
-
-    2. In the terminal, run `journalctl -n 20`
-
-    Then: Set an explicit PATH / use absolute paths; Verify the script is corrected.'
-summary: 'Cron Script Fails on Missing PATH (practice, not scored): Confirm the script fails under cron''s
-  minimal env; Set an explicit PATH / use absolute paths; Verify the script is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of cron_path_missing.sh:\nonce_cmd() {\n  mkdir run.lock 2>/dev/null\
+    \ || { echo busy; return 1; }\n  trap 'rmdir run.lock' EXIT\n  bash bin/work\n}\ncron_line_cmd() {\n  case $1\
+    \ in '' | *[!0-9]*) return 64 ;; esac\n  [ \"$1\" -ge 1 ] && [ \"$1\" -le 59 ] || return 64\n  printf '*/%s\
+    \ * * * * %s\\n' \"$1\" \"$2\"\n}"
+summary: Repair the subcommands `heartbeat`, `once`, `cron-line` of cron_path_missing.sh so each behaves as README.txt
+  says.
+estimated_minutes: 15
+xp_reward: 150
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- heartbeat
+- once
+- cron-line
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'PATH under cron: cron starts jobs with a minimal PATH; set it inside the script.'
+- 'one instance at a time: mkdir is atomic: it succeeds for exactly one process. Testing and then creating leaves
+  a gap.'
+- 'building a schedule line: `*/N` in the minute field means every N minutes; quote the asterisks so the shell leaves
+  them alone.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Cron Script Fails on Missing PATH
+  description: Repair the subcommands `heartbeat`, `once`, `cron-line` of cron_path_missing.sh so each behaves as
+    README.txt says.
+  background: '`heartbeat`: from cron the job fails with `command not found`. `once`: overlapping runs both do the
+    work. `cron-line`: the generated line runs once per hour or is invalid.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Cron Script Fails on Missing PATH (practice, not scored): Confirm the script fails under cron''s
-    minimal env; Set an explicit PATH / use absolute paths; Verify the script is corrected.'
+  summary: "heartbeat: cron starts jobs with a minimal PATH; set it inside the script. once: mkdir is atomic: it\
+    \ succeeds for exactly one process. Testing and then creating leaves a gap. cron-line: `*/N` in the minute field\
+    \ means every N minutes; quote the asterisks so the shell leaves them alone.\n\n#!/usr/bin/env bash\n# cron_path_missing.sh\
+    \ SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nheartbeat_cmd() {\n  PATH=/usr/bin:/bin:$PATH\n\
+    \  echo beat >> \"$1\"\n  wc -l < \"$1\" | tr -d ' '\n}\n\nonce_cmd() {\n  mkdir run.lock 2>/dev/null || { echo\
+    \ busy; return 1; }\n  trap 'rmdir run.lock' EXIT\n  bash bin/work\n}\n\ncron_line_cmd() {\n  case $1 in ''\
+    \ | *[!0-9]*) return 64 ;; esac\n  [ \"$1\" -ge 1 ] && [ \"$1\" -le 59 ] || return 64\n  printf '*/%s * * *\
+    \ * %s\\n' \"$1\" \"$2\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    heartbeat)\
+    \ heartbeat_cmd \"$@\" ;;\n    once) once_cmd \"$@\" ;;\n    cron-line) cron_line_cmd \"$@\" ;;\n    *) echo\
+    \ \"usage: cron_path_missing.sh {heartbeat|once|cron-line} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
   files_changed: []
   commands_run:
-  - crontab -l
-  - journalctl -n 20
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about cron; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops shell script that breaks under cron because it assumes an interactive PATH.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `crontab -l`
-
-  2. In the terminal, run `journalctl -n 20`
-
-
-  Goals:
-
-  1. Confirm the script fails under cron''s minimal env
-
-  2. Set an explicit PATH / use absolute paths
-
-  3. Verify the script is corrected'
+  - "heartbeat: cron starts jobs with a minimal PATH; set it inside the script. once: mkdir is atomic: it succeeds\
+    \ for exactly one process. Testing and then creating leaves a gap. cron-line: `*/N` in the minute field means\
+    \ every N minutes; quote the asterisks so the shell leaves them alone.\n\n#!/usr/bin/env bash\n# cron_path_missing.sh\
+    \ SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nheartbeat_cmd() {\n  PATH=/usr/bin:/bin:$PATH\n\
+    \  echo beat >> \"$1\"\n  wc -l < \"$1\" | tr -d ' '\n}\n\nonce_cmd() {\n  mkdir run.lock 2>/dev/null || { echo\
+    \ busy; return 1; }\n  trap 'rmdir run.lock' EXIT\n  bash bin/work\n}\n\ncron_line_cmd() {\n  case $1 in ''\
+    \ | *[!0-9]*) return 64 ;; esac\n  [ \"$1\" -ge 1 ] && [ \"$1\" -le 59 ] || return 64\n  printf '*/%s * * *\
+    \ * %s\\n' \"$1\" \"$2\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    heartbeat)\
+    \ heartbeat_cmd \"$@\" ;;\n    once) once_cmd \"$@\" ;;\n    cron-line) cron_line_cmd \"$@\" ;;\n    *) echo\
+    \ \"usage: cron_path_missing.sh {heartbeat|once|cron-line} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`heartbeat` behaves as described (PATH under cron)'
+    instruction: '`heartbeat` behaves as described (PATH under cron). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`heartbeat` behaves as described (PATH under cron)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`once` behaves as described (one instance at a time)'
+    instruction: '`once` behaves as described (one instance at a time). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`once` behaves as described (one instance at a time)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`cron-line` behaves as described (building a schedule line)'
+    instruction: '`cron-line` behaves as described (building a schedule line). Work in the terminal, then press
+      Check this task; the check reads the live state of the host.'
+    expected_output: '`cron-line` behaves as described (building a schedule line)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "heartbeat: cron starts jobs with a minimal PATH; set it inside the script. once: mkdir is\
+  \ atomic: it succeeds for exactly one process. Testing and then creating leaves a gap. cron-line: `*/N` in the\
+  \ minute field means every N minutes; quote the asterisks so the shell leaves them alone.\n\n#!/usr/bin/env bash\n\
+  # cron_path_missing.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nheartbeat_cmd()\
+  \ {\n  PATH=/usr/bin:/bin:$PATH\n  echo beat >> \"$1\"\n  wc -l < \"$1\" | tr -d ' '\n}\n\nonce_cmd() {\n  mkdir\
+  \ run.lock 2>/dev/null || { echo busy; return 1; }\n  trap 'rmdir run.lock' EXIT\n  bash bin/work\n}\n\ncron_line_cmd()\
+  \ {\n  case $1 in '' | *[!0-9]*) return 64 ;; esac\n  [ \"$1\" -ge 1 ] && [ \"$1\" -le 59 ] || return 64\n  printf\
+  \ '*/%s * * * * %s\\n' \"$1\" \"$2\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd\
+  \ in\n    heartbeat) heartbeat_cmd \"$@\" ;;\n    once) once_cmd \"$@\" ;;\n    cron-line) cron_line_cmd \"$@\"\
+  \ ;;\n    *) echo \"usage: cron_path_missing.sh {heartbeat|once|cron-line} ...\" >&2; exit 64 ;;\n  esac\n}\n\
+  main \"$@\"\n"

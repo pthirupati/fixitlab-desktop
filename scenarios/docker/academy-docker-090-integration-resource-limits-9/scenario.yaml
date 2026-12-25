@@ -1,9 +1,9 @@
-title: Resource Limits — Integration Lab (set 9)
+title: 'Docker: the compose services do not restart, indexer has no memory limit and edge has a writable root filesystem'
 slug: academy-docker-090-integration-resource-limits-9
 technology: docker
 category: Build
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +11,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Resource Limits: CPU and memory limits and current use. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on CPU and memory limits and current
-  use.
+  SYMPTOM:
+
+  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
+
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify CPU and memory limits and current use
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at CPU and memory limits and current use.
+  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with a read-only
+  root filesystem and a tmpfs at /tmp.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Declare restart behaviour in the compose file
+- Cap the memory of a container without killing it
+- Run with an immutable root filesystem
+initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
+
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Resource Limits: CPU and memory limits and
-    current use.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
+    (2) docker stats --no-stream; docker inspect -f '{{.HostConfig.Memory}}' indexer (3) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
+    edge
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker stats --no-stream`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) `indexer` runs with unlimited
+    memory. (3) `edge` runs with the default writable layer.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker info`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
+    up -d. (2) docker update --memory 384m --memory-swap 384m indexer (3) docker rm -f edge; docker run -d --name
+    edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker ps -a`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
+    in docker-compose.yml. (2) `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
+    (3) `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker stats --no-stream`
-
-    2. In the terminal, run `docker info`
-
-    3. In the terminal, run `docker ps -a`
-
-    Write down each dependency you can see.'
+  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+    \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
+    \   - \"9492:80\"\ndocker compose up -d\ndocker update --memory 384m --memory-swap 384m indexer\ndocker rm -f\
+    \ edge\ndocker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0"
 cross_technology: true
-summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-  use.'
+summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with a read-only
+  root filesystem and a tmpfs at /tmp.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +90,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compose service options
+- Setting memory limits above the working set
+- --read-only together with --tmpfs
 environment:
   nodes:
   - role: primary
@@ -83,24 +110,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-    use.'
-  files_changed: []
+  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
+    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
+    \ndocker compose up -d\ndocker update --memory 384m --memory-swap 384m indexer\ndocker rm -f edge\ndocker run\
+    \ -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker stats --no-stream
-  - docker info
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at CPU and memory limits and current use:
+  - docker compose up -d
+  - docker update --memory 384m --memory-swap 384m indexer
+  - docker rm -f edge
+  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
+  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
+  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. `indexer` (working set 200 MiB) has a memory limit\
+  \ of at most 512 MiB and keeps running. Cause: `indexer` runs with unlimited memory.\ndocker update --memory 384m\
+  \ --memory-swap 384m indexer\n\n3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge`\
+  \ runs with the default writable layer.\ndocker rm -f edge\ndocker run -d --name edge --read-only --tmpfs /tmp\
+  \ -p 9360:9360 acme/edge:1.0"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the compose services do not restart, indexer has no memory limit and edge has a writable root
+    filesystem'
+  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
+    docker-compose.yml; `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running;
+    `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
+  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  1. In the terminal, run `docker stats --no-stream`
+    2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+    about 200 MiB.
 
-  2. In the terminal, run `docker info`
-
-  3. In the terminal, run `docker ps -a`
-
-  Write down each dependency you can see.'
+    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
+    files to /tmp.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

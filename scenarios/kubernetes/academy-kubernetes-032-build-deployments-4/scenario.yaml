@@ -1,9 +1,10 @@
-title: Deployments — Build Lab (set 4)
+title: 'Kubernetes: exporter crash loops on a bad command, products cannot pull its image and the basket Service
+  forwards to the wrong port'
 slug: academy-kubernetes-032-build-deployments-4
 technology: kubernetes
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,53 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Deployments: desired against ready replicas and rollout
-  history. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on desired against ready
-  replicas and rollout history.
+  SYMPTOM:
+
+  1. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify desired against ready replicas and rollout history
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at desired against ready replicas and rollout
-  history.
+  OBJECTIVE: Resolve every reported problem: Deployment exporter in namespace reports is running (2 ready replicas);
+  Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists; http://basket.cart:8080/
+  answers from inside the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Fix a container command
+- Diagnose an image pull failure
+- Correct a Service target port
+initial_state: '1. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Deployments: desired against ready replicas
-    and rollout history.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n reports
+    (2) kubectl describe pod -n catalog (Events section) (3) kubectl describe service basket -n cart
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get deployments -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The command override points at /app/serv, which is not in the image. (2)
+    The Deployment names tag 1.9, which was never pushed. (3) targetPort is 9090 while the application listens on
+    8080.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl rollout history deployment`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) The image already has the right entrypoint: remove the command override
+    from the Deployment. (2) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (3) The container listens on 8080: set the Service targetPort to 8080.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A -o wide`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment exporter in namespace reports is running (2 ready
+    replicas). (2) Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists.
+    (3) http://basket.cart:8080/ answers from inside the cluster.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get deployments -A`
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
 
-    2. In the terminal, run `kubectl rollout history deployment`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    3. In the terminal, run `kubectl get pods -A -o wide`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas and
-  rollout history.'
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+summary: 'Resolve every reported problem: Deployment exporter in namespace reports is running (2 ready replicas);
+  Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists; http://basket.cart:8080/
+  answers from inside the cluster.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +90,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- command versus the image entrypoint
+- ImagePullBackOff and set image
+- port versus targetPort
 environment:
   nodes:
   - role: primary
@@ -85,24 +111,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas
-    and rollout history.'
+  summary: 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at desired against ready replicas and rollout history:
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command
+  override points at /app/serv, which is not in the image.
 
-  1. In the terminal, run `kubectl get deployments -A`
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
 
-  2. In the terminal, run `kubectl rollout history deployment`
 
-  3. In the terminal, run `kubectl get pods -A -o wide`
+  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
 
-  Write down the pieces you would add.'
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+
+  3. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while the application listens
+  on 8080.
+
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: exporter crash loops on a bad command, products cannot pull its image and the basket Service
+    forwards to the wrong port'
+  description: 'Resolve every reported problem: Deployment exporter in namespace reports is running (2 ready replicas);
+    Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists; http://basket.cart:8080/
+    answers from inside the cluster.'
+  background: '1. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+    3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

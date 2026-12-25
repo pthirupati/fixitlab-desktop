@@ -1,9 +1,9 @@
-title: Tsdb — Observability Lab (set 8)
+title: 'Prometheus: database alerts going to chat, alert summary without a host and etcd certificate name'
 slug: academy-prometheus-078-observability-tsdb-8
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,49 +11,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Tsdb: storage size and retention. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on storage size and retention.
+  SYMPTOM:
+
+  1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify storage size and retention
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at storage size and retention.
+  OBJECTIVE: Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary names
+  the broken instance; etcd-1 is scraped with its certificate name verified.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Route alerts to the owning team
+- Write useful alert annotations
+- Verify a certificate under its real name
+initial_state: '1. A critical database alert showed up in chat instead of paging the database on-call.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tsdb: storage size and retention.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="db" route in alertmanager.yml
+    (2) the annotations of BrokerBusy (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the route names the wrong receiver. (2) the template refers to a label
+    that does not exist. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `df -h`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Check the receiver of the team="db" route. (2) Template with a label
+    the series really has. (3) The certificate is issued to etcd.internal: tell Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) team=db alerts are delivered to db-pager. (2) The BrokerBusy
+    summary names the broken instance. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-    2. In the terminal, run `df -h`
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary names
+  the broken instance; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- routes and receivers
+- templating $labels
+- server_name
 environment:
   nodes:
   - role: primary
@@ -81,23 +104,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+  summary: 'Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - df -h
-  - systemctl status prometheus
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at storage size and retention:
+solution_explanation: '1. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
 
-  2. In the terminal, run `df -h`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
 
-  Write down the signal and threshold you would use.'
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: database alerts going to chat, alert summary without a host and etcd certificate name'
+  description: 'Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary
+    names the broken instance; etcd-1 is scraped with its certificate name verified.'
+  background: '1. A critical database alert showed up in chat instead of paging the database on-call.
+
+    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+    3. The etcd target reports that its certificate is valid for a different name.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,4 +1,4 @@
-title: Spot anomalies in the quiz attempts
+title: Spot cheating in the quiz attempts
 slug: academy-data-science-066-security-statistics-7
 technology: data-science
 category: Harden
@@ -11,43 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Spot anomalies in the quiz attempts. A data team relies on this code in production
-  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: The anomaly
-  alert fires on constant data (ZeroDivisionError) and misses real spikes.\n\nOBJECTIVE: Security wants
-  to flag suspicious score values in the quiz attempts. Use the standard\nlibrary (`statistics`) — no
-  numpy.\n\n  describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the non-None values\n     -
-  stdev is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the 90th percentile with linear
-  interpolation (position (n-1)*0.9 in sorted data)\n     - everything rounded to 4 decimals; no data
-  -> n 0 and all None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL list, None positions
-  count) of values whose\n     |value - mean| / stdev > k, using the sample stdev of the non-None values;\n
-  \    fewer than 2 values or a zero stdev -> []\n\nVERIFY: Check Solution passes every visible and hidden
-  test. Any correct implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Spot cheating in the quiz attempts. A data team relies on this code in production
+  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Two students hand in identical wrong answers and a 20-question quiz is aced
+  in 30 seconds.
+
+
+  OBJECTIVE: Flag suspicious quiz attempts.
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: The anomaly alert fires on constant data (ZeroDivisionError) and misses real spikes. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Two students hand in identical wrong answers and a 20-question quiz is aced in 30 seconds.
+  solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — Filter out None first; most edge cases come from short or constant data.
+  content: ORIENT — Two students both getting a question right proves nothing; choosing the same wrong
+    option again and again is unlikely by chance.
 - order: 2
   cost: 10
-  content: APPROACH — statistics.stdev is the sample stdev (n-1); statistics.pstdev is the population
-    one.
+  content: APPROACH — One check is per attempt (time against question count), the other is per pair of
+    attempts.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — Percentile with interpolation: pos = (n-1)*p; blend sorted[floor] and sorted[floor+1].'
+  content: WHICH TOOL — itertools.combinations over attempts sorted by attempt_id yields every pair once
+    with the smaller id first; zip the two answer lists with the key.
 - order: 4
   cost: 40
-  content: NARROW DOWN — Guard stdev == 0 before dividing.
+  content: NARROW DOWN — Count positions where x is not None, x == y and x != correct. Skip pairs from
+    the same student and sort by (-shared, id, id).
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — enumerate the ORIGINAL list so returned indexes still line up with it.
-summary: Complete the statistics — security lab data science lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.py: shared = sum(1 for x, y, right in zip(a[''answers''], b[''answers''],
+    key) if x is not None and x == y and x != right).'
+summary: 'Spot cheating in the quiz attempts: implement rushed, copied_pairs in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -75,7 +85,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Spot anomalies in the quiz attempts
+  title: Spot cheating in the quiz attempts
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -93,72 +103,83 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "Security wants to flag suspicious score values in the quiz attempts. Use the standard\nlibrary
-    (`statistics`) — no numpy.\n\n  describe(values) -> {'n', 'mean', 'median', 'stdev', 'p90'} over the
-    non-None values\n     - stdev is the SAMPLE standard deviation (None when n < 2)\n     - p90 is the
-    90th percentile with linear interpolation (position (n-1)*0.9 in sorted data)\n     - everything rounded
-    to 4 decimals; no data -> n 0 and all None\n\n  outliers(values, k=3.0) -> indexes (into the ORIGINAL
-    list, None positions count) of values whose\n     |value - mean| / stdev > k, using the sample stdev
-    of the non-None values;\n     fewer than 2 values or a zero stdev -> []\n\nClick Run to try it, then
-    Check Solution to grade.\n"
+  instructions: "Flag suspicious quiz attempts.\n\n  rushed(attempts, min_seconds_per_question=5, min_score=80)\
+    \ -> sorted attempt_ids\n     - attempts are {'attempt_id', 'student', 'seconds', 'score', 'answers':\
+    \ [..]}\n     - rushed when score >= min_score and seconds < len(answers) * min_seconds_per_question\n\
+    \n  copied_pairs(attempts, key, min_shared_wrong=3) -> list of (attempt_id, attempt_id, shared)\n\
+    \     - key is the list of correct answers\n     - shared = number of questions both answered with\
+    \ the SAME WRONG option (a None answer is blank, never counts)\n     - report pairs from different\
+    \ students with shared >= min_shared_wrong; each pair has the smaller id first;\n       list ordered\
+    \ by shared descending, then ids\n\nClick Run to try it, then Check Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def describe(values):\n    \"\"\"Descriptive statistics of the non-None values.\"\"\"\n
-      \   raise NotImplementedError('implement describe')\n\ndef outliers(values, k=3.0):\n    \"\"\"Indexes
-      of values more than k sample-stdevs from the mean.\"\"\"\n    raise NotImplementedError('implement
-      outliers')\n"
+    content: "def rushed(attempts, min_seconds_per_question=5, min_score=80):\n    \"\"\"High scores achieved\
+      \ implausibly fast.\"\"\"\n    raise NotImplementedError('implement rushed')\n\n\ndef copied_pairs(attempts,\
+      \ min_shared_wrong=3):\n    \"\"\"Students who share the same wrong answers.\"\"\"\n    raise NotImplementedError('implement\
+      \ copied_pairs')\n"
     readonly: false
   visible_tests:
-  - name: 'describe: n, mean, median, stdev, p90'
-    code: 'r = describe([1, 2, 3, 4, 5])
+  - name: too fast and too good
+    code: 'a = [{''attempt_id'': 2, ''student'': ''a'', ''seconds'': 30, ''score'': 95, ''answers'': [''a'']
+      * 20}, {''attempt_id'': 1, ''student'': ''b'', ''seconds'': 900, ''score'': 95, ''answers'': [''a'']
+      * 20}]
 
-      assert r == {''n'': 5, ''mean'': 3.0, ''median'': 3, ''stdev'': 1.5811, ''p90'': 4.6}, r'
-  - name: outliers returns the index of the spike
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=2.0) == [8]
+      assert rushed(a) == [2]'
+  - name: shared wrong answers
+    code: 'K = [''a'', ''b'', ''c'', ''d'']
+
+      a = [{''attempt_id'': 5, ''student'': ''x'', ''answers'': [''b'', ''c'', ''d'', ''d'']}, {''attempt_id'':
+      3, ''student'': ''y'', ''answers'': [''b'', ''c'', ''d'', ''a'']}]
+
+      assert copied_pairs(a, K) == [(3, 5, 3)]'
   hidden_tests:
-  - name: None values are skipped by describe
-    code: 'r = describe([None, 2, 4, None])
+  - name: fast but failing is not flagged; limit is strict
+    code: 'a = [{''attempt_id'': 1, ''student'': ''a'', ''seconds'': 1, ''score'': 20, ''answers'': [''a'']
+      * 4}, {''attempt_id'': 2, ''student'': ''a'', ''seconds'': 20, ''score'': 100, ''answers'': [''a'']
+      * 4}]
 
-      assert r[''n''] == 2 and r[''mean''] == 3.0 and r[''median''] == 3.0, r'
-  - name: a single value has no stdev
-    code: 'r = describe([7])
+      assert rushed(a) == []'
+  - name: correct answers are not evidence
+    code: 'K = [''a''] * 5
 
-      assert r[''n''] == 1 and r[''stdev''] is None and r[''p90''] == 7, r'
-  - name: empty input is all None with n == 0
-    code: 'assert describe([]) == {''n'': 0, ''mean'': None, ''median'': None, ''stdev'': None, ''p90'':
-      None}'
-  - name: p90 interpolates linearly between ranks
-    code: assert describe([10, 20])['p90'] == 19.0 and describe(list(range(1, 11)))['p90'] == 9.1
-  - name: stdev is the SAMPLE stdev (n-1)
-    code: assert describe([2, 4, 4, 4, 5, 5, 7, 9])['stdev'] == 2.1381
-  - name: outlier indexes count None positions too
-    code: 'v = [None] + [10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12]
+      a = [{''attempt_id'': i, ''student'': i, ''answers'': [''a''] * 5} for i in (1, 2)]
 
-      assert outliers(v, k=2.0) == [9], outliers(v, k=2.0)'
-  - name: a constant series has no outliers and no crash
-    code: assert outliers([5, 5, 5, 5]) == []
-  - name: too little data has no outliers
-    code: assert outliers([]) == [] and outliers([1]) == [] and outliers([None, 3]) == []
-  - name: the threshold is respected
-    code: assert outliers([10, 12, 11, 13, 12, 11, 10, 12, 95, 11, 12], k=4.0) == []
+      assert copied_pairs(a, K, 1) == []'
+  - name: blanks do not count
+    code: 'K = [''a''] * 4
+
+      a = [{''attempt_id'': i, ''student'': i, ''answers'': [None] * 4} for i in (1, 2)]
+
+      assert copied_pairs(a, K, 1) == []'
+  - name: a student's own retakes are ignored
+    code: 'K = [''a''] * 3
+
+      a = [{''attempt_id'': i, ''student'': ''same'', ''answers'': [''b''] * 3} for i in (1, 2)]
+
+      assert copied_pairs(a, K) == []'
+  - name: strongest evidence first
+    code: 'K = [''a''] * 4
+
+      A = lambda i, s, t: {''attempt_id'': i, ''student'': s, ''answers'': list(t)}
+
+      assert copied_pairs([A(1, ''p'', ''bbba''), A(2, ''q'', ''bbba''), A(3, ''r'', ''cccc''), A(4, ''s'',
+      ''cccc'')], K) == [(3, 4, 4), (1, 2, 3)]'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport
-  statistics\n\n\ndef describe(values):\n    vals = [v for v in values if v is not None]\n    n = len(vals)\n
-  \   if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\": None, \"stdev\": None, \"p90\":
-  None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n    hi = min(lo + 1, n -
-  1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\": n,\n        \"mean\":
-  round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals), 4),\n        \"stdev\":
-  round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90, 4),\n    }\n\n\ndef
-  outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if len(vals) < 2:\n        return
-  []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n    if sd == 0:\n        return
-  []\n    return [i for i, v in enumerate(values) if v is not None and abs(v - mean) / sd > k]\n\nReference
-  solution (solution.py):\nimport statistics\n\n\ndef describe(values):\n    vals = [v for v in values
-  if v is not None]\n    n = len(vals)\n    if n == 0:\n        return {\"n\": 0, \"mean\": None, \"median\":
-  None, \"stdev\": None, \"p90\": None}\n    srt = sorted(vals)\n    pos = (n - 1) * 0.9\n    lo = int(pos)\n
-  \   hi = min(lo + 1, n - 1)\n    p90 = srt[lo] + (srt[hi] - srt[lo]) * (pos - lo)\n    return {\n        \"n\":
-  n,\n        \"mean\": round(statistics.fmean(vals), 4),\n        \"median\": round(statistics.median(vals),
-  4),\n        \"stdev\": round(statistics.stdev(vals), 4) if n > 1 else None,\n        \"p90\": round(p90,
-  4),\n    }\n\n\ndef outliers(values, k=3.0):\n    vals = [v for v in values if v is not None]\n    if
-  len(vals) < 2:\n        return []\n    mean = statistics.fmean(vals)\n    sd = statistics.stdev(vals)\n
-  \   if sd == 0:\n        return []\n    return [i for i, v in enumerate(values) if v is not None and
-  abs(v - mean) / sd > k]"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom itertools\
+  \ import combinations\n\n\ndef rushed(attempts, min_seconds_per_question=5, min_score=80):\n    return\
+  \ sorted(a[\"attempt_id\"] for a in attempts\n                  if a[\"score\"] >= min_score and a[\"\
+  seconds\"] < len(a[\"answers\"]) * min_seconds_per_question)\n\n\ndef copied_pairs(attempts, key, min_shared_wrong=3):\n\
+  \    out = []\n    for a, b in combinations(sorted(attempts, key=lambda x: x[\"attempt_id\"]), 2):\n\
+  \        if a[\"student\"] == b[\"student\"]:\n            continue\n        shared = sum(1 for x, y,\
+  \ right in zip(a[\"answers\"], b[\"answers\"], key)\n                     if x is not None and x ==\
+  \ y and x != right)\n        if shared >= min_shared_wrong:\n            out.append((a[\"attempt_id\"\
+  ], b[\"attempt_id\"], shared))\n    return sorted(out, key=lambda t: (-t[2], t[0], t[1]))\n\nReference\
+  \ solution (solution.py):\nfrom itertools import combinations\n\n\ndef rushed(attempts, min_seconds_per_question=5,\
+  \ min_score=80):\n    return sorted(a[\"attempt_id\"] for a in attempts\n                  if a[\"score\"\
+  ] >= min_score and a[\"seconds\"] < len(a[\"answers\"]) * min_seconds_per_question)\n\n\ndef copied_pairs(attempts,\
+  \ key, min_shared_wrong=3):\n    out = []\n    for a, b in combinations(sorted(attempts, key=lambda\
+  \ x: x[\"attempt_id\"]), 2):\n        if a[\"student\"] == b[\"student\"]:\n            continue\n \
+  \       shared = sum(1 for x, y, right in zip(a[\"answers\"], b[\"answers\"], key)\n               \
+  \      if x is not None and x == y and x != right)\n        if shared >= min_shared_wrong:\n       \
+  \     out.append((a[\"attempt_id\"], b[\"attempt_id\"], shared))\n    return sorted(out, key=lambda\
+  \ t: (-t[2], t[0], t[1]))"

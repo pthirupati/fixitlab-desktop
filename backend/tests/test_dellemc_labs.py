@@ -7,6 +7,7 @@ import uuid
 
 from django.test import SimpleTestCase
 
+from tests.composite_labs import composites
 from apps.vmware_sim import dellemc_engine as de
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import dellemc_model as m
@@ -282,7 +283,7 @@ class DellLabTests(SimpleTestCase):
 
     def test_registry_matches_fix_table(self):
         from tests.test_storage_boot_labs import DE  # boot/appliance labs keep their fail-then-pass recipes there
-        self.assertEqual(set(LABS), set(FIXES) | set(DE))
+        self.assertEqual(set(LABS) - composites("dellemc"), set(FIXES) | set(DE))
 
     def test_every_lab_fails_at_start_with_a_reason_for_each_open_task(self):
         for slug in FIXES:

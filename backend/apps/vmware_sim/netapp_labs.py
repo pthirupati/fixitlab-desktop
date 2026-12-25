@@ -1045,6 +1045,7 @@ LABS: dict[str, tuple[Callable[[dict], None], Validator]] = {
 
 
 def setup_lab(state: dict, slug: str) -> bool:
+    from . import netapp_tasks  # noqa: F401  (registers the two-fault labs)
     lab = LABS.get((slug or "").lower())
     if not lab:
         return False
@@ -1053,6 +1054,7 @@ def setup_lab(state: dict, slug: str) -> bool:
 
 
 def validate_lab(state: dict, slug: str) -> tuple[bool, str] | None:
+    from . import netapp_tasks  # noqa: F401  (registers the two-fault labs)
     lab = LABS.get((slug or "").lower())
     return lab[1](state) if lab else None
 

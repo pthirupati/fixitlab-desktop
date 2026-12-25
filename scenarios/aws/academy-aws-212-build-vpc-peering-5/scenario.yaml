@@ -1,4 +1,5 @@
-title: Vpc Peering — Build Lab
+title: 'Vpc peering: jump host SSH is open to the world, failed orders have nowhere to go and the session table
+  is missing'
 slug: academy-aws-212-build-vpc-peering-5
 technology: aws
 category: Build
@@ -6,59 +7,68 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 900
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on AWS Vpc Peering: peering connections and the routes over them. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on peering connections
-  and the routes over them.
+  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. The orders pipeline needs a FIFO dead-letter
+  queue that was never created. The web tier errors with ResourceNotFoundException for session-store.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify peering connections and the routes over them
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at peering connections and the routes over them.
+  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Create the FIFO queue orders-dlq.fifo. Create
+  the DynamoDB table session-store with partition key session_id and on-demand capacity.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Restrict SSH on jumphost-sg to the office range only.
+- Create the FIFO queue orders-dlq.fifo.
+- Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
+initial_state: A scanner reports SSH on the jump host reachable from any address. The orders pipeline needs a FIFO
+  dead-letter queue that was never created. The web tier errors with ResourceNotFoundException for session-store.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vpc Peering: peering connections and the
-    routes over them.'
+  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) SQS > Queues. (3) DynamoDB
+    > Tables.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws ec2 describe-vpc-peering-connections`. Read everything it
-    shows.'
+  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) There is no dead-letter queue. (3) The
+    table session-store does not exist.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws ec2 describe-route-tables`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Create it
+    from SQS > Queues. (3) Create it from DynamoDB > Tables.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws ec2 describe-vpcs`. Put the three results together.'
+  content: Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) Name orders-dlq.fifo,
+    type FIFO. (3) Partition key session_id, billing mode On-demand.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws ec2 describe-vpc-peering-connections`
+    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.
 
-    2. In the terminal, run `aws ec2 describe-route-tables`
+    2. failed orders have nowhere to go: Create it from SQS > Queues. Name orders-dlq.fifo, type FIFO.
 
-    3. In the terminal, run `aws ec2 describe-vpcs`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Vpc Peering (not scored): look at peering connections and the routes
-  over them.'
-estimated_minutes: 15
+    3. the session table is missing: Create it from DynamoDB > Tables. Partition key session_id, billing mode On-demand.'
+summary: 'Fix 3 problems: jump host SSH is open to the world; failed orders have nowhere to go; the session table
+  is missing.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -68,7 +78,10 @@ tags:
 - hands-on
 - aws-track:fundamentals
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- jumphost-sg allows TCP 22 from 0.0.0.0/0.
+- There is no dead-letter queue.
+- The table session-store does not exist.
 environment:
   nodes:
   - role: primary
@@ -86,25 +99,68 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Vpc Peering (not scored): look at peering connections and the routes
-    over them.'
+  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+    is allowed from 198.51.100.0/24 and from nowhere wider. Failed orders have nowhere to go: Create it from SQS
+    > Queues. Name orders-dlq.fifo, type FIFO. The session table is missing: Create it from DynamoDB > Tables. Partition
+    key session_id, billing mode On-demand.'
   files_changed: []
   commands_run:
-  - aws ec2 describe-vpc-peering-connections
-  - aws ec2 describe-route-tables
-  - aws ec2 describe-vpcs
+  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
+  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
+    to_port=22, source='198.51.100.0/24')
+  - create_sqs_queue(service='sqs', resource='queues', name='orders-dlq.fifo', type='FIFO')
+  - create_dynamodb_table(service='dynamodb', resource='tables', name='session-store', partitionKey='session_id',
+    billingMode='On-demand')
   reference_docs: aws-fundamentals
 learning_track: fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at peering connections and the routes over them:
+solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
+  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
 
-  1. In the terminal, run `aws ec2 describe-vpc-peering-connections`
+  2. There is no dead-letter queue. Create it from SQS > Queues. Name orders-dlq.fifo, type FIFO.
 
-  2. In the terminal, run `aws ec2 describe-route-tables`
-
-  3. In the terminal, run `aws ec2 describe-vpcs`
-
-  Write down the pieces you would add.'
+  3. The table session-store does not exist. Create it from DynamoDB > Tables. Partition key session_id, billing
+  mode On-demand.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ssh_open
+    command: '# task:ssh_open'
+    next_on: task_check
+    title: Restrict SSH on jumphost-sg to the office range only.
+    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Restrict SSH on jumphost-sg to the office range only.
+  - step: 2
+    task: sqs_dlq
+    command: '# task:sqs_dlq'
+    next_on: task_check
+    title: Create the FIFO queue orders-dlq.fifo.
+    instruction: Create it from SQS > Queues. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Create the FIFO queue orders-dlq.fifo.
+  - step: 3
+    task: ddb_table
+    command: '# task:ddb_table'
+    next_on: task_check
+    title: Create the DynamoDB table session-store with partition key session_id and on-de…
+    instruction: Create it from DynamoDB > Tables. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
+tasks:
+- id: task_1
+  title: 'Vpc peering: jump host SSH is open to the world, failed orders have nowhere to go and the session table
+    is missing'
+  description: 'Fix 3 problems: jump host SSH is open to the world; failed orders have nowhere to go; the session
+    table is missing.'
+  background: A scanner reports SSH on the jump host reachable from any address. The orders pipeline needs a FIFO
+    dead-letter queue that was never created. The web tier errors with ResourceNotFoundException for session-store.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

@@ -1,131 +1,435 @@
-is_active: false
-title: Repair postgresql permissions (lab 17)
+title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client / Every
+  request to orders hangs since a migration started: find the session at the root of the queue'
 slug: postgresql-lab-17
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL permissions: roles and table privileges. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on roles and
-  table privileges.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify roles and table privileges
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at roles and table privileges.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): Four services, 21 instances, 200 connections: size every pool so the server never refuses a client. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections: clients get 'too many connections'. The platform team wants pool sizes derived from a budget.
+
+  TICKET B (Every request to orders hangs since a migration started: find the session at the root of the queue): Every request to orders hangs since a migration started: find the session at the root of the queue. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Seven sessions are waiting on orders: the Flyway migration (pid 81, ALTER TABLE ADD COLUMN) and six application reads (pids 90 to 95). The migration cannot take its lock and, while it waits, every new read queues behind it.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Compute a per-instance pool size from the server's connection budget, a headroom percentage, service weights and minimums, and prove the total fits.
+  Task: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+    - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+    - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+    - total_connections = instances * pool_per_instance.
+  Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Follow pg_blocking_pids from the stuck readers to the migration to the idle transaction at the root, terminate only the root, and bound future migrations with lock_timeout.
+  Task: SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity;  and  SELECT * FROM pg_locks;
+
+  After your script:
+    - the ROOT of the chain (the session that holds a lock and is waiting for nothing) is terminated, and only that one;
+    - the migration ran: migration_log is 'applied', its session (81) and the six readers (90 to 95) still exist, now idle;
+    - no lock is waiting any more;
+    - future migrations cannot queue the whole application: the migrator role has lock_timeout between 1 second and 30 seconds (ALTER ROLE ... SET).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: derive pool sizes from a connection budget with headroom'
+- 'Learn to: walk a blocking chain with pg_blocking_pids to its root'
+initial_state: 'A: Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections:
+  clients get ''too many connections''. The platform team wants pool sizes derived from a budget. solution.sql contains
+  the starting point; the tests fail until you finish it. B: Seven sessions are waiting on orders: the Flyway migration
+  (pid 81, ALTER TABLE ADD COLUMN) and six application reads (pids 90 to 95). The migration cannot take its lock
+  and, while it waits, every new read queues behind it. solution.sql contains the starting point; the tests fail
+  until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: roles and table privileges.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with the budget as a single number from the server row: (max_connections - reserved_superuser) * (100 - headroom_pct)
+    / 100, rounded down (integer arithmetic). Ticket B: SELECT pid, state, pg_blocking_pids(pid) FROM pg_stat_activity;
+    the six readers (90-95) are blocked by 81, and 81 is blocked by 77. Who is blocked by nobody?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\du"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a per-instance pool size from the server''s
+    connection budget, a headroom percentage, service weights and minimums, and prove the total fits. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: derive pool sizes from a connection budget with headroom). Ticket B: Follow pg_blocking_pids
+    from the stuck readers to the migration to the idle transaction at the root, terminate only the root, and bound
+    future migrations with lock_timeout. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: walk a blocking chain with pg_blocking_pids
+    to its root).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dp"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the
+    scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance. Ticket B: SELECT pid, state,
+    pg_blocking_pids(pid) FROM pg_stat_activity; the six readers (90-95) are blocked by 81, and 81 is blocked by
+    77. Who is blocked by nobody?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib/pgsql/data`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Terminating 81 (the migration) frees the readers but throws the
+    migration away and leaves 77 in place: the next attempt queues again. Terminating readers does nothing. The
+    root is 77: SELECT pg_terminate_backend(77); Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool)
+    (in SQLite use the scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Check SELECT SUM(total_connections) FROM pool_plan; <= 175 and that changing max_connections or instances in the tables changes the plan (the view must not hard-code numbers). Write the statements in solution.sql and use Run to check each one. Ticket B: Then bound the next migration: ALTER ROLE migrator SET lock_timeout = '5s'; (the migration fails fast instead of queueing everyone). Verify with SELECT * FROM pg_locks; Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `psql -c "\du"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+    CREATE VIEW pool_plan AS
+    WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+    w AS (SELECT SUM(weight) AS total_weight FROM services)
+    SELECT s.name AS service, s.instances AS instances,
+           MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+           s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+    FROM services s, b, w;
 
-    2. In the terminal, run `psql -c "\dp"`
 
-    3. In the terminal, run `ls -ld /var/lib/pgsql/data`
-
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: repair permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-estimated_minutes: 20
+    -- ===== Ticket B: Every request to orders hangs since a migration started: find the session at the root of the queue =====
+    SELECT pg_terminate_backend(77);
+    ALTER ROLE migrator SET lock_timeout = '5s';
+summary: '2 tickets at once: A: Compute a per-instance pool size from the server''s connection budget, a headroom
+  percentage, service weights and minimums, and prove the total fits. B: Follow pg_blocking_pids from the stuck
+  readers to the migration to the idle transaction at the root, terminate only the root, and bound future migrations
+  with lock_timeout.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Derive pool sizes from a connection budget with headroom
+- Allocate proportionally and round down so the total cannot exceed the budget
+- Keep minimums visible when the budget is impossible
+- Walk a blocking chain with pg_blocking_pids to its root
+- Understand why a waiting ALTER TABLE queues every later reader
+- Use lock_timeout so migrations fail fast
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Repair postgresql permissions (lab 17)
-  description: Restore healthy behavior for Repair postgresql permissions (lab 17) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Every request to orders hangs since a migration started: find the session at the root of the queue'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-  files_changed: []
-  commands_run:
-  - psql -c "\du"
-  - psql -c "\dp"
-  - ls -ld /var/lib/pgsql/data
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at roles and table privileges:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\du"`
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  2. In the terminal, run `psql -c "\dp"`
+  Reference solution (solution.sql):
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  3. In the terminal, run `ls -ld /var/lib/pgsql/data`
+  Ticket B (Every request to orders hangs since a migration started: find the session at the root of the queue): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down your theory and the one output that supports it.'
+  SELECT pg_terminate_backend(77);
+  ALTER ROLE migrator SET lock_timeout = '5s';
+
+  Reference solution (solution.sql):
+  SELECT pg_terminate_backend(77);
+  ALTER ROLE migrator SET lock_timeout = '5s';
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE servers (name TEXT PRIMARY KEY, max_connections INTEGER NOT NULL, reserved_superuser INTEGER NOT NULL, headroom_pct INTEGER NOT NULL);
+      INSERT INTO servers VALUES ('db-primary', 200, 5, 10);
+      CREATE TABLE services (name TEXT PRIMARY KEY, instances INTEGER NOT NULL, weight INTEGER NOT NULL, min_pool INTEGER NOT NULL);
+      INSERT INTO services VALUES ('orders-api', 12, 5, 2), ('billing', 4, 3, 2), ('reports', 2, 1, 1), ('admin-ui', 3, 1, 1);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT);
+      INSERT INTO orders VALUES (1, 'open'), (2, 'paid');
+      CREATE TABLE migration_log (id INTEGER PRIMARY KEY, step TEXT, state TEXT);
+      INSERT INTO migration_log VALUES (1, 'ALTER TABLE orders ADD COLUMN currency text', 'blocked');
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('migrator', 1);
+      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, wait_event_type, wait_event, backend_xmin, query) VALUES
+        ('lab', 77, 'app',      'orders-api', '10.0.1.17', now() - interval '4 hours',  now() - interval '3 hours',   now() - interval '3 hours',   'idle in transaction', NULL,   NULL,       100, 'SELECT * FROM orders WHERE id = 1'),
+        ('lab', 81, 'migrator', 'flyway',     '10.0.2.9',  now() - interval '20 minutes', now() - interval '14 minutes', now() - interval '14 minutes', 'active',              'Lock', 'relation', NULL, 'ALTER TABLE orders ADD COLUMN currency text');
+      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, state, wait_event_type, wait_event, query, query_start) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 6)
+        SELECT 'lab', 89 + n, 'app', 'orders-api', '10.0.1.' || (20 + n), 'active', 'Lock', 'relation', 'SELECT * FROM orders WHERE id = ' || n, now() - interval '13 minutes' FROM seq;
+      INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) VALUES ('relation', 'orders', 77, 'AccessShareLock', 1), ('relation', 'orders', 81, 'AccessExclusiveLock', 0);
+      INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 6) SELECT 'relation', 'orders', 89 + n, 'AccessShareLock', 0 FROM seq;
+      CREATE TEMP TRIGGER root_blocker_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 77
+      BEGIN
+        DELETE FROM pg_locks;
+        UPDATE pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 81;
+        UPDATE migration_log SET state = 'applied';
+      END;
+      CREATE TEMP TRIGGER ddl_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 81
+      BEGIN
+        DELETE FROM pg_locks WHERE pid = 81 OR (pid >= 90 AND pid <= 95);
+        UPDATE pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 90 AND pid <= 95;
+        UPDATE migration_log SET state = 'cancelled';
+      END;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+      -- CREATE VIEW pool_plan AS ...   (use the servers and services tables: do not hard-code 175)
+
+
+      -- ===== Ticket B: Every request to orders hangs since a migration started: find the session at the root of the queue =====
+      -- SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity ORDER BY pid;
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan fits the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175, rows('SELECT * FROM pool_plan')
+  - name: 'B: no lock is waiting any more'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_locks WHERE NOT granted')[0][0] == 0
+  - name: 'B: the migration was applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT state FROM migration_log')[0][0] == 'applied'
+  hidden_tests:
+  - name: 'A: per-instance pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert {r[0]: r[1] for r in rows('SELECT service, pool_per_instance FROM pool_plan')} == {'orders-api': 7, 'billing': 13, 'reports': 8, 'admin-ui': 5}
+  - name: 'A: proportional shares (by weight)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {s: t for s, t in rows('SELECT service, total_connections FROM pool_plan')}
+      assert r['orders-api'] >= r['billing'] >= r['reports'], r
+      assert r['orders-api'] <= 175 * 5 // 10 + 12, r
+  - name: 'A: minimum pools are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert all(p >= m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+  - name: 'A: it follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 100")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= int((100 - 5) * 90 / 100)
+  - name: 'A: adding an instance keeps the total inside the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE services SET instances = instances + 4 WHERE name = 'orders-api'")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175
+  - name: 'A: an impossible budget still returns the minimums'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 20")
+      assert all(p == m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+      assert rows('SELECT COUNT(*) FROM pool_plan')[0][0] == 4
+  - name: 'B: the root blocker is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 77')[0][0] == 0
+  - name: 'B: the migration and the readers survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 81 OR (pid >= 90 AND pid <= 95)')[0][0] == 7
+  - name: 'B: nobody is blocked by anybody'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT pg_blocking_pids(90)')[0][0] == '{}' and sql('SELECT pg_blocking_pids(81)')[0][0] == '{}'
+  - name: 'B: migrator has a lock timeout'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT value FROM __lab.role_settings WHERE role = 'migrator' AND name = 'lock_timeout'")
+      assert r and 1000 <= int(r[0][0]) <= 30000, r
+  - name: 'B: app role settings untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM __lab.role_settings WHERE role = 'app'")[0][0] == 0
+  timeout: 30
+  dialect: postgresql
+  instructions: |
+    Ticket A: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+      - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+      - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+      - total_connections = instances * pool_per_instance.
+    Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity;  and  SELECT * FROM pg_locks;
+
+    After your script:
+      - the ROOT of the chain (the session that holds a lock and is waiting for nothing) is terminated, and only that one;
+      - the migration ran: migration_log is 'applied', its session (81) and the six readers (90 to 95) still exist, now idle;
+      - no lock is waiting any more;
+      - future migrations cannot queue the whole application: the migrator role has lock_timeout between 1 second and 30 seconds (ALTER ROLE ... SET).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

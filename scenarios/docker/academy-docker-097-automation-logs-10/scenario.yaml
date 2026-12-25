@@ -1,9 +1,9 @@
-title: Container Logs — Automation Lab (set 10)
+title: 'Docker: ledger cannot write its volume, finished CI containers pile up and edge has a writable root filesystem'
 slug: academy-docker-097-automation-logs-10
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +11,84 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Container Logs: what a container printed before it stopped.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on what a container printed before it
-  stopped.
+  SYMPTOM:
+
+  1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify what a container printed before it stopped
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at what a container printed before it stopped.
+  OBJECTIVE: Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; All stopped
+  containers labelled purpose=ci-job are removed; the audit container stays; `edge` runs with a read-only root filesystem
+  and a tmpfs at /tmp.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Fix volume ownership without running the service as root
+- Prune by label without collateral damage
+- Run with an immutable root filesystem
+initial_state: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
+  and must be kept.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Container Logs: what a container printed
-    before it stopped.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker logs ledger; docker run
+    --rm -v ledger-data:/data alpine ls -ln /data (2) docker ps -a --filter label=purpose=ci-job (3) docker inspect
+    -f '{{.HostConfig.ReadonlyRootfs}}' edge
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker ps -a`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The files in the volume belong to root, and the application user cannot
+    write them. (2) CI jobs were run without --rm. (3) `edge` runs with the default writable layer.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker logs $(docker ps -aq | head -1)`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data
+    alpine chown -R 10002:10002 /data, then docker start ledger. (2) docker container prune -f --filter label=purpose=ci-job
+    (3) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker system df`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `ledger` runs as its non-root user on volume ledger-data. (2)
+    All stopped containers labelled purpose=ci-job are removed; the audit container stays. (3) `edge` runs with
+    a read-only root filesystem and a tmpfs at /tmp.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker ps -a`
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-    2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
+    docker start ledger
 
-    3. In the terminal, run `docker system df`
+    docker container prune -f --filter label=purpose=ci-job
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-  it stopped.'
+    docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+summary: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; All stopped
+  containers labelled purpose=ci-job are removed; the audit container stays; `edge` runs with a read-only root filesystem
+  and a tmpfs at /tmp.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +98,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Volume files keep their numeric owner
+- Filtered prune
+- --read-only together with --tmpfs
 environment:
   nodes:
   - role: primary
@@ -83,24 +118,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-    it stopped.'
+  summary: 'docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+    docker start ledger
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
   files_changed: []
   commands_run:
-  - docker ps -a
-  - docker logs $(docker ps -aq | head -1)
-  - docker system df
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at what a container printed before it stopped:
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker container prune -f --filter label=purpose=ci-job
+  - docker rm -f edge
+  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume
+  belong to root, and the application user cannot write them.
 
-  1. In the terminal, run `docker ps -a`
+  docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-  2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
+  docker start ledger
 
-  3. In the terminal, run `docker system df`
 
-  Write down the commands you would put in a script.'
+  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job
+
+
+  3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
+  layer.
+
+  docker rm -f edge
+
+  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: ledger cannot write its volume, finished CI containers pile up and edge has a writable root filesystem'
+  description: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; All stopped
+    containers labelled purpose=ci-job are removed; the audit container stays; `edge` runs with a read-only root
+    filesystem and a tmpfs at /tmp.'
+  background: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
+    and must be kept.
+
+    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.
+
+    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
+    files to /tmp.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

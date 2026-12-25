@@ -1,136 +1,518 @@
-is_active: false
-title: Patch sqlite connectivity (lab 28)
+title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? / Customer
+  spend double-counts orders and takes seconds'
 slug: sqlite-lab-28
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite connectivity: whether the file opens and passes an integrity
-  check. Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on whether the file opens
-  and passes an integrity check.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify whether the file opens and passes an integrity check
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at whether the file opens and passes an integrity
-  check.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days, including the month-end ones.
+
+  TICKET B (Customer spend double-counts orders and takes seconds): Customer spend double-counts orders and takes seconds. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The spend report shows too many orders for customers with several items, omits customers who never ordered, and its plan scans order_items for every customer.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Compute a grandfather-father-son retention set with window functions and delete exactly the backups outside it.
+  Task: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+    - daily: the newest `daily` backups;
+    - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+    - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+  Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Fix a three-table report that inflates counts, hides customers and scans tables, by correcting the joins and indexing the foreign keys.
+  Task: solution.sql defines the view customer_spend(customer_id, name, orders, items, spend_cents):
+
+    orders       how many DISTINCT orders the customer placed (0 when none)
+    items        total quantity ordered (0 when none)
+    spend_cents  sum of qty * unit_cents (0 when none)
+
+  Every customer appears exactly once, including customers with no orders and orders with no items. The starter view uses inner joins and counts one row per item.
+
+  Then make a lookup of ONE customer cheap: EXPLAIN QUERY PLAN for  SELECT * FROM customer_spend WHERE customer_id = 17  must not contain a table SCAN (other than the single-row primary-key lookup) and must not build an AUTOMATIC index on the fly: add the indexes the foreign keys need.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. Plan text is SQLite's; MySQL shows type=ALL/ref and PostgreSQL shows Seq Scan/Index Scan, the rule (index the join column) is identical.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: express a grandfather-father-son retention policy in SQL'
+- 'Learn to: recognise join fan-out and fix it with DISTINCT or pre-aggregation'
+initial_state: 'A: Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily
+  backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the
+  last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days,
+  including the month-end ones. solution.sql contains the starting point; the tests fail until you finish it. B:
+  The spend report shows too many orders for customers with several items, omits customers who never ordered, and
+  its plan scans order_items for every customer. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: whether the file opens and
-    passes an integrity check.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Three
+    independent rules, then a union. Start with daily: SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT
+    v FROM retention_policy WHERE k = ''daily''); the limit can be a scalar subquery. To UNION it with the other
+    rules wrap it in a subquery: SELECT id FROM (SELECT id ... LIMIT ...). Ticket B: Compare customer_spend for
+    one customer with a hand count from orders and order_items. Is the error in which customers appear, in the order
+    count, or both?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 --version`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a grandfather-father-son retention set with
+    window functions and delete exactly the backups outside it. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: express a grandfather-father-son
+    retention policy in SQL). Ticket B: Fix a three-table report that inflates counts, hides customers and scans
+    tables, by correcting the joins and indexing the foreign keys. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise join fan-out
+    and fix it with DISTINCT or pre-aggregation).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Monthly is the same with substr(taken_on, 1, 7) as the partition; keep the latest
+    backup of each of the newest 6 months. Ticket B: Compare customer_spend for one customer with a hand count from
+    orders and order_items. Is the error in which customers appear, in the order count, or both?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -l app.db`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Use LEFT JOIN from customers to orders to order_items, COUNT(DISTINCT
+    o.id) for orders, and COALESCE(..., 0) around both sums so they are never NULL. Ticket A: Monthly is the same
+    with substr(taken_on, 1, 7) as the partition; keep the latest backup of each of the newest 6 months.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set); Because keep_set is a view over backups, compute the set before deleting (materialise it into a temp table or delete using the view in a single statement): check the three month ends survive. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX idx_items_order ON order_items(order_id); then the view with c.id AS customer_id, c.name, COUNT(DISTINCT o.id), COALESCE(SUM(i.qty), 0), COALESCE(SUM(i.qty * i.unit_cents), 0), GROUP BY c.id, c.name.
 
-    1. In the terminal, run `sqlite3 --version`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+    CREATE VIEW keep_set AS
+    WITH w AS (
+      SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+    ),
+    wk AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+    ),
+    mo AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+    )
+    SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+    UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+    UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`
+    CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+    DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-    3. In the terminal, run `ls -l app.db`
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: patch connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at whether the file opens and passes
-  an integrity check.'
-estimated_minutes: 20
+    -- ===== Ticket B: Customer spend double-counts orders and takes seconds =====
+    CREATE INDEX idx_orders_customer ON orders(customer_id);
+    CREATE INDEX idx_items_order ON order_items(order_id);
+
+    CREATE VIEW customer_spend AS
+    SELECT c.id AS customer_id, c.name,
+           COUNT(DISTINCT o.id) AS orders,
+           COALESCE(SUM(i.qty), 0) AS items,
+           COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    LEFT JOIN order_items i ON i.order_id = o.id
+    GROUP BY c.id, c.name;
+summary: '2 tickets at once: A: Compute a grandfather-father-son retention set with window functions and delete
+  exactly the backups outside it. B: Fix a three-table report that inflates counts, hides customers and scans tables,
+  by correcting the joins and indexing the foreign keys.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Express a grandfather-father-son retention policy in SQL
+- Rank weeks and months with DENSE_RANK and pick the latest backup in each
+- Materialise a keep-set before deleting from the table it is derived from
+- Recognise join fan-out and fix it with DISTINCT or pre-aggregation
+- Choose LEFT JOIN where absence is meaningful
+- Index foreign keys and read the plan to prove it
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Plan text is SQLite's; MySQL shows type=ALL/ref and PostgreSQL shows Seq Scan/Index Scan, the rule (index the
+  join column) is identical.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Patch sqlite connectivity (lab 28)
-  description: Restore healthy behavior for Patch sqlite connectivity (lab 28) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Customer spend double-counts orders and takes seconds
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at whether the file opens and passes
-    an integrity check.'
-  files_changed: []
-  commands_run:
-  - sqlite3 --version
-  - sqlite3 app.db "PRAGMA integrity_check;"
-  - ls -l app.db
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at whether the file opens and passes an integrity check:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 --version`
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA integrity_check;"`
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-  3. In the terminal, run `ls -l app.db`
+  Reference solution (solution.sql):
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  Write down anything you would tighten.'
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
+
+  Ticket B (Customer spend double-counts orders and takes seconds): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_orders_customer ON orders(customer_id);
+  CREATE INDEX idx_items_order ON order_items(order_id);
+
+  CREATE VIEW customer_spend AS
+  SELECT c.id AS customer_id, c.name,
+         COUNT(DISTINCT o.id) AS orders,
+         COALESCE(SUM(i.qty), 0) AS items,
+         COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+  FROM customers c
+  LEFT JOIN orders o ON o.customer_id = c.id
+  LEFT JOIN order_items i ON i.order_id = o.id
+  GROUP BY c.id, c.name;
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_orders_customer ON orders(customer_id);
+  CREATE INDEX idx_items_order ON order_items(order_id);
+
+  CREATE VIEW customer_spend AS
+  SELECT c.id AS customer_id, c.name,
+         COUNT(DISTINCT o.id) AS orders,
+         COALESCE(SUM(i.qty), 0) AS items,
+         COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+  FROM customers c
+  LEFT JOIN orders o ON o.customer_id = c.id
+  LEFT JOIN order_items i ON i.order_id = o.id
+  GROUP BY c.id, c.name;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT NOT NULL UNIQUE, size_gb INTEGER NOT NULL);
+      INSERT INTO backups (taken_on, size_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120) SELECT date('2026-06-28', '+' || n || ' days'), 40 + n % 7 FROM seq;
+      CREATE TABLE retention_policy (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+      INSERT INTO retention_policy VALUES ('daily', 7), ('weekly', 4), ('monthly', 6);
+      CREATE TABLE today (d TEXT NOT NULL);
+      INSERT INTO today VALUES ('2026-10-26');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'Customer ' || n FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, placed_at TEXT NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + (n * 13) % 250, datetime('2026-03-01', '+' || n || ' minutes') FROM seq;
+      CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, sku TEXT NOT NULL, qty INTEGER NOT NULL, unit_cents INTEGER NOT NULL);
+      INSERT INTO order_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 9000) SELECT n, 1 + (n * 7) % 2900, 'SKU' || (n % 40), 1 + n % 4, 199 + (n * 11) % 1500 FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+      -- CREATE VIEW keep_set AS ...   (window functions: ROW_NUMBER OVER (PARTITION BY week / month ORDER BY taken_on DESC))
+      -- DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+
+
+      -- ===== Ticket B: Customer spend double-counts orders and takes seconds =====
+      -- Broken: inner joins drop customers, COUNT(o.id) counts one row per item.
+      CREATE VIEW customer_spend AS
+      SELECT c.id AS customer_id, c.name, COUNT(o.id) AS orders, SUM(i.qty) AS items,
+             SUM(i.qty * i.unit_cents) AS spend_cents
+      FROM customers c
+      JOIN orders o ON o.customer_id = c.id
+      JOIN order_items i ON i.order_id = o.id
+      GROUP BY c.id, c.name;
+    readonly: false
+  visible_tests:
+  - name: 'A: the newest 7 backups are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = {r[0] for r in rows('SELECT id FROM backups ORDER BY taken_on DESC LIMIT 7')}
+      assert ids <= {r[0] for r in rows('SELECT id FROM backups')} and len(ids) == 7
+  - name: 'A: old, non-boundary backups are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') < 30
+  - name: 'B: every customer appears once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customer_spend') == 300, scalar('SELECT COUNT(*) FROM customer_spend')
+  - name: 'B: orders are counted once each'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT orders FROM customer_spend WHERE customer_id = 17')
+      want = scalar('SELECT COUNT(*) FROM orders WHERE customer_id = 17')
+      assert r == [(want,)], (r, want)
+  hidden_tests:
+  - name: 'A: the remaining set is exactly the policy'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript('CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT);')
+      for n in range(1, 121):
+          c.execute("INSERT INTO backups (taken_on) VALUES (date('2026-06-28', ?))", ('+' + str(n) + ' days',))
+      days = [r[0] for r in c.execute('SELECT taken_on FROM backups ORDER BY taken_on')]
+      import datetime
+      keep = set(days[-7:])
+      weeks = {}
+      for d in days:
+          dt = datetime.date.fromisoformat(d)
+          weeks[dt - datetime.timedelta(days=dt.weekday())] = d
+      keep |= {weeks[k] for k in sorted(weeks)[-4:]}
+      months = {}
+      for d in days:
+          months[d[:7]] = d
+      keep |= {months[k] for k in sorted(months)[-6:]}
+      assert sorted(r[0] for r in rows('SELECT taken_on FROM backups')) == sorted(keep)
+  - name: 'A: month ends survive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM backups WHERE taken_on IN ('2026-07-31', '2026-08-31', '2026-09-30')")[0][0] == 3
+  - name: 'A: keep_set matches the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(r[0] for r in rows('SELECT backup_id FROM keep_set')) == sorted(r[0] for r in rows('SELECT id FROM backups'))
+  - name: 'A: keep_set follows the policy table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE retention_policy SET v = 14 WHERE k = 'daily'")
+      assert rows('SELECT COUNT(*) FROM keep_set')[0][0] > rows('SELECT COUNT(*) FROM backups')[0][0] - 1
+  - name: 'A: each backup is listed once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM keep_set') == scalar('SELECT COUNT(DISTINCT backup_id) FROM keep_set')
+  - name: 'B: totals match an independent calculation for every customer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = {}
+      for cid, name in rows('SELECT id, name FROM customers'):
+          n = scalar('SELECT COUNT(*) FROM orders WHERE customer_id = ?', (cid,))
+          items = scalar('SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ?)', (cid,))
+          spend = scalar('SELECT COALESCE(SUM(qty * unit_cents), 0) FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ?)', (cid,))
+          want[cid] = (name, n, items, spend)
+      got = {r[0]: r[1:] for r in rows('SELECT customer_id, name, orders, items, spend_cents FROM customer_spend')}
+      bad = [k for k in want if got.get(k) != want[k]]
+      assert not bad, (bad[:3], got.get(bad[0]) if bad else None, want.get(bad[0]) if bad else None)
+  - name: 'B: customers without orders show zeros, not NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT orders, items, spend_cents FROM customer_spend WHERE customer_id = 300')
+      assert r == [(0, 0, 0)], r
+  - name: 'B: an order without items still counts as an order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders(id, customer_id, placed_at) VALUES (99999, 300, '2027-01-01')")
+      assert rows('SELECT orders, items, spend_cents FROM customer_spend WHERE customer_id = 300') == [(1, 0, 0)]
+  - name: 'B: a customer lookup does not scan or build an automatic index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM customer_spend WHERE customer_id = 17')
+      assert 'AUTOMATIC' not in p, p
+      scans = [seg for seg in p.split(' | ') if seg.strip().startswith('SCAN') and 'customer_spend' not in seg]
+      assert not scans, p
+  - name: 'B: the foreign-key columns are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any(r[0] == 'orders' for r in rows("SELECT tbl_name FROM sqlite_master WHERE type='index' AND tbl_name='orders' AND sql LIKE '%customer_id%'"))
+      assert any(r[0] == 'order_items' for r in rows("SELECT tbl_name FROM sqlite_master WHERE type='index' AND tbl_name='order_items' AND sql LIKE '%order_id%'"))
+  - name: 'B: no rows were deleted to make the numbers match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM order_items') == 9000
+      assert scalar('SELECT COUNT(*) FROM customers') == 300
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+      - daily: the newest `daily` backups;
+      - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+      - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+    Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: solution.sql defines the view customer_spend(customer_id, name, orders, items, spend_cents):
+
+      orders       how many DISTINCT orders the customer placed (0 when none)
+      items        total quantity ordered (0 when none)
+      spend_cents  sum of qty * unit_cents (0 when none)
+
+    Every customer appears exactly once, including customers with no orders and orders with no items. The starter view uses inner joins and counts one row per item.
+
+    Then make a lookup of ONE customer cheap: EXPLAIN QUERY PLAN for  SELECT * FROM customer_spend WHERE customer_id = 17  must not contain a table SCAN (other than the single-row primary-key lookup) and must not build an AUTOMATIC index on the fly: add the indexes the foreign keys need.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

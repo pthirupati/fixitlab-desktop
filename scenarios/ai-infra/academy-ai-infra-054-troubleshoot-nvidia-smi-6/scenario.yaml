@@ -1,94 +1,162 @@
-title: 'AI Infrastructure Engineering: Nvidia-Smi Monitoring — Troubleshooting Drill (set 6)'
-slug: academy-ai-infra-054-troubleshoot-nvidia-smi-6
-technology: ai-infra
-category: Troubleshooting
-difficulty: hard
-scenario_type: fix
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Nvidia-Smi Monitoring: utilisation, memory and temperature
-  per GPU. Nothing is marked pass or fail, so explore freely.
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: H100 fell off the PCIe bus / Exclusive compute mode blocks a second client
+summary: '2 tickets at once: A: lspci shows GPU 4 with rev ff after an XID 79. Drain, then cold reset the host;
+  capture the logs first. B: The second inference worker fails with ''all CUDA-capable devices are busy'': compute
+  mode is Exclusive_Process.'
+initial_state: 'A: lspci shows GPU 4 with rev ff after an XID 79. Drain, then cold reset the host; capture the logs
+  first. B: The second inference worker fails with ''all CUDA-capable devices are busy'': compute mode is Exclusive_Process.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (H100 fell off the PCIe bus): lspci shows GPU 4 with rev ff after an XID 79. Drain, then cold reset the host; capture the logs first.
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (Exclusive compute mode blocks a second client): The second inference worker fails with 'all CUDA-capable devices are busy': compute mode is Exclusive_Process.
 
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on utilisation,
-  memory and temperature per GPU.
+  OBJECTIVE: A: Resolved on the running system: H100 fell off the PCIe bus; Confirmed with `nvidia-smi -q -i 4 -d PCIE`: H100 fell off the PCIe bus. B: Resolved on the running system: Exclusive compute mode blocks a second client; Survives a restart: Exclusive compute mode blocks a second client; Confirmed with `nvidia-smi`: Exclusive compute mode blocks a second client.
 
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify utilisation, memory and temperature per GPU
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at utilisation, memory and temperature per GPU.
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: H100 fell off the PCIe bus'
+- 'Confirmed with `nvidia-smi -q -i 4 -d PCIE`: H100 fell off the PCIe bus'
+- 'Resolved on the running system: Exclusive compute mode blocks a second client'
+- 'Survives a restart: Exclusive compute mode blocks a second client'
+- 'Confirmed with `nvidia-smi`: Exclusive compute mode blocks a second client'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nvidia-Smi Monitoring: utilisation, memory
-    and temperature per GPU.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `nvidia-smi -q -i 4 -d PCIE` and check it against the symptom: lspci shows GPU 4 with rev ff after an XID
+    79. Ticket B: Start with `nvidia-smi -q` and check it against the symptom: The second inference worker fails
+    with ''all CUDA-capable devices are busy'': compute mode is Exclusive_Process.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `nvidia-smi`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: lspci shows GPU 4 with rev ff after an XID 79. Drain,
+    then cold reset the host; capture the logs first. (Resolved on the running system: H100 fell off the PCIe bus;
+    Confirmed with `nvidia-smi -q -i 4 -d PCIE`: H100 fell off the PCIe bus). Ticket B: The second inference worker
+    fails with ''all CUDA-capable devices are busy'': compute mode is Exclusive_Process. (Resolved on the running
+    system: Exclusive compute mode blocks a second client; Survives a restart: Exclusive compute mode blocks a second
+    client; Confirmed with `nvidia-smi`: Exclusive compute mode blocks a second client).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu
-    --format=csv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For ''lspci shows GPU 4 with rev ff after an XID 79'': work on `kubectl drain gpu-node-07
+    ...`; `ipmitool chassis power ...`; `kubectl uncordon gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 4 -d
+    PCIE`. Ticket B: Start with `nvidia-smi -q` and check it against the symptom: The second inference worker fails
+    with ''all CUDA-capable devices are busy'': compute mode is Exclusive_Process.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `nvidia-smi topo -m`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For ''The second inference worker fails with ''all CUDA-capable
+    devices are busy'': compute mode is Exclusive_Process'': work on the `COMPUTE_MODE` entry in /etc/default/gpu-tuning.
+    Confirm with `nvidia-smi`. Ticket A: For ''lspci shows GPU 4 with rev ff after an XID 79'': work on `kubectl
+    drain gpu-node-07 ...`; `ipmitool chassis power ...`; `kubectl uncordon gpu-node-07 ...`. Confirm with `nvidia-smi
+    -q -i 4 -d PCIE`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi`
-
-    2. In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv`
-
-    3. In the terminal, run `nvidia-smi topo -m`
-
-    Write down your theory and the one output that supports it.'
-consoles:
-- terminal
-- baremetal
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: linux
-appears_in:
-- terminal
-- baremetal
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
+  content: 'Near-solution. Ticket A: Commands: kubectl drain gpu-node-07 --ignore-daemonsets ; ipmitool chassis
+    power cycle ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 4 -d PCIE Ticket B: Commands: sed -i ''s|^COMPUTE_MODE=Exclusive_Process$|COMPUTE_MODE=Default|''
+    /etc/default/gpu-tuning ; systemctl restart gpu-tuning ; nvidia-smi'
+what_you_will_learn:
+- H100 fell off the PCIe bus
+- Exclusive compute mode blocks a second client
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Nvidia-Smi Monitoring (not scored): look at utilisation, memory and
-    temperature per GPU.'
-  files_changed: []
+  summary: 'A: kubectl drain gpu-node-07 --ignore-daemonsets ; ipmitool chassis power cycle ; kubectl uncordon gpu-node-07
+    ; nvidia-smi -q -i 4 -d PCIE B: sed -i ''s|^COMPUTE_MODE=Exclusive_Process$|COMPUTE_MODE=Default|'' /etc/default/gpu-tuning
+    ; systemctl restart gpu-tuning ; nvidia-smi'
+  files_changed:
+  - /etc/default/gpu-tuning
   commands_run:
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - ipmitool chassis power cycle
+  - kubectl uncordon gpu-node-07
+  - nvidia-smi -q -i 4 -d PCIE
+  - sed -i 's|^COMPUTE_MODE=Exclusive_Process$|COMPUTE_MODE=Default|' /etc/default/gpu-tuning
+  - systemctl restart gpu-tuning
   - nvidia-smi
-  - nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv
-  - nvidia-smi topo -m
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at utilisation, memory and temperature per GPU:
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (H100 fell off the PCIe bus): For 'lspci shows GPU 4 with rev ff after an XID 79': work on `kubectl drain gpu-node-07 ...`; `ipmitool chassis power ...`; `kubectl uncordon gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 4 -d PCIE`. Commands, in order: kubectl drain gpu-node-07 --ignore-daemonsets ; ipmitool chassis power cycle ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 4 -d PCIE
 
-  1. In the terminal, run `nvidia-smi`
-
-  2. In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv`
-
-  3. In the terminal, run `nvidia-smi topo -m`
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nvidia-Smi Monitoring (not scored): look at utilisation, memory and
-  temperature per GPU.'
+  Ticket B (Exclusive compute mode blocks a second client): For 'The second inference worker fails with 'all CUDA-capable devices are busy': compute mode is Exclusive_Process': work on the `COMPUTE_MODE` entry in /etc/default/gpu-tuning. Confirm with `nvidia-smi`. Commands, in order: sed -i 's|^COMPUTE_MODE=Exclusive_Process$|COMPUTE_MODE=Default|' /etc/default/gpu-tuning ; systemctl restart gpu-tuning ; nvidia-smi
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: H100 fell off the PCIe bus'
+  description: 'Start with: nvidia-smi -q -i 4 -d PCIE'
+  background: H100 fell off the PCIe bus
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q -i 4 -d PCIE'
+- id: task_2
+  title: 'Confirmed with `nvidia-smi -q -i 4 -d PCIE`: H100 fell off the PCIe bus'
+  description: Run nvidia-smi -q -i 4 -d PCIE after the change.
+  background: H100 fell off the PCIe bus
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi -q -i 4 -d PCIE after the change.
+- id: task_3
+  title: 'Resolved on the running system: Exclusive compute mode blocks a second client'
+  description: 'Start with: nvidia-smi -q'
+  background: Exclusive compute mode blocks a second client
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q'
+- id: task_4
+  title: 'Survives a restart: Exclusive compute mode blocks a second client'
+  description: Put the correct value in the configuration file.
+  background: Exclusive compute mode blocks a second client
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_5
+  title: 'Confirmed with `nvidia-smi`: Exclusive compute mode blocks a second client'
+  description: Run nvidia-smi after the change.
+  background: Exclusive compute mode blocks a second client
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi after the change.
+slug: academy-ai-infra-054-troubleshoot-nvidia-smi-6
+technology: ai-infra
+category: Troubleshooting
+scenario_type: fix
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- nvidia-smi
+jira_priority: Medium
+graded_family: practice_composite

@@ -1,9 +1,10 @@
-title: 'Service Mesh: Failover — Integration Lab (set 5)'
+title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and profile returns 503
+  for its new subset'
 slug: academy-service-mesh-050-integration-failover-5
 technology: service-mesh
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Failover: locality and backup destinations. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on locality and backup destinations.
+  SYMPTOM:
+
+  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify locality and backup destinations
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at locality and backup destinations.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to
+  balance succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without errors.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Set a timeout that fits the backend
+- Align client and server TLS settings
+- Make subset labels match pods
+initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Failover: locality and backup destinations.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    banking -o yaml (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3) kubectl get pods -n
+    members --show-labels; kubectl get destinationrule -n members -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get destinationrules -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) The client is told to send plaintext to
+    a STRICT server. (3) Subset v2 selects version=v-2, which no pod carries.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get svc -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
+    (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication). (3) Compare the
+    subset labels in the DestinationRule with the pod labels.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get endpoints -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
+    (2) Calls to balance succeed with STRICT mTLS still enforced. (3) All traffic to profile is answered by version
+    v2 without errors.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get destinationrules -A`
-
-    2. In the terminal, run `kubectl get svc -A`
-
-    3. In the terminal, run `kubectl get endpoints -A`
-
-    Write down each dependency you can see.'
+  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
+    \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
+    \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
-  files_changed: []
+  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\n\
+    spec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\n\
+    kubectl apply -f wallet.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
+  files_changed:
+  - banking.yaml
+  - wallet.yaml
+  - members.yaml
   commands_run:
-  - kubectl get destinationrules -A
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at locality and backup destinations:
+  - kubectl apply -f banking.yaml
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f members.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Calls to balance succeed with\
+  \ STRICT mTLS still enforced. Cause: The client is told to send plaintext to a STRICT server.\nEdit wallet.yaml\
+  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
+  \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
+  \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. All traffic to profile is answered by version v2 without errors.\
+  \ Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n\
+  \  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion:\
+  \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host:\
+  \ profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+  \ v2\nkubectl apply -f members.yaml"
+what_you_will_learn:
+- Route timeouts
+- DestinationRule tls modes
+- DestinationRule subsets
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to balance
+  succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without errors.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and profile returns
+    503 for its new subset'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls
+    to balance succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without
+    errors.'
+  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  1. In the terminal, run `kubectl get destinationrules -A`
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. In the terminal, run `kubectl get svc -A`
-
-  3. In the terminal, run `kubectl get endpoints -A`
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
+    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

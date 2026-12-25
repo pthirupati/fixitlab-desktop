@@ -1,115 +1,184 @@
-title: Firewall Blocking Web Port
+title: Firewall that blocks DNS, OSPF passive interface on the uplink and BGP neighbour left administratively down
 slug: firewall-port-blocked
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-time_limit: 900
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: Firewall Blocking Web Port. Linux server where nginx listens on port 80 but an
-  iptables INPUT rule drops inbound dpt:80 traffic, so remote clients can''t load the site.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
+  but every host name lookup times out. (2) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office.
+  (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all of them without
+  breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm nginx is up locally but port 80 is blocked from outside; Find the iptables DROP rule
-  for port 80; Remove the rule and verify HTTP is reachable.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. BR-PA sends no OSPF hellos to R1,
+  so its LAN is unknown at head office. The session to provider ISP-C (198.51.25.2) was shut for maintenance and
+  never restored.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm nginx is up locally but port 80 is blocked from outside
-- Find the iptables DROP rule for port 80
-- Remove the rule and verify HTTP is reachable
-initial_state: Linux server where nginx listens on port 80 but an iptables INPUT rule drops inbound dpt:80
-  traffic, so remote clients can't load the site.
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. R1 and BR-PA are FULL OSPF
+  neighbours and PC-PA reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1 reaches
+  203.0.25.1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
+- R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+- The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+- Leave everything that already works exactly as it was.
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. BR-PA sends no OSPF hellos to
+  R1, so its LAN is unknown at head office. The session to provider ISP-C (198.51.25.2) was shut for maintenance
+  and never restored.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where nginx listens on port 80 but an iptables INPUT rule drops inbound
-    dpt:80 traffic, so remote clients can''t load the site. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
+    access-lists` on R1. (2) `show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there. (3) `show
+    ip bgp summary` marks the neighbour `Idle (Admin)`.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `iptables -L -n`. In the terminal, run `ss -tlnp`.
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) OSPF passive interface
+    on the uplink: `show ip protocols`. (3) BGP neighbour left administratively down: `show ip bgp summary`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm nginx is up locally but port 80 is blocked from outside.'
+  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
+    deny. Still to find after that: OSPF passive interface on the uplink, BGP neighbour left administratively down.'
 - order: 4
   cost: 40
-  content: 'Then: Find the iptables DROP rule for port 80; Remove the rule and verify HTTP is reachable.'
+  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
+    implicit deny. (2) The uplink Gi0/0 of BR-PA is listed as a passive interface; only the LAN port should be.
+    (3) R1 still has `neighbor 198.51.25.2 shutdown`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `iptables -L -n`
-
-    2. In the terminal, run `ss -tlnp`
-
-    3. In the terminal, run `curl -sI http://localhost`
-
-    Then: Find the iptables DROP rule for port 80; Remove the rule and verify HTTP is reachable.'
-summary: 'Firewall Blocking Web Port (practice, not scored): Confirm nginx is up locally but port 80 is
-  blocked from outside; Find the iptables DROP rule for port 80; Remove the rule and verify HTTP is reachable.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On BR-PA: configure terminal; router ospf 1; no passive-interface gi0/0;
+    end. (3) On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. R1 and BR-PA are FULL OSPF neighbours
+  and PC-PA reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- bgp
+- capture
+- dns
+- firewall
 - networking
+- ospf
+- routing
+- security
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
+- A passive interface is advertised but never forms neighbours.
+- '`neighbor shutdown` keeps the configuration but stops the session.'
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Firewall Blocking Web Port (practice, not scored): Confirm nginx is up locally but port 80
-    is blocked from outside; Find the iptables DROP rule for port 80; Remove the rule and verify HTTP
-    is reachable.'
+  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
+    10.0.0.10 eq 53; end. On BR-PA: configure terminal; router ospf 1; no passive-interface gi0/0; end. On R1: configure
+    terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
   files_changed: []
   commands_run:
-  - iptables -L -n
-  - ss -tlnp
-  - curl -sI http://localhost
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
+  - BR-PA | configure terminal
+  - BR-PA | router ospf 1
+  - BR-PA | no passive-interface gi0/0
+  - BR-PA | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | no neighbor 198.51.25.2 shutdown
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Linux server where nginx listens on port 80 but an iptables INPUT rule drops inbound
-  dpt:80 traffic, so remote clients can''t load the site.
+solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
+  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
+  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
+  2. OSPF passive interface on the uplink: A passive interface is advertised but never forms neighbours. On BR-PA:
+  configure terminal; router ospf 1; no passive-interface gi0/0; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `iptables -L -n`
-
-  2. In the terminal, run `ss -tlnp`
-
-  3. In the terminal, run `curl -sI http://localhost`
-
-
-  Goals:
-
-  1. Confirm nginx is up locally but port 80 is blocked from outside
-
-  2. Find the iptables DROP rule for port 80
-
-  3. Remove the rule and verify HTTP is reachable'
+  3. BGP neighbour left administratively down: `neighbor shutdown` keeps the configuration but stops the session.
+  On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall that blocks DNS, OSPF passive interface on the uplink and BGP neighbour left administratively
+    down
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. R1 and BR-PA are FULL OSPF
+    neighbours and PC-PA reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1 reaches
+    203.0.25.1.
+  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
+    (2) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office. (3) The session to provider ISP-C
+    (198.51.25.2) was shut for maintenance and never restored. Fix all of them without breaking or loosening anything
+    that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall that blocks DNS; OSPF passive interface on the uplink; BGP neighbour
+      left administratively down.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-dns
+    command: '# task:acl-dns'
+    next_on: task_check
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+  - step: 2
+    task: ospf-passive
+    command: '# task:ospf-passive'
+    next_on: task_check
+    title: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
+  - step: 3
+    task: bgp-shutdown
+    command: '# task:bgp-shutdown'
+    next_on: task_check
+    title: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1
+    instruction: '`show ip bgp summary` marks the neighbour `Idle (Admin)`. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1

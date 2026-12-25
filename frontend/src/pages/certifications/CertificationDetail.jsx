@@ -235,7 +235,7 @@ export default function CertificationDetail() {
             <div className="shrink-0">
               {earned ? (
                 <span className="inline-flex items-center gap-2 text-sm text-accent-green">
-                  <ShieldCheck size={16} /> Certified · {earned.certificate_id}
+                  <ShieldCheck size={16} /> Practice track completed · {earned.certificate_id}
                 </span>
               ) : exam ? (
                 <span className="inline-flex items-center gap-2 text-sm text-accent-amber font-medium">

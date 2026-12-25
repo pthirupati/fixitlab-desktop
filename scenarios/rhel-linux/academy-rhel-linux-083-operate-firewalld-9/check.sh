@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-sudo firewall-cmd --list-ports
+# academy-rhel-linux-083-operate-firewalld-9: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

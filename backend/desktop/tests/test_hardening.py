@@ -110,6 +110,8 @@ class PowershellQuoteTests(SimpleTestCase):
         self.assertEqual(ollama._ps_quote(r"C:\Users\O'Brien\x.exe"), r"C:\Users\O''Brien\x.exe")
 
 
+# These check output handling with the test's own code, also on systems without an OS sandbox.
+@override_settings(LEARNER_CODE_SANDBOX=False)
 class RunawayOutputTests(SimpleTestCase):
     def _run(self, code, timeout=20, **kw):
         with tempfile.TemporaryDirectory() as tmp:

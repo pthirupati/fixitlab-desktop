@@ -67,8 +67,8 @@ class NetlabLabDispatchTests(TestCase, AuthMixin, ScenarioMixin):
             ne.drop_session(str(lab.id))
 
     def test_old_networking_slugs_do_not_reach_the_network_grader(self):
-        prov, resource_id, lab = self._provision("networking-bgp-as-mismatch")
+        prov, resource_id, lab = self._provision("networking-not-a-lab")
         try:
-            self.assertIsNone(prov.task_results(resource_id, "networking-bgp-as-mismatch"))
+            self.assertIsNone(prov.task_results(resource_id, "networking-not-a-lab"))
         finally:
             prov.terminate(resource_id)

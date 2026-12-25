@@ -69,7 +69,7 @@ class CountsTests(SimpleTestCase):
     def test_new_labs_are_registered(self):
         self.assertEqual(set(NEW_OTEL) - set(OLABS.labs), set())
         self.assertEqual(set(NEW_MESH) - set(MLABS.labs), set())
-        self.assertEqual((len(OLABS.labs), len(MLABS.labs)), (27, 27))
+        self.assertEqual((len(OLABS.labs), len(MLABS.labs)), (27 + 138, 27 + 137))  # hand-written + academy
 
     def test_every_new_lab_has_three_or_more_tasks_distinct_hints_and_a_spec(self):
         import sys

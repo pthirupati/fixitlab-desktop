@@ -1,4 +1,5 @@
-title: Docker Volumes — Troubleshoot Lab (set 1)
+title: 'Docker: notes loses data on redeploy, collector can overwrite host configuration and jobrunner can fork
+  without bound'
 slug: academy-docker-004-troubleshoot-volumes
 technology: docker
 category: Build
@@ -11,52 +12,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Docker Volumes: volumes, where they live and who mounts them.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on volumes,
-  where they live and who mounts them.
+  SYMPTOM:
+
+  1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes, where they live and who mounts them
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at volumes, where they live and who mounts them.
+  OBJECTIVE: Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `collector`
+  mounts the host configuration directory read-only; `jobrunner` has a process limit of at most 512.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Keep state in a named volume
+- Mount host configuration read-only
+- Contain fork bombs with a PID limit
+initial_state: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes, where they live
-    and who mounts them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    notes (2) docker inspect -f '{{.Mounts}}' collector (3) docker inspect -f '{{.HostConfig.PidsLimit}}' jobrunner
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker volume ls`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The data directory is inside the container''s writable layer. (2) The
+    bind mount was made without :ro. (3) `jobrunner` has no PID limit.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker volume create practice`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
+    acme/notes:1.0 (2) docker rm -f collector; docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+    (3) docker update --pids-limit 200 jobrunner'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker volume inspect practice`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `notes` stores /var/lib/notes on the named volume notes-data.
+    (2) `collector` mounts the host configuration directory read-only. (3) `jobrunner` has a process limit of at
+    most 512.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker volume ls`
+    docker rm -f notes
 
-    2. In the terminal, run `docker volume create practice`
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    3. In the terminal, run `docker volume inspect practice`
+    docker rm -f collector
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes, where they live and who
-  mounts them.'
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker update --pids-limit 200 jobrunner'
+summary: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `collector`
+  mounts the host configuration directory read-only; `jobrunner` has a process limit of at most 512.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +92,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Writable layer versus volumes
+- The ro mount flag
+- The pids cgroup limit
 environment:
   nodes:
   - role: primary
@@ -83,24 +112,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes, where they live and
-    who mounts them.'
+  summary: 'docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+
+    docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker update --pids-limit 200 jobrunner'
   files_changed: []
   commands_run:
-  - docker volume ls
-  - docker volume create practice
-  - docker volume inspect practice
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at volumes, where they live and who mounts them:
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker update --pids-limit 200 jobrunner
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory
+  is inside the container''s writable layer.
 
-  1. In the terminal, run `docker volume ls`
+  docker rm -f notes
 
-  2. In the terminal, run `docker volume create practice`
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-  3. In the terminal, run `docker volume inspect practice`
 
-  Write down your theory and the one output that supports it.'
+  2. `collector` mounts the host configuration directory read-only. Cause: The bind mount was made without :ro.
+
+  docker rm -f collector
+
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+
+  3. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
+
+  docker update --pids-limit 200 jobrunner'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: notes loses data on redeploy, collector can overwrite host configuration and jobrunner can fork
+    without bound'
+  description: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `collector`
+    mounts the host configuration directory read-only; `jobrunner` has a process limit of at most 512.'
+  background: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+    2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
+
+    3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or
+    lower.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

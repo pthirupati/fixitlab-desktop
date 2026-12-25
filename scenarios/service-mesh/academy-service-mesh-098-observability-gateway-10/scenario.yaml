@@ -1,9 +1,10 @@
-title: 'Service Mesh: Gateway — Observability Practice (set 10)'
+title: 'Service mesh: the staff portal route is not bound to its gateway, the QA header route never matches and
+  the orders policy rejects its real caller'
 slug: academy-service-mesh-098-observability-gateway-10
 technology: service-mesh
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,147 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Gateway: how traffic enters the mesh. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how traffic enters the mesh.
+  SYMPTOM:
+
+  1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how traffic enters the mesh
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how traffic enters the mesh.
+  OBJECTIVE: Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
+  with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
+  and it succeeds.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Bind a route to a gateway
+- Debug a header match
+- Fix an identity in an authorization policy
+initial_state: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves
+  that host.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Gateway: how traffic enters the mesh.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) istioctl analyze -n staff (2)
+    kubectl get virtualservice feed -n social -o yaml (3) kubectl get authorizationpolicy -n trade -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get gateways -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The VirtualService references a gateway name that does not exist. (2)
+    The rule matches header x_team, not x-team. (3) The allowed principal names a service account that does not
+    exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get virtualservices -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) The gateways field of the VirtualService must name the Gateway. (2)
+    Check the exact header name in the match. (3) The principal is cluster.local/ns/<namespace>/sa/<service account>.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get svc -n istio-system`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://staff.example.com/ answers through the ingress gateway.
+    (2) Requests with header x-team: qa reach feed v2; all others reach v1. (3) Only service account sleep in trade
+    may call orders, and it succeeds.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get gateways -A`
-
-    2. In the terminal, run `kubectl get virtualservices -A`
-
-    3. In the terminal, run `kubectl get svc -n istio-system`
-
-    Write down the signal and threshold you would use.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+    metadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n\
+    \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+    spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  -\
+    \ match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n        host:\
+    \ feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host:\
+    \ feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+    \ v2\nkubectl apply -f social.yaml\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
+    \ AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n\
+    \      app: orders\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml"
 solution:
-  summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
-  files_changed: []
+  summary: "Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name:\
+    \ staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n     \
+    \ number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n\
+    \  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\n\
+    kubectl apply -f staff.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n\
+    \        x-team:\n          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n\
+    \  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name:\
+    \ v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\n\
+    Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action:\
+    \ ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml"
+  files_changed:
+  - staff.yaml
+  - social.yaml
+  - trade.yaml
   commands_run:
-  - kubectl get gateways -A
-  - kubectl get virtualservices -A
-  - kubectl get svc -n istio-system
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at how traffic enters the mesh:
+  - kubectl apply -f staff.yaml
+  - kubectl apply -f social.yaml
+  - kubectl apply -f trade.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://staff.example.com/ answers through the ingress gateway. Cause: The VirtualService\
+  \ references a gateway name that does not exist.\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n\
+  \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+  spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n \
+  \       host: portal\nkubectl apply -f staff.yaml\n\n2. Requests with header x-team: qa reach feed v2; all others\
+  \ reach v1. Cause: The rule matches header x_team, not x-team.\nEdit social.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n\
+  \  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n\
+  \        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\n\
+  spec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n   \
+  \   version: v2\nkubectl apply -f social.yaml\n\n3. Only service account sleep in trade may call orders, and it\
+  \ succeeds. Cause: The allowed principal names a service account that does not exist.\nEdit trade.yaml so that\
+  \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+  \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  - from:\n\
+  \    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
+what_you_will_learn:
+- The gateways field
+- Header-based routing
+- Principals in AuthorizationPolicy
+summary: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
+  with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
+  and it succeeds.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the staff portal route is not bound to its gateway, the QA header route never matches and
+    the orders policy rejects its real caller'
+  description: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
+    with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
+    and it succeeds.'
+  background: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that
+    host.
 
-  1. In the terminal, run `kubectl get gateways -A`
+    2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
 
-  2. In the terminal, run `kubectl get virtualservices -A`
-
-  3. In the terminal, run `kubectl get svc -n istio-system`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
+    3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

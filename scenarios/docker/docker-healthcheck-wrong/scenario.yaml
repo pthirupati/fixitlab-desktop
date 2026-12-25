@@ -1,4 +1,4 @@
-title: Container Marked Unhealthy by Bad Healthcheck
+title: 'Docker: notes loses data on redeploy, billing exits for missing settings and gateway has no health check'
 slug: docker-healthcheck-wrong
 technology: docker
 category: Build
@@ -10,50 +10,85 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Container Marked Unhealthy by Bad Healthcheck. A container image with a broken
-  HEALTHCHECK.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: docker ps shows (unhealthy); Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
+
+  3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A container image with a broken HEALTHCHECK.
-objectives: &id001
-- 'Confirm the issue: docker ps shows (unhealthy)'
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `billing`
+  runs with the settings from billing.env and answers on port 9330; `gateway` has a passing HTTP health check and
+  serves port 9420.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
+
+  3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.'
+objectives:
+- Keep state in a named volume
+- Pass configuration to a container with an env file
+- Define a health check that exercises the service
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A container image with a broken HEALTHCHECK. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    notes (2) docker logs billing; then read billing.env in the Files tab (3) docker inspect -f '{{.State.Health}}'
+    gateway
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) The data directory is inside the container''s writable layer. (2) `billing`
+    was run without its environment settings. (3) No HEALTHCHECK is defined for `gateway`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: docker ps shows (unhealthy).'
+  content: 'How to approach each repair: (1) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
+    acme/notes:1.0 (2) Remove the dead container and run it again with --env-file billing.env. (3) docker rm -f
+    gateway; run it with --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `notes` stores /var/lib/notes on the named volume notes-data.
+    (2) `billing` runs with the settings from billing.env and answers on port 9330. (3) `gateway` has a passing
+    HTTP health check and serves port 9420.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker rm -f notes
 
-    2. In the terminal, run `docker ps -a`
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    Make this change:
+    docker rm billing
 
-    HEALTHCHECK CMD curl -f http://localhost:8080/health || exit 1'
-summary: 'Container Marked Unhealthy by Bad Healthcheck (practice, not scored): Confirm the issue: docker
-  ps shows (unhealthy); Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25'
+summary: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `billing`
+  runs with the settings from billing.env and answers on port 9330; `gateway` has a passing HTTP health check and
+  serves port 9420.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +98,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Writable layer versus volumes
+- Reading a startup error and supplying the environment
+- --health-cmd options
 environment:
   nodes:
   - role: primary
@@ -80,28 +118,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Container Marked Unhealthy by Bad Healthcheck (practice, not scored): Confirm the issue: docker
-    ps shows (unhealthy); Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is
-    corrected.'
+  summary: 'docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. Replaced by graded lab
-  `dock-healthcheck-unhealthy` (same topic).'
-solution_explanation: 'A container image with a broken HEALTHCHECK.
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory
+  is inside the container''s writable layer.
+
+  docker rm -f notes
+
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
 
-  Walkthrough:
+  2. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
+  its environment settings.
 
-  1. In the terminal, run `docker images`
+  docker rm billing
 
-  2. In the terminal, run `docker ps -a`
+  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
 
 
-  Make this change:
+  3. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  HEALTHCHECK CMD curl -f http://localhost:8080/health || exit 1'
+  docker rm -f gateway
+
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: notes loses data on redeploy, billing exits for missing settings and gateway has no health check'
+  description: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; `billing`
+    runs with the settings from billing.env and answers on port 9330; `gateway` has a passing HTTP health check
+    and serves port 9420.'
+  background: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+    2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.
+
+    3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

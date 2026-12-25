@@ -1,9 +1,9 @@
-title: Rootless Docker — Observability Lab (set 6)
+title: 'Docker: thumbnailer is OOM killed, renderer runs as root and the compose services do not restart'
 slug: academy-docker-058-observability-rootless-6
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,51 +11,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Rootless Docker: whether the engine runs rootless and as whom.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on whether the engine runs rootless and
-  as whom.
+  SYMPTOM:
+
+  1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether the engine runs rootless and as whom
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at whether the engine runs rootless and as whom.
+  OBJECTIVE: Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with a restart
+  policy, set in docker-compose.yml.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Recognise an OOM kill and size the limit correctly
+- Run a service as an unprivileged user
+- Declare restart behaviour in the compose file
+initial_state: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Rootless Docker: whether the engine runs
-    rootless and as whom.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.OOMKilled}}
+    {{.State.ExitCode}}' thumbnailer (2) docker exec renderer id (3) docker compose ps; read docker-compose.yml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker info`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel
+    kills it (exit 137). (2) Neither the image nor the run command sets a user, so the process is uid 0. (3) The
+    compose file sets no restart policy.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `id`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) docker update --memory 512m --memory-swap 512m thumbnailer, then docker
+    start thumbnailer. (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p 9350:9350
+    acme/renderer:1.0 (3) Add `restart: unless-stopped` under each service and run docker compose up -d.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker context ls`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `thumbnailer` runs within a 300-768 MiB limit and answers on
+    port 9320. (2) `renderer` runs as a non-root user and still answers on port 9350. (3) Both compose services
+    are running with a restart policy, set in docker-compose.yml.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker info`
-
-    2. In the terminal, run `id`
-
-    3. In the terminal, run `docker context ls`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Rootless Docker (not scored): look at whether the engine runs rootless
-  and as whom.'
+  content: "Full solution:\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\
+    docker rm -f renderer\ndocker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\nEdit\
+    \ docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
+    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
+    \ up -d"
+summary: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with a restart
+  policy, set in docker-compose.yml.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +86,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Reading OOMKilled and exit code 137
+- The --user option
+- Compose service options
 environment:
   nodes:
   - role: primary
@@ -82,24 +106,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Rootless Docker (not scored): look at whether the engine runs rootless
-    and as whom.'
-  files_changed: []
+  summary: "docker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\ndocker rm -f renderer\n\
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\nEdit docker-compose.yml so\
+    \ that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n  \
+    \  image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker info
-  - id
-  - docker context ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether the engine runs rootless and as whom:
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker compose up -d
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer`\
+  \ is limited to 128 MiB, below its working set, so the kernel kills it (exit 137).\ndocker update --memory 512m\
+  \ --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\n2. `renderer` runs as a non-root user and still\
+  \ answers on port 9350. Cause: Neither the image nor the run command sets a user, so the process is uid 0.\ndocker\
+  \ rm -f renderer\ndocker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\n\n3. Both compose\
+  \ services are running with a restart policy, set in docker-compose.yml. Cause: The compose file sets no restart\
+  \ policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
+  \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
+  \ndocker compose up -d"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: thumbnailer is OOM killed, renderer runs as root and the compose services do not restart'
+  description: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port
+    9320; `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with
+    a restart policy, set in docker-compose.yml.'
+  background: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  1. In the terminal, run `docker info`
+    2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  2. In the terminal, run `id`
-
-  3. In the terminal, run `docker context ls`
-
-  Write down the signal and threshold you would use.'
+    3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

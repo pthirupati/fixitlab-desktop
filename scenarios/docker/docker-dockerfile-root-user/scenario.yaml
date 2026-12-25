@@ -1,4 +1,5 @@
-title: Container Runs as Root Unnecessarily
+title: 'Docker: collector can overwrite host configuration, ledger cannot write its volume and billing exits for
+  missing settings'
 slug: docker-dockerfile-root-user
 technology: docker
 category: Build
@@ -10,50 +11,87 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Container Runs as Root Unnecessarily. A Dockerfile that never drops to a non-root
-  user.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Process runs as UID 0; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Dockerfile that never drops to a non-root user.
-objectives: &id001
-- 'Confirm the issue: Process runs as UID 0'
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+  runs as its non-root user on volume ledger-data; `billing` runs with the settings from billing.env and answers
+  on port 9330.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+  It only reads it.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.'
+objectives:
+- Mount host configuration read-only
+- Fix volume ownership without running the service as root
+- Pass configuration to a container with an env file
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Dockerfile that never drops to a non-root user. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    collector (2) docker logs ledger; docker run --rm -v ledger-data:/data alpine ls -ln /data (3) docker logs billing;
+    then read billing.env in the Files tab
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) The bind mount was made without :ro. (2) The files in the volume belong
+    to root, and the application user cannot write them. (3) `billing` was run without its environment settings.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Process runs as UID 0.'
+  content: 'How to approach each repair: (1) docker rm -f collector; docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro
+    redis:7-alpine (2) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data alpine chown
+    -R 10002:10002 /data, then docker start ledger. (3) Remove the dead container and run it again with --env-file
+    billing.env.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `collector` mounts the host configuration directory read-only.
+    (2) `ledger` runs as its non-root user on volume ledger-data. (3) `billing` runs with the settings from billing.env
+    and answers on port 9330.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker rm -f collector
 
-    2. In the terminal, run `docker ps -a`
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-    Make this change:
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-    USER 10001'
-summary: 'Container Runs as Root Unnecessarily (practice, not scored): Confirm the issue: Process runs
-  as UID 0; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker start ledger
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+summary: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+  runs as its non-root user on volume ledger-data; `billing` runs with the settings from billing.env and answers
+  on port 9330.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +101,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The ro mount flag
+- Volume files keep their numeric owner
+- Reading a startup error and supplying the environment
 environment:
   nodes:
   - role: primary
@@ -80,27 +121,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Container Runs as Root Unnecessarily (practice, not scored): Confirm the issue: Process runs
-    as UID 0; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  summary: 'docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+    docker start ledger
+
+    docker rm billing
+
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A Dockerfile that never drops to a non-root user.
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `collector` mounts the host configuration directory read-only. Cause: The bind mount was
+  made without :ro.
+
+  docker rm -f collector
+
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
 
-  Walkthrough:
+  2. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume belong to root, and
+  the application user cannot write them.
 
-  1. In the terminal, run `docker images`
+  docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-  2. In the terminal, run `docker ps -a`
+  docker start ledger
 
 
-  Make this change:
+  3. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
+  its environment settings.
 
-  USER 10001'
+  docker rm billing
+
+  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: collector can overwrite host configuration, ledger cannot write its volume and billing exits for
+    missing settings'
+  description: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+    runs as its non-root user on volume ledger-data; `billing` runs with the settings from billing.env and answers
+    on port 9330.'
+  background: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
+
+    2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+    be kept.
+
+    3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

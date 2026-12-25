@@ -286,6 +286,9 @@ def boot_console_for(scenario_slug: str, sim_type: str) -> bool:
     ):
         # These personas have their own surfaces and never use the RHEL boot flow.
         return False
+    from .linux_labs import has_lab  # imported late: linux_labs imports the simulator
+    if has_lab(scenario_slug):
+        return False  # graded Linux labs start at a shell even when their slug says "boot" or "patching"
     return any(k in s for k in (
         "boot", "grub", "initramfs", "mbr", "kernel-panic", "dracut", "patching",
     ))

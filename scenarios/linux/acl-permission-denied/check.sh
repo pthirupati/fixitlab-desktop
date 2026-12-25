@@ -1,4 +1,4 @@
-#!/bin/bash
-getfacl /srv/shared 2>/dev/null | grep -q 'user:alice' && echo PASS && exit 0
-echo FAIL: setfacl -m u:alice:rwx /srv/shared
-exit 1
+#!/usr/bin/env bash
+# acl-permission-denied: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

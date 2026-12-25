@@ -1,126 +1,189 @@
 slug: ntp-sync-failed
-title: NTP Sync Failed - Fix Time Sync to Resolve Certificate
+title: Filter that drops time synchronisation, OSPF hello timer mismatch and router interface with the wrong gateway
+  address
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: easy
-time_limit: 600
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: NTP Sync Failed - Fix Time Sync to Resolve Certificate. Ubuntu 22.04. systemd-timesyncd
-  configured with NTP=ntp.internal.corp which is unreachable. System clock shows time from 6 minutes ago.
-  TLS connections to public services are failing with CERTIFICATE_VERIFY_FAILED.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
+  clock with 10.0.0.10 although ping works. (2) The OSPF neighbourship between R1 and BR-HE never comes up. (3)
+  PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without
+  breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Identify that NTP sync is failing due to misconfigured server; Update /etc/systemd/timesyncd.conf
-  with public NTP servers; Force an immediate time sync; Verify system clock is synchronized and within
-  acceptable drift.
+  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The OSPF neighbourship between
+  R1 and BR-HE never comes up. PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from
+  it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify that NTP sync is failing due to misconfigured server
-- Update /etc/systemd/timesyncd.conf with public NTP servers
-- Force an immediate time sync
-- Verify system clock is synchronized and within acceptable drift
-initial_state: 'Ubuntu 22.04. systemd-timesyncd configured with NTP=ntp.internal.corp which is
+  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-HE are FULL OSPF
+  neighbours and PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and PC-IP
+  reaches SRV1 without changes on the PC.
 
-  unreachable. System clock shows time from 6 minutes ago. TLS connections to
 
-  public services are failing with CERTIFICATE_VERIFY_FAILED.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  '
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- EDGE-TM is synchronised while the filter keeps blocking web access from it.
+- R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
+- R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
+- Leave everything that already works exactly as it was.
+initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The OSPF neighbourship between
+  R1 and BR-HE never comes up. PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from
+  it.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu 22.04. systemd-timesyncd configured with NTP=ntp.internal.corp which is unreachable.
-    System clock shows time from 6 minutes ago. TLS connections to public services are failing with CERTIFICATE_VERIFY_FAILED.
-    Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
+    on R1. (2) Compare the Hello and Dead values in `show ip ospf interface` on both ends. (3) On R1 compare `show
+    ip interface brief` with the gateway in the ticket.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `timedatectl`. In the terminal, run `journalctl -n 30`.
+  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) OSPF hello
+    timer mismatch: `show ip ospf interface`. (3) router interface with the wrong gateway address: `show ip interface
+    brief`.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify that NTP sync is failing due to misconfigured server.'
+  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: OSPF
+    hello timer mismatch, router interface with the wrong gateway address.'
 - order: 4
   cost: 40
-  content: 'Then: Update /etc/systemd/timesyncd.conf with public NTP servers; Force an immediate time
-    sync; Verify system clock is synchronized and within acceptable drift.'
+  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) BR-HE Gi0/0 sends hellos
+    every 3 seconds; R1 uses the default of 10. (3) R1 Gi0/14 was addressed 10.14.0.2 instead of 10.14.0.1.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `timedatectl`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Update /etc/systemd/timesyncd.conf with public NTP servers; Force an immediate time sync; Verify
-    system clock is synchronized and within acceptable drift.'
-summary: 'NTP Sync Failed - Fix Time Sync to Resolve Certificate (practice, not scored): Identify that
-  NTP sync is failing due to misconfigured server; Update /etc/systemd/timesyncd.conf with public NTP
-  servers; Force an immediate time sync; Verify system clock is synchronized and within acceptable drift.'
-estimated_minutes: 10
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval;
+    end. (3) On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
+summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-HE are FULL OSPF
+  neighbours and PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and PC-IP
+  reaches SRV1 without changes on the PC.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- arp
+- automation
+- capture
+- firewall
+- interface
 - networking
+- ntp
+- observability
+- ospf
+- routing
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
+- Hello and dead intervals are carried in the hello packet and must match exactly.
+- Hosts ARP for their configured gateway; the router has to own exactly that address.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'NTP Sync Failed - Fix Time Sync to Resolve Certificate (practice, not scored): Identify that
-    NTP sync is failing due to misconfigured server; Update /etc/systemd/timesyncd.conf with public NTP
-    servers; Force an immediate time sync; Verify system clock is synchronized and within acceptable drift.'
+  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
+    eq 123; end. On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end. On R1: configure
+    terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
   files_changed: []
   commands_run:
-  - timedatectl
-  - journalctl -n 30
+  - R1 | configure terminal
+  - R1 | ip access-list extended EDGE-IN
+  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | end
+  - BR-HE | configure terminal
+  - BR-HE | interface gi0/0
+  - BR-HE | no ip ospf hello-interval
+  - BR-HE | end
+  - R1 | configure terminal
+  - R1 | interface gi0/14
+  - R1 | ip address 10.14.0.1 255.255.255.0
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Ubuntu 22.04. systemd-timesyncd configured with NTP=ntp.internal.corp which is
-  unreachable. System clock shows time from 6 minutes ago. TLS connections to public services are failing
-  with CERTIFICATE_VERIFY_FAILED.
+solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
+  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
 
+  2. OSPF hello timer mismatch: Hello and dead intervals are carried in the hello packet and must match exactly.
+  On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `timedatectl`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Identify that NTP sync is failing due to misconfigured server
-
-  2. Update /etc/systemd/timesyncd.conf with public NTP servers
-
-  3. Force an immediate time sync
-
-  4. Verify system clock is synchronized and within acceptable drift'
+  3. Router interface with the wrong gateway address: Hosts ARP for their configured gateway; the router has to
+  own exactly that address. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Filter that drops time synchronisation, OSPF hello timer mismatch and router interface with the wrong gateway
+    address
+  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-HE are FULL
+    OSPF neighbours and PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and
+    PC-IP reaches SRV1 without changes on the PC.
+  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
+    works. (2) The OSPF neighbourship between R1 and BR-HE never comes up. (3) PC-IP is configured with the documented
+    gateway 10.14.0.1 but gets no answer from it. Fix all of them without breaking or loosening anything that works
+    today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: filter that drops time synchronisation; OSPF hello timer mismatch; router interface
+      with the wrong gateway address.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ntp-filter
+    command: '# task:ntp-filter'
+    next_on: task_check
+    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
+      done; the check reads the live state.'
+    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+  - step: 2
+    task: ospf-timers
+    command: '# task:ospf-timers'
+    next_on: task_check
+    title: R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes
+    instruction: Compare the Hello and Dead values in `show ip ospf interface` on both ends. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes
+  - step: 3
+    task: router-if-ip
+    command: '# task:router-if-ip'
+    next_on: task_check
+    title: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without cha…
+    instruction: On R1 compare `show ip interface brief` with the gateway in the ticket. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the
+      PC

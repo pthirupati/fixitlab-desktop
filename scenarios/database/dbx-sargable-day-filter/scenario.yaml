@@ -57,24 +57,25 @@ initial_state: '''Logins on February 14th'' scans 50,000 rows although there is 
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14 — it says SCAN. The index is on
-    `at`, but the query searches on substr(at, 1, 10).
+  content: ORIENT - Run EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but
+    what does the view's WHERE clause actually compare?
 - order: 2
   cost: 10
-  content: APPROACH - An index orders rows by the raw column value. A condition on an expression of the
-    column (substr, date, lower...) cannot walk that order.
+  content: APPROACH - An index is ordered by the raw stored value. substr(at, 1, 10) is a different value, so every
+    row has to be read and converted. Express 'on the 14th' as a condition on at itself.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Turn ''is on the 14th'' into a range on the raw value: from the first possible
-    string of the day, up to but not including the first string of the next day.'
+  content: 'WHICH TOOL - A day is a range of strings: everything from the first possible text of the 14th up to,
+    but excluding, the first text of the 15th. A half-open range avoids guessing the last moment.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Text sorts character by character. Any timestamp of the 14th, in any of the formats,
-    is >= '2026-02-14' and < '2026-02-15'.
+  content: NARROW DOWN - Text compares character by character, so the bare date '2026-02-14' sorts before every
+    timestamp of that day, whether the separator is a space or 'T' and with or without .123 milliseconds. BETWEEN
+    with '23:59:59' would miss some.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - WHERE at >= '2026-02-14' AND at < '2026-02-15'  (half-open range, so the next
-    midnight is excluded.) Then re-run the EXPLAIN.
+  content: NEAR-SOLUTION - In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE
+    at >= '2026-02-14' AND at < '2026-02-15'.
 summary: Rewrite a day filter that applies a function to the indexed column into a range the index can
   use, with identical results.
 estimated_minutes: 20

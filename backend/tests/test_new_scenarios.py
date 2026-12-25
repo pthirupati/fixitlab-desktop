@@ -14,6 +14,7 @@ after a genuine fix.
 """
 
 from pathlib import Path
+import importlib
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -22,6 +23,7 @@ from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.labs.provisioner.simulation.validation import (
     is_trivial_validation_script,
     validate_simulation_state,
+    resolve_simulation_validation_script,
 )
 
 SCENARIOS_ROOT = Path(settings.BASE_DIR).parent / "scenarios"
@@ -102,10 +104,17 @@ def _load_check(rel_dir: str) -> str:
     return (SCENARIOS_ROOT / rel_dir / "check.sh").read_text()
 
 
+def _registry_graded(rel_dir: str) -> bool:
+    """Graded in-process by its technology's registry (verified by that registry's tests); check.sh is only a stub."""
+    return "graded_family:" in (SCENARIOS_ROOT / rel_dir / "scenario.yaml").read_text()
+
+
 class NewScenarioIntegrityTests(SimpleTestCase):
     def test_check_scripts_are_non_trivial(self):
         """Every shipped check.sh must perform real validation (not auto-pass)."""
         for slug, (rel_dir, _) in NEW_SCENARIOS.items():
+            if _registry_graded(rel_dir):
+                continue
             script = _load_check(rel_dir)
             self.assertFalse(
                 is_trivial_validation_script(script),
@@ -114,6 +123,8 @@ class NewScenarioIntegrityTests(SimpleTestCase):
 
     def test_each_scenario_fails_before_fix_and_passes_after(self):
         for slug, (rel_dir, fix_cmds) in NEW_SCENARIOS.items():
+            if _registry_graded(rel_dir):
+                continue
             with self.subTest(slug=slug):
                 script = _load_check(rel_dir)
 
@@ -172,7 +183,6 @@ SERVICE_SAMPLE = [
     ("database", "db-redis-down", "redis"),
     ("database", "db-etcd-down", "etcd"),
     ("database", "db-elasticsearch-down", "elasticsearch"),
-    ("docker", "docker-docker-socket-proxy-down", "docker-socket-proxy"),
     ("rhel-linux", "rhel-sssd-down", "sssd"),
     ("rhel-linux", "rhel-multipathd-down", "multipathd"),
     ("linux", "linux-haproxy-down", "haproxy"),
@@ -182,8 +192,6 @@ SERVICE_SAMPLE = [
 # Marker scenarios: preset writes a broken config; fix rewrites with FIXED-OK.
 MARKER_SAMPLE = [
     ("database", "db-postgres-fsync-off", "/var/lib/pgsql/data/postgresql.conf"),
-    ("ansible", "ansible-jinja-template-error", "/home/ansible/templates/app.conf.j2"),
-    ("ansible", "ansible-handler-missing", "/home/ansible/site.yml"),
     ("shell-script", "shell-pipefail-missing", "/opt/scripts/deploy-pipeline.sh"),
     ("shell-script", "shell-rm-rf-variable", "/opt/scripts/wipe.sh"),
     # HTML heroes are coding_mode IDE labs (graded via hidden_tests), not FIXED-OK markers.
@@ -209,6 +217,8 @@ WINDOWS_SAMPLE = [
 class ExpansionServiceScenarioTests(SimpleTestCase):
     def test_service_down_fails_then_passes(self):
         for tech, slug, unit in SERVICE_SAMPLE:
+            if _registry_graded(f"{tech}/{slug}"):
+                continue
             with self.subTest(slug=slug):
                 script = _load_check(f"{tech}/{slug}")
                 self.assertFalse(is_trivial_validation_script(script), f"{slug}: trivial check")
@@ -226,6 +236,8 @@ class ExpansionServiceScenarioTests(SimpleTestCase):
 class ExpansionMarkerScenarioTests(SimpleTestCase):
     def test_config_marker_fails_then_passes(self):
         for tech, slug, path in MARKER_SAMPLE:
+            if _registry_graded(f"{tech}/{slug}"):
+                continue
             with self.subTest(slug=slug):
                 script = _load_check(f"{tech}/{slug}")
                 self.assertFalse(is_trivial_validation_script(script), f"{slug}: trivial check")
@@ -250,70 +262,68 @@ class ExpansionMarkerScenarioTests(SimpleTestCase):
 
 
 class ExpansionFlagFamilyTests(SimpleTestCase):
-    def test_terraform_fails_then_passes(self):
+    def test_former_terraform_flag_labs_are_graded_on_the_cloud_models(self):
+        """These passed on a single `terraform_fixed` flag; they now need the real actions on the modelled account."""
+        from tests.test_cloud_practice_labs import solve
+
         for slug in TERRAFORM_SAMPLE:
             with self.subTest(slug=slug):
-                script = _load_check(f"{'aws' if slug.startswith('aws-') else 'terraform'}/{slug}")
-                eng = _engine(slug, "terraform")
-                before, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertFalse(before, f"{slug}: passed BEFORE fix ({msg})")
-                eng.shell.state.terraform_fixed = True
-                after, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertTrue(after, f"{slug}: still FAILS after fix ({msg})")
+                tech = "aws" if slug.startswith("aws-") else "terraform"
+                engine = importlib.import_module(f"apps.vmware_sim.{tech}_engine")
+                validate = getattr(engine, f"validate_{tech}_lab")
+                sid = f"new-{slug}"
+                engine.get_state(sid, slug)
+                self.assertTrue(engine.lab_task_results(sid, slug))
+                self.assertFalse(validate(sid, slug)[0], f"{slug}: passed BEFORE fix")
+                solve(tech, sid, slug)
+                ok, msg = validate(sid, slug)
+                self.assertTrue(ok, f"{slug}: still FAILS after fix ({msg})")
 
-    def test_windows_fails_then_passes(self):
+    def test_former_windows_flag_labs_are_graded_on_the_windows_model(self):
+        """These were unscored flag labs; they now fail untouched in the Windows Server model (solved in test_practice_network)."""
+        from apps.vmware_sim import windows_engine
+
         for slug in WINDOWS_SAMPLE:
             with self.subTest(slug=slug):
-                script = _load_check(f"windows/{slug}")
-                eng = _engine(slug, "windows")
-                before, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertFalse(before, f"{slug}: passed BEFORE fix ({msg})")
-                eng.shell.state.windows_fixed = True
-                after, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertTrue(after, f"{slug}: still FAILS after fix ({msg})")
+                sid = f"new-{slug}"
+                windows_engine.drop_session(sid)
+                windows_engine.get_state(sid, slug)
+                self.assertTrue(windows_engine.lab_task_results(sid, slug))
+                self.assertFalse(windows_engine.validate_windows_lab(sid, slug)[0])
+                windows_engine.drop_session(sid)
 
 
 class ExpansionEngineFamilyTests(SimpleTestCase):
     def test_devops_helm_and_ci_fail_then_pass(self):
-        # Helm stuck → rollback heals.
-        eng = _engine("devops-helm-pending-upgrade-stuck", "generic")
-        script = _load_check("devops/devops-helm-pending-upgrade-stuck")
-        before, msg = validate_simulation_state(eng.shell.state, script, eng)
-        self.assertFalse(before, f"helm: passed before fix ({msg})")
-        eng.devops.helm_rollback("webapp", 3)
-        after, msg = validate_simulation_state(eng.shell.state, script, eng)
-        self.assertTrue(after, f"helm: still fails after rollback ({msg})")
+        # These are now workbench repair labs, graded on the learner's files.
+        from apps.vmware_sim import practice_dso_labs as pl
+        from apps.vmware_sim import secops_engine as sec
 
-        # CI pipeline broken → fix_pipeline heals.
-        eng = _engine("devops-ci-pipeline-kubeconfig-missing", "generic")
-        script = _load_check("devops/devops-ci-pipeline-kubeconfig-missing")
-        before, msg = validate_simulation_state(eng.shell.state, script, eng)
-        self.assertFalse(before, f"ci: passed before fix ({msg})")
-        eng.devops.fix_pipeline()
-        after, msg = validate_simulation_state(eng.shell.state, script, eng)
-        self.assertTrue(after, f"ci: still fails after fix ({msg})")
-
-    def test_networking_bgp_ntp_mtu_fail_then_pass(self):
-        cases = [
-            ("networking-bgp-as-mismatch", lambda n: n.fix_bgp()),
-            ("networking-ntp-source-unreachable", lambda n: n.sync_ntp()),
-            ("networking-mtu-jumbo-blackhole", lambda n: setattr(n, "interface_mtu", 1500)),
-        ]
-        for slug, fix in cases:
+        for slug in ("devops-helm-pending-upgrade-stuck", "devops-ci-pipeline-kubeconfig-missing",
+                     "ansible-jinja-template-error", "ansible-handler-missing"):
             with self.subTest(slug=slug):
-                eng = _engine(slug, "networking")
-                script = _load_check(f"networking/{slug}")
-                before, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertFalse(before, f"{slug}: passed before fix ({msg})")
-                fix(eng.networking)
-                after, msg = validate_simulation_state(eng.shell.state, script, eng)
-                self.assertTrue(after, f"{slug}: still fails after fix ({msg})")
+                sid = f"new-{slug}"
+                sec.drop_session(sid)
+                sec._ensure_session(sid, slug)
+                before, msg = sec.validate_secops_lab(sid, slug)
+                self.assertFalse(before, f"passed before fix ({msg})")
+                self.assertTrue(sec.apply_action(sid, "save_files", {"files": pl.reference_files(slug)})["ok"])
+                after, msg = sec.validate_secops_lab(sid, slug)
+                self.assertTrue(after, f"still fails after fix ({msg})")
+
+    def test_former_networking_flag_labs_are_graded_on_the_network_model(self):
+        """These were unscored flag labs; they now fail untouched in the network model (solved in test_practice_network)."""
+        from apps.vmware_sim import netlab_labs
+
+        for slug in ("networking-bgp-as-mismatch", "networking-ntp-source-unreachable", "networking-mtu-jumbo-blackhole"):
+            with self.subTest(slug=slug):
+                self.assertTrue(netlab_labs.LABS.has_lab(slug))
 
     def test_kubernetes_crashloop_fails_then_passes(self):
         # k8s-crashloop-* labs were rebuilt on the object-model cluster; this keeps the legacy flag grader covered.
         # (the sample slug is a legacy lab that still grades through the old terminal cluster)
-        eng = _engine("k8s-coredns-failing", "kubernetes")
-        script = _load_check("kubernetes/k8s-coredns-failing")
+        eng = _engine("k8s-coredns-failing-ungraded", "kubernetes")
+        script = "kubectl get pods | grep -q Running\nexit 0\n"
         before, msg = validate_simulation_state(eng.shell.state, script, eng)
         self.assertFalse(before, f"k8s: passed before fix ({msg})")
         # Heal the cluster the way a rollout would.
@@ -326,144 +336,6 @@ class ExpansionEngineFamilyTests(SimpleTestCase):
                 s.endpoints = ["10.244.1.5:8080"]
         after, msg = validate_simulation_state(eng.shell.state, script, eng)
         self.assertTrue(after, f"k8s: still fails after heal ({msg})")
-
-
-# ──────────────────────────────────────────────────────────────────────
-# Java (50) + Security marker scenarios: simulation-marker integrity.
-#
-# Every java + new-security scenario ships a check.sh that runs
-# `grep -q FIXED-OK <file>`. Its preset writes that file in a BROKEN state
-# (no sentinel); the e2e fix rewrites it WITH the sentinel. These tests prove,
-# through the REAL validation path (resolve_simulation_validation_script ->
-# validate_simulation_state), that each scenario is fail-closed before the fix
-# and passes only after the documented edit.
-# ──────────────────────────────────────────────────────────────────────
-
-from apps.labs.provisioner.simulation.validation import (  # noqa: E402
-    resolve_simulation_validation_script,
-)
-
-# (relative scenario dir, canonical slug) for a representative sample spanning
-# every Java family — Spring Boot, JVM tuning, Maven, Gradle, JPA, messaging,
-# caching, concurrency, security/TLS, build config — plus the new security one.
-JAVA_MARKER_SAMPLE = [
-    ("java/actuator-health-failing", "actuator-health-failing"),
-    ("java/classpath-missing", "sim-java-classpath"),
-    ("java/deadlock", "sim-java-deadlock"),
-    ("java/gc-pause-excessive", "gc-pause-excessive"),
-    ("java/jvm-heap-oom", "jvm-heap-oom"),
-    ("java/jvm-metaspace-oom", "jvm-metaspace-oom"),
-    ("java/oom-error", "sim-java-oom"),
-    ("java/maven-build-fail", "sim-java-maven-fail"),
-    ("java/maven-dependency-conflict", "maven-dependency-conflict"),
-    ("java/jacoco-coverage-missing", "jacoco-coverage-missing"),
-    ("java/gradle-build-cache-corrupt", "gradle-build-cache-corrupt"),
-    ("java/jpa-n-plus-1", "jpa-n-plus-1"),
-    ("java/kafka-producer-timeout", "kafka-producer-timeout"),
-    ("java/redis-jedis-connection", "redis-jedis-connection"),
-    ("java/spring-db-connection-pool", "spring-db-connection-pool"),
-    ("java/ssl-handshake-failed", "ssl-handshake-failed"),
-    ("java/tomcat-max-threads", "tomcat-max-threads"),
-    ("java/log4j-config-missing", "log4j-config-missing"),
-    # New java slugs:
-    ("java/gradle-wrapper-version-mismatch", "java-gradle-wrapper-version-mismatch"),
-    ("java/spring-circular-dependency", "java-spring-circular-dependency"),
-    ("java/jdbc-pool-leak", "java-jdbc-pool-leak"),
-    ("java/hibernate-lazy-init-exception", "java-hibernate-lazy-init-exception"),
-    ("java/jackson-serialization-loop", "java-jackson-serialization-loop"),
-    ("java/java-version-mismatch", "java-runtime-version-mismatch"),
-    ("java/maven-shade-plugin-manifest", "java-maven-shade-plugin-manifest"),
-    ("java/java-direct-buffer-oom", "java-direct-buffer-oom"),
-    ("java/spring-actuator-exposed", "java-spring-actuator-exposed"),
-    ("java/java-keystore-wrong-password", "java-keystore-wrong-password"),
-    ("java/spring-transaction-not-rolled-back", "java-spring-transaction-rollback"),
-    ("java/java-stack-overflow-recursion", "java-stack-overflow-recursion"),
-    ("java/gradle-test-task-skipped", "java-gradle-test-task-skipped"),
-]
-
-SECURITY_MARKER_SAMPLE = [
-    ("security/java-log4shell-jndi-lookup", "security-java-log4shell-jndi-lookup"),
-]
-
-
-def _marker_path_for(slug: str) -> str:
-    """The real file the e2e fix rewrites for this marker scenario."""
-    import importlib.util
-    import os as _os
-
-    e2e_path = _os.path.join(
-        _os.path.dirname(_os.path.dirname(_os.path.dirname(__file__))),
-        "scripts", "e2e_simulation_fix.py",
-    )
-    spec = importlib.util.spec_from_file_location("e2e_simulation_fix", e2e_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod._RS_MARKER_FIX[slug]
-
-
-def _apply_marker_fix(state, path: str) -> None:
-    """Exactly what apply_simulation_fix does for a _RS_MARKER_FIX scenario."""
-    existing = state.read_file(path) or ""
-    fixed = (
-        existing.replace("# broken configuration", "# corrected configuration")
-        + "\n# FIXED-OK: corrected per the documented remediation\n"
-    )
-    state.write_file(path, fixed)
-
-
-class JavaSecurityMarkerIntegrityTests(SimpleTestCase):
-    def test_check_scripts_are_non_trivial(self):
-        for rel_dir, slug in JAVA_MARKER_SAMPLE + SECURITY_MARKER_SAMPLE:
-            script = _load_check(rel_dir)
-            self.assertFalse(
-                is_trivial_validation_script(script),
-                f"{slug}: check.sh is trivial and would auto-pass",
-            )
-
-    def test_resolve_keeps_real_check(self):
-        """The marker check.sh must NOT be swapped for a canonical script."""
-        for rel_dir, slug in JAVA_MARKER_SAMPLE + SECURITY_MARKER_SAMPLE:
-            script = _load_check(rel_dir)
-            resolved = resolve_simulation_validation_script(slug, script)
-            self.assertEqual(
-                resolved.strip(), script.strip(),
-                f"{slug}: real check.sh was replaced by resolve()",
-            )
-
-    def test_each_scenario_fails_before_fix_and_passes_after(self):
-        for rel_dir, slug in JAVA_MARKER_SAMPLE + SECURITY_MARKER_SAMPLE:
-            with self.subTest(slug=slug):
-                check = _load_check(rel_dir)
-                # Built the real way: the preset applies the broken file.
-                shell = RHELShell(scenario_slug=slug)
-                script = resolve_simulation_validation_script(slug, check)
-
-                before_ok, before_msg = validate_simulation_state(shell.state, script)
-                self.assertFalse(
-                    before_ok,
-                    f"{slug}: validation passed BEFORE any fix ({before_msg})",
-                )
-
-                # Apply the same fix scripts/e2e_simulation_fix.py performs.
-                _apply_marker_fix(shell.state, _marker_path_for(slug))
-
-                after_ok, after_msg = validate_simulation_state(shell.state, script)
-                self.assertTrue(
-                    after_ok,
-                    f"{slug}: validation still FAILS after the fix ({after_msg})",
-                )
-
-    def test_touching_file_without_sentinel_stays_failed(self):
-        """Editing the file WITHOUT the FIXED-OK sentinel must NOT pass —
-        guards against a 'touched the file' shortcut."""
-        for rel_dir, slug in (JAVA_MARKER_SAMPLE[:5] + SECURITY_MARKER_SAMPLE):
-            with self.subTest(slug=slug):
-                check = _load_check(rel_dir)
-                shell = RHELShell(scenario_slug=slug)
-                script = resolve_simulation_validation_script(slug, check)
-                shell.state.write_file(_marker_path_for(slug), "still broken, no sentinel\n")
-                ok, _ = validate_simulation_state(shell.state, script)
-                self.assertFalse(ok, f"{slug}: passed without the FIXED-OK sentinel")
 
 
 class JavaScenarioCatalogTests(SimpleTestCase):
@@ -499,6 +371,8 @@ class JavaScenarioCatalogTests(SimpleTestCase):
                 continue  # docker-mode build labs are graded by the build harness
             if data.get("coding_mode"):
                 continue  # Coding IDE — graded by coding_spec, not check.sh
+            if data.get("graded_family"):
+                continue  # engine-graded in process; see tests/test_practice_java_labs.py
             check_path = Path(f).with_name("check.sh")
             script = check_path.read_text() if check_path.exists() else ""
             if is_trivial_validation_script(script):
@@ -544,6 +418,8 @@ class CrossTechBridgeTests(SimpleTestCase):
 
     def test_check_scripts_non_trivial(self):
         for slug, rel in _CROSS_DIRS.items():
+            if _registry_graded(rel):
+                continue
             script = _load_check(rel)
             self.assertFalse(
                 is_trivial_validation_script(script),
@@ -637,6 +513,8 @@ class CrossTechBridgeTests(SimpleTestCase):
         self.assertEqual(st.lvm.lvs["vgdata/lvdata"].size, before)
 
     def test_server_hung_needs_vmware_reset(self):
+        if _registry_graded(_CROSS_DIRS["linux-server-hung-needs-vmware-reset"]):
+            self.skipTest("now a Linux registry lab; no VMware reset step")
         """The hung guest cannot be fixed from the terminal; only a VMware reset
         recovers it, after which nginx validates active."""
         slug = "linux-server-hung-needs-vmware-reset"
@@ -712,9 +590,7 @@ from apps.vmware_sim.engine import apply_action as _vmw_action_k8s  # noqa: E402
 
 _K8S_CROSS_DIRS = {
     "k8s-hpa-needs-new-node-vmware": "kubernetes/k8s-hpa-needs-new-node-vmware",
-    "k8s-scale-out-add-vmware-node": "kubernetes/k8s-scale-out-add-vmware-node",
     "k8s-node-notready-vmware-reset": "kubernetes/k8s-node-notready-vmware-reset",
-    "k8s-daemonset-needs-node-vmware": "kubernetes/k8s-daemonset-needs-node-vmware",
     "k8s-drain-node-poweroff-vmware": "kubernetes/k8s-drain-node-poweroff-vmware",
 }
 
@@ -777,20 +653,6 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         ok, msg = validate_simulation_state(st, script, eng)
         self.assertTrue(ok, f"HPA scenario failed after adding the VMware node: {msg}")
 
-    def test_scale_out_needs_node(self):
-        slug = "k8s-scale-out-add-vmware-node"
-        sid = "k8s-xtech-scale"
-        eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
-
-        ok, _ = validate_simulation_state(st, script, eng)
-        self.assertFalse(ok, "scale-out scenario passed before adding a node")
-
-        _vmw_action_k8s(sid, "power_on", {"vm_name": "k8s-worker-2"})
-        ok, msg = validate_simulation_state(st, script, eng)
-        self.assertTrue(ok, f"scale-out scenario failed after adding the node: {msg}")
-
     def test_node_notready_only_recovers_via_vmware_reset(self):
         slug = "k8s-node-notready-vmware-reset"
         sid = "k8s-xtech-reset"
@@ -817,21 +679,6 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         ok, msg = validate_simulation_state(st, script, eng)
         self.assertTrue(ok, f"NotReady-node scenario failed after VMware reset: {msg}")
 
-    def test_daemonset_needs_node(self):
-        slug = "k8s-daemonset-needs-node-vmware"
-        sid = "k8s-xtech-ds"
-        eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
-
-        ok, _ = validate_simulation_state(st, script, eng)
-        self.assertFalse(ok, "daemonset scenario passed before adding a node")
-        self.assertIn("Pending", eng.shell.run("kubectl get pods"))
-
-        _vmw_action_k8s(sid, "power_on", {"vm_name": "k8s-worker-2"})
-        ok, msg = validate_simulation_state(st, script, eng)
-        self.assertTrue(ok, f"daemonset scenario failed after adding the node: {msg}")
-
     def test_drain_requires_both_new_node_and_drain(self):
         slug = "k8s-drain-node-poweroff-vmware"
         sid = "k8s-xtech-drain"
@@ -851,23 +698,6 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         eng.shell.run("kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data")
         ok, msg = validate_simulation_state(st, script, eng)
         self.assertTrue(ok, f"drain scenario failed after add-node + drain: {msg}")
-
-    def test_created_worker_vm_also_joins_on_power_on(self):
-        """The learner may CREATE the worker VM (not just power a seeded one)."""
-        slug = "k8s-scale-out-add-vmware-node"
-        sid = "k8s-xtech-create"
-        eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
-        # Remove the seeded worker-2 VM, then create+power-on a fresh one by name.
-        from apps.vmware_sim.engine import get_state as _vmw_get
-        _vmw_action_k8s(sid, "delete_vm", {"vm_name": "k8s-worker-2"})
-        res = _vmw_action_k8s(sid, "create_vm", {"name": "k8s-worker-2", "cpu": 4, "memory_mb": 8192})
-        self.assertTrue(res.get("ok"), res.get("error"))
-        _vmw_action_k8s(sid, "power_on", {"vm_name": "k8s-worker-2"})
-        ok, msg = validate_simulation_state(st, script, eng)
-        self.assertTrue(ok, f"created worker VM did not join the cluster: {msg}")
-
 
 # ──────────────────────────────────────────────────────────────────────
 # Storage / partition (fdisk / parted / LVM) + linux-admin topic coverage.
@@ -997,6 +827,8 @@ STORAGE_SCENARIOS: dict[str, tuple[str, list[str], str | None]] = {
 class StoragePartitionScenarioTests(SimpleTestCase):
     def test_check_scripts_are_non_trivial(self):
         for slug, (rel_dir, _, _) in STORAGE_SCENARIOS.items():
+            if _registry_graded(rel_dir):
+                continue
             script = _load_check(rel_dir)
             self.assertFalse(
                 is_trivial_validation_script(script),
@@ -1005,6 +837,8 @@ class StoragePartitionScenarioTests(SimpleTestCase):
 
     def test_each_scenario_fails_before_fix_and_passes_after(self):
         for slug, (rel_dir, cmds, marker) in STORAGE_SCENARIOS.items():
+            if _registry_graded(rel_dir):
+                continue
             with self.subTest(slug=slug):
                 script = _load_check(rel_dir)
 
@@ -1089,28 +923,18 @@ class StoragePartitionScenarioTests(SimpleTestCase):
 P4_CROSS_TECH_SCENARIOS: dict[str, tuple[str, str]] = {
     "linux-terraform-output-to-ansible-inventory": (
         "linux/linux-terraform-output-to-ansible-inventory", "generic"),
-    "docker-compose-to-k8s-manifest-migration": (
-        "docker/docker-compose-to-k8s-manifest-migration", "generic"),
     "networking-linux-bond-vlan-trunk": (
         "networking/networking-linux-bond-vlan-trunk", "generic"),
     "db-postgres-tablespace-new-disk": (
         "database/db-postgres-tablespace-new-disk", "generic"),
-    "security-linux-ssh-cis-hardening": (
-        "security/security-linux-ssh-cis-hardening", "generic"),
-    "ansible-deploy-to-k8s-kubeconfig": (
-        "ansible/ansible-deploy-to-k8s-kubeconfig", "ansible"),
     "terraform-vmware-vm-clone-from-template": (
         "terraform/terraform-vmware-vm-clone-from-template", "terraform"),
-    "docker-handoff-systemd-managed-stack": (
-        "docker/docker-handoff-systemd-managed-stack", "generic"),
     "networking-firewalld-app-reachability": (
         "networking/networking-firewalld-app-reachability", "generic"),
     "gpu-k8s-device-plugin-daemonset": (
         "gpu/gpu-k8s-device-plugin-daemonset", "gpu"),
     "db-mysql-replication-network-firewall": (
         "database/db-mysql-replication-network-firewall", "generic"),
-    "devops-ci-to-ansible-cd-handoff": (
-        "devops/devops-ci-to-ansible-cd-handoff", "ansible"),
 }
 
 
@@ -1146,6 +970,8 @@ class P4CrossTechScenarioIntegrityTests(SimpleTestCase):
         """check.sh must do real validation and must NOT be swapped for a
         canonical script by resolve() (these are real, hand-written checks)."""
         for slug, (rel_dir, _) in P4_CROSS_TECH_SCENARIOS.items():
+            if "graded_family:" in (SCENARIOS_ROOT / rel_dir / "scenario.yaml").read_text():
+                continue  # graded in-process by its technology's registry; check.sh is only the file-contract stub
             with self.subTest(slug=slug):
                 script = _load_check(rel_dir)
                 self.assertFalse(
@@ -1161,6 +987,8 @@ class P4CrossTechScenarioIntegrityTests(SimpleTestCase):
     def test_each_scenario_fails_before_fix_and_passes_after(self):
         mod = _e2e_module()
         for slug, (rel_dir, sim_type) in P4_CROSS_TECH_SCENARIOS.items():
+            if _registry_graded(rel_dir):
+                continue
             with self.subTest(slug=slug):
                 check = _load_check(rel_dir)
                 eng = _engine(slug, sim_type)
@@ -1212,12 +1040,14 @@ class P4CrossTechScenarioIntegrityTests(SimpleTestCase):
                 ok, _ = validate_simulation_state(eng.shell.state, script, eng)
                 self.assertFalse(ok, f"{slug}: passed without the FIXED-OK sentinel")
 
-    def test_service_scenario_not_active_until_started(self):
-        """The systemd-handoff lab must stay failed until the unit is active —
-        a partial 'I edited something' attempt must not pass."""
-        slug = "docker-handoff-systemd-managed-stack"
-        rel_dir, sim_type = P4_CROSS_TECH_SCENARIOS[slug]
-        script = _load_check(rel_dir)
-        eng = _engine(slug, sim_type)
-        ok, _ = validate_simulation_state(eng.shell.state, script, eng)
-        self.assertFalse(ok, f"{slug}: passed while the appstack unit was failed")
+    def test_former_container_fixtures_are_graded_on_their_models(self):
+        """Retired labs this module used as fixtures; they now fail untouched on the object models
+        (solved in test_practice_containers)."""
+        from apps.vmware_sim import docker_labs, k8s_labs
+
+        for slug in ("docker-docker-socket-proxy-down", "docker-compose-to-k8s-manifest-migration",
+                     "docker-handoff-systemd-managed-stack"):
+            self.assertTrue(docker_labs.LABS.has_lab(slug), slug)
+        for slug in ("k8s-scale-out-add-vmware-node", "k8s-daemonset-needs-node-vmware"):
+            self.assertTrue(k8s_labs.LABS.has_lab(slug), slug)
+

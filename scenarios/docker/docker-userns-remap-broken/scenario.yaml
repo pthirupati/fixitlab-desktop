@@ -1,4 +1,4 @@
-title: User Namespace Remap Misconfigured
+title: 'Docker: gateway has no health check, docs does not answer on 9380 and chatty fills the disk with logs'
 slug: docker-userns-remap-broken
 technology: docker
 category: Build
@@ -10,53 +10,85 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: User Namespace Remap Misconfigured. A host where Docker userns-remap is enabled
-  but the subuid/subgid mapping is broken, blocking container start.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm containers fail under userns-remap; Fix the subuid/subgid mapping; Verify the config
-  is corrected.
+  SYMPTOM:
+
+  1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host where Docker userns-remap is enabled but the subuid/subgid mapping is broken, blocking
-  container start.
-objectives: &id001
-- Confirm containers fail under userns-remap
-- Fix the subuid/subgid mapping
-- Verify the config is corrected
+  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; http://localhost:9380
+  is served by `docs`; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+  reports no health status.
+
+  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+objectives:
+- Define a health check that exercises the service
+- Map a host port to the port the application really listens on
+- Configure container log rotation
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host where Docker userns-remap is enabled but the subuid/subgid mapping is broken,
-    blocking container start. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.Health}}'
+    gateway (2) docker port docs; docker inspect -f '{{.Config.ExposedPorts}}' docs (3) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker info`. In the terminal, run `systemctl status
-    docker`.
+  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) Host port 9380 is mapped
+    to container port 80 while the application listens on 3000. (3) `chatty` uses json-file logging with no rotation
+    options.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm containers fail under userns-remap.'
+  content: 'How to approach each repair: (1) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
+    || exit 1" --health-interval 5s (2) The application listens on 3000 inside the container: recreate with -p 9380:3000.
+    (3) Log options are fixed at creation: docker rm -f chatty, then run it with --log-opt max-size=10m --log-opt
+    max-file=3.'
 - order: 4
   cost: 40
-  content: 'Then: Fix the subuid/subgid mapping; Verify the config is corrected.'
+  content: 'What has to be true when you finish: (1) `gateway` has a passing HTTP health check and serves port 9420.
+    (2) http://localhost:9380 is served by `docs`. (3) `chatty` rotates its logs (max-size 50m or less, max-file
+    5 or less) and keeps its restart policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker info`
+    docker rm -f gateway
 
-    2. In the terminal, run `systemctl status docker`
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
 
-    3. In the terminal, run `journalctl -u docker -n 20`
+    docker rm -f docs
 
-    Then: Fix the subuid/subgid mapping; Verify the config is corrected.'
-summary: 'User Namespace Remap Misconfigured (practice, not scored): Confirm containers fail under userns-remap;
-  Fix the subuid/subgid mapping; Verify the config is corrected.'
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+
+    docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; http://localhost:9380
+  is served by `docs`; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +98,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- --health-cmd options
+- Port publishing
+- Log driver options cannot be changed in place
 environment:
   nodes:
   - role: primary
@@ -83,35 +118,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'User Namespace Remap Misconfigured (practice, not scored): Confirm containers fail under userns-remap;
-    Fix the subuid/subgid mapping; Verify the config is corrected.'
+  summary: 'docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+
+    docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
   files_changed: []
   commands_run:
-  - docker info
-  - systemctl status docker
-  - journalctl -u docker -n 20
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/docker/daemon.json (no
-  container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host where Docker userns-remap is enabled but the subuid/subgid mapping is broken,
-  blocking container start.
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK
+  is defined for `gateway`.
+
+  docker rm -f gateway
+
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
 
 
-  Walkthrough:
+  2. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application
+  listens on 3000.
 
-  1. In the terminal, run `docker info`
+  docker rm -f docs
 
-  2. In the terminal, run `systemctl status docker`
-
-  3. In the terminal, run `journalctl -u docker -n 20`
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
 
-  Goals:
+  3. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty`
+  uses json-file logging with no rotation options.
 
-  1. Confirm containers fail under userns-remap
+  docker rm -f chatty
 
-  2. Fix the subuid/subgid mapping
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: gateway has no health check, docs does not answer on 9380 and chatty fills the disk with logs'
+  description: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420;
+    http://localhost:9380 is served by `docs`; `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+    and keeps its restart policy.'
+  background: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+    reports no health status.
 
-  3. Verify the config is corrected'
+    2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+    3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

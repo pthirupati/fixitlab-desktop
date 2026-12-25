@@ -1,103 +1,183 @@
-title: Http Analysis — Production Lab (set 2)
+title: A password sent without encryption, a second DHCP server on the LAN and connections refused by a server
 slug: academy-wireshark-015-production-http-2
 technology: wireshark
-category: Project
+category: Fix
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Http Analysis: requests and response codes. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Audit asks whether the timesheet
+  system on 10.0.12.10 protects logins. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+  (3) A client of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on requests and response codes.
+  SYMPTOM: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Some PCs on 10.0.16.0/24 get addresses
+  and gateways nobody planned. A client of app-04 (10.0.4.10) reports ''connection refused''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify requests and response codes
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at requests and response codes.
+  OBJECTIVE: Isolate the login request and record the user name that travelled in clear text. Isolate the offer
+  of the unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port
+  that refuses connections.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Leave everything that already works exactly as it was.
+initial_state: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Some PCs on 10.0.16.0/24 get
+  addresses and gateways nobody planned. A client of app-04 (10.0.4.10) reports 'connection refused'.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Http Analysis: requests and response codes.'
+  content: 'Several separate faults are present. Start here: (1) Find the POST to 10.0.12.10 and follow its stream.
+    (2) Two offers answer one discover. The documented server is 10.0.16.1. (3) A refused connection is a SYN answered
+    by a reset. Filter on the reset flag.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `http`. Read everything it shows.'
+  content: 'What shows each one: (1) a password sent without encryption: `http.request.method == "POST"`. (2) a
+    second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (3) connections refused by a server: `tcp.flags.reset
+    == 1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -sI http://localhost`. Compare it with what the first step
-    showed.'
+  content: 'Cause of fault 1: The login form is submitted over plain HTTP. Still to find after that: a second DHCP
+    server on the LAN, connections refused by a server.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'All the causes: (1) The login form is submitted over plain HTTP. (2) 10.0.16.200 offers leases and,
+    answering first, wins. (3) Nothing is listening on the port the client uses.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `http`
-
-    2. In the terminal, run `curl -sI http://localhost`
-
-    3. In the terminal, run `ss -tlnp`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Http Analysis (not scored): look at requests and response codes.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
+    record ''User name visible in the capture'' = r.sato. (2) Apply the display filter `dhcp.option.dhcp == 2 &&
+    ip.src == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the display
+    filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
+summary: Isolate the login request and record the user name that travelled in clear text. Isolate the offer of the
+  unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port that
+  refuses connections.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- build
+- dhcp
+- export
+- follow
+- http
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Anyone on the path can read credentials sent over HTTP.
+- Clients take the first offer, so a rogue server takes over the network settings.
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Http Analysis (not scored): look at requests and response codes.'
+  summary: Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
+    visible in the capture' = r.sato. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
+    and record 'Address of the rogue DHCP server' = 10.0.16.200. Apply the display filter `tcp.flags.reset == 1
+    && ip.src == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443.
   files_changed: []
   commands_run:
-  - curl -sI http://localhost
-  - ss -tlnp
-  console_steps:
-  - apply the display filter `http`
+  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
+  - record finding http-cleartext = r.sato
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at requests and response codes:
+solution_explanation: '1. A password sent without encryption: Anyone on the path can read credentials sent over
+  HTTP. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name
+  visible in the capture'' = r.sato.
 
-  1. In the Wireshark console, apply the display filter `http`
+  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.
 
-  2. In the terminal, run `curl -sI http://localhost`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down what is missing before you would sign off.'
+  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: http-cleartext
+    command: '# task:http-cleartext'
+    next_on: task_check
+    title: Isolate the login request and record the user name that travelled in clear text
+    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the login request and record the user name that travelled in clear text
+  - step: 2
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 3
+    task: tcp-refused
+    command: '# task:tcp-refused'
+    next_on: task_check
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+tasks:
+- id: task_1
+  title: A password sent without encryption, a second DHCP server on the LAN and connections refused by a server
+  description: Isolate the login request and record the user name that travelled in clear text. Isolate the offer
+    of the unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP
+    port that refuses connections.
+  background: 3 problems have been reported. (1) Audit asks whether the timesheet system on 10.0.12.10 protects
+    logins. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) A client of app-04 (10.0.4.10)
+    reports 'connection refused'. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a password sent without encryption; a second DHCP server on the LAN; connections
+      refused by a server.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

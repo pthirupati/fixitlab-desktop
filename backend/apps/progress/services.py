@@ -1,5 +1,8 @@
+from zoneinfo import ZoneInfo
+
 from django.db import models, transaction, IntegrityError
 from django.db.models import Sum, Count, Avg, Min, Q, F
+from django.conf import settings
 from django.utils import timezone
 from .models import UserScenarioProgress, UserAchievement
 import logging
@@ -222,6 +225,15 @@ def check_achievements(user, scenario, score, time_seconds, hints_used):
     return awarded
 
 
+def learner_date(when=None):
+    """The calendar date of ``when`` (default: now) where the learner is.
+
+    The desktop app knows the computer's zone; elsewhere it is TIME_ZONE.
+    """
+    name = getattr(settings, "LEARNER_TIME_ZONE", "")
+    return timezone.localtime(when, ZoneInfo(name) if name else None).date()
+
+
 def completions_by_day(user, since) -> dict:
     """``{date: number of different scenarios solved that day}`` since ``since``.
 
@@ -234,13 +246,13 @@ def completions_by_day(user, since) -> dict:
     for slug, when in UserScenarioProgress.objects.filter(
         user=user, completed=True, completed_at__gte=since
     ).values_list("scenario__slug", "completed_at"):
-        solved.add((timezone.localtime(when).date(), slug))
+        solved.add((learner_date(when), slug))
     for slug, when in LabCompletionEvent.objects.filter(
         user=user, completed_at__gte=since,
         scenario_slug__in=UserScenarioProgress.objects.filter(user=user, completed=True)
         .values("scenario__slug"),
     ).values_list("scenario_slug", "completed_at"):
-        solved.add((timezone.localtime(when).date(), slug))
+        solved.add((learner_date(when), slug))
     days: dict = {}
     for day, _slug in solved:
         days[day] = days.get(day, 0) + 1
@@ -259,7 +271,7 @@ def compute_current_streak(user) -> int:
     if not dates:
         return 0
 
-    today = timezone.now().date()
+    today = learner_date()
     # Anchor: today if solved today, else yesterday (so an evening visit before
     # solving doesn't show the streak as already broken).
     if today in dates:
@@ -302,7 +314,7 @@ def _check_streaks(user, award=None):
         from apps.accounts.models import Profile
 
         profile, _ = Profile.objects.get_or_create(user=user)
-        today = timezone.now().date()
+        today = learner_date()
         updates = []
         if profile.daily_streak != streak:
             profile.daily_streak = streak

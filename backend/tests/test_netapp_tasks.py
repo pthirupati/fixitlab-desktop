@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
+from tests.composite_labs import composites
 from apps.labs.acceptance_checklist import build_acceptance_checklist
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
@@ -205,7 +206,7 @@ class ScenarioFilesTests(SimpleTestCase):
         import yaml
         from django.conf import settings
         root = Path(settings.BASE_DIR).parent / "scenarios" / "netapp"
-        for slug in TASKS:
+        for slug in sorted(set(TASKS) - composites("netapp")):
             yield slug, yaml.safe_load((root / slug / "scenario.yaml").read_text(encoding="utf-8"))
 
     def sections(self, text):
@@ -215,9 +216,10 @@ class ScenarioFilesTests(SimpleTestCase):
 
     def test_copy_exists_for_every_lab_and_titles_are_unique_symptoms_not_causes(self):
         from apps.vmware_sim.netapp_copy import OBJECTIVES, SYMPTOMS, TITLES, goal_for
-        self.assertEqual(set(TITLES), set(TASKS))
-        self.assertEqual(set(SYMPTOMS), set(TASKS))
-        self.assertEqual(set(OBJECTIVES), set(TASKS))
+        hand_written = set(TASKS) - composites("netapp")
+        self.assertEqual(set(TITLES), hand_written)
+        self.assertEqual(set(SYMPTOMS), hand_written)
+        self.assertEqual(set(OBJECTIVES), hand_written)
         self.assertEqual(len(set(TITLES.values())), len(TITLES))
         for slug, text in OBJECTIVES.items():
             self.assertEqual(public_objectives([text]), [text], f"{slug}: objective reads like a fix instruction")

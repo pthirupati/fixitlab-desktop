@@ -1,4 +1,4 @@
-title: Wrong Storage Driver Degrading Docker
+title: 'Docker: finished CI containers pile up, notes loses data on redeploy and transcoder hogs every CPU'
 slug: docker-storage-driver-wrong
 technology: docker
 category: Build
@@ -10,54 +10,77 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Wrong Storage Driver Degrading Docker. A host whose Docker storage driver is misconfigured,
-  degrading image/layer operations.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the wrong storage driver; Set the appropriate driver (overlay2); Verify the storage
-  config is corrected.
+  SYMPTOM:
+
+  1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
+
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose Docker storage driver is misconfigured, degrading image/layer operations.
-objectives: &id001
-- Confirm the wrong storage driver
-- Set the appropriate driver (overlay2)
-- Verify the storage config is corrected
+  OBJECTIVE: Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays; `notes` stores /var/lib/notes on the named volume notes-data; `transcoder` is limited to 1.5
+  CPUs or fewer.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
+  also stopped but must be kept as audit evidence.
+
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.'
+objectives:
+- Prune by label without collateral damage
+- Keep state in a named volume
+- Limit the CPU share of a noisy neighbour
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose Docker storage driver is misconfigured, degrading image/layer operations.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps -a --filter label=purpose=ci-job
+    (2) docker inspect -f '{{.Mounts}}' notes (3) docker inspect -f '{{.HostConfig.NanoCpus}}' transcoder
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker info`. In the terminal, run `systemctl status
-    docker`.
+  content: 'What is wrong underneath: (1) CI jobs were run without --rm. (2) The data directory is inside the container''s
+    writable layer. (3) `transcoder` has no CPU limit.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the wrong storage driver.'
+  content: 'How to approach each repair: (1) docker container prune -f --filter label=purpose=ci-job (2) docker
+    rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0 (3) docker
+    update --cpus 1 transcoder'
 - order: 4
   cost: 40
-  content: 'Then: Set the appropriate driver (overlay2); Verify the storage config is corrected.'
+  content: 'What has to be true when you finish: (1) All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays. (2) `notes` stores /var/lib/notes on the named volume notes-data. (3) `transcoder`
+    is limited to 1.5 CPUs or fewer.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker info`
+    docker container prune -f --filter label=purpose=ci-job
 
-    2. In the terminal, run `systemctl status docker`
+    docker rm -f notes
 
-    3. In the terminal, run `journalctl -u docker -n 20`
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    4. In the terminal, run `docker network ls`
-
-    Then: Set the appropriate driver (overlay2); Verify the storage config is corrected.'
-summary: 'Wrong Storage Driver Degrading Docker (practice, not scored): Confirm the wrong storage driver;
-  Set the appropriate driver (overlay2); Verify the storage config is corrected.'
+    docker update --cpus 1 transcoder'
+summary: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays; `notes` stores /var/lib/notes on the named volume notes-data; `transcoder` is limited to 1.5
+  CPUs or fewer.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -67,7 +90,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Filtered prune
+- Writable layer versus volumes
+- CPU limits with docker update
 environment:
   nodes:
   - role: primary
@@ -84,37 +110,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Wrong Storage Driver Degrading Docker (practice, not scored): Confirm the wrong storage driver;
-    Set the appropriate driver (overlay2); Verify the storage config is corrected.'
+  summary: 'docker container prune -f --filter label=purpose=ci-job
+
+    docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+
+    docker update --cpus 1 transcoder'
   files_changed: []
   commands_run:
-  - docker info
-  - systemctl status docker
-  - journalctl -u docker -n 20
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/docker/storage.conf
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host whose Docker storage driver is misconfigured, degrading image/layer operations.
+  - docker container prune -f --filter label=purpose=ci-job
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker update --cpus 1 transcoder
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. All stopped containers labelled purpose=ci-job are removed; the audit container stays.
+  Cause: CI jobs were run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job
 
 
-  Walkthrough:
+  2. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is inside the container''s
+  writable layer.
 
-  1. In the terminal, run `docker info`
+  docker rm -f notes
 
-  2. In the terminal, run `systemctl status docker`
-
-  3. In the terminal, run `journalctl -u docker -n 20`
-
-  4. In the terminal, run `docker network ls`
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
 
-  Goals:
+  3. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
 
-  1. Confirm the wrong storage driver
+  docker update --cpus 1 transcoder'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: finished CI containers pile up, notes loses data on redeploy and transcoder hogs every CPU'
+  description: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the
+    audit container stays; `notes` stores /var/lib/notes on the named volume notes-data; `transcoder` is limited
+    to 1.5 CPUs or fewer.'
+  background: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
+    also stopped but must be kept as audit evidence.
 
-  2. Set the appropriate driver (overlay2)
+    2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
-  3. Verify the storage config is corrected'
+    3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

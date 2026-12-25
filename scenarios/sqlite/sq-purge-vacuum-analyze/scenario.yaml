@@ -40,24 +40,24 @@ initial_state: Ops purged 80% of the events table, yet the database file is the 
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Run  PRAGMA freelist_count;  and  PRAGMA page_count;  Deleted rows leave empty pages
-    inside the file; they are reused by later inserts but never handed back by themselves.
+  content: ORIENT - After the DELETE on events, run PRAGMA freelist_count and PRAGMA page_count. Where did the deleted
+    rows' space go, and what still believes there are 30,000 rows?
 - order: 2
   cost: 10
-  content: APPROACH - VACUUM rebuilds the database file compactly. It cannot run inside a transaction,
-    so keep it as its own statement.
+  content: APPROACH - Deleting only marks pages as free inside the file, and it does not update planner statistics.
+    Each needs its own maintenance command after the purge.
 - order: 3
   cost: 25
-  content: WHICH TOOL - ANALYZE writes row-count estimates into sqlite_stat1. Statistics gathered before
-    the purge describe a table that no longer exists.
+  content: WHICH TOOL - VACUUM rebuilds the file without the free pages. It cannot run inside a transaction, so
+    do not wrap the script in BEGIN ... COMMIT.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Order is everything: purge, then VACUUM, then ANALYZE (or ANALYZE then VACUUM;
-    both come after the DELETE).'
+  content: NARROW DOWN - ANALYZE writes sqlite_stat1; its first number for idx_events_day is the row estimate. It
+    must run after the DELETE, or it records the old size.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - DELETE FROM events WHERE day < ''2026-05-01''; VACUUM; ANALYZE;  Check sqlite_stat1:
-    the first number of the stat for idx_events_day is the row count.'
+  content: NEAR-SOLUTION - In solution.sql keep DELETE FROM events WHERE day < '2026-05-01'; and add VACUUM; then
+    ANALYZE; below it.
 summary: After a bulk delete, return the free pages to the file and refresh statistics so they describe
   the rows that remain.
 estimated_minutes: 20

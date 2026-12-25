@@ -1,79 +1,123 @@
-title: 'NetApp ONTAP Storage: Aggregates — Observability Practice (set 14)'
 slug: academy-netapp-138-observability-aggregates-14
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Observability
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Aggregates: aggregate state and free space. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+xp_reward: 150
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+consoles:
+- netapp
+- terminal
+title: aggr_sas_d is 95% full / aggr_hot_i is nearly full while aggr_cold_i sits empty
+summary: '2 tickets at once: A: aggr_sas_d has more raw capacity. B: vol_bal_i lives on aggr_cold_i.'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (aggr_sas_d is 95% full): aggr_sas_d on node-02 is out of space and new volumes are refused. Spare disks on node-02 are available for it.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (aggr_hot_i is nearly full while aggr_cold_i sits empty): aggr_hot_i is 96% used and aggr_cold_i is almost empty. Moving vol_bal_i balances them without downtime.
 
+  ENVIRONMENT: The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on aggregate state and free space.
+  OBJECTIVE: A: aggr_sas_d has more raw capacity. B: vol_bal_i lives on aggr_cold_i.
 
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify aggregate state and free space
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at aggregate state and free space.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: aggr_sas_d on node-02 is out of space and new volumes are refused. Spare disks on node-02 are
+  available for it. B: aggr_hot_i is 96% used and aggr_cold_i is almost empty. Moving vol_bal_i balances them without
+  downtime.'
+objectives:
+- aggr_sas_d is larger than 2500 GB
+- vol_bal_i is on aggr_cold_i
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Aggregates: aggregate state and free space.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    the used percentage of aggr_sas_d and the spare disks on node-02. Ticket B: Compare the two aggregates and find
+    what lives on aggr_hot_i.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: aggr_sas_d has more raw capacity. (aggr_sas_d is larger
+    than 2500 GB). Ticket B: vol_bal_i lives on aggr_cold_i. (vol_bal_i is on aggr_cold_i).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Expand the aggregate with spare disks of the same node. Ticket B: Compare the two
+    aggregates and find what lives on aggr_hot_i.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move the volume; do not delete or shrink it. Ticket A: Expand the
+    aggregate with spare disks of the same node.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
-
-    2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
+  content: 'Near-solution. Ticket A: Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate
+    add-disks -aggregate aggr_sas_d -diskcount 2. Ticket B: Volumes -> vol_bal_i -> Move to aggr_cold_i. CLI: volume
+    move start -volume vol_bal_i -destination-aggregate aggr_cold_i.'
+what_you_will_learn:
+- An aggregate grows only with spares owned by its node
+- Volume move rebalances aggregates non-disruptively
 solution:
-  summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  summary: 'A: Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate add-disks -aggregate
+    aggr_sas_d -diskcount 2. B: Volumes -> vol_bal_i -> Move to aggr_cold_i. CLI: volume move start -volume vol_bal_i
+    -destination-aggregate aggr_cold_i.'
   files_changed: []
   commands_run:
-  - df -h
-  console_steps:
-  - open Storage > Tiers (aggregates) and read free space
-  - open Cluster > Nodes & disks and read the disk states
-  reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at aggregate state and free space:
+  - 'Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate add-disks -aggregate aggr_sas_d
+    -diskcount 2.'
+  - 'Volumes -> vol_bal_i -> Move to aggr_cold_i. CLI: volume move start -volume vol_bal_i -destination-aggregate
+    aggr_cold_i.'
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (aggr_sas_d is 95% full): Expand the aggregate with spare disks of the same node. Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate add-disks -aggregate aggr_sas_d -diskcount 2.
 
-  1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
-
-  2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  Ticket B (aggr_hot_i is nearly full while aggr_cold_i sits empty): Move the volume; do not delete or shrink it. Volumes -> vol_bal_i -> Move to aggr_cold_i. CLI: volume move start -volume vol_bal_i -destination-aggregate aggr_cold_i.
+tags:
+- fix
+- netapp
+- aggregates
+tasks:
+- id: task_1
+  title: aggr_sas_d is larger than 2500 GB
+  description: Add disks to aggr_sas_d
+  background: An aggregate grows only with spares owned by its node
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add disks to aggr_sas_d
+- id: task_2
+  title: vol_bal_i is on aggr_cold_i
+  description: Move vol_bal_i to close this ticket
+  background: Volume move rebalances aggregates non-disruptively
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Move vol_bal_i to close this ticket
+graded_family: practice_composite
+prerequisites:
+- Basic familiarity with the console
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp

@@ -4,7 +4,7 @@ import { FixitLogo } from '../components/design'
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-hidden">
+    <main className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-hidden">
       <div className="absolute inset-0 hero-grid opacity-30 pointer-events-none" />
       <div className="glow-orb-cyan absolute top-1/4 left-1/4 pointer-events-none" />
       <div className="glow-orb-purple absolute bottom-1/4 right-1/4 pointer-events-none" />
@@ -43,6 +43,6 @@ export default function NotFound() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

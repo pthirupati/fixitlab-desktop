@@ -1,109 +1,464 @@
-title: Database Indexes — Operate Lab (set 8)
+title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page
+  / Customers were charged twice when the gateway retried'
 slug: academy-database-073-operate-indexes-8
 technology: database
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3000
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Database Indexes: indexes on the busy tables and whether queries
-  use them. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even though it is never scanned.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Customers were charged twice when the gateway retried): Customers were charged twice when the gateway retried. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes on the busy tables
-  and whether queries use them.
+  OBJECTIVE: A: Use scan counts and the index definitions to drop unused and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign key).
+  Task: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+    - uq_customers_email is kept (it enforces uniqueness);
+    - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+    - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+    - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+    - no data changes.
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.
+  Task: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes on the busy tables and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes on the busy tables and whether queries
-  use them.
+  In solution.sql:
+    1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+    2. make a duplicate idem_key impossible from now on;
+    3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+  The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: separate unused, redundant and constraint-enforcing indexes'
+- 'Learn to: deduplicate with a deterministic survivor'
+initial_state: 'A: Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned
+  in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even
+  though it is never scanned. solution.sql contains the starting point; the tests fail until you finish it. B: A
+  gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates
+  gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there. solution.sql
+  contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes on the busy tables
-    and whether queries use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM index_usage ORDER BY scans_90d; and PRAGMA index_list(orders). An index with 0 scans costs every INSERT
+    and UPDATE and helps no query. Check each index''s note too. Ticket B: SELECT idem_key, COUNT(*) FROM payments
+    GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group: are those 40 rows duplicates of each other?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Use scan counts and the index definitions to drop unused
+    and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign
+    key). (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: separate unused, redundant and constraint-enforcing indexes). Ticket B: Remove
+    the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments
+    that have no key. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your
+    SQL against data you have not seen; Learn to: deduplicate with a deterministic survivor).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half
+    the table via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.
+    Ticket B: SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group:
+    are those 40 rows duplicates of each other?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: GROUP BY puts all NULL keys in one group, so a plain ''keep MIN(id)
+    per key'' would delete 39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL. Ticket A: idx_orders_status
+    has 3 scans and only two distinct values: a scan through half the table via the index is no better than reading
+    the table. idx_orders_created and idx_orders_total are unused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DROP INDEX idx_customers_region; DROP INDEX idx_orders_customer; DROP INDEX idx_orders_status; DROP INDEX idx_orders_created; DROP INDEX idx_orders_total; Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+    DROP INDEX idx_customers_region;
+    DROP INDEX idx_orders_customer;
+    DROP INDEX idx_orders_status;
+    DROP INDEX idx_orders_created;
+    DROP INDEX idx_orders_total;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables and
-  whether queries use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+    -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+    DELETE FROM payments
+    WHERE idem_key IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+    CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+summary: '2 tickets at once: A: Use scan counts and the index definitions to drop unused and redundant indexes,
+  keeping the unique constraint and the one that serves the busy query (and the foreign key). B: Remove the duplicate
+  charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - database
-- do
+- fix
 - hands-on
+- indexes
+- index
+- audit
+- write-amplification
+- foreign-keys
+- mysql
+- idempotency
+- dedupe
+- unique
+- 'null'
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Separate unused, redundant and constraint-enforcing indexes
+- Keep the index that serves both a hot query and the foreign key
+- Verify the plans after dropping
+- Deduplicate with a deterministic survivor
+- Add a UNIQUE constraint that tolerates NULL
+- Protect legacy rows from an over-eager GROUP BY
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history
+    page'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Customers were charged twice when the gateway retried
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables
-    and whether queries use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes on the busy tables and whether queries use
-  them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (Customers were charged twice when the gateway retried): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+
+  Reference solution (solution.sql):
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL, region TEXT NOT NULL);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'c' || n || '@x.com', 'r' || (n % 5) FROM seq;
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + n % 300, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, '2026-' || substr('0' || (1 + n % 12), -2) || '-01', 100 + n FROM seq;
+      CREATE UNIQUE INDEX uq_customers_email ON customers (email);
+      CREATE INDEX idx_customers_region ON customers (region);
+      CREATE INDEX idx_orders_customer ON orders (customer_id);
+      CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);
+      CREATE INDEX idx_orders_status ON orders (status);
+      CREATE INDEX idx_orders_created ON orders (created_at);
+      CREATE INDEX idx_orders_total ON orders (total_cents);
+      CREATE TABLE index_usage (index_name TEXT PRIMARY KEY, scans_90d INTEGER NOT NULL, note TEXT);
+      INSERT INTO index_usage VALUES
+        ('uq_customers_email', 0, 'enforces uniqueness of email'), ('idx_customers_region', 0, NULL), ('idx_orders_customer', 12, 'prefix of idx_orders_customer_created'),
+        ('idx_orders_customer_created', 48210, 'customer history page'), ('idx_orders_status', 3, 'low selectivity: 2 values'), ('idx_orders_created', 0, NULL), ('idx_orders_total', 0, NULL);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);
+      INSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)
+      SELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,
+             CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,
+             datetime('2026-05-01', '+' || n || ' minutes') FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+      -- SELECT * FROM index_usage ORDER BY scans_90d;
+      -- DROP INDEX ...;
+
+
+      -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+      -- payments exists (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: 'A: the unique index survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'uq_customers_email' in indexes('customers')
+  - name: 'A: the history query still uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at')
+      assert 'idx_orders_customer_created' in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: each idempotency key appears once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT idem_key FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1') == []
+  - name: 'B: a retry is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-100', '2026-06-01')")
+  hidden_tests:
+  - name: 'A: exactly the useful indexes remain on orders'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('orders') if 'autoindex' not in i) == ['idx_orders_customer_created']
+  - name: 'A: customers keeps only the unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('customers') if 'autoindex' not in i) == ['uq_customers_email']
+  - name: 'A: uniqueness is still enforced'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers VALUES (9999, 'c1@x.com', 'r1')")
+  - name: 'A: deleting by customer uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('DELETE FROM orders WHERE customer_id = 7')
+      assert 'USING' in p and 'INDEX' in p, p
+  - name: 'A: no data was changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM customers') == 300
+  - name: 'B: only the copies were deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments') == 360
+  - name: 'B: the earliest copy survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);\nINSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)\nSELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,\n       CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,\n       datetime('2026-05-01', '+' || n || ' minutes') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [r[0] for r in o.execute('SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key ORDER BY 1')]
+      got = [r[0] for r in rows('SELECT id FROM payments WHERE idem_key IS NOT NULL ORDER BY id')]
+      assert got == want
+  - name: 'B: legacy NULL-key payments are all kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 40
+  - name: 'B: more rows without a key can still be inserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 42
+  - name: 'B: ON CONFLICT DO NOTHING makes a retry harmless'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      before = scalar('SELECT COUNT(*) FROM payments')
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-200', '2026-06-01') ON CONFLICT(idem_key) DO NOTHING")
+      assert scalar('SELECT COUNT(*) FROM payments') == before
+  - name: 'B: a new key is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'brand-new', '2026-06-01')")
+      assert scalar("SELECT COUNT(*) FROM payments WHERE idem_key = 'brand-new'") == 1
+  - name: 'B: money is reduced by exactly the duplicates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(amount_cents) FROM payments') == 679660
+  timeout: 30
+  instructions: |
+    Ticket A: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+      - uq_customers_email is kept (it enforces uniqueness);
+      - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+      - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+      - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+      - no data changes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+    In solution.sql:
+      1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+      2. make a duplicate idem_key impossible from now on;
+      3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+    The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

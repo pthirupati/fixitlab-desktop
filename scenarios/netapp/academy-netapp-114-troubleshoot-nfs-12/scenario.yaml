@@ -1,81 +1,132 @@
-title: 'NetApp ONTAP Storage: Nfs — Troubleshooting Drill (set 12)'
 slug: academy-netapp-114-troubleshoot-nfs-12
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Troubleshooting
-difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Nfs: NFS service and export policies. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+xp_reward: 200
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+consoles:
+- netapp
+- terminal
+title: vol_nfs_data uses the wrong export policy / A new compute node at 10.0.60.33 cannot mount vol_nfs_cad
+summary: '2 tickets at once: A: vol_nfs_data is exported with pol_data and 10.0.53.23 can write. B: 10.0.60.33 can
+  write to vol_nfs_cad and the old subnet keeps its access.'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (vol_nfs_data uses the wrong export policy): The client 10.0.53.23 is denied on vol_nfs_data. The policy pol_data written for it exists, but the volume still points at pol_quarantine_vol_nfs_data.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (A new compute node at 10.0.60.33 cannot mount vol_nfs_cad): The new node 10.0.60.33 gets 'access denied' on vol_nfs_cad. pol_cad only lists the old subnet 10.0.59.0/24.
 
+  ENVIRONMENT: The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on NFS service
-  and export policies.
+  OBJECTIVE: A: vol_nfs_data is exported with pol_data and 10.0.53.23 can write. B: 10.0.60.33 can write to vol_nfs_cad and the old subnet keeps its access.
 
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify NFS service and export policies
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at NFS service and export policies.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The client 10.0.53.23 is denied on vol_nfs_data. The policy pol_data written for it exists, but
+  the volume still points at pol_quarantine_vol_nfs_data. B: The new node 10.0.60.33 gets ''access denied'' on vol_nfs_cad.
+  pol_cad only lists the old subnet 10.0.59.0/24.'
+objectives:
+- vol_nfs_data uses pol_data
+- 10.0.53.23 may write to vol_nfs_data
+- 10.0.60.33 may write to vol_nfs_cad
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nfs: NFS service and export policies.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    which export policy vol_nfs_data is assigned. Ticket B: Check which client networks pol_cad matches.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: vol_nfs_data is exported with pol_data and 10.0.53.23
+    can write. (vol_nfs_data uses pol_data; 10.0.53.23 may write to vol_nfs_data). Ticket B: 10.0.60.33 can write
+    to vol_nfs_cad and the old subnet keeps its access. (10.0.60.33 may write to vol_nfs_cad).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Export policies and read the rules. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: Assign the prepared policy; do not edit the quarantine policy. Ticket B: Check which
+    client networks pol_cad matches.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction
-    path. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Add a rule for the new node; leave the existing one in place. Ticket
+    A: Assign the prepared policy; do not edit the quarantine policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-    2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-    Write down your theory and the one output that supports it.'
+  content: 'Near-solution. Ticket A: Volumes -> vol_nfs_data -> Export policy pol_data. CLI: volume modify -volume
+    vol_nfs_data -policy pol_data. Ticket B: Export policies -> pol_cad -> Add rule, clientmatch 10.0.60.33, ro/rw
+    sys. CLI: vserver export-policy rule create -policyname pol_cad -clientmatch 10.0.60.33.'
+what_you_will_learn:
+- Rules only apply to the volumes that use their policy
+- Each new client network needs a matching rule
 solution:
-  summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  summary: 'A: Volumes -> vol_nfs_data -> Export policy pol_data. CLI: volume modify -volume vol_nfs_data -policy
+    pol_data. B: Export policies -> pol_cad -> Add rule, clientmatch 10.0.60.33, ro/rw sys. CLI: vserver export-policy
+    rule create -policyname pol_cad -clientmatch 10.0.60.33.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Storage VMs and check which serve NFS
-  - open Storage > Export policies and read the rules
-  - open Storage > Volumes and read each volume's junction path
-  reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at NFS service and export policies:
+  commands_run:
+  - 'Volumes -> vol_nfs_data -> Export policy pol_data. CLI: volume modify -volume vol_nfs_data -policy pol_data.'
+  - 'Export policies -> pol_cad -> Add rule, clientmatch 10.0.60.33, ro/rw sys. CLI: vserver export-policy rule
+    create -policyname pol_cad -clientmatch 10.0.60.33.'
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (vol_nfs_data uses the wrong export policy): Assign the prepared policy; do not edit the quarantine policy. Volumes -> vol_nfs_data -> Export policy pol_data. CLI: volume modify -volume vol_nfs_data -policy pol_data.
 
-  1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-  2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  Ticket B (A new compute node at 10.0.60.33 cannot mount vol_nfs_cad): Add a rule for the new node; leave the existing one in place. Export policies -> pol_cad -> Add rule, clientmatch 10.0.60.33, ro/rw sys. CLI: vserver export-policy rule create -policyname pol_cad -clientmatch 10.0.60.33.
+tags:
+- fix
+- netapp
+- nfs
+tasks:
+- id: task_1
+  title: vol_nfs_data uses pol_data
+  description: Assign pol_data to vol_nfs_data
+  background: Rules only apply to the volumes that use their policy
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign pol_data to vol_nfs_data
+- id: task_2
+  title: 10.0.53.23 may write to vol_nfs_data
+  description: Give 10.0.53.23 read-write through pol_data
+  background: Rules only apply to the volumes that use their policy
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Give 10.0.53.23 read-write through pol_data
+- id: task_3
+  title: 10.0.60.33 may write to vol_nfs_cad
+  description: Add a rule for 10.0.60.33
+  background: Each new client network needs a matching rule
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a rule for 10.0.60.33
+graded_family: practice_composite
+prerequisites:
+- Basic familiarity with the console
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp

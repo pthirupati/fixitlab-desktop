@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unknown-property -- react-three-fiber elements */
 // Small shared building blocks of the hall scene: cached materials, one unit box and canvas textures.
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 
@@ -97,6 +97,37 @@ export function Rotor({ spin, radius, blades = 5, at, turn }) {
         ))}
       </group>
     </group>
+  )
+}
+
+/** Deterministic grain, so floors and metal do not look like flat paint. */
+export function speckle(g, w, h, dots, alpha = 0.09) {
+  let seed = 7
+  const next = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  for (let i = 0; i < dots; i += 1) {
+    g.fillStyle = next() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`
+    g.fillRect(next() * w, next() * h, 1 + next() * 2, 1 + next() * 2)
+  }
+}
+
+/** Many identical boxes in one draw call. `items` are [x, y, z]. */
+export function Instances({ items, size, color, metal, rough, basic, material }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4()
+    items.forEach((p, i) => {
+      m.makeScale(size[0], size[1], size[2])
+      m.setPosition(p[0], p[1], p[2])
+      ref.current.setMatrixAt(i, m)
+    })
+    ref.current.instanceMatrix.needsUpdate = true
+    ref.current.computeBoundingSphere()
+  }, [items, size])
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, items.length]} raycast={() => null}
+      material={material || mat(color, { metal, rough, basic })}>
+      <boxGeometry args={[1, 1, 1]} />
+    </instancedMesh>
   )
 }
 

@@ -1,82 +1,165 @@
-title: 'Dell EMC Unisphere / PowerMax: Thin Provisioning — Observability Practice (set 4)'
+title: A 1 TB Volume Cannot Be Created / SRP_1 Is at 83% and Procurement Says No New Capacity
 slug: academy-dellemc-038-observability-thin-provisioning-4
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2400
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Dell EMC PowerMax Thin Provisioning: allocated against subscribed capacity.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it. B: Enable
+  compression on SG_web_prod and SG_db_prod.'
+estimated_minutes: 40
+xp_reward: 100
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- capacity
+- dellemc
+- powermax
+- provisioning
+- subscription
+- compression
+- efficiency
+what_you_will_learn:
+- Subscription versus allocation
+- Thin provisioning limits
+- Provisioning for a new application
+- Compression
+- Efficiency without deletion
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (A 1 TB Volume Cannot Be Created): Ticket STG-5210: creating a 1000 GB volume for the finance application fails with a subscription-limit error although the pool is mostly unwritten. Finance cannot onboard their application until the volume exists. Creating a 1000 GB volume for the finance application fails with a subscription-limit error, although the pool has plenty of unwritten space.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (SRP_1 Is at 83% and Procurement Says No New Capacity): Ticket STG-5801: SRP_1 is above 80% used. Procurement will not buy capacity this quarter and nothing may be deleted. Without headroom the next project cannot be placed. SRP_1 is above 80% used. Nothing may be deleted and no new capacity will be bought this quarter.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on allocated against subscribed capacity.
+  OBJECTIVE: A: A 1000 GB volume exists in SG_finance without raising the limit past 250%. B: SRP_1 is at most 80% used with nothing deleted.
 
+  RULES: A: Do not delete volumes 0001-0004. The limit may not be raised above 250%. B: Do not delete any volume or snapshot. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify allocated against subscribed capacity
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at allocated against subscribed capacity.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled.
+initial_state: 'A: Creating a 1000 GB volume for the finance application fails with a subscription-limit error,
+  although the pool has plenty of unwritten space. B: SRP_1 is above 80% used. Nothing may be deleted and no new
+  capacity will be bought this quarter.'
+objectives:
+- SG_finance exists with service level Gold
+- SG_finance holds a volume of at least 1000 GB
+- Compression is on for both production storage groups
+- SRP_1 is at most 80% used
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Thin Provisioning: allocated against subscribed
-    capacity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Arrays & SRP: how much is subscribed against the limit? Subscription is the sum of volume sizes, not what is
+    written. Thin volumes can promise more than the pool holds, up to the limit. Ticket B: Open Arrays & SRP: how
+    full is the pool and what is allocated? Compression reduces what a storage group allocates on the pool.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read used, free
-    and data reduction. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Delete 0005 and 0006, create SG_finance (Gold) and
+    a 1000 GB volume in it. (SG_finance exists with service level Gold; SG_finance holds a volume of at least 1000
+    GB). Ticket B: Enable compression on SG_web_prod and SG_db_prod. (Compression is on for both production storage
+    groups; SRP_1 is at most 80% used).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Storage > Storage groups and read service level
-    and compliance. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Volumes 0005 and 0006 are ungrouped test volumes. Removing them frees subscription;
+    raising the limit adds risk. Delete 0005 and 0006, create storage group SG_finance (Gold), then create a 1000
+    GB volume in it. Ticket B: Open Arrays & SRP: how full is the pool and what is allocated? Compression reduces
+    what a storage group allocates on the pool.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Storage > Volumes. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Both production groups hold meaningful data. Storage groups > turn
+    compression on for SG_web_prod and SG_db_prod. Ticket A: Volumes 0005 and 0006 are ungrouped test volumes. Removing
+    them frees subscription; raising the limit adds risk. Delete 0005 and 0006, create storage group SG_finance
+    (Gold), then create a 1000 GB volume in it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read used, free and data reduction
-
-    2. In the Dell EMC PowerMax console, open Storage > Storage groups and read service level and compliance
-
-    3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-    Write down the signal and threshold you would use.'
+  content: 'Near-solution. Ticket A: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
+    If you raise the limit instead, stay at or below 250% and keep the pool below 90% used. Ticket B: Enable compression
+    on SG_web_prod and SG_db_prod. Check Arrays & SRP: at most 80% used.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: SG_finance exists with service level Gold
+  description: Create the storage group SG_finance with service level Gold
+  background: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SG_finance exists with service level Gold.'
+- id: task_2
+  title: SG_finance holds a volume of at least 1000 GB
+  description: Create a 1000 GB volume in SG_finance
+  background: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SG_finance holds a volume of at least 1000 GB.'
+- id: task_3
+  title: Compression is on for both production storage groups
+  description: Turn on compression for the production storage groups
+  background: Enable compression on SG_web_prod and SG_db_prod.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: Compression is on for both production storage groups.'
+- id: task_4
+  title: SRP_1 is at most 80% used
+  description: Confirm the pool is below 80%
+  background: Enable compression on SG_web_prod and SG_db_prod.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SRP_1 is at most 80% used.'
 solution:
-  summary: 'Practice walkthrough for Thin Provisioning (not scored): look at allocated against subscribed
-    capacity.'
+  summary: 'A: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it. B: Enable compression
+    on SG_web_prod and SG_db_prod.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Arrays & SRP and read used, free and data reduction
-  - open Storage > Storage groups and read service level and compliance
-  - open Storage > Volumes
+  commands_run:
+  - Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
+  - Enable compression on SG_web_prod and SG_db_prod.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at allocated against subscribed capacity:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (A 1 TB Volume Cannot Be Created): Reference solution: Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
 
-  1. In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read used, free and data reduction
+  Commands:
+  1. Delete 0005 and 0006, create SG_finance (Gold) and a 1000 GB volume in it.
 
-  2. In the Dell EMC PowerMax console, open Storage > Storage groups and read service level and compliance
+  Ticket B (SRP_1 Is at 83% and Procurement Says No New Capacity): Reference solution: Enable compression on SG_web_prod and SG_db_prod.
 
-  3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Thin Provisioning (not scored): look at allocated against subscribed
-  capacity.'
+  Commands:
+  1. Enable compression on SG_web_prod and SG_db_prod.
+graded_family: practice_composite

@@ -17,7 +17,8 @@ from . import graded_labs
 from . import otel_sim as S
 from . import otel_workload as W
 
-LABS = graded_labs.LabSet("otel", families=("otel_labs_a", "otel_labs_b", "otel_labs_c", "otel_labs_d"))
+LABS = graded_labs.LabSet("otel", families=("otel_labs_a", "otel_labs_b", "otel_labs_c", "otel_labs_d",
+                                          "practice_opentelemetry"))
 FIXES: dict[str, Callable[[dict], dict]] = {}     # slug -> files -> fixed files (used by tests and the authoring check)
 SERVICES = ("frontend", "checkout", "payment", "inventory")
 

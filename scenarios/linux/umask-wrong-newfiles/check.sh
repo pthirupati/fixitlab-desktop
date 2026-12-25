@@ -1,4 +1,4 @@
-#!/bin/bash
-! grep -q 'umask 000' /etc/profile.d/99-bad-umask.sh 2>/dev/null && echo PASS && exit 0
-echo FAIL: set umask 022 in /etc/profile.d/99-bad-umask.sh
-exit 1
+#!/usr/bin/env bash
+# umask-wrong-newfiles: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

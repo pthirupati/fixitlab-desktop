@@ -1,105 +1,180 @@
-title: Scale wireshark permissions (lab 24)
+title: A port scan against a database server, a client that does not trust a certificate and a second DHCP server
+  on the LAN
 slug: wireshark-lab-24
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark permissions: who is allowed to capture. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The IDS raised an alert about
+  hr-db (10.0.17.10). (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Some PCs on 10.0.16.0/24
+  get addresses and gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on who is allowed to capture.
+  SYMPTOM: The IDS raised an alert about hr-db (10.0.17.10). A script calling the CRM on 10.0.14.10 aborts during
+  the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the probes against 10.0.17.10 and record the scanning host. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the offer of the unauthorised DHCP server and record its address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify who is allowed to capture
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at who is allowed to capture.
+objectives:
+- Isolate the probes against 10.0.17.10 and record the scanning host.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: The IDS raised an alert about hr-db (10.0.17.10). A script calling the CRM on 10.0.14.10 aborts during
+  the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: who is allowed to capture.'
+  content: 'Several separate faults are present. Start here: (1) Many SYNs from one source to many ports in a fraction
+    of a second. (2) Look for the fatal alert right after the handshake starts. (3) Two offers answer one discover.
+    The documented server is 10.0.16.1.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What shows each one: (1) a port scan against a database server: `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`.
+    (2) a client that does not trust a certificate: `tls.alert_message`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp
+    == 2`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: One host walks the common ports of hr-db. Still to find after that: a client that
+    does not trust a certificate, a second DHCP server on the LAN.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, check which account the capture runs as in the capture summary.
-    Put the three results together.'
+  content: 'All the causes: (1) One host walks the common ports of hr-db. (2) The handshake ends with alert 48:
+    the certificate chain leads to an unknown authority. (3) 10.0.16.200 offers leases and, answering first, wins.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address
+    of the scanning host'' = 10.0.0.99. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10`
+    and record ''Alert description number'' = 48. (3) Apply the display filter `dhcp.option.dhcp == 2 && ip.src
+    == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
+summary: Isolate the probes against 10.0.17.10 and record the scanning host. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the offer of the unauthorised DHCP server and record its address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- dhcp
+- filters
+- production
+- security
+- tls
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'One source, many destination ports, no data: reconnaissance.'
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Clients take the first offer, so a rogue server takes over the network settings.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
+  summary: Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning
+    host' = 10.0.0.99. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description
+    number' = 48. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address
+    of the rogue DHCP server' = 10.0.16.200.
   files_changed: []
   commands_run:
-  - id
-  console_steps:
-  - open the interface list and see which interfaces can be captured on
-  - check which account the capture runs as in the capture summary
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at who is allowed to capture:
+solution_explanation: '1. A port scan against a database server: One source, many destination ports, no data: reconnaissance.
+  Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host''
+  = 10.0.0.99.
 
-  1. In the terminal, run `id`
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-  Write down which values you would watch.'
+  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: port-scan
+    command: '# task:port-scan'
+    next_on: task_check
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
+  - step: 2
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+  - step: 3
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+tasks:
+- id: task_1
+  title: A port scan against a database server, a client that does not trust a certificate and a second DHCP server
+    on the LAN
+  description: Isolate the probes against 10.0.17.10 and record the scanning host. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record its address.
+  background: 3 problems have been reported. (1) The IDS raised an alert about hr-db (10.0.17.10). (2) A script
+    calling the CRM on 10.0.14.10 aborts during the handshake. (3) Some PCs on 10.0.16.0/24 get addresses and gateways
+    nobody planned. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a port scan against a database server; a client that does not trust a certificate;
+      a second DHCP server on the LAN.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

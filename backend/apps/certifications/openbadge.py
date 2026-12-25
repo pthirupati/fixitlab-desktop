@@ -288,13 +288,13 @@ def _achievement_context(track):
     skills = [o.title for o in objectives if o.title]
     if objectives:
         criteria = (
-            f"Awarded for passing the FixitLab {track.code} certification mock exam "
+            f"Awarded for passing the FixItLab {track.code} practice mock exam "
             f"(objective-graded, minimum {track.passing_score}% weighted score) "
             f"covering: " + ", ".join(skills) + "."
         )
     else:
         criteria = (
-            f"Awarded for passing the FixitLab {track.code} certification mock exam "
+            f"Awarded for passing the FixItLab {track.code} practice mock exam "
             f"with at least {track.passing_score}%."
         )
     return skills, criteria
@@ -324,10 +324,10 @@ def issue_for_certificate(cert):
     achievement_id = f"{issuer_url}/api/certifications/verify/{credential_uuid}/"
 
     skills, criteria = _achievement_context(track)
-    achievement_name = f"{track.name} ({track.code})"
+    achievement_name = f"{track.name} ({track.code}): practice certificate"
     achievement_desc = (
         track.description
-        or f"FixitLab {track.code} certification — objective hands-on lab mastery."
+        or f"FixItLab {track.code} practice certificate. Not an accredited or vendor certification."
     )
 
     attempt = cert.attempt
@@ -337,7 +337,7 @@ def issue_for_certificate(cert):
             "type": ["Evidence"],
             "name": f"{track.code} timed mock exam",
             "description": (
-                f"Passed the FixitLab {track.code} mock exam with a weighted score "
+                f"Passed the FixItLab {track.code} practice mock exam with a weighted score "
                 f"of {cert.score}% (passing {track.passing_score}%)."
             ),
             "narrative": (

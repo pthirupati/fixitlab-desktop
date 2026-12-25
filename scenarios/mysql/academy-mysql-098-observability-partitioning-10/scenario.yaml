@@ -1,104 +1,321 @@
-title: Partitioning — Observability Lab (set 10)
 slug: academy-mysql-098-observability-partitioning-10
-technology: mysql
+title: 'Retention for the booking partitions: drop old months without losing their totals / Ticket rows sit in the
+  wrong range partition after a routing bug'
+summary: '2 tickets at once: A: Summarise, drop and unregister the partitions older than the retention window B:
+  Put every row of tickets_range on the right side of the boundary 1000'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Partitioning: how large tables are split. Nothing is marked pass
-  or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Retention for the booking partitions: drop old months without losing their totals): Policy keeps the months 2024-06 and 2024-07 only. Older partitions of bookings still use space, and finance needs their row count and sum.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Ticket rows sit in the wrong range partition after a routing bug): tickets_range_low must hold k < 1000 and tickets_range_high k >= 1000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.
 
+  OBJECTIVE: A: For each partition listed in bookings_parts with month before 2024-06: insert its month, row count and SUM(amount) into bookings_parts_totals, DROP the table and remove its line from bookings_parts. Newer partitions must stay untouched. B: Move rows between tickets_range_low and tickets_range_high until tickets_range_low holds only k < 1000 and tickets_range_high only k >= 1000. Lose nothing and copy nothing twice.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how large tables are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Summarise, drop and unregister the partitions older than the retention window
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Put every row of tickets_range on the right side of the boundary 1000
+initial_state: 'A: Policy keeps the months 2024-06 and 2024-07 only. Older partitions of bookings still use space,
+  and finance needs their row count and sum. B: tickets_range_low must hold k < 1000 and tickets_range_high k >=
+  1000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM bookings_parts: which months are older than 2024-06? Ticket B: SELECT MAX(k) FROM tickets_range_low;
+    SELECT MIN(k) FROM tickets_range_high: compare both with 1000.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Summarise, drop and unregister the partitions older
+    than the retention window (Summarise, drop and unregister the partitions older than the retention window; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Put every row of tickets_range
+    on the right side of the boundary 1000 (Put every row of tickets_range on the right side of the boundary 1000;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Order matters: write the summary while the table still exists, then drop it, then
+    delete its registry line. Ticket B: SELECT MAX(k) FROM tickets_range_low; SELECT MIN(k) FROM tickets_range_high:
+    compare both with 1000.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move in both directions: insert into the right partition, then delete
+    from the wrong one with the same condition. The boundary belongs to the high side. Ticket A: Order matters:
+    write the summary while the table still exists, then drop it, then delete its registry line.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For bookings_p202404: INSERT INTO bookings_parts_totals SELECT '2024-04', COUNT(*), SUM(amount) FROM bookings_p202404; DROP TABLE bookings_p202404; DELETE FROM bookings_parts WHERE part = 'bookings_p202404'; Ticket B: INSERT INTO tickets_range_high SELECT * FROM tickets_range_low WHERE k >= 1000; DELETE FROM tickets_range_low WHERE k >= 1000; and the mirror image.
 
-    1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Retention for the booking partitions: drop old months without losing their totals =====
+    INSERT INTO bookings_parts_totals SELECT '2024-04', COUNT(*), SUM(amount) FROM bookings_p202404;
+    DROP TABLE bookings_p202404;
+    DELETE FROM bookings_parts WHERE part = 'bookings_p202404';
+    INSERT INTO bookings_parts_totals SELECT '2024-05', COUNT(*), SUM(amount) FROM bookings_p202405;
+    DROP TABLE bookings_p202405;
+    DELETE FROM bookings_parts WHERE part = 'bookings_p202405';
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Ticket rows sit in the wrong range partition after a routing bug =====
+    INSERT INTO tickets_range_high SELECT * FROM tickets_range_low WHERE k >= 1000;
+    DELETE FROM tickets_range_low WHERE k >= 1000;
+    INSERT INTO tickets_range_low SELECT * FROM tickets_range_high WHERE k < 1000;
+    DELETE FROM tickets_range_high WHERE k < 1000;
+what_you_will_learn:
+- apply retention to partitions by dropping whole tables after summarising them
+- repair rows that violate a range partition boundary
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Summarise, drop and unregister the partitions older than the retention window B: Put every row of
+    tickets_range on the right side of the boundary 1000'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Retention for the booking partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+
+  Ticket B (Ticket rows sit in the wrong range partition after a routing bug): Pruning trusts the boundary, so a misplaced row is invisible to queries.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Retention for the booking partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+- id: task_2
+  title: Ticket rows sit in the wrong range partition after a routing bug
+  description: Put every row of tickets_range on the right side of the boundary 1000
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Put every row of tickets_range on the right side of the boundary 1000
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_retention_2.sql
+    content: |
+      CREATE TABLE bookings_p202404 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO bookings_p202404 (id, amount) VALUES
+        (1, 455),
+        (2, 79);
+      CREATE TABLE bookings_p202405 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO bookings_p202405 (id, amount) VALUES
+        (101, 118),
+        (102, 9),
+        (103, 203),
+        (104, 331);
+      CREATE TABLE bookings_p202406 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO bookings_p202406 (id, amount) VALUES
+        (201, 213),
+        (202, 2);
+      CREATE TABLE bookings_p202407 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO bookings_p202407 (id, amount) VALUES
+        (301, 134),
+        (302, 279);
+      CREATE TABLE bookings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO bookings_parts (part, month) VALUES
+        ('bookings_p202404', '2024-04'),
+        ('bookings_p202405', '2024-05'),
+        ('bookings_p202406', '2024-06'),
+        ('bookings_p202407', '2024-07');
+      CREATE TABLE bookings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: ticket_b_schema_part_boundary_3.sql
+    content: |
+      CREATE TABLE tickets_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_range_low (k, amount) VALUES
+        (1, 36),
+        (300, 36),
+        (438, 58),
+        (761, 12),
+        (867, 84),
+        (1000, 84),
+        (1093, 3);
+      CREATE TABLE tickets_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_range_high (k, amount) VALUES
+        (866, 22),
+        (1313, 60),
+        (1376, 60),
+        (1429, 38),
+        (1997, 45);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Retention for the booking partitions: drop old months without losing their totals =====
+      -- Retention for the booking partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Ticket rows sit in the wrong range partition after a routing bug =====
+      -- Ticket rows sit in the wrong range partition after a routing bug
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_p202404 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202404 (id, amount) VALUES\n  (1, 455),\n  (2, 79);\nCREATE TABLE bookings_p202405 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202405 (id, amount) VALUES\n  (101, 118),\n  (102, 9),\n  (103, 203),\n  (104, 331);\nCREATE TABLE bookings_p202406 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202406 (id, amount) VALUES\n  (201, 213),\n  (202, 2);\nCREATE TABLE bookings_p202407 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202407 (id, amount) VALUES\n  (301, 134),\n  (302, 279);\nCREATE TABLE bookings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO bookings_parts (part, month) VALUES\n  ('bookings_p202404', '2024-04'),\n  ('bookings_p202405', '2024-05'),\n  ('bookings_p202406', '2024-06'),\n  ('bookings_p202407', '2024-07');\nCREATE TABLE bookings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'bookings_p202404', 'bookings_p202405'}, tables()
+  - name: 'B: the low partition holds only low keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_low (k, amount) VALUES\n  (1, 36),\n  (300, 36),\n  (438, 58),\n  (761, 12),\n  (867, 84),\n  (1000, 84),\n  (1093, 3);\nCREATE TABLE tickets_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_high (k, amount) VALUES\n  (866, 22),\n  (1313, 60),\n  (1376, 60),\n  (1429, 38),\n  (1997, 45);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM tickets_range_low WHERE k >= 1000') == 0
+  hidden_tests:
+  - name: 'A: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_p202404 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202404 (id, amount) VALUES\n  (1, 455),\n  (2, 79);\nCREATE TABLE bookings_p202405 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202405 (id, amount) VALUES\n  (101, 118),\n  (102, 9),\n  (103, 203),\n  (104, 331);\nCREATE TABLE bookings_p202406 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202406 (id, amount) VALUES\n  (201, 213),\n  (202, 2);\nCREATE TABLE bookings_p202407 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202407 (id, amount) VALUES\n  (301, 134),\n  (302, 279);\nCREATE TABLE bookings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO bookings_parts (part, month) VALUES\n  ('bookings_p202404', '2024-04'),\n  ('bookings_p202405', '2024-05'),\n  ('bookings_p202406', '2024-06'),\n  ('bookings_p202407', '2024-07');\nCREATE TABLE bookings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('bookings_p202404', '2024-04'), ('bookings_p202405', '2024-05')]]
+      assert rows('SELECT month, rows_n, amount FROM bookings_parts_totals ORDER BY month') == want
+  - name: 'A: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_p202404 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202404 (id, amount) VALUES\n  (1, 455),\n  (2, 79);\nCREATE TABLE bookings_p202405 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202405 (id, amount) VALUES\n  (101, 118),\n  (102, 9),\n  (103, 203),\n  (104, 331);\nCREATE TABLE bookings_p202406 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202406 (id, amount) VALUES\n  (201, 213),\n  (202, 2);\nCREATE TABLE bookings_p202407 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202407 (id, amount) VALUES\n  (301, 134),\n  (302, 279);\nCREATE TABLE bookings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO bookings_parts (part, month) VALUES\n  ('bookings_p202404', '2024-04'),\n  ('bookings_p202405', '2024-05'),\n  ('bookings_p202406', '2024-06'),\n  ('bookings_p202407', '2024-07');\nCREATE TABLE bookings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM bookings_parts ORDER BY month') == [('2024-06',), ('2024-07',)]
+  - name: 'A: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_p202404 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202404 (id, amount) VALUES\n  (1, 455),\n  (2, 79);\nCREATE TABLE bookings_p202405 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202405 (id, amount) VALUES\n  (101, 118),\n  (102, 9),\n  (103, 203),\n  (104, 331);\nCREATE TABLE bookings_p202406 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202406 (id, amount) VALUES\n  (201, 213),\n  (202, 2);\nCREATE TABLE bookings_p202407 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO bookings_p202407 (id, amount) VALUES\n  (301, 134),\n  (302, 279);\nCREATE TABLE bookings_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO bookings_parts (part, month) VALUES\n  ('bookings_p202404', '2024-04'),\n  ('bookings_p202405', '2024-05'),\n  ('bookings_p202406', '2024-06'),\n  ('bookings_p202407', '2024-07');\nCREATE TABLE bookings_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['bookings_p202406', 'bookings_p202407']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  - name: 'B: the high partition holds only high keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_low (k, amount) VALUES\n  (1, 36),\n  (300, 36),\n  (438, 58),\n  (761, 12),\n  (867, 84),\n  (1000, 84),\n  (1093, 3);\nCREATE TABLE tickets_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_high (k, amount) VALUES\n  (866, 22),\n  (1313, 60),\n  (1376, 60),\n  (1429, 38),\n  (1997, 45);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM tickets_range_high WHERE k < 1000') == 0
+  - name: 'B: every row survived exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_low (k, amount) VALUES\n  (1, 36),\n  (300, 36),\n  (438, 58),\n  (761, 12),\n  (867, 84),\n  (1000, 84),\n  (1093, 3);\nCREATE TABLE tickets_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_range_high (k, amount) VALUES\n  (866, 22),\n  (1313, 60),\n  (1376, 60),\n  (1429, 38),\n  (1997, 45);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM tickets_range_low') + rows('SELECT * FROM tickets_range_high')) == [(1, 36), (300, 36), (438, 58), (761, 12), (866, 22), (867, 84), (1000, 84), (1093, 3), (1313, 60), (1376, 60), (1429, 38), (1997, 45)]
+  timeout: 24
+  instructions: |-
+    Ticket A: For each partition listed in bookings_parts with month before 2024-06: insert its month, row count and SUM(amount) into bookings_parts_totals, DROP the table and remove its line from bookings_parts. Newer partitions must stay untouched.
+    Ticket B: Move rows between tickets_range_low and tickets_range_high until tickets_range_low holds only k < 1000 and tickets_range_high only k >= 1000. Lose nothing and copy nothing twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"
-  - mysql -e "SHOW DATABASES;"
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'

@@ -1,104 +1,171 @@
-title: Smart Disk Health — Backup Lab (set 2)
-slug: academy-baremetal-019-backup-smart-2
-technology: baremetal
-category: Fix
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
-simulation_type: baremetal
-time_limit: 1200
-max_score: 100
-is_free: false
+simulation_type: gpu
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Bare Metal & IPMI Smart Disk Health: SMART status and error counters.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The Bare Metal & IPMI practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on SMART status and
-  error counters.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify SMART status and error counters
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at SMART status and error counters.
-hints:
-- order: 1
-  cost: 0
-  content: 'Look first and change nothing. This lab is about Smart Disk Health: SMART status and error
-    counters.'
-- order: 2
-  cost: 10
-  content: 'Step 1: In the terminal, run `lsblk`. Read everything it shows.'
-- order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `smartctl -H /dev/sda`. Compare it with what the first step showed.'
-- order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `smartctl -a /dev/sda`. Put the three results together.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `lsblk`
-
-    2. In the terminal, run `smartctl -H /dev/sda`
-
-    3. In the terminal, run `smartctl -a /dev/sda`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Smart Disk Health (not scored): look at SMART status and error counters.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic baremetal literacy
-tags:
-- baremetal
-- do
-- hands-on
-linked_tutorial: bare-metal-datacenter-zero-hero
-what_you_will_learn: *id001
+max_score: 100
+consoles:
+- gpu
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab physical server lab
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - baremetal
-  - bash
-  - coreutils
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: Disks never run a long self-test / smartd cannot start
+summary: '2 tickets at once: A: Audit: no drive on this host has a long self-test in its log. smartd must schedule
+  short daily and long weekly tests. B: smartd is failed, so disk errors are not reported.'
+initial_state: 'A: Audit: no drive on this host has a long self-test in its log. smartd must schedule short daily
+  and long weekly tests. B: smartd is failed, so disk errors are not reported.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (Disks never run a long self-test): Audit: no drive on this host has a long self-test in its log. smartd must schedule short daily and long weekly tests.
+
+  TICKET B (smartd cannot start): smartd is failed, so disk errors are not reported.
+
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
+
+  OBJECTIVE: A: Resolved on the running system: Disks never run a long self-test; Survives a restart: Disks never run a long self-test; Confirmed with `systemctl status smartd`: Disks never run a long self-test. B: Resolved on the running system: smartd cannot start; Survives a restart: smartd cannot start; Confirmed with `systemctl status smartd`: smartd cannot start.
+
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: Disks never run a long self-test'
+- 'Survives a restart: Disks never run a long self-test'
+- 'Confirmed with `systemctl status smartd`: Disks never run a long self-test'
+- 'Resolved on the running system: smartd cannot start'
+- 'Survives a restart: smartd cannot start'
+- 'Confirmed with `systemctl status smartd`: smartd cannot start'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 20
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `cat /etc/smartd.conf; systemctl status smartd` and check it against the symptom: Audit: no drive on this
+    host has a long self-test in its log. Ticket B: Start with `journalctl -u smartd` and check it against the symptom:
+    smartd is failed, so disk errors are not reported.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: Audit: no drive on this host has a long self-test in
+    its log. smartd must schedule short daily and long weekly tests. (Resolved on the running system: Disks never
+    run a long self-test; Survives a restart: Disks never run a long self-test; Confirmed with `systemctl status
+    smartd`: Disks never run a long self-test). Ticket B: smartd is failed, so disk errors are not reported. (Resolved
+    on the running system: smartd cannot start; Survives a restart: smartd cannot start; Confirmed with `systemctl
+    status smartd`: smartd cannot start).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: For ''Audit: no drive on this host has a long self-test in its log'': work on the
+    `DEVICESCAN -a -s` entry in /etc/smartd.conf. Confirm with `systemctl status smartd`. Ticket B: Start with `journalctl
+    -u smartd` and check it against the symptom: smartd is failed, so disk errors are not reported.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: For ''smartd is failed, so disk errors are not reported'': work
+    on the `smartd_opts` entry in /etc/default/smartmontools. Confirm with `systemctl status smartd`. Ticket A:
+    For ''Audit: no drive on this host has a long self-test in its log'': work on the `DEVICESCAN -a -s` entry in
+    /etc/smartd.conf. Confirm with `systemctl status smartd`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s#^DEVICESCAN\ \-a\ \-s\ \(S/\.\./\.\./\./02\)$#DEVICESCAN
+    -a -s (S/../.././02|L/../../6/03)#'' /etc/smartd.conf ; systemctl restart smartd ; systemctl status smartd Ticket
+    B: Commands: sed -i ''s|^smartd_opts="\-\-interval=abc"$|smartd_opts="--interval=1800"|'' /etc/default/smartmontools
+    ; systemctl restart smartd ; systemctl status smartd'
+what_you_will_learn:
+- Disks never run a long self-test
+- smartd cannot start
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Smart Disk Health (not scored): look at SMART status and error counters.'
-  files_changed: []
+  summary: 'A: sed -i ''s#^DEVICESCAN\ \-a\ \-s\ \(S/\.\./\.\./\./02\)$#DEVICESCAN -a -s (S/../.././02|L/../../6/03)#''
+    /etc/smartd.conf ; systemctl restart smartd ; systemctl status smartd B: sed -i ''s|^smartd_opts="\-\-interval=abc"$|smartd_opts="--interval=1800"|''
+    /etc/default/smartmontools ; systemctl restart smartd ; systemctl status smartd'
+  files_changed:
+  - /etc/smartd.conf
+  - /etc/default/smartmontools
   commands_run:
-  - lsblk
-  - smartctl -H /dev/sda
-  - smartctl -a /dev/sda
-  reference_docs: baremetal-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (75 of 94 required
-  commissioning machine 2, 10 a PXE VLAN fix, 9 a thermal alert); replaced by the graded bm-* and maas-*
-  labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at SMART status and error counters:
+  - sed -i 's#^DEVICESCAN\ \-a\ \-s\ \(S/\.\./\.\./\./02\)$#DEVICESCAN -a -s (S/../.././02|L/../../6/03)#' /etc/smartd.conf
+  - systemctl restart smartd
+  - systemctl status smartd
+  - sed -i 's|^smartd_opts="\-\-interval=abc"$|smartd_opts="--interval=1800"|' /etc/default/smartmontools
+  - systemctl restart smartd
+  - systemctl status smartd
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Disks never run a long self-test): For 'Audit: no drive on this host has a long self-test in its log': work on the `DEVICESCAN -a -s` entry in /etc/smartd.conf. Confirm with `systemctl status smartd`. Commands, in order: sed -i 's#^DEVICESCAN\ \-a\ \-s\ \(S/\.\./\.\./\./02\)$#DEVICESCAN -a -s (S/../.././02|L/../../6/03)#' /etc/smartd.conf ; systemctl restart smartd ; systemctl status smartd
 
-  1. In the terminal, run `lsblk`
-
-  2. In the terminal, run `smartctl -H /dev/sda`
-
-  3. In the terminal, run `smartctl -a /dev/sda`
-
-  Write down what you would save and how you would restore it.'
+  Ticket B (smartd cannot start): For 'smartd is failed, so disk errors are not reported': work on the `smartd_opts` entry in /etc/default/smartmontools. Confirm with `systemctl status smartd`. Commands, in order: sed -i 's|^smartd_opts="\-\-interval=abc"$|smartd_opts="--interval=1800"|' /etc/default/smartmontools ; systemctl restart smartd ; systemctl status smartd
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: Disks never run a long self-test'
+  description: 'Start with: cat /etc/smartd.conf; systemctl status smartd'
+  background: Disks never run a long self-test
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: cat /etc/smartd.conf; systemctl status smartd'
+- id: task_2
+  title: 'Survives a restart: Disks never run a long self-test'
+  description: Put the correct value in the configuration file.
+  background: Disks never run a long self-test
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `systemctl status smartd`: Disks never run a long self-test'
+  description: Run systemctl status smartd after the change.
+  background: Disks never run a long self-test
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status smartd after the change.
+- id: task_4
+  title: 'Resolved on the running system: smartd cannot start'
+  description: 'Start with: journalctl -u smartd'
+  background: smartd cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u smartd'
+- id: task_5
+  title: 'Survives a restart: smartd cannot start'
+  description: Put the correct value in the configuration file.
+  background: smartd cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_6
+  title: 'Confirmed with `systemctl status smartd`: smartd cannot start'
+  description: Run systemctl status smartd after the change.
+  background: smartd cannot start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status smartd after the change.
+slug: academy-baremetal-019-backup-smart-2
+technology: baremetal
+category: Fix
+scenario_type: fix
+is_free: false
+xp_reward: 100
+linked_tutorial: bare-metal-datacenter-zero-hero
+tags:
+- fix
+- hands-on
+- baremetal
+- smart
+jira_priority: Medium
+graded_family: practice_composite

@@ -1,9 +1,9 @@
-title: Exporters — Integration Lab (set 6)
+title: 'Prometheus: vault scraped in plain HTTP, etcd certificate name and alert reading a misnamed recording'
 slug: academy-prometheus-060-integration-exporters-6
 technology: prometheus
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,50 +11,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Exporters: whether targets expose metrics. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on whether targets expose metrics.
+  SYMPTOM:
+
+  1. The vault target returns HTTP 400 on every scrape.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. The ledger error budget burned down and LedgerSLOBurn never fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether targets expose metrics
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at whether targets expose metrics.
+  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its
+  certificate name verified; LedgerSLOBurn fires from the recorded error ratio.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Scrape a TLS-only exporter
+- Verify a certificate under its real name
+- Chain an alert onto a recording rule
+initial_state: '1. The vault target returns HTTP 400 on every scrape.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. The ledger error budget burned down and LedgerSLOBurn never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: whether targets expose metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
+    the error text of job etcd (3) recording.yml next to the LedgerSLOBurn expression
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9100/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) the certificate
+    is for etcd.internal but the target is addressed as etcd-1. (3) the alert queries a series name that is never
+    recorded.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
+    The certificate is issued to etcd.internal: tell Prometheus to verify that name. (3) Compare the name the alert
+    queries with the name the recording rule writes.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status node_exporter`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) etcd-1 is scraped
+    with its certificate name verified. (3) LedgerSLOBurn fires from the recorded error ratio.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9100/metrics`
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
-    3. In the terminal, run `systemctl status node_exporter`
-
-    Write down each dependency you can see.'
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its certificate
+  name verified; LedgerSLOBurn fires from the recorded error ratio.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scheme and tls_config
+- server_name
+- recorded series names
 environment:
   nodes:
   - role: primary
@@ -82,23 +107,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
+    reload.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9100/metrics
-  - curl -s http://localhost:9090/api/v1/targets
-  - systemctl status node_exporter
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether targets expose metrics:
+solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
+  plain HTTP.
 
-  1. In the terminal, run `curl -s http://localhost:9100/metrics`
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  3. In the terminal, run `systemctl status node_exporter`
+  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
 
-  Write down each dependency you can see.'
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+
+  3. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
+
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: vault scraped in plain HTTP, etcd certificate name and alert reading a misnamed recording'
+  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its
+    certificate name verified; LedgerSLOBurn fires from the recorded error ratio.'
+  background: '1. The vault target returns HTTP 400 on every scrape.
+
+    2. The etcd target reports that its certificate is valid for a different name.
+
+    3. The ledger error budget burned down and LedgerSLOBurn never fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

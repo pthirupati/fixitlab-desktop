@@ -1,4 +1,4 @@
-title: Workers/Clustering — Security Lab
+title: 'Node: detect a worker crash loop'
 slug: academy-nodejs-076-security-workers-8
 technology: nodejs
 category: Harden
@@ -11,50 +11,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Complete the workers coding exercise in the browser IDE.
-
-  ENVIRONMENT: FixitLab coding practice IDE — edit solution.js, Run visible tests, then Check Solution.
-
-  SYMPTOM / STARTING STATE: Coding challenge: workers. The stub in solution.js is incomplete so tests
-  fail until you implement it.
-
-  OBJECTIVE: Implement the required changes so all visible and hidden tests pass.
-
-  VERIFY: Check Solution passes all hidden tests.
+description: 'CONTEXT: Ticket: Node: detect a worker crash loop.
 
 
-  TASK: Implement shardIndex(id, shards) → id % shards (non-negative).'
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+
+
+  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createRestartPolicy`. It must make
+  `(()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:nul...` give `["restart",
+  "restart", "give-up"]`, among the other checks.
+
+
+  OBJECTIVE: Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
+  respawn an exited worker.
+
+  It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code 0)
+  or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
+
+  Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
+  maxRestarts restarts remain recorded inside the window record this one and return ''restart''.
+
+  Else return ''give-up''. Once ''give-up'' has been returned, every later crash also returns ''give-up''.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement shardIndex(id, shards) → id % shards (non-negative).
+- Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn an
+  exited worker.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'Coding challenge: workers. The stub in solution.js is incomplete so tests fail until you
-  implement it.'
+initial_state: solution.js has only an empty stub for `createRestartPolicy`. It must make `(()=>{const
+  f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:nul...` give `["restart", "restart",
+  "give-up"]`, among the other checks.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement shardIndex(id, shards) → id % shards (non-negative).'
+    Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn
+    an exited worker.
+
+    It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code
+    0) or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
+
+    Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
+    ...'
 - order: 2
   cost: 10
   content: 'Press Run and study the first failing check. A passing answer satisfies:
 
-    assert(shardIndex(5, 3) === 2);'
+    (()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:null,at}))})()
+
+    should give ["restart", "restart", "give-up"]'
 - order: 3
   cost: 25
-  content: 'The starter is a stub: write the body so the visible example returns what it expects. Think
-    about empty and edge inputs.'
+  content: '`createRestartPolicy` is a stub: write the body so the visible example gives what it expects.
+    One rule that is easy to miss: Once ''give-up'' has been returned, every later crash also returns
+    ''give-up''.'
 - order: 4
   cost: 40
   content: 'One line of a working answer:
 
-    return ((id % shards) + shards) % shards;'
+    if (code === 0 || signal === ''SIGTERM'' || signal === ''SIGINT'') return ''stop'';'
 - order: 5
   cost: 60
-  content: "Reference solution (solution.js):\nfunction shardIndex(id, shards) {\n  return ((id % shards)
-    + shards) % shards;\n}"
-summary: Complete the workers/clustering — security lab nodejs lab and verify success with the checker
+  content: "Reference solution (solution.js):\nfunction createRestartPolicy(maxRestarts, windowMs) {\n\
+    \  let restarts = [], dead = false;\n  return ({ code, signal, at }) => {\n    if (code === 0 || signal\
+    \ === 'SIGTERM' || signal === 'SIGINT') return 'stop';\n    if (dead) return 'give-up';\n    restarts\
+    \ = restarts.filter(t => at - t < windowMs);\n    if (restarts.length < maxRestarts) { restarts.push(at);\
+    \ return 'restart'; }\n    dead = true;\n    return 'give-up';\n  };\n}"
+summary: 'Node: detect a worker crash loop: write createRestartPolicy so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +91,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement shardIndex(id, shards) → id % shards (non-negative).
+- Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn an
+  exited worker.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -86,9 +113,9 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Workers/Clustering — Security Lab
-  description: Implement the workers exercise in the browser IDE and pass all tests.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: detect a worker crash loop'
+  description: Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
+    respawn an exited worker.
   validation:
     type: script
     script: hidden_tests
@@ -99,52 +126,54 @@ solution:
   - solution.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-guided_mode:
-  enabled: true
-  steps:
-  - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: systemctl is-active nginx
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
-  - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
-  - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: systemctl is-active nginx
-    expected_output: '`systemctl is-active nginx`` returns active'
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success
 coding_mode: true
 coding_spec:
   language: javascript
   entrypoint: solution.js
   kind: impl
-  instructions: 'Implement shardIndex(id, shards) → id % shards (non-negative).
+  instructions: 'Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
+    respawn an exited worker.
+
+    It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code
+    0) or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
+
+    Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
+    maxRestarts restarts remain recorded inside the window record this one and return ''restart''.
+
+    Else return ''give-up''. Once ''give-up'' has been returned, every later crash also returns ''give-up''.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
   - path: solution.js
-    content: "function shardIndex(id, shards) {\n  // TODO\n}\n"
+    content: "function createRestartPolicy(maxRestarts, windowMs) {\n  // TODO\n}\n"
     readonly: false
   visible_tests:
-  - name: basic
-    code: assert(shardIndex(5, 3) === 2);
+  - name: case 1
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:null,at}))})());
+      assert(__eq(__got, (["restart", "restart", "give-up"])), 'got ' + JSON.stringify(__got));
   hidden_tests:
-  - name: zero
-    code: assert(shardIndex(0, 4) === 0);
-  - name: n
-    code: assert(shardIndex(8, 10) === 8);
+  - name: case 2
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const f=createRestartPolicy(1,1000);return [f({code:0,at:0}),f({code:null,signal:'SIGTERM',at:1}),f({code:null,signal:'SIGINT',at:2}),f({code:null,signal:'SIGKILL',at:3})]})());
+      assert(__eq(__got, (["stop", "stop", "stop", "restart"])), 'got ' + JSON.stringify(__got));
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const f=createRestartPolicy(1,1000);return [f({code:1,at:0}),f({code:1,at:1000}),f({code:1,at:2000})]})());
+      assert(__eq(__got, (["restart", "restart", "restart"])), 'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const f=createRestartPolicy(1,100);return [f({code:1,at:0}),f({code:1,at:50}),f({code:1,at:5000}),f({code:0,at:5001})]})());
+      assert(__eq(__got, (["restart", "give-up", "give-up", "stop"])), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=(createRestartPolicy(0,100)({code:2,at:0})); assert(__eq(__got, ("give-up")), 'got '
+      + JSON.stringify(__got));
   timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction shardIndex(id, shards) {\n  return
-  ((id % shards) + shards) % shards;\n}"
+solution_explanation: "Reference solution (solution.js):\nfunction createRestartPolicy(maxRestarts, windowMs)\
+  \ {\n  let restarts = [], dead = false;\n  return ({ code, signal, at }) => {\n    if (code === 0 ||\
+  \ signal === 'SIGTERM' || signal === 'SIGINT') return 'stop';\n    if (dead) return 'give-up';\n   \
+  \ restarts = restarts.filter(t => at - t < windowMs);\n    if (restarts.length < maxRestarts) { restarts.push(at);\
+  \ return 'restart'; }\n    dead = true;\n    return 'give-up';\n  };\n}"

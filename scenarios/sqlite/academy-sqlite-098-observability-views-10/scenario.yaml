@@ -32,20 +32,26 @@ initial_state: Dashboards recompute ad-hoc queries by hand and disagree with eac
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — A VIEW is a saved SELECT: CREATE VIEW name AS SELECT ...'
+  content: 'ORIENT — Two saved queries over the same matches: one row per status (''scheduled'', ''played'', ''forfeited''),
+    and one row per player. They must be views, so a newly inserted match shows up immediately.'
 - order: 2
   cost: 10
-  content: APPROACH — GROUP BY status gives one row per status; aggregate the rest.
+  content: APPROACH — v_matches_by_status is a GROUP BY status with columns status, n, total_amount, avg_amount,
+    where each match contributes its score and the average is rounded to 2 decimals.
 - order: 3
   cost: 25
-  content: WHICH TOOL — To keep players with no matches, use LEFT JOIN from players to matches.
+  content: 'WHICH TOOL — v_players_activity has to start from players: the player called ''idle'' has no matches
+    and still needs a row, which an inner join would drop.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — COUNT(child.id) ignores NULLs from the join, so unmatched parents get 0.
+  content: 'NARROW DOWN — For ''idle'' the expected values are 0, 0 and NULL: COUNT(matches.id) rather than COUNT(*),
+    COALESCE around the SUM, and MAX(created_at) left as it is. Group by players.id and name.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — COALESCE(SUM(x), 0) turns NULL into 0.
-summary: Complete the views — observability lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE VIEW v_matches_by_status AS SELECT status, COUNT(*) AS n, SUM(amount)
+    AS total_amount, ROUND(AVG(amount), 2) AS avg_amount FROM matches GROUP BY status; then v_players_activity(name,
+    n_matches, total_amount, last_created_at) FROM players LEFT JOIN matches ON matches.player_id = players.id.'
+summary: 'Create live reporting views: matches totals by status and activity per player, including those with none.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -56,9 +62,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Day-2 views work completes safely in this environment
-- Changes are verified with before/after checks
-- The system remains stable for dependent teams
+- Aggregate matches by status in a view
+- Keep a player with no matches in the report with LEFT JOIN
+- Get zeros instead of NULLs with COUNT(column) and COALESCE
 environment:
   nodes:
   - role: primary

@@ -1,4 +1,4 @@
-#!/bin/bash
-grep -q 'ExecStart=/opt/myapp/run.sh' /etc/systemd/system/myapp.service && echo PASS && exit 0
-echo FAIL: fix ExecStart in /etc/systemd/system/myapp.service to /opt/myapp/run.sh
-exit 1
+#!/usr/bin/env bash
+# systemd-unit-wont-start: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

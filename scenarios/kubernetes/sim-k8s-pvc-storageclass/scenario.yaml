@@ -1,0 +1,162 @@
+title: 'Kubernetes: encoder matches no node, loader asks for more CPU than any node has and display pods carry an
+  API token they never use'
+slug: sim-k8s-pvc-storageclass
+category: Fix
+difficulty: medium
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. `encoder` pods in namespace `media` are Pending.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+
+  OBJECTIVE: Resolve every reported problem: encoder in namespace media runs 2 ready replicas; loader runs 2 ready
+  replicas with a CPU request of 1 core or less; display pods run without a mounted ServiceAccount token.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `encoder` pods in namespace `media` are Pending.
+
+  2. `loader` pods in namespace `etl` stay Pending.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.'
+lab_mode: simulation
+simulation_type: kubernetes
+is_free: false
+jira_priority: Medium
+max_score: 100
+time_limit: 900
+dual_terminal: false
+requires_companion_hosts: false
+objectives:
+- Fix a node selector
+- Make a workload schedulable
+- Remove unused API credentials from pods
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n media;
+    kubectl get nodes --show-labels (2) kubectl describe pod -n etl (3) kubectl get deploy display -n kiosk -o yaml
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) The pods require the label accel=fast, which no node has. (2) Each pod
+    requests 16 CPUs; the nodes have 4. (3) Token automounting is left at its default.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) No node is labelled accel=fast. Remove the nodeSelector (or label a
+    worker). (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) Set spec.template.spec.automountServiceAccountToken
+    to false.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) encoder in namespace media runs 2 ready replicas. (2) loader
+    runs 2 ready replicas with a CPU request of 1 core or less. (3) display pods run without a mounted ServiceAccount
+    token.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+technology: kubernetes
+summary: 'Resolve every reported problem: encoder in namespace media runs 2 ready replicas; loader runs 2 ready
+  replicas with a CPU request of 1 core or less; display pods run without a mounted ServiceAccount token.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- nodeSelector and labels
+- Requests drive scheduling
+- automountServiceAccountToken
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  files_changed: []
+  commands_run:
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast,
+  which no node has.
+
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+
+  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
+
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+
+
+  3. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: encoder matches no node, loader asks for more CPU than any node has and display pods carry
+    an API token they never use'
+  description: 'Resolve every reported problem: encoder in namespace media runs 2 ready replicas; loader runs 2
+    ready replicas with a CPU request of 1 core or less; display pods run without a mounted ServiceAccount token.'
+  background: '1. `encoder` pods in namespace `media` are Pending.
+
+    2. `loader` pods in namespace `etl` stay Pending.
+
+    3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

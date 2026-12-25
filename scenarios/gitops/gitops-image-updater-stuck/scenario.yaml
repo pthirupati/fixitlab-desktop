@@ -1,126 +1,156 @@
-title: ArgoCD Image Updater Not Promoting Tags
+title: Syncs that give up on the first error, an application that is always out of sync and image automation that
+  ignores release tags
 slug: gitops-image-updater-stuck
 technology: gitops
 category: Fix
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: devops
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: ArgoCD Image Updater Not Promoting Tags. A new `checkout-svc` image `v2.3.1` was
-  pushed to the registry hours ago, but ArgoCD Image Updater never wrote the new tag back and the Application
-  still runs `v2.3.0`. Image Updater logs show it evaluated the image but selected no candidate.
+description: 'CONTEXT: Syncs that give up on the first error, an application that is always out of sync and image
+  automation that ignores release tags.
 
 
-  ENVIRONMENT: The GitOps practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
+  policy pass over the repository. Offline and synthetic.
 
 
-  OBJECTIVE: The Image Updater annotation/strategy correctly matches the new tag; checkout-svc is promoted
-  to v2.3.1 and the write-back commits to Git; The constraint-mismatch root cause is confirmed from Image
-  Updater logs.
+  TICKET: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press Sync
+  repeatedly. (2) Argo CD and the autoscaler keep resetting each other''s replica count. (3) The image updater keeps
+  choosing an old build and once picked a feature branch tag.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The Image Updater annotation/strategy correctly matches the new tag
-- checkout-svc is promoted to v2.3.1 and the write-back commits to Git
-- The constraint-mismatch root cause is confirmed from Image Updater logs
-initial_state: A new `checkout-svc` image `v2.3.1` was pushed to the registry hours ago, but ArgoCD Image
-  Updater never wrote the new tag back and the Application still runs `v2.3.0`. Image Updater logs show
-  it evaluated the image but selected no candidate.
+  OBJECTIVE: Repair syncs that give up on the first error, an application that is always out of sync and image automation
+  that ignores release tags in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The database application creates its namespace and retries with a capped backoff
+- The autoscaler owns the replica count without disabling self-healing
+- Only released 2.x tags are promoted automatically
+initial_state: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
+  Sync repeatedly. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) The image updater
+  keeps choosing an old build and once picked a feature branch tag.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A new `checkout-svc` image `v2.3.1` was pushed to the registry hours ago, but ArgoCD
-    Image Updater never wrote the new tag back and the Application still runs `v2.3.0`. Image Updater
-    logs show it evaluated the image but selected no candidate. Look before changing anything.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Bootstrap of a new
+    cluster needs someone to press Sync repeatedly. Argo CD and the autoscaler keep resetting each other''s replica
+    count. The image updater keeps choosing an old build and once picked a feature branch tag.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `argocd app list`. In the terminal, run `kubectl get
-    applications -n argocd`.
+  content: Where to look. In apps/db.yml, check sync options and retry policy. In apps/hpa.yml, check ignoreDifferences
+    and sync options. In flux/image-policy.yml, check the tag filter and ordering policy.
 - order: 3
-  cost: 25
-  content: 'First goal: The Image Updater annotation/strategy correctly matches the new tag.'
+  cost: 20
+  content: Background. Ordering problems during bootstrap clear on retry. Two controllers must not own the same
+    field. Alphabetical order is not version order.
 - order: 4
-  cost: 40
-  content: 'Then: checkout-svc is promoted to v2.3.1 and the write-back commits to Git; The constraint-mismatch
-    root cause is confirmed from Image Updater logs.'
+  cost: 35
+  content: 'Start with apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+    2 maxDuration 3m. Then apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+    For flux/image-policy.yml, apply the same thinking to the tag filter and ordering policy.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `argocd app list`
-
-    2. In the terminal, run `kubectl get applications -n argocd`
-
-    Then: checkout-svc is promoted to v2.3.1 and the write-back commits to Git; The constraint-mismatch
-    root cause is confirmed from Image Updater logs.'
-summary: 'ArgoCD Image Updater Not Promoting Tags (practice, not scored): The Image Updater annotation/strategy
-  correctly matches the new tag; checkout-svc is promoted to v2.3.1 and the write-back commits to Git;
-  The constraint-mismatch root cause is confirmed from Image Updater logs.'
+  cost: 50
+  content: 'Full solution. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+    2 maxDuration 3m. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. flux/image-policy.yml:
+    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Run `reconcile` until all three pass,
+    then press Check.'
+summary: Repair syncs that give up on the first error, an application that is always out of sync and image automation
+  that ignores release tags in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic Kubernetes and Git literacy
 tags:
 - gitops
-- fix
-- hands-on
-- simulation
+- retry
+- ignore
+- image
 linked_tutorial: argocd-gitops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ordering problems during bootstrap clear on retry.
+- Two controllers must not own the same field.
+- Alphabetical order is not version order.
 environment:
   nodes:
   - role: primary
-    os: FixitLab GitOps practice cluster
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - kubectl
-  - argocd
-  - flux
-  - git
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'ArgoCD Image Updater Not Promoting Tags (practice, not scored): The Image Updater annotation/strategy
-    correctly matches the new tag; checkout-svc is promoted to v2.3.1 and the write-back commits to Git;
-    The constraint-mismatch root cause is confirmed from Image Updater logs.'
-  files_changed: []
+  summary: 'apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
+    3m. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. flux/image-policy.yml:
+    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0.'
+  files_changed:
+  - apps/db.yml
+  - apps/hpa.yml
+  - flux/image-policy.yml
   commands_run:
-  - argocd app list
-  - kubectl get applications -n argocd
-  reference_docs: gitops-fundamentals
-is_active: false
-retired_reason: Placeholder lab - the advertised fault is not modelled (the planted file only says 'broken
-  configuration ... apply the documented fix') and the grader accepts echo FIXED-OK >> <file> without
-  any repair (confirmed by scripts/grader_cheat_probe.py); retired until rebuilt with an observable postcondition,
-  see docs/lab-inventory/defects.md D-001
-solution_explanation: 'A new `checkout-svc` image `v2.3.1` was pushed to the registry hours ago, but ArgoCD
-  Image Updater never wrote the new tag back and the Application still runs `v2.3.0`. Image Updater logs
-  show it evaluated the image but selected no candidate.
+  - reconcile
+  reference_docs: argocd-gitops-zero-hero
+solution_explanation: '1. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+  2 maxDuration 3m. Why: Ordering problems during bootstrap clear on retry.
 
+  2. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. Why: Two controllers
+  must not own the same field.
 
-  Walkthrough:
-
-  1. In the terminal, run `argocd app list`
-
-  2. In the terminal, run `kubectl get applications -n argocd`
-
-
-  Goals:
-
-  1. The Image Updater annotation/strategy correctly matches the new tag
-
-  2. checkout-svc is promoted to v2.3.1 and the write-back commits to Git
-
-  3. The constraint-mismatch root cause is confirmed from Image Updater logs'
+  3. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
+  order is not version order.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The database application creates its namespace and retries with a capped backoff
+    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
+    expected_output: The database application creates its namespace and retries with a capped backoff
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only released 2.x tags are promoted automatically
+    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
+      are done.'
+    expected_output: Only released 2.x tags are promoted automatically
+tasks:
+- id: task_1
+  title: Syncs that give up on the first error, an application that is always out of sync and image automation that
+    ignores release tags
+  description: Repair syncs that give up on the first error, an application that is always out of sync and image
+    automation that ignores release tags in the project files.
+  background: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
+    Sync repeatedly. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) The image updater
+    keeps choosing an old build and once picked a feature branch tag.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

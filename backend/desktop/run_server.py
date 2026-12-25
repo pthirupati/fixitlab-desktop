@@ -51,10 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     from django.conf import settings
     from django.core.management import call_command
 
-    from desktop import jobs, ollama, seed
+    from desktop import jobs, lifecycle, ollama, seed
 
     # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
     seed.install_bundled_catalog()
+    lifecycle.backup_before_upgrade()
     # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
     call_command("migrate", interactive=False, verbosity=0)
 
@@ -65,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     # 3. Interviews use the local model if the wizard chose one (falls back to rules otherwise).
     ollama.apply_interview_llm()
     atexit.register(ollama.stop_server_we_started)
+    lifecycle.watch_parent()
 
     from desktop.scheduler import DesktopScheduler
 

@@ -1,131 +1,546 @@
-is_active: false
-title: Automate sqlite caching (lab 26)
+title: 'A foreign-key migration that cannot lose a single order / A table keyed by (site, day) stores every row
+  twice: once in the table, once in the unique index'
 slug: sqlite-lab-26
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite caching: page cache settings. Nothing is marked pass or fail,
-  so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on page cache settings.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify page cache settings
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at page cache settings.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (A foreign-key migration that cannot lose a single order): A foreign-key migration that cannot lose a single order. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The legacy shop schema has no constraints. 37 orders point at customers that do not exist (or at nobody), and 20 customers exist twice under the same email. Finance wants the constraints, and wants every cent accounted for.
+
+  TICKET B (A table keyed by (site, day) stores every row twice: once in the table, once in the unique index): A table keyed by (site, day) stores every row twice: once in the table, once in the unique index. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. daily_stats has a surrogate id nobody uses and a UNIQUE index on (site, day) that duplicates the data. Lookups by (site, day) go through the index and then the table. A late import also added a few rows for days that already exist; the key must absorb those by summing hits.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Add the missing foreign key and unique email to a legacy schema without losing the orders that violate them.
+  Task: Write the migration in solution.sql. schema.sql (read-only) is the legacy database: customers(id, email, name) and orders(id, customer_id, total_cents), with no constraints.
+
+  After your script:
+    1. orders.customer_id is NOT NULL and a declared FOREIGN KEY to customers(id); PRAGMA foreign_key_check is empty.
+    2. customers.email is NOT NULL and UNIQUE. Duplicate customers are merged into the one with the LOWEST id and their
+       orders are repointed to it.
+    3. Orders that belong to no customer are NOT deleted: copy them (id, customer_id, total_cents, reason) into a new table
+       orders_quarantine first, then remove them from orders.
+    4. Every other order keeps its id, its total and the same customer EMAIL it had before.
+
+  SQLite cannot add a constraint to an existing table: rebuild it (create new, copy, drop old, rename). Remember that foreign keys are only enforced when PRAGMA foreign_keys is ON for the connection.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep every day's hits, and drop the redundant index.
+  Task: Rebuild daily_stats as a WITHOUT ROWID table: PRIMARY KEY (site, day), columns site, day, hits (the surrogate id goes away). Keep all data; the old table may contain several rows for the same (site, day) after the late import below, which must be merged by summing hits.
+
+  The fixture already has the old table and its unique index. The late import is in the table late_import(site, day, hits). Merge it: after your script daily_stats holds one row per (site, day) with hits = old hits + late hits, `SELECT hits FROM daily_stats WHERE site = ? AND day = ?` uses the PRIMARY KEY (no separate index), and the table has no secondary index.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same. Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: quarantine bad rows instead of deleting them'
+- 'Learn to: know when a WITHOUT ROWID table with a composite key saves space and lookups'
+initial_state: 'A: The legacy shop schema has no constraints. 37 orders point at customers that do not exist (or
+  at nobody), and 20 customers exist twice under the same email. Finance wants the constraints, and wants every
+  cent accounted for. solution.sql contains the starting point; the tests fail until you finish it. B: daily_stats
+  has a surrogate id nobody uses and a UNIQUE index on (site, day) that duplicates the data. Lookups by (site, day)
+  go through the index and then the table. A late import also added a few rows for days that already exist; the
+  key must absorb those by summing hits. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: page cache settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Measure
+    before changing: how many orders have customer_id NULL or missing from customers, and how many customers.email
+    values occur twice? The migration must account for both without losing money. Ticket B: Two problems: the surrogate
+    id is unused, and the UNIQUE index stores (site, day) a second time. A WITHOUT ROWID table stores rows in the
+    primary-key B-tree itself, so the key and the data are one structure.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "PRAGMA cache_size;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Add the missing foreign key and unique email to a legacy
+    schema without losing the orders that violate them. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: quarantine bad rows instead of
+    deleting them). Ticket B: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep
+    every day''s hits, and drop the redundant index. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: know when a WITHOUT ROWID table
+    with a composite key saves space and lookups).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA page_size;"`. Compare it with what the
-    first step showed.'
+  content: 'Approach. Ticket A: Orphans include NULL: WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id
+    FROM customers). Quarantine needs id, customer_id, total_cents and a reason. Ticket B: Two problems: the surrogate
+    id is unused, and the UNIQUE index stores (site, day) a second time. A WITHOUT ROWID table stores rows in the
+    primary-key B-tree itself, so the key and the data are one structure.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA mmap_size;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Combine the old rows and the late import in one statement, summing
+    duplicates: INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats
+    UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day; Ticket A: Orphans include NULL: WHERE
+    customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers). Quarantine needs id, customer_id, total_cents
+    and a reason.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE TABLE orders_quarantine AS SELECT ..., 'customer missing' AS reason FROM orders WHERE <orphan>; DELETE those; UPDATE orders SET customer_id = (MIN id with the same email); DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email); rebuild both tables; verify with PRAGMA foreign_key_check. Ticket B: Verify: EXPLAIN QUERY PLAN SELECT hits FROM daily_stats WHERE site='site1' AND day='2026-01-01'; should say SEARCH daily_stats USING PRIMARY KEY (site=? AND day=?), and PRAGMA index_list(daily_stats) shows only the pk. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `sqlite3 app.db "PRAGMA cache_size;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: A foreign-key migration that cannot lose a single order =====
+    PRAGMA foreign_keys = OFF;
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA page_size;"`
+    -- 1. Keep what cannot be attached to a customer.
+    CREATE TABLE orders_quarantine AS
+      SELECT id, customer_id, total_cents, 'customer missing' AS reason
+      FROM orders
+      WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+    DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA mmap_size;"`
+    -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+    UPDATE orders SET customer_id = (
+      SELECT MIN(c2.id) FROM customers c2
+      WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+    DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
 
-    Write down the commands you would put in a script.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: automate caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at page cache settings.'
-estimated_minutes: 20
+    -- 3. Rebuild both tables with the constraints.
+    CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+    INSERT INTO customers_new SELECT id, email, name FROM customers;
+    DROP TABLE customers;
+    ALTER TABLE customers_new RENAME TO customers;
+
+    CREATE TABLE orders_new (
+      id INTEGER PRIMARY KEY,
+      customer_id INTEGER NOT NULL REFERENCES customers(id),
+      total_cents INTEGER NOT NULL);
+    INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+    DROP TABLE orders;
+    ALTER TABLE orders_new RENAME TO orders;
+
+    PRAGMA foreign_keys = ON;
+
+
+    -- ===== Ticket B: A table keyed by (site, day) stores every row twice: once in the table, once in the unique index =====
+    CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY (site, day)) WITHOUT ROWID;
+    INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+    DROP TABLE daily_stats;
+    ALTER TABLE daily_stats_new RENAME TO daily_stats;
+summary: '2 tickets at once: A: Add the missing foreign key and unique email to a legacy schema without losing the
+  orders that violate them. B: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep
+  every day''s hits, and drop the redundant index.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Quarantine bad rows instead of deleting them
+- Merge duplicates and repoint children before adding UNIQUE
+- Rebuild a table to add constraints in SQLite and verify with foreign_key_check
+- Know when a WITHOUT ROWID table with a composite key saves space and lookups
+- Merge duplicate keys by aggregating with UNION ALL
+- Rebuild a table safely with CREATE, INSERT SELECT, DROP and RENAME
+limitations:
+- SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same.
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Automate sqlite caching (lab 26)
-  description: Restore healthy behavior for Automate sqlite caching (lab 26) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: A foreign-key migration that cannot lose a single order
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'A table keyed by (site, day) stores every row twice: once in the table, once in the unique index'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at page cache settings.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "PRAGMA cache_size;"
-  - sqlite3 app.db "PRAGMA page_size;"
-  - sqlite3 app.db "PRAGMA mmap_size;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at page cache settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (A foreign-key migration that cannot lose a single order): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "PRAGMA cache_size;"`
+  PRAGMA foreign_keys = OFF;
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA page_size;"`
+  -- 1. Keep what cannot be attached to a customer.
+  CREATE TABLE orders_quarantine AS
+    SELECT id, customer_id, total_cents, 'customer missing' AS reason
+    FROM orders
+    WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA mmap_size;"`
+  -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+  UPDATE orders SET customer_id = (
+    SELECT MIN(c2.id) FROM customers c2
+    WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+  DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
 
-  Write down the commands you would put in a script.'
+  -- 3. Rebuild both tables with the constraints.
+  CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+  INSERT INTO customers_new SELECT id, email, name FROM customers;
+  DROP TABLE customers;
+  ALTER TABLE customers_new RENAME TO customers;
+
+  CREATE TABLE orders_new (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+  DROP TABLE orders;
+  ALTER TABLE orders_new RENAME TO orders;
+
+  PRAGMA foreign_keys = ON;
+
+  Reference solution (solution.sql):
+  PRAGMA foreign_keys = OFF;
+
+  -- 1. Keep what cannot be attached to a customer.
+  CREATE TABLE orders_quarantine AS
+    SELECT id, customer_id, total_cents, 'customer missing' AS reason
+    FROM orders
+    WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
+
+  -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+  UPDATE orders SET customer_id = (
+    SELECT MIN(c2.id) FROM customers c2
+    WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+  DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
+
+  -- 3. Rebuild both tables with the constraints.
+  CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+  INSERT INTO customers_new SELECT id, email, name FROM customers;
+  DROP TABLE customers;
+  ALTER TABLE customers_new RENAME TO customers;
+
+  CREATE TABLE orders_new (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+  DROP TABLE orders;
+  ALTER TABLE orders_new RENAME TO orders;
+
+  PRAGMA foreign_keys = ON;
+
+  Ticket B (A table keyed by (site, day) stores every row twice: once in the table, once in the unique index): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY (site, day)) WITHOUT ROWID;
+  INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+  DROP TABLE daily_stats;
+  ALTER TABLE daily_stats_new RENAME TO daily_stats;
+
+  Reference solution (solution.sql):
+  CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY (site, day)) WITHOUT ROWID;
+  INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+  DROP TABLE daily_stats;
+  ALTER TABLE daily_stats_new RENAME TO daily_stats;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)
+      SELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)
+      SELECT n,
+             CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,
+             500 + (n * 53) % 4000
+      FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE daily_stats (id INTEGER PRIMARY KEY, site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL);
+      CREATE UNIQUE INDEX idx_daily_site_day ON daily_stats (site, day);
+      INSERT INTO daily_stats (site, day, hits) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2000)
+        SELECT 'site' || (n % 40), '2026-' || substr('0' || (1 + (n / 40) % 12), -2) || '-' || substr('0' || (1 + (n / 480) % 28), -2), n % 977 FROM seq GROUP BY 2, 3;
+      CREATE TABLE late_import (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL);
+      INSERT INTO late_import SELECT site, day, hits FROM daily_stats WHERE id % 50 = 0;
+      INSERT INTO late_import VALUES ('site_new', '2026-10-01', 7);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: A foreign-key migration that cannot lose a single order =====
+      -- Legacy tables customers and orders already exist (see schema.sql).
+      -- Plan: quarantine orphans, merge duplicate customers, rebuild both tables with constraints.
+
+
+      -- ===== Ticket B: A table keyed by (site, day) stores every row twice: once in the table, once in the unique index =====
+      -- CREATE TABLE daily_stats_new (...) WITHOUT ROWID;
+      -- copy the old rows, add late_import, swap the names
+    readonly: false
+  visible_tests:
+  - name: 'A: no foreign key violations remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == [], rows('PRAGMA foreign_key_check')
+  - name: 'A: orders declares a foreign key to customers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' and r[3] == 'customer_id' for r in fk), fk
+  - name: 'A: orphan orders are kept in orders_quarantine'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'orders_quarantine' in tables(), tables()
+      assert scalar('SELECT COUNT(*) FROM orders_quarantine') == 43
+  - name: 'B: the table is WITHOUT ROWID with the composite key'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      s = scalar("SELECT sql FROM sqlite_master WHERE name = 'daily_stats'").upper()
+      assert 'WITHOUT ROWID' in s and 'PRIMARY KEY (SITE, DAY)' in s.replace('  ', ' '), s
+  - name: 'B: the lookup uses the primary key'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT hits FROM daily_stats WHERE site = 'site1' AND day = '2026-01-01'")
+      assert 'PRIMARY KEY' in p, p
+  hidden_tests:
+  - name: 'A: the quarantine holds exactly the orphan orders'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = [r[0] for r in rows('SELECT id FROM orders_quarantine ORDER BY id')]
+      assert got == [16, 32, 48, 64, 80, 96, 97, 112, 128, 144, 160, 176, 192, 194, 208, 224, 240, 256, 272, 288, 291, 304, 320, 336, 352, 368, 384, 388, 400, 416, 432, 448, 464, 480, 485, 496, 512, 528, 544, 560, 576, 582, 592], got[:5]
+      assert {'id', 'customer_id', 'total_cents', 'reason'} <= set(columns('orders_quarantine')), columns('orders_quarantine')
+  - name: 'A: no valid order was lost or changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);\nINSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)\nSELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);\nINSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)\nSELECT n,\n       CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,\n       500 + (n * 53) % 4000\nFROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {r[0]: (r[1], r[2]) for r in o.execute('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      got = {r[0]: (r[1], r[2]) for r in rows('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      assert got == want, (len(got), len(want))
+  - name: 'A: money adds up across orders and quarantine'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      total = scalar('SELECT SUM(total_cents) FROM orders') + scalar('SELECT SUM(total_cents) FROM orders_quarantine')
+      assert total == 1491900, total
+  - name: 'A: duplicate customers were merged into the lowest id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 100
+      assert sorted(r[0] for r in rows('SELECT id FROM customers')) == list(range(1, 101))
+  - name: 'A: a duplicate email is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES ('user5@shop.test', 'dup')")
+  - name: 'A: an order for a missing customer is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (424242, 1)')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (NULL, 1)')
+  - name: 'A: a customer needs an email'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES (NULL, 'x')")
+  - name: 'B: the late import was added to the existing days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      late = rows('SELECT site, day, hits FROM late_import ORDER BY site, day')
+      assert len(late) > 10, len(late)
+      for s_, d_, h_ in late:
+          got = rows('SELECT hits FROM daily_stats WHERE site = ? AND day = ?', (s_, d_))
+          assert len(got) == 1, (s_, d_, got)
+          if s_ == 'site_new':
+              assert got == [(7,)]
+          else:
+              assert got[0][0] == 2 * h_, (s_, d_, got, h_)
+  - name: 'B: one row per (site, day)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM daily_stats') == scalar('SELECT COUNT(*) FROM (SELECT DISTINCT site, day FROM daily_stats)')
+  - name: 'B: no secondary index remains'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [r for r in rows('PRAGMA index_list(daily_stats)') if r[3] != 'pk'] == []
+  - name: 'B: no surrogate id column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [r[1] for r in rows('PRAGMA table_info(daily_stats)')] == ['site', 'day', 'hits']
+  - name: 'B: hits were summed, not overwritten'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(hits) FROM daily_stats') == 973528
+  timeout: 30
+  instructions: |
+    Ticket A: Write the migration in solution.sql. schema.sql (read-only) is the legacy database: customers(id, email, name) and orders(id, customer_id, total_cents), with no constraints.
+
+    After your script:
+      1. orders.customer_id is NOT NULL and a declared FOREIGN KEY to customers(id); PRAGMA foreign_key_check is empty.
+      2. customers.email is NOT NULL and UNIQUE. Duplicate customers are merged into the one with the LOWEST id and their
+         orders are repointed to it.
+      3. Orders that belong to no customer are NOT deleted: copy them (id, customer_id, total_cents, reason) into a new table
+         orders_quarantine first, then remove them from orders.
+      4. Every other order keeps its id, its total and the same customer EMAIL it had before.
+
+    SQLite cannot add a constraint to an existing table: rebuild it (create new, copy, drop old, rename). Remember that foreign keys are only enforced when PRAGMA foreign_keys is ON for the connection.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Rebuild daily_stats as a WITHOUT ROWID table: PRIMARY KEY (site, day), columns site, day, hits (the surrogate id goes away). Keep all data; the old table may contain several rows for the same (site, day) after the late import below, which must be merged by summing hits.
+
+    The fixture already has the old table and its unique index. The late import is in the table late_import(site, day, hits). Merge it: after your script daily_stats holds one row per (site, day) with hits = old hits + late hits, `SELECT hits FROM daily_stats WHERE site = ? AND day = ?` uses the PRIMARY KEY (no separate index), and the table has no secondary index.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

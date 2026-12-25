@@ -1,104 +1,301 @@
-title: Partitioning — Observability Lab (set 7)
 slug: academy-mysql-068-observability-partitioning-7
-technology: mysql
+title: Bookings rows piled up in the default partition / Hash-partition the hot ticket table into 4 pieces
+summary: '2 tickets at once: A: Move the stray rows from bookings_hist_default into their monthly partitions without
+  losing or copying any B: Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Partitioning: how large tables are split. Nothing is marked pass
-  or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Bookings rows piled up in the default partition): The monthly partitions of bookings_hist were created late: rows of 2025-07 and 2025-08 sit in bookings_hist_default, so reports on the monthly tables miss them.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Hash-partition the hot ticket table into 4 pieces): Every writer contends on tickets_hash_all. 4 empty partitions exist, keyed by id modulo 4, but nothing has been moved.
 
+  OBJECTIVE: A: Move every row of bookings_hist_default whose day belongs to bookings_hist_2025_07 or bookings_hist_2025_08 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice. B: Move every row of tickets_hash_all into the partition that matches id % 4 (tickets_hash_p0, tickets_hash_p1, tickets_hash_p2, tickets_hash_p3), drop the table tickets_hash_all and create a view tickets_hash_all over all partitions.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how large tables are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Move the stray rows from bookings_hist_default into their monthly partitions without losing or copying any
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable
+initial_state: 'A: The monthly partitions of bookings_hist were created late: rows of 2025-07 and 2025-08 sit in
+  bookings_hist_default, so reports on the monthly tables miss them. B: Every writer contends on tickets_hash_all.
+  4 empty partitions exist, keyed by id modulo 4, but nothing has been moved.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Count
+    the rows of bookings_hist_default per substr(day, 1, 7). Ticket B: Read the CHECK constraint of each partition
+    of tickets_hash.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Move the stray rows from bookings_hist_default into
+    their monthly partitions without losing or copying any (Move the stray rows from bookings_hist_default into
+    their monthly partitions without losing or copying any; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Spread the rows of tickets_hash_all over its hash partitions and keep the old
+    name readable (Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: For each month: INSERT INTO the partition SELECT the range from the default, then
+    DELETE the same range. Use half-open ranges. Ticket B: Read the CHECK constraint of each partition of tickets_hash.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: One INSERT ... SELECT ... WHERE id % k = n per partition, then replace
+    the table with a UNION ALL view. Ticket A: For each month: INSERT INTO the partition SELECT the range from the
+    default, then DELETE the same range. Use half-open ranges.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Start with INSERT INTO bookings_hist_2025_07 SELECT * FROM bookings_hist_default WHERE day >= '2025-07-01' AND day < '2025-08-01'; and the matching DELETE. Ticket B: INSERT INTO tickets_hash_p0 SELECT * FROM tickets_hash_all WHERE id % 4 = 0; repeat for the rest, DROP TABLE tickets_hash_all; CREATE VIEW tickets_hash_all AS ... UNION ALL ...
 
-    1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Bookings rows piled up in the default partition =====
+    INSERT INTO bookings_hist_2025_07 SELECT id, day, amount FROM bookings_hist_default WHERE day >= '2025-07-01' AND day < '2025-08-01';
+    DELETE FROM bookings_hist_default WHERE day >= '2025-07-01' AND day < '2025-08-01';
+    INSERT INTO bookings_hist_2025_08 SELECT id, day, amount FROM bookings_hist_default WHERE day >= '2025-08-01' AND day < '2025-09-01';
+    DELETE FROM bookings_hist_default WHERE day >= '2025-08-01' AND day < '2025-09-01';
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Hash-partition the hot ticket table into 4 pieces =====
+    INSERT INTO tickets_hash_p0 SELECT * FROM tickets_hash_all WHERE id % 4 = 0;
+    INSERT INTO tickets_hash_p1 SELECT * FROM tickets_hash_all WHERE id % 4 = 1;
+    INSERT INTO tickets_hash_p2 SELECT * FROM tickets_hash_all WHERE id % 4 = 2;
+    INSERT INTO tickets_hash_p3 SELECT * FROM tickets_hash_all WHERE id % 4 = 3;
+    DROP TABLE tickets_hash_all;
+    CREATE VIEW tickets_hash_all AS SELECT * FROM tickets_hash_p0 UNION ALL SELECT * FROM tickets_hash_p1 UNION ALL SELECT * FROM tickets_hash_p2 UNION ALL SELECT * FROM tickets_hash_p3;
+what_you_will_learn:
+- rescue rows from a default partition into range partitions
+- redistribute rows into hash partitions
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Move the stray rows from bookings_hist_default into their monthly partitions without losing or copying
+    any B: Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Bookings rows piled up in the default partition): Copy and delete use the same predicate, so each row moves exactly once; rows without a month remain visible in the default.
+
+  Ticket B (Hash-partition the hot ticket table into 4 pieces): The modulus decides the partition, so each row has exactly one home.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Bookings rows piled up in the default partition
+  description: Move the stray rows from bookings_hist_default into their monthly partitions without losing or copying
+    any
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move the stray rows from bookings_hist_default into their monthly partitions without losing or
+      copying any
+- id: task_2
+  title: Hash-partition the hot ticket table into 4 pieces
+  description: Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Spread the rows of tickets_hash_all over its hash partitions and keep the old name readable
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_default_2.sql
+    content: |
+      CREATE TABLE bookings_hist_2025_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-07-01' AND day < '2025-08-01'), amount INTEGER NOT NULL);
+      CREATE TABLE bookings_hist_2025_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-08-01' AND day < '2025-09-01'), amount INTEGER NOT NULL);
+      CREATE TABLE bookings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO bookings_hist_default (id, day, amount) VALUES
+        (10, '2025-07-20', 19),
+        (11, '2025-08-25', 94),
+        (12, '2025-07-17', 46),
+        (13, '2025-08-14', 79),
+        (14, '2025-07-12', 22),
+        (40, '2025-10-04', 7),
+        (41, '2024-12-30', 9);
+    readonly: true
+  - path: ticket_b_schema_part_hash_3.sql
+    content: |
+      CREATE TABLE tickets_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_hash_all (id, area, amount) VALUES
+        (1, 'network', 383),
+        (2, 'login', 122),
+        (3, 'storage', 273),
+        (4, 'billing', 76),
+        (5, 'network', 494),
+        (6, 'storage', 411),
+        (7, 'network', 479),
+        (8, 'billing', 609),
+        (9, 'network', 77),
+        (10, 'login', 335),
+        (11, 'billing', 411),
+        (12, 'network', 331),
+        (13, 'billing', 214),
+        (14, 'billing', 636),
+        (15, 'login', 511),
+        (16, 'network', 273),
+        (17, 'storage', 148),
+        (18, 'billing', 504);
+      CREATE TABLE tickets_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 4 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE tickets_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 4 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE tickets_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 4 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE tickets_hash_p3 (id INTEGER PRIMARY KEY CHECK (id % 4 = 3), area TEXT NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Bookings rows piled up in the default partition =====
+      -- Bookings rows piled up in the default partition
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Hash-partition the hot ticket table into 4 pieces =====
+      -- Hash-partition the hot ticket table into 4 pieces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the monthly tables now hold the rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hist_2025_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-07-01' AND day < '2025-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_2025_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-08-01' AND day < '2025-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_hist_default (id, day, amount) VALUES\n  (10, '2025-07-20', 19),\n  (11, '2025-08-25', 94),\n  (12, '2025-07-17', 46),\n  (13, '2025-08-14', 79),\n  (14, '2025-07-12', 22),\n  (40, '2025-10-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM bookings_hist_2025_07') + scalar('SELECT COUNT(*) FROM bookings_hist_2025_08') == 5
+  - name: 'B: every partition has rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_hash_all (id, area, amount) VALUES\n  (1, 'network', 383),\n  (2, 'login', 122),\n  (3, 'storage', 273),\n  (4, 'billing', 76),\n  (5, 'network', 494),\n  (6, 'storage', 411),\n  (7, 'network', 479),\n  (8, 'billing', 609),\n  (9, 'network', 77),\n  (10, 'login', 335),\n  (11, 'billing', 411),\n  (12, 'network', 331),\n  (13, 'billing', 214),\n  (14, 'billing', 636),\n  (15, 'login', 511),\n  (16, 'network', 273),\n  (17, 'storage', 148),\n  (18, 'billing', 504);\nCREATE TABLE tickets_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 4 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 4 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 4 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p3 (id INTEGER PRIMARY KEY CHECK (id % 4 = 3), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for p in ['tickets_hash_p0', 'tickets_hash_p1', 'tickets_hash_p2', 'tickets_hash_p3']:
+          assert scalar('SELECT COUNT(*) FROM ' + p) > 0, p
+  hidden_tests:
+  - name: 'A: only the rows without a partition stay behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hist_2025_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-07-01' AND day < '2025-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_2025_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-08-01' AND day < '2025-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_hist_default (id, day, amount) VALUES\n  (10, '2025-07-20', 19),\n  (11, '2025-08-25', 94),\n  (12, '2025-07-17', 46),\n  (13, '2025-08-14', 79),\n  (14, '2025-07-12', 22),\n  (40, '2025-10-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM bookings_hist_default ORDER BY id') == [(40,), (41,)]
+  - name: 'A: every original row exists exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hist_2025_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-07-01' AND day < '2025-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_2025_08 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-08-01' AND day < '2025-09-01'), amount INTEGER NOT NULL);\nCREATE TABLE bookings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_hist_default (id, day, amount) VALUES\n  (10, '2025-07-20', 19),\n  (11, '2025-08-25', 94),\n  (12, '2025-07-17', 46),\n  (13, '2025-08-14', 79),\n  (14, '2025-07-12', 22),\n  (40, '2025-10-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = sorted(rows('SELECT * FROM bookings_hist_2025_07') + rows('SELECT * FROM bookings_hist_2025_08') + rows('SELECT * FROM bookings_hist_default'))
+      assert got == sorted(orig().execute('SELECT * FROM bookings_hist_default').fetchall()), got
+  - name: 'B: each partition holds exactly its own keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_hash_all (id, area, amount) VALUES\n  (1, 'network', 383),\n  (2, 'login', 122),\n  (3, 'storage', 273),\n  (4, 'billing', 76),\n  (5, 'network', 494),\n  (6, 'storage', 411),\n  (7, 'network', 479),\n  (8, 'billing', 609),\n  (9, 'network', 77),\n  (10, 'login', 335),\n  (11, 'billing', 411),\n  (12, 'network', 331),\n  (13, 'billing', 214),\n  (14, 'billing', 636),\n  (15, 'login', 511),\n  (16, 'network', 273),\n  (17, 'storage', 148),\n  (18, 'billing', 504);\nCREATE TABLE tickets_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 4 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 4 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 4 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p3 (id INTEGER PRIMARY KEY CHECK (id % 4 = 3), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for i, p in enumerate(['tickets_hash_p0', 'tickets_hash_p1', 'tickets_hash_p2', 'tickets_hash_p3']):
+          assert rows('SELECT * FROM %s ORDER BY id' % p) == o.execute('SELECT * FROM tickets_hash_all WHERE id % 4 = ? ORDER BY id', (i,)).fetchall(), p
+  - name: 'B: the old name is now a view with all rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_hash_all (id, area, amount) VALUES\n  (1, 'network', 383),\n  (2, 'login', 122),\n  (3, 'storage', 273),\n  (4, 'billing', 76),\n  (5, 'network', 494),\n  (6, 'storage', 411),\n  (7, 'network', 479),\n  (8, 'billing', 609),\n  (9, 'network', 77),\n  (10, 'login', 335),\n  (11, 'billing', 411),\n  (12, 'network', 331),\n  (13, 'billing', 214),\n  (14, 'billing', 636),\n  (15, 'login', 511),\n  (16, 'network', 273),\n  (17, 'storage', 148),\n  (18, 'billing', 504);\nCREATE TABLE tickets_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 4 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 4 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 4 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_hash_p3 (id INTEGER PRIMARY KEY CHECK (id % 4 = 3), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert 'tickets_hash_all' not in tables()
+      assert sorted(rows('SELECT * FROM tickets_hash_all')) == sorted(orig().execute('SELECT * FROM tickets_hash_all').fetchall())
+  timeout: 24
+  instructions: |-
+    Ticket A: Move every row of bookings_hist_default whose day belongs to bookings_hist_2025_07 or bookings_hist_2025_08 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice.
+    Ticket B: Move every row of tickets_hash_all into the partition that matches id % 4 (tickets_hash_p0, tickets_hash_p1, tickets_hash_p2, tickets_hash_p3), drop the table tickets_hash_all and create a view tickets_hash_all over all partitions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"
-  - mysql -e "SHOW DATABASES;"
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'

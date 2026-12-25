@@ -1,4 +1,5 @@
-title: Rds — Learn Lab
+title: 'Rds: ledger database accepts the whole internet, the partner API was never published and click events have
+  no stream'
 slug: academy-aws-251-learn-rds-6
 technology: aws
 category: Learn
@@ -6,57 +7,68 @@ difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 900
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on AWS Rds: database instances, engine, backups and endpoints. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on database instances, engine, backups
-  and endpoints.
+  SYMPTOM: Audit finding: the ledger database port is reachable from any address. Partners get 404 because the REST
+  API has not been created. The collector drops events because the stream it writes to does not exist.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify database instances, engine, backups and endpoints
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at database instances, engine, backups and endpoints.
+  OBJECTIVE: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg. Create the REST API partner-api with
+  stage v1. Create the Kinesis stream clickstream in provisioned mode with 4 shards.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+- Create the REST API partner-api with stage v1.
+- Create the Kinesis stream clickstream in provisioned mode with 4 shards.
+initial_state: 'Audit finding: the ledger database port is reachable from any address. Partners get 404 because
+  the REST API has not been created. The collector drops events because the stream it writes to does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Rds: database instances, engine, backups
-    and endpoints.'
+  content: Where to look. (1) EC2 > Security Groups > ledger-db-sg, Inbound rules. (2) API Gateway > APIs. (3) Kinesis
+    > Data streams.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws rds describe-db-instances`. Read everything it shows.'
+  content: What is wrong. (1) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. (2) There is
+    no API called partner-api. (3) There is no stream named clickstream.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws rds describe-db-snapshots`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Replace the rule on ledger-db-sg. (2) Create it from API Gateway > APIs.
+    (3) Create it from Kinesis > Data streams.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws ec2 describe-security-groups`. Put the three results together.'
+  content: Target state. (1) 5432 is allowed from the security group ledger-api-sg and from no CIDR. (2) Type REST,
+    stage v1. (3) Capacity mode Provisioned, 4 shards.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws rds describe-db-instances`
+    1. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
+    group ledger-api-sg and from no CIDR.
 
-    2. In the terminal, run `aws rds describe-db-snapshots`
+    2. the partner API was never published: Create it from API Gateway > APIs. Type REST, stage v1.
 
-    3. In the terminal, run `aws ec2 describe-security-groups`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Rds (not scored): look at database instances, engine, backups and endpoints.'
-estimated_minutes: 15
+    3. click events have no stream: Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
+summary: 'Fix 3 problems: ledger database accepts the whole internet; the partner API was never published; click
+  events have no stream.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -66,7 +78,10 @@ tags:
 - hands-on
 - aws-track:serverless-data
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
+- There is no API called partner-api.
+- There is no stream named clickstream.
 environment:
   nodes:
   - role: primary
@@ -84,25 +99,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Rds (not scored): look at database instances, engine, backups and
-    endpoints.'
+  summary: 'Ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the
+    security group ledger-api-sg and from no CIDR. The partner API was never published: Create it from API Gateway
+    > APIs. Type REST, stage v1. Click events have no stream: Create it from Kinesis > Data streams. Capacity mode
+    Provisioned, 4 shards.'
   files_changed: []
   commands_run:
-  - aws rds describe-db-instances
-  - aws rds describe-db-snapshots
-  - aws ec2 describe-security-groups
+  - remove_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', port=5432, source='0.0.0.0/0')
+  - add_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
+    to_port=5432, source='sg-0a11ledgerapi0004')
+  - create_api(service='apigateway', resource='apis', name='partner-api', type='REST', stage='v1')
+  - create_kinesis_stream(service='kinesis', resource='streams', name='clickstream', mode='Provisioned', shards=4)
   reference_docs: aws-fundamentals
 learning_track: serverless-data
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at database instances, engine, backups and endpoints:
+solution_explanation: '1. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule
+  on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg and from no CIDR.
 
-  1. In the terminal, run `aws rds describe-db-instances`
+  2. There is no API called partner-api. Create it from API Gateway > APIs. Type REST, stage v1.
 
-  2. In the terminal, run `aws rds describe-db-snapshots`
-
-  3. In the terminal, run `aws ec2 describe-security-groups`
-
-  Write down what normal looks like.'
+  3. There is no stream named clickstream. Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: db_open
+    command: '# task:db_open'
+    next_on: task_check
+    title: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+    instruction: Replace the rule on ledger-db-sg. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+  - step: 2
+    task: apigw_stage
+    command: '# task:apigw_stage'
+    next_on: task_check
+    title: Create the REST API partner-api with stage v1.
+    instruction: Create it from API Gateway > APIs. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the REST API partner-api with stage v1.
+  - step: 3
+    task: stream_shards
+    command: '# task:stream_shards'
+    next_on: task_check
+    title: Create the Kinesis stream clickstream in provisioned mode with 4 shards.
+    instruction: Create it from Kinesis > Data streams. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the Kinesis stream clickstream in provisioned mode with 4 shards.
+tasks:
+- id: task_1
+  title: 'Rds: ledger database accepts the whole internet, the partner API was never published and click events
+    have no stream'
+  description: 'Fix 3 problems: ledger database accepts the whole internet; the partner API was never published;
+    click events have no stream.'
+  background: 'Audit finding: the ledger database port is reachable from any address. Partners get 404 because the
+    REST API has not been created. The collector drops events because the stream it writes to does not exist.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

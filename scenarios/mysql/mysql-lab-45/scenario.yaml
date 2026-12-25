@@ -1,133 +1,429 @@
-is_active: false
-title: Scale mysql clustering (lab 45)
+title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing / Which order
+  volume fills first?
 slug: mysql-lab-45
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL clustering: server identity and replica state. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on server identity and replica
-  state.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2400
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify server identity and replica state
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at server identity and replica state.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The lag alert fires for a quiet replica that has applied every event, and stays silent for a replica whose SQL thread died on a duplicate key, because its lag is NULL.
+
+  TICKET B (Which order volume fills first?): orders_disks has seven daily size samples per volume. The alert only looks at percent used today and misses fast growth.
+
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag number, and an errored one is an incident.
+  Task: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
+
+      replica_health(channel, state, seconds_behind)
+
+  with these rules, evaluated in order:
+    - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+    - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+    - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+  The checks change the rows afterwards.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_full_orders_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions, multi-source channels) and Seconds_Behind_Source has further quirks. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: judge replication health from positions, not just clocks'
+- Forecast days until each volume is full
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The lag alert fires for a quiet replica that has applied every event, and stays silent for a
+  replica whose SQL thread died on a duplicate key, because its lag is NULL. solution.sql contains the starting
+  point; the tests fail until you finish it. B: orders_disks has seven daily size samples per volume. The alert
+  only looks at percent used today and misses fast growth.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: server identity and replica state.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    the channels ''idle-caught'' and ''broken'' in replica_status. One has old timestamps but nothing left to apply;
+    the other has a dead SQL thread. What does the current view say about each? Ticket B: Group by volume: first
+    and last day, first and last size.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Classify replicas correctly: an idle caught-up replica
+    is healthy, a stopped one has no lag number, and an errored one is an incident. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    judge replication health from positions, not just clocks). Ticket B: Forecast days until each volume is full
+    (Forecast days until each volume is full; Pass Check Solution: hidden tests cover rows and cases you have not
+    seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`. Compare it with what the
-    first step showed.'
+  content: 'Approach. Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error'' if
+    last_error is set, otherwise ''stopped''. The alert should key on state, not on a number. Ticket B: Group by
+    volume: first and last day, first and last size.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW BINARY LOGS;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: growth = change / days; guard against zero growth before dividing.
+    Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error'' if last_error is set,
+    otherwise ''stopped''. The alert should key on state, not on a number.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create replica_health(channel, state, seconds_behind) with two CASE expressions that test the conditions in the same order: thread stopped, then exec_pos >= source_pos, then the time difference. Ticket B: GROUP BY volume with MAX(used_gb) - MIN(used_gb) over MAX(day) - MIN(day), then (cap - latest)/growth, WHERE growth > 0 ORDER BY days_left.
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+    CREATE VIEW replica_health AS
+    SELECT channel,
+           CASE
+             WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+             WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+             WHEN exec_pos >= source_pos THEN 'ok'
+             WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+             ELSE 'ok'
+           END AS state,
+           CASE
+             WHEN io_running = 0 OR sql_running = 0 THEN NULL
+             WHEN exec_pos >= source_pos THEN 0
+             ELSE now_ts - last_event_ts
+           END AS seconds_behind
+    FROM replica_status;
 
-    2. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
 
-    3. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
-
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: scale clustering on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for clustering (not scored): look at server identity and replica state.'
-estimated_minutes: 20
+    -- ===== Ticket B: Which order volume fills first? =====
+    CREATE VIEW v_full_orders_disks AS SELECT volume, ROUND((cap - last) / growth, 1) AS days_left FROM (
+      SELECT volume, MAX(cap_gb) AS cap, MAX(used_gb) AS last, 1.0 * (MAX(used_gb) - MIN(used_gb)) / (MAX(day) - MIN(day)) AS growth
+      FROM orders_disks GROUP BY volume) WHERE growth > 0 ORDER BY days_left, volume;
+summary: '2 tickets at once: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one
+  has no lag number, and an errored one is an incident. B: Forecast days until each volume is full'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- replication
+- lag
+- monitoring
+- 'null'
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Judge replication health from positions, not just clocks
+- Treat a NULL lag as a state to alert on
+- Order CASE branches so earlier rules take precedence
+- forecast capacity from the growth rate
+limitations:
+- The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions,
+  multi-source channels) and Seconds_Behind_Source has further quirks.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Scale mysql clustering (lab 45)
-  description: Restore healthy behavior for Scale mysql clustering (lab 45) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which order volume fills first?
+  description: Forecast days until each volume is full
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forecast days until each volume is full
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at server identity and replica state.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'server_id';"
-  - mysql -e "SHOW REPLICA STATUS\G"
-  - mysql -e "SHOW BINARY LOGS;"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at server identity and replica state:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Forecast days until each volume
+    is full'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
-  2. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+  Reference solution (solution.sql):
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
-  3. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
+  Ticket B (Which order volume fills first?): Time until full depends on free space and growth, not on the current percentage.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED SHOW REPLICA STATUS rows. Positions are bytes in the source's binary log; times are epoch seconds.
+      CREATE TABLE replica_status (
+        channel TEXT PRIMARY KEY, io_running INTEGER NOT NULL, sql_running INTEGER NOT NULL,
+        source_pos INTEGER NOT NULL, exec_pos INTEGER NOT NULL, last_event_ts INTEGER NOT NULL, now_ts INTEGER NOT NULL, last_error TEXT);
+      INSERT INTO replica_status VALUES
+       ('busy-ok',      1, 1, 9000, 8800, 1000000, 1000004, NULL),
+       ('busy-lagging', 1, 1, 9000, 4000, 1000000, 1000300, NULL),
+       ('idle-caught',  1, 1, 5000, 5000,  900000, 1000000, NULL),
+       ('sql-stopped',  1, 0, 7000, 3000,  999000, 1000000, NULL),
+       ('io-stopped',   0, 1, 7000, 7000,  999900, 1000000, NULL),
+       ('broken',       1, 0, 8000, 2000,  990000, 1000000, 'Duplicate entry 77 for key PRIMARY');
+    readonly: true
+  - path: ticket_b_schema_mon_disk_forecast_5.sql
+    content: |
+      CREATE TABLE orders_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));
+      INSERT INTO orders_disks (volume, day, used_gb, cap_gb) VALUES
+        ('web-vol', 0, 225, 500),
+        ('web-vol', 1, 229, 500),
+        ('web-vol', 2, 233, 500),
+        ('web-vol', 3, 237, 500),
+        ('web-vol', 4, 241, 500),
+        ('web-vol', 5, 245, 500),
+        ('web-vol', 6, 249, 500),
+        ('store-vol', 0, 294, 700),
+        ('store-vol', 1, 305, 700),
+        ('store-vol', 2, 316, 700),
+        ('store-vol', 3, 327, 700),
+        ('store-vol', 4, 338, 700),
+        ('store-vol', 5, 349, 700),
+        ('store-vol', 6, 360, 700),
+        ('phone-vol', 0, 312, 900),
+        ('phone-vol', 1, 312, 900),
+        ('phone-vol', 2, 312, 900),
+        ('phone-vol', 3, 312, 900),
+        ('phone-vol', 4, 312, 900),
+        ('phone-vol', 5, 312, 900),
+        ('phone-vol', 6, 312, 900),
+        ('market-vol', 0, 261, 900),
+        ('market-vol', 1, 266, 900),
+        ('market-vol', 2, 271, 900),
+        ('market-vol', 3, 276, 900),
+        ('market-vol', 4, 281, 900),
+        ('market-vol', 5, 286, 900),
+        ('market-vol', 6, 291, 900);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+      -- Broken: lag from the timestamps only.
+      CREATE VIEW replica_health AS SELECT channel, CASE WHEN now_ts - last_event_ts > 30 THEN 'lagging' ELSE 'ok' END AS state,
+             now_ts - last_event_ts AS seconds_behind FROM replica_status;
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: Which order volume fills first? =====
+      -- Which order volume fills first?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: an idle replica that applied everything is ok with zero lag'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['idle-caught'] == ('ok', 0), r
+  - name: 'A: a replica with a dead SQL thread and an error is an error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'] == ('error', None), r
+  - name: 'B: flat volumes are left out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO orders_disks (volume, day, used_gb, cap_gb) VALUES\n  ('web-vol', 0, 225, 500),\n  ('web-vol', 1, 229, 500),\n  ('web-vol', 2, 233, 500),\n  ('web-vol', 3, 237, 500),\n  ('web-vol', 4, 241, 500),\n  ('web-vol', 5, 245, 500),\n  ('web-vol', 6, 249, 500),\n  ('store-vol', 0, 294, 700),\n  ('store-vol', 1, 305, 700),\n  ('store-vol', 2, 316, 700),\n  ('store-vol', 3, 327, 700),\n  ('store-vol', 4, 338, 700),\n  ('store-vol', 5, 349, 700),\n  ('store-vol', 6, 360, 700),\n  ('phone-vol', 0, 312, 900),\n  ('phone-vol', 1, 312, 900),\n  ('phone-vol', 2, 312, 900),\n  ('phone-vol', 3, 312, 900),\n  ('phone-vol', 4, 312, 900),\n  ('phone-vol', 5, 312, 900),\n  ('phone-vol', 6, 312, 900),\n  ('market-vol', 0, 261, 900),\n  ('market-vol', 1, 266, 900),\n  ('market-vol', 2, 271, 900),\n  ('market-vol', 3, 276, 900),\n  ('market-vol', 4, 281, 900),\n  ('market-vol', 5, 286, 900),\n  ('market-vol', 6, 291, 900);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM v_full_orders_disks') == 3
+  hidden_tests:
+  - name: 'A: a replica that is really behind is lagging'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('lagging', 300), r
+  - name: 'A: small lag is ok'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-ok'] == ('ok', 4), r
+  - name: 'A: stopped threads have no lag number'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['sql-stopped'] == ('stopped', None) and r['io-stopped'] == ('stopped', None), r
+  - name: 'A: exactly 30 seconds is still ok, 31 is lagging'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO replica_status VALUES ('x30', 1, 1, 10, 5, 100, 130, NULL), ('x31', 1, 1, 10, 5, 100, 131, NULL)")
+      r = dict((x[0], x[1]) for x in rows('SELECT channel, state FROM replica_health'))
+      assert r['x30'] == 'ok' and r['x31'] == 'lagging', r
+  - name: 'A: catching up flips the state'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replica_status SET exec_pos = 9000 WHERE channel = 'busy-lagging'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('ok', 0), r
+  - name: 'A: restarting the thread without clearing the error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replica_status SET sql_running = 1 WHERE channel = 'broken'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'][0] in ('lagging',), r
+  - name: 'A: one row per channel'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM replica_health') == scalar('SELECT COUNT(*) FROM replica_status')
+  - name: 'B: forecast and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO orders_disks (volume, day, used_gb, cap_gb) VALUES\n  ('web-vol', 0, 225, 500),\n  ('web-vol', 1, 229, 500),\n  ('web-vol', 2, 233, 500),\n  ('web-vol', 3, 237, 500),\n  ('web-vol', 4, 241, 500),\n  ('web-vol', 5, 245, 500),\n  ('web-vol', 6, 249, 500),\n  ('store-vol', 0, 294, 700),\n  ('store-vol', 1, 305, 700),\n  ('store-vol', 2, 316, 700),\n  ('store-vol', 3, 327, 700),\n  ('store-vol', 4, 338, 700),\n  ('store-vol', 5, 349, 700),\n  ('store-vol', 6, 360, 700),\n  ('phone-vol', 0, 312, 900),\n  ('phone-vol', 1, 312, 900),\n  ('phone-vol', 2, 312, 900),\n  ('phone-vol', 3, 312, 900),\n  ('phone-vol', 4, 312, 900),\n  ('phone-vol', 5, 312, 900),\n  ('phone-vol', 6, 312, 900),\n  ('market-vol', 0, 261, 900),\n  ('market-vol', 1, 266, 900),\n  ('market-vol', 2, 271, 900),\n  ('market-vol', 3, 276, 900),\n  ('market-vol', 4, 281, 900),\n  ('market-vol', 5, 286, 900),\n  ('market-vol', 6, 291, 900);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = rows('SELECT volume, days_left FROM v_full_orders_disks')
+      assert [g[0] for g in got] == ['store-vol', 'web-vol', 'market-vol'], got
+      assert all(abs(g[1] - w) < 0.11 for g, w in zip(got, [30.9, 62.8, 121.8])), got
+  timeout: 30
+  instructions: |-
+    Ticket A: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
+
+        replica_health(channel, state, seconds_behind)
+
+    with these rules, evaluated in order:
+      - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+      - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+      - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+    The checks change the rows afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_full_orders_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.

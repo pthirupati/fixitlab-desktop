@@ -1,4 +1,5 @@
-title: Fix Image Pull Failure
+title: 'Docker: thumbnailer is OOM killed, the compose front end is on the wrong port and mailer will not come back
+  after a reboot'
 slug: sim-docker-image-pull
 technology: docker
 category: Build
@@ -9,55 +10,71 @@ time_limit: 900
 max_score: 100
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: Fix Image Pull Failure. Docker host. `docker run` / `docker pull` fails for an
-  image — the tag does not exist in the registry ("manifest unknown") or authentication is required and
-  missing.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Reproduce the pull failure and read the exact error; Identify the wrong image name/tag or
-  missing registry auth; Pull the corrected image and run the container successfully.
+  SYMPTOM:
+
+  1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  2. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Reproduce the pull failure and read the exact error
-- Identify the wrong image name/tag or missing registry auth
-- Pull the corrected image and run the container successfully
-initial_state: Docker host. `docker run` / `docker pull` fails for an image — the tag does not exist in
-  the registry ("manifest unknown") or authentication is required and missing.
+  OBJECTIVE: Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `docker compose` serves the front service on port 9490; `mailer` restarts by itself after a crash or host reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Recognise an OOM kill and size the limit correctly
+- Change a compose service and apply it
+- Give a long-running service a restart policy
+initial_state: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  2. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Docker host. `docker run` / `docker pull` fails for an image — the tag does not exist
-    in the registry ("manifest unknown") or authentication is required and missing. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.OOMKilled}}
+    {{.State.ExitCode}}' thumbnailer (2) docker compose ps; read docker-compose.yml (3) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker ps -a`. In the terminal, run `docker images`.
+  content: 'What is wrong underneath: (1) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel
+    kills it (exit 137). (2) docker-compose.yml publishes 9491 instead of 9490. (3) `mailer` was started without
+    any restart policy.'
 - order: 3
   cost: 25
-  content: 'First goal: Reproduce the pull failure and read the exact error.'
+  content: 'How to approach each repair: (1) docker update --memory 512m --memory-swap 512m thumbnailer, then docker
+    start thumbnailer. (2) Change the published port in docker-compose.yml to 9490:80 and run docker compose up
+    -d. (3) Restart policy is a runtime setting you can change in place: docker update --restart unless-stopped
+    mailer.'
 - order: 4
   cost: 40
-  content: 'Then: Identify the wrong image name/tag or missing registry auth; Pull the corrected image
-    and run the container successfully.'
+  content: 'What has to be true when you finish: (1) `thumbnailer` runs within a 300-768 MiB limit and answers on
+    port 9320. (2) `docker compose` serves the front service on port 9490. (3) `mailer` restarts by itself after
+    a crash or host reboot.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker ps -a`
-
-    2. In the terminal, run `docker images`
-
-    Then: Identify the wrong image name/tag or missing registry auth; Pull the corrected image and run
-    the container successfully.'
-summary: 'Fix Image Pull Failure (practice, not scored): Reproduce the pull failure and read the exact
-  error; Identify the wrong image name/tag or missing registry auth; Pull the corrected image and run
-  the container successfully.'
+  content: "Full solution:\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image:\
+    \ nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\ndocker update --restart unless-stopped\
+    \ mailer"
+summary: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `docker compose` serves the front service on port 9490; `mailer` restarts by itself after a crash or host reboot.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +84,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Reading OOMKilled and exit code 137
+- compose up recreates only what changed
+- How Docker restart policies behave
 environment:
   nodes:
   - role: primary
@@ -84,33 +104,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Fix Image Pull Failure (practice, not scored): Reproduce the pull failure and read the exact
-    error; Identify the wrong image name/tag or missing registry auth; Pull the corrected image and run
-    the container successfully.'
-  files_changed: []
+  summary: "docker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\nEdit docker-compose.yml\
+    \ so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n\
+    \      - \"9490:80\"\ndocker compose up -d\ndocker update --restart unless-stopped mailer"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker ps -a
-  - docker images
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader is `docker ps | grep Up` plus a planted-file marker: starting any container (`docker
-  run -d nginx`) and appending `FIXED-OK` to the planted file passes it in the 2026-10-26 probe, whatever
-  the title''s fault (pull, network, exit). Replaced by graded lab `dock-registry-tag-push` (same topic).'
-solution_explanation: 'Docker host. `docker run` / `docker pull` fails for an image — the tag does not
-  exist in the registry ("manifest unknown") or authentication is required and missing.
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  - docker compose up -d
+  - docker update --restart unless-stopped mailer
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer`\
+  \ is limited to 128 MiB, below its working set, so the kernel kills it (exit 137).\ndocker update --memory 512m\
+  \ --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\n2. `docker compose` serves the front service on\
+  \ port 9490. Cause: docker-compose.yml publishes 9491 instead of 9490.\nEdit docker-compose.yml so that it reads:\n\
+  services:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\
+  \ndocker compose up -d\n\n3. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started\
+  \ without any restart policy.\ndocker update --restart unless-stopped mailer"
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: thumbnailer is OOM killed, the compose front end is on the wrong port and mailer will not come
+    back after a reboot'
+  description: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port
+    9320; `docker compose` serves the front service on port 9490; `mailer` restarts by itself after a crash or host
+    reboot.'
+  background: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
+    2. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker ps -a`
-
-  2. In the terminal, run `docker images`
-
-
-  Goals:
-
-  1. Reproduce the pull failure and read the exact error
-
-  2. Identify the wrong image name/tag or missing registry auth
-
-  3. Pull the corrected image and run the container successfully'
+    3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

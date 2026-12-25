@@ -1,4 +1,5 @@
-title: Data Sources — Production Lab (set 1)
+title: 'Data sources: count-indexed resources must become keyed, a database can be destroyed by a plan and a database
+  is publicly accessible'
 slug: academy-terraform-005-production-data-sources
 technology: terraform
 category: Project
@@ -6,59 +7,70 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Terraform Data Sources: values read from the provider rather than created.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: The platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Terraform practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files in the editor, a Terraform CLI console and a modelled
+  AWS account.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on values read from the provider rather
-  than created.
+  SYMPTOM: Removing a name from the count list would shift indexes. A colleague nearly ran destroy against the ledger
+  database. crm-db resolves to a public address.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify values read from the provider rather than created
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at values read from the provider rather than
-  created.
+  OBJECTIVE: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating
+  anything, and apply. Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy). Make
+  aws_db_instance.crm private and apply.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
+  language, resource types and CLI flags exists, and nothing is created in a real cloud.'
+objectives:
+- Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
+  and apply.
+- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+- Make aws_db_instance.crm private and apply.
+initial_state: Removing a name from the count list would shift indexes. A colleague nearly ran destroy against the
+  ledger database. crm-db resolves to a public address.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Data Sources: values read from the provider
-    rather than created.'
+  content: Where to look. (1) log_foreach.tf and terraform plan. (2) db_protect.tf. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `terraform validate`. Read everything it shows.'
+  content: What is wrong. (1) The groups are addressed svc[0] and svc[1]. (2) The resource has no lifecycle protection.
+    (3) publicly_accessible is true.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `terraform console -help`. Compare it with what the first step
-    showed.'
+  content: Which control changes it. (1) Use for_each = toset([...]) and two moved blocks. (2) Add a lifecycle block.
+    (3) Change the argument and apply.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `terraform plan`. Put the three results together.'
+  content: Target state. (1) State addresses svc["auth"] and svc["cart"], same log groups. (2) A destroy plan for
+    the ledger database fails. (3) publicly_accessible false, database not replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `terraform validate`
+    1. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups.
 
-    2. In the terminal, run `terraform console -help`
+    2. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.
 
-    3. In the terminal, run `terraform plan`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Data Sources (not scored): look at values read from the provider rather
-  than created.'
-estimated_minutes: 20
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: count-indexed resources must become keyed; a database can be destroyed by a plan; a database
+  is publicly accessible.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic terraform literacy
@@ -67,7 +79,10 @@ tags:
 - hands-on
 - terraform
 linked_tutorial: terraform-iac-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The groups are addressed svc[0] and svc[1].
+- The resource has no lifecycle protection.
+- publicly_accessible is true.
 environment:
   nodes:
   - role: primary
@@ -83,24 +98,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Data Sources (not scored): look at values read from the provider
-    rather than created.'
+  summary: 'Count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups. A database can be destroyed by a plan: Add a lifecycle block.
+    A destroy plan for the ledger database fails. A database is publicly accessible: Change the argument and apply.
+    publicly_accessible false, database not replaced.'
   files_changed: []
   commands_run:
-  - terraform validate
-  - terraform console -help
-  - terraform plan
+  - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
+    \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
+  - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
+    auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
+    ]\n}"
+  - terraform apply -auto-approve
+  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
+    \    prevent_destroy = true\n  }\n`"
+  - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
+  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-is_active: false
-retired_reason: Template clone whose grader passed after any init, plan and apply regardless of its text
-  (147 of 150 Terraform labs graded as 'Run terraform plan before apply'); replaced by the graded terraform-*/tf-*
-  labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at values read from the provider rather than created:
+solution_explanation: '1. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved
+  blocks. State addresses svc["auth"] and svc["cart"], same log groups.
 
-  1. In the terminal, run `terraform validate`
+  2. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.
 
-  2. In the terminal, run `terraform console -help`
-
-  3. In the terminal, run `terraform plan`
-
-  Write down what is missing before you would sign off.'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
+graded_family: terraform_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: log_foreach
+    command: '# task:log_foreach'
+    next_on: task_check
+    title: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "c…
+    instruction: Use for_each = toset([...]) and two moved blocks. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
+      recreating anything, and apply.
+  - step: 2
+    task: db_protect
+    command: '# task:db_protect'
+    next_on: task_check
+    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
+    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+  - step: 3
+    task: db_public
+    command: '# task:db_public'
+    next_on: task_check
+    title: Make aws_db_instance.crm private and apply.
+    instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Make aws_db_instance.crm private and apply.
+tasks:
+- id: task_1
+  title: 'Data sources: count-indexed resources must become keyed, a database can be destroyed by a plan and a database
+    is publicly accessible'
+  description: 'Fix 3 problems: count-indexed resources must become keyed; a database can be destroyed by a plan;
+    a database is publicly accessible.'
+  background: Removing a name from the count list would shift indexes. A colleague nearly ran destroy against the
+    ledger database. crm-db resolves to a public address.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language,
+  resource types and CLI flags exists, and nothing is created in a real cloud.'

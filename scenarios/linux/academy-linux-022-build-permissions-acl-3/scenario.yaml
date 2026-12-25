@@ -1,97 +1,185 @@
-title: File Permissions And Acls — Build Lab (set 3)
+title: 'Permissions and ACLs: protect relay secret, password tooling (newgrp) and key login of prismops'
 slug: academy-linux-022-build-permissions-acl-3
 technology: linux
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
+simulation_type: rhel
 time_limit: 900
 max_score: 100
-is_free: false
+is_free: true
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Linux File Permissions And Acls: owners, modes and ACL entries. Nothing
-  is marked pass or fail, so explore freely.
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-27 was handed over with open items: (1) A scan reports /etc/relay/db.secret world-writable.
+  The service runs as relayd and only needs to read it. (2) Ordinary users get ''Authentication failure'' from /usr/bin/newgrp:
+  its SUID bit is gone, and /etc/shadow became world-readable. (3) Key login as prismops falls back to a password
+  prompt.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-27). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on owners, modes and ACL
-  entries.
+  SYMPTOM: A scan reports /etc/relay/db.secret world-writable. The service runs as relayd and only needs to read
+  it. Ordinary users get ''Authentication failure'' from /usr/bin/newgrp: its SUID bit is gone, and /etc/shadow
+  became world-readable. Key login as prismops falls back to a password prompt.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify owners, modes and ACL entries
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at owners, modes and ACL entries.
+  OBJECTIVE: Restrict /etc/relay/db.secret to root and read-only for relayd. Restore the permissions of /usr/bin/newgrp
+  and /etc/shadow. Fix the permissions sshd checks for prismops.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Restrict /etc/relay/db.secret to root and read-only for relayd
+- Restore the permissions of /usr/bin/newgrp and /etc/shadow
+- Fix the permissions sshd checks for prismops
+initial_state: 'A scan reports /etc/relay/db.secret world-writable. The service runs as relayd and only needs to
+  read it. Ordinary users get ''Authentication failure'' from /usr/bin/newgrp: its SUID bit is gone, and /etc/shadow
+  became world-readable. Key login as prismops falls back to a password prompt.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about File Permissions And Acls: owners, modes
-    and ACL entries.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ls -l /etc/relay/db.secret`
+    and `id relayd`. (2) `ls -l /usr/bin/newgrp /etc/shadow`. (3) `ls -ld /home/prismops /home/prismops/.ssh`, `ls
+    -l /home/prismops/.ssh`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /etc`. Read everything it shows.'
+  content: (1) Owner root with read/write, the service's group with read, nothing for others. (2) Password tools
+    need SUID root; shadow must stay private. (3) StrictModes rejects keys in directories others can write to.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `stat /etc/passwd`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) chgrp group file; chmod 640 file (2) chmod 4755 tool; chmod 000 /etc/shadow
+    (3) chmod 700 / 600'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ls -l /etc`
-
-    2. In the terminal, run `stat /etc/passwd`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for File Permissions And Acls (not scored): look at owners, modes and ACL
-  entries.'
+  content: 'Exact commands for the first part: chgrp relayd /etc/relay/db.secret; chmod 640 /etc/relay/db.secret;
+    chmod 4755 /usr/bin/newgrp; chmod 000 /etc/shadow'
+- order: 5
+  cost: 60
+  content: 'Full sequence: chgrp relayd /etc/relay/db.secret; chmod 640 /etc/relay/db.secret; chmod 4755 /usr/bin/newgrp;
+    chmod 000 /etc/shadow; chmod 700 /home/prismops; chmod 700 /home/prismops/.ssh; chmod 600 /home/prismops/.ssh/authorized_keys'
+summary: Restrict /etc/relay/db.secret to root and read-only for relayd. Restore the permissions of /usr/bin/newgrp
+  and /etc/shadow. Fix the permissions sshd checks for prismops.
 estimated_minutes: 15
-xp_reward: 100
+xp_reward: 150
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- permissions
+- secrets
+- ssh
+- suid
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Restrict /etc/relay/db.secret to root and read-only for relayd
+- Restore the permissions of /usr/bin/newgrp and /etc/shadow
+- Fix the permissions sshd checks for prismops
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-27
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Permissions and ACLs: protect relay secret, password tooling (newgrp) and key login of prismops'
+  description: Restrict /etc/relay/db.secret to root and read-only for relayd. Restore the permissions of /usr/bin/newgrp
+    and /etc/shadow. Fix the permissions sshd checks for prismops.
+  background: 'A scan reports /etc/relay/db.secret world-writable. The service runs as relayd and only needs to
+    read it. Ordinary users get ''Authentication failure'' from /usr/bin/newgrp: its SUID bit is gone, and /etc/shadow
+    became world-readable. Key login as prismops falls back to a password prompt.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for File Permissions And Acls (not scored): look at owners, modes and
-    ACL entries.'
+  summary: '(1) Owner root with read/write, the service''s group with read, nothing for others. (2) Password tools
+    need SUID root; shadow must stay private. (3) StrictModes rejects keys in directories others can write to. Commands:
+    chgrp relayd /etc/relay/db.secret; chmod 640 /etc/relay/db.secret; chmod 4755 /usr/bin/newgrp; chmod 000 /etc/shadow;
+    chmod 700 /home/prismops; chmod 700 /home/prismops/.ssh; chmod 600 /home/prismops/.ssh/authorized_keys'
   files_changed: []
   commands_run:
-  - ls -l /etc
-  - stat /etc/passwd
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Graded by a planted marker/sentinel file, so it can be passed without doing the work.
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at owners, modes and ACL entries:
-
-  1. In the terminal, run `ls -l /etc`
-
-  2. In the terminal, run `stat /etc/passwd`
-
-  Write down the pieces you would add.'
+  - '(1) Owner root with read/write, the service''s group with read, nothing for others. (2) Password tools need
+    SUID root; shadow must stay private. (3) StrictModes rejects keys in directories others can write to. Commands:
+    chgrp relayd /etc/relay/db.secret; chmod 640 /etc/relay/db.secret; chmod 4755 /usr/bin/newgrp; chmod 000 /etc/shadow;
+    chmod 700 /home/prismops; chmod 700 /home/prismops/.ssh; chmod 600 /home/prismops/.ssh/authorized_keys'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/relay/db.secret is not accessible to other users
+    instruction: /etc/relay/db.secret is not accessible to other users. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /etc/relay/db.secret is not accessible to other users
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: relayd can read it but not modify it
+    instruction: relayd can read it but not modify it. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: relayd can read it but not modify it
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /usr/bin/newgrp has its SUID bit again (mode 4755)
+    instruction: /usr/bin/newgrp has its SUID bit again (mode 4755). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /usr/bin/newgrp has its SUID bit again (mode 4755)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /etc/shadow is readable by root only
+    instruction: /etc/shadow is readable by root only. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: /etc/shadow is readable by root only
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /home/prismops is not writable by group or others
+    instruction: /home/prismops is not writable by group or others. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /home/prismops is not writable by group or others
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: /home/prismops/.ssh is mode 700 and authorized_keys mode 600
+    instruction: /home/prismops/.ssh is mode 700 and authorized_keys mode 600. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /home/prismops/.ssh is mode 700 and authorized_keys mode 600
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Owner root with read/write, the service''s group with read, nothing for others. (2) Password
+  tools need SUID root; shadow must stay private. (3) StrictModes rejects keys in directories others can write to.
+  Commands: chgrp relayd /etc/relay/db.secret; chmod 640 /etc/relay/db.secret; chmod 4755 /usr/bin/newgrp; chmod
+  000 /etc/shadow; chmod 700 /home/prismops; chmod 700 /home/prismops/.ssh; chmod 600 /home/prismops/.ssh/authorized_keys'

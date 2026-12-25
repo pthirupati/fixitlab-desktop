@@ -1,134 +1,503 @@
-is_active: false
-title: Patch postgresql connectivity (lab 28)
+title: 'Globex''s invoice 999 points at an Acme customer: make the schema impossible to cross tenants / Both doctors
+  went off call at once and the ward was empty'
 slug: postgresql-lab-28
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL connectivity: listen address, port and service state. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on listen address, port
-  and service state.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify listen address, port and service state
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at listen address, port and service state.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants): Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A support export showed an invoice of tenant 2 (globex) referencing customer 10, which belongs to tenant 1 (acme): the foreign key only checks that the customer exists, not whose it is. Application code is supposed to filter by tenant everywhere, and one query forgot.
+
+  TICKET B (Both doctors went off call at once and the ward was empty): Both doctors went off call at once and the ward was empty. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Alice and Bob each requested time off for night-1 within the same second. Each request checked 'is someone else still on call?', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot: this is write skew.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Repair the cross-tenant row, then enforce tenant consistency in the schema with composite keys so the database itself refuses it again.
+  Task: In solution.sql:
+    - repair invoice 999: the data says customer 10 is Acme's, the invoice belongs to tenant 2, so move the invoice to the globex customer (20) rather than deleting it;
+    - rebuild invoices so the pair (tenant_id, customer_id) must exist in customers(tenant_id, id): a UNIQUE (tenant_id, id) key on customers and a composite FOREIGN KEY on invoices;
+    - keep all 4 invoices and all 3 customers; with PRAGMA foreign_keys = ON, inserting an invoice for another tenant's customer must fail and a normal one must succeed.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot both break it.
+  Task: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+    A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+  That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+  (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit locking are the engine-level alternatives and are not executed here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: see why a single-column foreign key cannot guarantee tenant consistency'
+- 'Learn to: recognise write skew: two valid snapshot transactions that together break an invariant'
+initial_state: 'A: A support export showed an invoice of tenant 2 (globex) referencing customer 10, which belongs
+  to tenant 1 (acme): the foreign key only checks that the customer exists, not whose it is. Application code is
+  supposed to filter by tenant everywhere, and one query forgot. solution.sql contains the starting point; the tests
+  fail until you finish it. B: Alice and Bob each requested time off for night-1 within the same second. Each request
+  checked ''is someone else still on call?'', saw yes, and saved. Nobody was left. Each transaction was valid on
+  its own snapshot: this is write skew. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: listen address, port and service
-    state.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    i.id, i.tenant_id, c.tenant_id AS customer_tenant FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE
+    i.tenant_id <> c.tenant_id; finds the bad row (invoice 999). Ticket B: Alice and Bob each saw the other still
+    on call and each updated only their own roster row, so no row lock conflicted. Where would the rule have to
+    be checked to see both changes?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Repair the cross-tenant row, then enforce tenant consistency
+    in the schema with composite keys so the database itself refuses it again. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: see why
+    a single-column foreign key cannot guarantee tenant consistency). Ticket B: Enforce ''at least one doctor on
+    call per shift'' in the database so two concurrent requests cannot both break it. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: recognise write skew: two valid snapshot transactions that together break an invariant).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tlnp`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A foreign key can reference a pair of columns, but only if that pair is unique in
+    the parent: CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id); (id alone is unique already,
+    the pair makes it referenceable). Ticket B: Alice and Bob each saw the other still on call and each updated
+    only their own roster row, so no row lock conflicted. Where would the rule have to be checked to see both changes?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW listen_addresses;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The question to ask: is there another row with shift = OLD.shift,
+    on_call = 1 and id <> OLD.id? If not, RAISE(ABORT, ...). Ask it only when the row being changed is on call now.
+    Ticket A: A foreign key can reference a pair of columns, but only if that pair is unique in the parent: CREATE
+    UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id); (id alone is unique already, the pair makes
+    it referenceable).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Keep the tenant_id foreign key to tenants as well. Verify with PRAGMA foreign_keys = ON; an INSERT of tenant 2 + customer 10 must fail, and PRAGMA foreign_key_check must return nothing. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: a BEFORE UPDATE ON roster trigger WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift), and a BEFORE DELETE trigger WHEN OLD.on_call = 1, both raising when the COUNT(*) of other on-call rows in OLD.shift is below 1.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants =====
+    UPDATE invoices SET customer_id = 20 WHERE id = 999;
+    CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+    CREATE TABLE invoices_new (
+      id INTEGER PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+      customer_id INTEGER NOT NULL,
+      total_cents INTEGER NOT NULL,
+      FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+    );
+    INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+    DROP TABLE invoices;
+    ALTER TABLE invoices_new RENAME TO invoices;
 
-    2. In the terminal, run `ss -tlnp`
 
-    3. In the terminal, run `psql -c "SHOW listen_addresses;"`
+    -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+    CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+    WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: patch connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-  state.'
-estimated_minutes: 20
+    CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+    WHEN OLD.on_call = 1
+    BEGIN
+      SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+      WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+    END;
+summary: '2 tickets at once: A: Repair the cross-tenant row, then enforce tenant consistency in the schema with
+  composite keys so the database itself refuses it again. B: Enforce ''at least one doctor on call per shift'' in
+  the database so two concurrent requests cannot both break it.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- See why a single-column foreign key cannot guarantee tenant consistency
+- Reference a composite unique key from a composite foreign key
+- Repair data before adding the constraint and rebuild the table in SQLite
+- 'Recognise write skew: two valid snapshot transactions that together break an invariant'
+- Enforce a cross-row invariant in the database
+- Cover every write path that can break it (update, move, delete)
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit
+  locking are the engine-level alternatives and are not executed here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Patch postgresql connectivity (lab 28)
-  description: Restore healthy behavior for Patch postgresql connectivity (lab 28) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Globex''s invoice 999 points at an Acme customer: make the schema impossible to cross tenants'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Both doctors went off call at once and the ward was empty
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-    state.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - ss -tlnp
-  - psql -c "SHOW listen_addresses;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at listen address, port and service state:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  UPDATE invoices SET customer_id = 20 WHERE id = 999;
+  CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+  CREATE TABLE invoices_new (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    customer_id INTEGER NOT NULL,
+    total_cents INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+  );
+  INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+  DROP TABLE invoices;
+  ALTER TABLE invoices_new RENAME TO invoices;
 
-  2. In the terminal, run `ss -tlnp`
+  Reference solution (solution.sql):
+  UPDATE invoices SET customer_id = 20 WHERE id = 999;
+  CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+  CREATE TABLE invoices_new (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    customer_id INTEGER NOT NULL,
+    total_cents INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+  );
+  INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+  DROP TABLE invoices;
+  ALTER TABLE invoices_new RENAME TO invoices;
 
-  3. In the terminal, run `psql -c "SHOW listen_addresses;"`
+  Ticket B (Both doctors went off call at once and the ward was empty): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down anything you would tighten.'
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
+  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+
+  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
+  WHEN OLD.on_call = 1
+  BEGIN
+    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
+    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tenants (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO tenants VALUES (1, 'acme'), (2, 'globex');
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), name TEXT NOT NULL);
+      INSERT INTO customers VALUES (10, 1, 'Acme Retail'), (11, 1, 'Acme Wholesale'), (20, 2, 'Globex Corp');
+      CREATE TABLE invoices (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), customer_id INTEGER NOT NULL REFERENCES customers(id), total_cents INTEGER NOT NULL);
+      INSERT INTO invoices VALUES (100, 1, 10, 5000), (101, 1, 11, 7000), (200, 2, 20, 900), (999, 2, 10, 123456);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE roster (id INTEGER PRIMARY KEY, shift TEXT NOT NULL, doctor TEXT NOT NULL, on_call INTEGER NOT NULL DEFAULT 1 CHECK (on_call IN (0, 1)));
+      INSERT INTO roster(shift, doctor, on_call) VALUES
+       ('night-1', 'Alice', 1), ('night-1', 'Bob', 1),
+       ('night-2', 'Carol', 1), ('night-2', 'Dan', 1), ('night-2', 'Eve', 1),
+       ('night-3', 'Frank', 1), ('night-3', 'Gina', 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants =====
+      -- Repair first, then rebuild invoices with a composite foreign key (SQLite cannot ALTER a constraint in place)
+
+
+      -- ===== Ticket B: Both doctors went off call at once and the ward was empty =====
+      -- roster exists (see schema.sql). Add the guard(s).
+    readonly: false
+  visible_tests:
+  - name: 'A: a cross-tenant invoice is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises("INSERT INTO invoices (id, tenant_id, customer_id, total_cents) VALUES (300, 2, 10, 1)")
+  - name: 'A: a same-tenant invoice is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      db.execute("INSERT INTO invoices (id, tenant_id, customer_id, total_cents) VALUES (301, 1, 11, 1)")
+      assert scalar('SELECT COUNT(*) FROM invoices WHERE id = 301') == 1
+  - name: 'B: one of two doctors can go off call'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      assert scalar("SELECT on_call FROM roster WHERE doctor = 'Alice'") == 0
+  - name: 'B: the second request for the same shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")   # request 1
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")   # request 2 would empty the shift
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  hidden_tests:
+  - name: 'A: invoice 999 was moved to the right customer, not deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT tenant_id, customer_id, total_cents FROM invoices WHERE id = 999') == [(2, 20, 123456)]
+  - name: 'A: all invoices and customers are still there'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM invoices') == 4 and scalar('SELECT COUNT(*) FROM customers') == 3
+  - name: 'A: the rule is in the schema, not in a trigger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(invoices)')
+      composite = [r for r in fk if r[2] == 'customers']
+      assert len(composite) == 2 and {r[3] for r in composite} == {'tenant_id', 'customer_id'}, fk
+  - name: 'A: customers has a unique (tenant_id, id) key'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok = any(len(rows('PRAGMA index_info(' + i[1] + ')')) == 2 and i[2] == 1 for i in rows('PRAGMA index_list(customers)'))
+      assert ok, rows('PRAGMA index_list(customers)')
+  - name: 'A: foreign_key_check is clean'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert rows('PRAGMA foreign_key_check') == []
+  - name: 'A: a customer of the same name in another tenant is still allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      db.execute("INSERT INTO customers (id, tenant_id, name) VALUES (21, 2, 'Acme Retail')")
+      assert scalar('SELECT COUNT(*) FROM customers') == 4
+  - name: 'B: a shift with three keeps two requests'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Dan'")
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Eve'")
+  - name: 'B: the only doctor on call cannot leave even if others are off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Frank'")
+  - name: 'B: deleting the last on-call doctor is rejected too'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("DELETE FROM roster WHERE doctor = 'Frank'")
+      db.execute("DELETE FROM roster WHERE doctor = 'Gina'")  # off call: free to go
+  - name: 'B: moving the last doctor to another shift is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE roster SET shift = 'night-2' WHERE doctor = 'Frank'")
+  - name: 'B: someone can come back on call and then the other may leave'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 1 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")
+      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+  - name: 'B: other shifts are independent and inserts work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
+      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
+      db.execute("INSERT INTO roster(shift, doctor, on_call) VALUES ('night-4', 'Hana', 0)")
+      assert scalar('SELECT COUNT(*) FROM roster') == 8
+  - name: 'B: the roster data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT doctor, on_call FROM roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]
+  timeout: 30
+  instructions: |
+    Ticket A: In solution.sql:
+      - repair invoice 999: the data says customer 10 is Acme's, the invoice belongs to tenant 2, so move the invoice to the globex customer (20) rather than deleting it;
+      - rebuild invoices so the pair (tenant_id, customer_id) must exist in customers(tenant_id, id): a UNIQUE (tenant_id, id) key on customers and a composite FOREIGN KEY on invoices;
+      - keep all 4 invoices and all 3 customers; with PRAGMA foreign_keys = ON, inserting an invoice for another tenant's customer must fail and a normal one must succeed.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
+
+      A shift must always keep at least one doctor with on_call = 1, if it has one now.
+
+    That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
+
+    (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

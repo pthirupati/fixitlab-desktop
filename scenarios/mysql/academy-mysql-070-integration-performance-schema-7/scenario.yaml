@@ -1,110 +1,424 @@
-title: Performance Schema — Integration Lab (set 7)
+title: 'Too many connections: who holds them and which can be killed safely? / Looking up one sensor''s readings
+  reads every item row'
 slug: academy-mysql-070-integration-performance-schema-7
 technology: mysql
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Performance Schema: which statements cost the most. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Too many connections: who holds them and which can be killed safely?): Too many connections: who holds them and which can be killed safely?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Error 1040 'Too many connections' at peak. Someone proposed killing everything in Sleep; that would also kill replication and the event scheduler.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Looking up one sensor's readings reads every item row): The join between readings_owners and readings_items has no index on the joining column of readings_items: one sensor costs a scan of 2344 rows.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on which statements cost the most.
+  OBJECTIVE: A: From a processlist snapshot, find the users holding a fifth of max_connections and the idle sessions that are safe to kill.
+  Task: processlist and variables are a MODELLED SHOW PROCESSLIST and server variables.
 
+  Create in solution.sql:
+    connection_share(user, total, sleeping, pct_of_max)
+        users that hold at least 20% of max_connections (pct_of_max = 100.0 * total / max_connections). Only count real client connections: ignore replication threads (command 'Binlog Dump'), the replica's internal threads (user 'system user', command 'Connect') and the event scheduler (user 'event_scheduler', command 'Daemon'). `sleeping` counts the user's connections whose command is 'Sleep'.
+    kill_candidates(id)
+        sessions that are safe to kill: command = 'Sleep' and idle for MORE than wait_timeout seconds (the variable, not a constant), never the users system user, event_scheduler, repl or root.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which statements cost the most
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at which statements cost the most.
+  The checks change the snapshot and the variables afterwards.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The processlist is a written snapshot, not SHOW PROCESSLIST; thread pooling and max_user_connections limits are not modelled. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read a processlist like an operator: clients versus server threads'
+- Index the join column of readings_items and clean up nothing else
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Error 1040 ''Too many connections'' at peak. Someone proposed killing everything in Sleep; that
+  would also kill replication and the event scheduler. solution.sql contains the starting point; the tests fail
+  until you finish it. B: The join between readings_owners and readings_items has no index on the joining column
+  of readings_items: one sensor costs a scan of 2344 rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Performance Schema: which statements cost
-    the most.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Not
+    every processlist row is a client. Identify the replication dump thread, the replica''s ''system user'' thread
+    and the event_scheduler daemon before counting anything. Ticket B: EXPLAIN QUERY PLAN the join: which of readings_owners
+    and readings_items is scanned?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`. Read
-    everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: From a processlist snapshot, find the users holding
+    a fifth of max_connections and the idle sessions that are safe to kill. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read a
+    processlist like an operator: clients versus server threads). Ticket B: Index the join column of readings_items
+    and clean up nothing else (Index the join column of readings_items and clean up nothing else; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-    LIMIT 5;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: ''Safe to kill'' is narrower than ''Sleep'': idle strictly longer than the wait_timeout
+    variable, and not owned by system user, event_scheduler, repl or root. Ticket B: EXPLAIN QUERY PLAN the join:
+    which of readings_owners and readings_items is scanned?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW PROCESSLIST;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The parent side is found through its UNIQUE constraint; the child
+    side needs its own index on the column used in ON. Ticket A: ''Safe to kill'' is narrower than ''Sleep'': idle
+    strictly longer than the wait_timeout variable, and not owned by system user, event_scheduler, repl or root.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: connection_share(user, total, sleeping, pct_of_max) grouped by user with WHERE command NOT IN ('Binlog Dump','Connect','Daemon') and HAVING pct >= 20; kill_candidates: command = 'Sleep' AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout') AND user NOT IN ('system user','event_scheduler','repl','root'). Ticket B: CREATE INDEX ix_readings_items_owner ON readings_items(owner_code);
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Too many connections: who holds them and which can be killed safely? =====
+    CREATE VIEW connection_share AS
+    SELECT user, COUNT(*) AS total,
+           SUM(CASE WHEN command = 'Sleep' THEN 1 ELSE 0 END) AS sleeping,
+           100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') AS pct_of_max
+    FROM processlist
+    WHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user NOT IN ('system user', 'event_scheduler')
+    GROUP BY user
+    HAVING 100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') >= 20;
 
-    2. In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-    LIMIT 5;"`
+    CREATE VIEW kill_candidates AS
+    SELECT id FROM processlist
+    WHERE command = 'Sleep'
+      AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')
+      AND user NOT IN ('system user', 'event_scheduler', 'repl', 'root');
 
-    3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Performance Schema (not scored): look at which statements cost the
-  most.'
-estimated_minutes: 20
+    -- ===== Ticket B: Looking up one sensor's readings reads every item row =====
+    CREATE INDEX ix_readings_items_owner ON readings_items(owner_code);
+summary: '2 tickets at once: A: From a processlist snapshot, find the users holding a fifth of max_connections and
+  the idle sessions that are safe to kill. B: Index the join column of readings_items and clean up nothing else'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- performance-schema
+- connections
+- processlist
+- max_connections
+- operations
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Read a processlist like an operator: clients versus server threads'
+- Compute connection share against max_connections
+- Define 'safe to kill' conservatively and from configuration
+- index the child side of a join
+limitations:
+- The processlist is a written snapshot, not SHOW PROCESSLIST; thread pooling and max_user_connections limits are
+  not modelled.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Too many connections: who holds them and which can be killed safely?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Looking up one sensor's readings reads every item row
+  description: Index the join column of readings_items and clean up nothing else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Index the join column of readings_items and clean up nothing else
 solution:
-  summary: 'Practice walkthrough for Performance Schema (not scored): look at which statements cost the
-    most.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'performance_schema';"
-  - mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest LIMIT 5;"
-  - mysql -e "SHOW PROCESSLIST;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at which statements cost the most:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Index the join column of readings_items
+    and clean up nothing else'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Too many connections: who holds them and which can be killed safely?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''performance_schema'';"`
+  CREATE VIEW connection_share AS
+  SELECT user, COUNT(*) AS total,
+         SUM(CASE WHEN command = 'Sleep' THEN 1 ELSE 0 END) AS sleeping,
+         100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') AS pct_of_max
+  FROM processlist
+  WHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user NOT IN ('system user', 'event_scheduler')
+  GROUP BY user
+  HAVING 100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') >= 20;
 
-  2. In the terminal, run `mysql -e "SELECT * FROM performance_schema.events_statements_summary_by_digest
-  LIMIT 5;"`
+  CREATE VIEW kill_candidates AS
+  SELECT id FROM processlist
+  WHERE command = 'Sleep'
+    AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')
+    AND user NOT IN ('system user', 'event_scheduler', 'repl', 'root');
 
-  3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+  Reference solution (solution.sql):
+  CREATE VIEW connection_share AS
+  SELECT user, COUNT(*) AS total,
+         SUM(CASE WHEN command = 'Sleep' THEN 1 ELSE 0 END) AS sleeping,
+         100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') AS pct_of_max
+  FROM processlist
+  WHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user NOT IN ('system user', 'event_scheduler')
+  GROUP BY user
+  HAVING 100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') >= 20;
 
-  Write down each dependency you can see.'
+  CREATE VIEW kill_candidates AS
+  SELECT id FROM processlist
+  WHERE command = 'Sleep'
+    AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')
+    AND user NOT IN ('system user', 'event_scheduler', 'repl', 'root');
+
+  Ticket B (Looking up one sensor's readings reads every item row): Without an index on the joining column the engine reads every child row for each parent.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED SHOW PROCESSLIST and server variables.
+      CREATE TABLE variables (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO variables VALUES ('max_connections', 100), ('wait_timeout', 300);
+      CREATE TABLE processlist (id INTEGER PRIMARY KEY, user TEXT NOT NULL, host TEXT NOT NULL, db TEXT, command TEXT NOT NULL, time_s INTEGER NOT NULL, state TEXT);
+      INSERT INTO processlist(user, host, db, command, time_s, state) VALUES
+       ('app','10.0.1.5','shop','Sleep',900,NULL),('app','10.0.1.5','shop','Sleep',700,NULL),('app','10.0.1.6','shop','Sleep',400,NULL),
+       ('app','10.0.1.6','shop','Sleep',30,NULL),('app','10.0.1.7','shop','Query',2,'Sending data'),('app','10.0.1.7','shop','Sleep',301,NULL),
+       ('app','10.0.1.8','shop','Sleep',10,NULL),('app','10.0.1.8','shop','Sleep',500,NULL),('app','10.0.1.9','shop','Sleep',299,NULL),
+       ('app','10.0.1.9','shop','Sleep',900,NULL),('app','10.0.1.9','shop','Sleep',1000,NULL),('app','10.0.1.9','shop','Sleep',1100,NULL),
+       ('app','10.0.1.9','shop','Sleep',1200,NULL),('app','10.0.1.9','shop','Sleep',1300,NULL),('app','10.0.1.9','shop','Sleep',1400,NULL),
+       ('app','10.0.1.9','shop','Sleep',1500,NULL),('app','10.0.1.9','shop','Sleep',1600,NULL),('app','10.0.1.9','shop','Sleep',1700,NULL),
+       ('app','10.0.1.9','shop','Sleep',1800,NULL),('app','10.0.1.9','shop','Sleep',1900,NULL),
+       ('report','10.0.2.2','shop','Query',120,'Sending data'),('report','10.0.2.2','shop','Sleep',3000,NULL),
+       ('repl','10.0.3.3',NULL,'Binlog Dump',99999,'Master has sent all binlog to slave'),
+       ('system user','',NULL,'Connect',99999,'Replica has read all relay log'),
+       ('event_scheduler','localhost',NULL,'Daemon',99999,'Waiting on empty queue'),
+       ('root','localhost',NULL,'Query',0,'executing');
+    readonly: true
+  - path: ticket_b_schema_plan_join_index_4.sql
+    content: |
+      CREATE TABLE readings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
+      CREATE TABLE readings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 158) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'chiller' ELSE 'other' END FROM seq;
+      INSERT INTO readings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2344) SELECT n, 'C' || (n % 158 + 1), n % 83 + 1 FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Too many connections: who holds them and which can be killed safely? =====
+      -- Broken: counts every row and kills every sleeping session, including replication.
+      CREATE VIEW connection_share AS SELECT user, COUNT(*) AS total, 0 AS sleeping, COUNT(*) AS pct_of_max FROM processlist GROUP BY user;
+      CREATE VIEW kill_candidates AS SELECT id FROM processlist WHERE command = 'Sleep';
+
+
+      -- ===== Ticket B: Looking up one sensor's readings reads every item row =====
+      -- Looking up one sensor's readings reads every item row
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the app user holds a fifth of the connections'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT user, total, sleeping, pct_of_max FROM connection_share')
+      assert r == [('app', 20, 19, 20.0)], r
+  - name: 'A: only long-idle client sessions can be killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = [x[0] for x in rows('SELECT id FROM kill_candidates')]
+      users = set(x[0] for x in rows('SELECT user FROM processlist WHERE id IN (%s)' % ','.join(map(str, ids or [0]))))
+      assert users == {'app', 'report'} and len(ids) == 17, (users, len(ids))
+  - name: 'B: both sides of the join are searched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE readings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 158) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'chiller' ELSE 'other' END FROM seq;\nINSERT INTO readings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2344) SELECT n, 'C' || (n % 158 + 1), n % 83 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT i.id, i.amount FROM readings_owners o JOIN readings_items i ON i.owner_code = o.code WHERE o.code = 'C74'")
+      assert 'SCAN' not in p, p
+  hidden_tests:
+  - name: 'A: replication and scheduler threads are never candidates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      bad = rows("SELECT p.user FROM processlist p JOIN kill_candidates k ON k.id = p.id WHERE p.user IN ('repl','system user','event_scheduler','root')")
+      assert bad == [], bad
+  - name: 'A: a session idle for exactly wait_timeout is not killed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO processlist(user, host, command, time_s) VALUES ('x', 'h', 'Sleep', 300), ('x', 'h', 'Sleep', 301)")
+      ids = [x[0] for x in rows('SELECT id FROM kill_candidates')]
+      assert scalar("SELECT time_s FROM processlist WHERE id = ?", (max(ids),)) == 301 and 300 not in [scalar('SELECT time_s FROM processlist WHERE id = ?', (i,)) for i in ids if i > 26]
+  - name: 'A: the timeout comes from the variable'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE variables SET value = 1000 WHERE name = 'wait_timeout'")
+      t = [scalar('SELECT time_s FROM processlist WHERE id = ?', (i[0],)) for i in rows('SELECT id FROM kill_candidates')]
+      assert t and min(t) > 1000, t
+  - name: 'A: the percentage follows max_connections'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE variables SET value = 200 WHERE name = 'max_connections'")
+      assert rows('SELECT user FROM connection_share') == []   # app is now 10%
+  - name: 'A: a second heavy user is listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE variables SET value = 8 WHERE name = 'max_connections'")
+      r = dict((x[0], x[1]) for x in rows('SELECT user, total FROM connection_share'))
+      assert r == {'app': 20, 'report': 2}, r
+  - name: 'A: exactly 20 percent counts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE variables SET value = 10 WHERE name = 'max_connections'")
+      r = dict((x[0], x[3]) for x in rows('SELECT user, total, sleeping, pct_of_max FROM connection_share'))
+      assert 'report' in r and r['report'] == 20.0, r
+  - name: 'A: the snapshot has its internal threads'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM processlist') >= 26
+  - name: 'B: same rows as before'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE readings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 158) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'chiller' ELSE 'other' END FROM seq;\nINSERT INTO readings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2344) SELECT n, 'C' || (n % 158 + 1), n % 83 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows("SELECT i.id, i.amount FROM readings_owners o JOIN readings_items i ON i.owner_code = o.code WHERE o.code = 'C74'")) == sorted(orig().execute("SELECT i.id, i.amount FROM readings_owners o JOIN readings_items i ON i.owner_code = o.code WHERE o.code = 'C74'").fetchall())
+  - name: 'B: any owner is a search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE readings_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 158) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'chiller' ELSE 'other' END FROM seq;\nINSERT INTO readings_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2344) SELECT n, 'C' || (n % 158 + 1), n % 83 + 1 FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for code in ('C1', 'C158'):
+          p = plan('SELECT i.id FROM readings_owners o JOIN readings_items i ON i.owner_code = o.code WHERE o.code = ?', (code,))
+          assert 'SCAN' not in p, p
+  timeout: 30
+  instructions: |-
+    Ticket A: processlist and variables are a MODELLED SHOW PROCESSLIST and server variables.
+
+    Create in solution.sql:
+      connection_share(user, total, sleeping, pct_of_max)
+          users that hold at least 20% of max_connections (pct_of_max = 100.0 * total / max_connections). Only count real client connections: ignore replication threads (command 'Binlog Dump'), the replica's internal threads (user 'system user', command 'Connect') and the event scheduler (user 'event_scheduler', command 'Daemon'). `sleeping` counts the user's connections whose command is 'Sleep'.
+      kill_candidates(id)
+          sessions that are safe to kill: command = 'Sleep' and idle for MORE than wait_timeout seconds (the variable, not a constant), never the users system user, event_scheduler, repl or root.
+
+    The checks change the snapshot and the variables afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.

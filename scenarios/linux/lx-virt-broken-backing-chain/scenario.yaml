@@ -1,0 +1,240 @@
+title: Linked clone lost its base image
+slug: lx-virt-broken-backing-chain
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: Someone tidied the image directory: the RHEL 9.4 base image (previously rhel9-base.qcow2)
+  now lives under templates/. app02, a linked clone of it, no longer starts. Its own changes must survive.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh start app02 fails with ''Could not open backing file''.
+
+
+  OBJECTIVE: Repair app02''s backing chain without losing its data
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Repair app02's backing chain without losing its data
+- Rebase onto the correct base image
+- Protect the base image from writes
+initial_state: virsh start app02 fails with 'Could not open backing file'.
+hints:
+- order: 1
+  cost: 0
+  content: '`qemu-img info` on app02''s disk shows the backing file it expects.'
+- order: 2
+  cost: 10
+  content: '`ls /var/lib/libvirt/images/templates` has two bases; only the RHEL 9 one is what this overlay was built
+    on. A wrong base corrupts the filesystem.'
+- order: 3
+  cost: 25
+  content: 'The data did not change, only the path: `qemu-img rebase -u` rewrites the pointer without copying blocks,
+    and -F names the format.'
+- order: 4
+  cost: 40
+  content: '`qemu-img rebase -u -b /var/lib/libvirt/images/templates/rhel9.4-base.qcow2 -F qcow2 /var/lib/libvirt/images/app02.qcow2`,
+    then start.'
+- order: 5
+  cost: 60
+  content: Finish with `chmod 444 /var/lib/libvirt/images/templates/rhel9.4-base.qcow2`.
+summary: Repair app02's backing chain without losing its data
+estimated_minutes: 30
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- backing-file
+- qcow2
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- qcow2 overlays
+- rebase -u
+- protecting templates
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Linked clone lost its base image
+  description: Repair app02's backing chain without losing its data
+  background: virsh start app02 fails with 'Could not open backing file'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Use an unsafe (pointer only) rebase onto the moved RHEL 9.4 base, start app02 and make the base read-only.
+  files_changed: []
+  commands_run:
+  - qemu-img rebase -u -b /var/lib/libvirt/images/templates/rhel9.4-base.qcow2 -F qcow2 /var/lib/libvirt/images/app02.qcow2
+  - virsh start app02
+  - chmod 444 /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+  reference_docs: linux-zero-hero
+  expected_output: '# qemu-img info -U --backing-chain /var/lib/libvirt/images/app02.qcow2
+
+    image: /var/lib/libvirt/images/app02.qcow2
+
+    file format: qcow2
+
+    virtual size: 20 GiB (21474836480 bytes)
+
+    disk size: 192.01 KiB
+
+    cluster_size: 65536
+
+    backing file: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+    backing file format: qcow2
+
+
+    image: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+    file format: qcow2
+
+    virtual size: 20 GiB (21474836480 bytes)
+
+    disk size: 4 GiB
+
+    cluster_size: 65536'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: app02's overlay resolves to its original base image
+    instruction: app02's overlay resolves to its original base image. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: app02's overlay resolves to its original base image
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: app02 is running and its guest booted
+    instruction: app02 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: app02 is running and its guest booted
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The base image is read-only
+    instruction: The base image is read-only. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: 'The base image is read-only
+
+      # qemu-img info -U --backing-chain /var/lib/libvirt/images/app02.qcow2
+
+      image: /var/lib/libvirt/images/app02.qcow2
+
+      file format: qcow2
+
+      virtual size: 20 GiB (21474836480 bytes)
+
+      disk size: 192.01 KiB
+
+      cluster_size: 65536
+
+      backing file: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+      backing file format: qcow2
+
+
+      image: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+      file format: qcow2
+
+      virtual size: 20 GiB (21474836480 bytes)
+
+      disk size: 4 GiB
+
+      cluster_size: 65536'
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: 'Use an unsafe (pointer only) rebase onto the moved RHEL 9.4 base, start app02 and make the
+  base read-only.
+
+
+  Commands:
+
+  qemu-img rebase -u -b /var/lib/libvirt/images/templates/rhel9.4-base.qcow2 -F qcow2 /var/lib/libvirt/images/app02.qcow2
+
+  virsh start app02
+
+  chmod 444 /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+
+  Expected output afterwards:
+
+  # qemu-img info -U --backing-chain /var/lib/libvirt/images/app02.qcow2
+
+  image: /var/lib/libvirt/images/app02.qcow2
+
+  file format: qcow2
+
+  virtual size: 20 GiB (21474836480 bytes)
+
+  disk size: 192.01 KiB
+
+  cluster_size: 65536
+
+  backing file: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+  backing file format: qcow2
+
+
+  image: /var/lib/libvirt/images/templates/rhel9.4-base.qcow2
+
+  file format: qcow2
+
+  virtual size: 20 GiB (21474836480 bytes)
+
+  disk size: 4 GiB
+
+  cluster_size: 65536'

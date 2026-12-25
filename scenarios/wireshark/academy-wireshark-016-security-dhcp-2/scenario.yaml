@@ -1,103 +1,182 @@
-title: Dhcp Analysis — Security Lab (set 2)
+title: A second DHCP server on the LAN, someone guessing passwords against a web page and a download cut off by
+  a reset
 slug: academy-wireshark-016-security-dhcp-2
 technology: wireshark
-category: Harden
+category: Fix
 difficulty: medium
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Dhcp Analysis: the DHCP exchange. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get
+  addresses and gateways nobody planned. (2) The admin page on 10.0.10.10 logs many failed logins. (3) Exports from
+  export-srv (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on the DHCP exchange.
+  SYMPTOM: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. The admin page on 10.0.10.10 logs
+  many failed logins. Exports from export-srv (10.0.6.10) end half-finished.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the DHCP exchange
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at the DHCP exchange.
+  OBJECTIVE: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the rejected requests
+  and record the address that is guessing. Isolate the reset that kills the export and record which host sent it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the rejected requests and record the address that is guessing.
+- Isolate the reset that kills the export and record which host sent it.
+- Leave everything that already works exactly as it was.
+initial_state: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. The admin page on 10.0.10.10
+  logs many failed logins. Exports from export-srv (10.0.6.10) end half-finished.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dhcp Analysis: the DHCP exchange.'
+  content: 'Several separate faults are present. Start here: (1) Two offers answer one discover. The documented
+    server is 10.0.16.1. (2) Status 401 marks each rejected attempt. (3) Follow the export conversation to its last
+    frame.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `dhcp`. Read everything it shows.'
+  content: 'What shows each one: (1) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (2) someone guessing
+    passwords against a web page: `http.response.code == 401`. (3) a download cut off by a reset: `tcp.flags.reset
+    == 1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `udp.port==67 or udp.port==68`.
-    Compare it with what the first step showed.'
+  content: 'Cause of fault 1: 10.0.16.200 offers leases and, answering first, wins. Still to find after that: someone
+    guessing passwords against a web page, a download cut off by a reset.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ip -br addr`. Put the three results together.'
+  content: 'All the causes: (1) 10.0.16.200 offers leases and, answering first, wins. (2) One client hammers the
+    admin page with rejected logins. (3) The server aborted an established connection with a reset in the middle
+    of the transfer.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `dhcp`
-
-    2. In the Wireshark console, apply the display filter `udp.port==67 or udp.port==68`
-
-    3. In the terminal, run `ip -br addr`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Dhcp Analysis (not scored): look at the DHCP exchange.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address
+    of the rogue DHCP server'' = 10.0.16.200. (2) Apply the display filter `http.response.code == 401 && ip.addr
+    == 10.0.10.10` and record ''Address guessing passwords'' = 10.0.0.66. (3) Apply the display filter `tcp.flags.reset
+    == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent the reset'' = 10.0.6.10.'
+summary: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the rejected requests
+  and record the address that is guessing. Isolate the reset that kills the export and record which host sent it.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- dhcp
+- export
+- filters
+- http
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Clients take the first offer, so a rogue server takes over the network settings.
+- A burst of 401 responses to one client is the signature of password guessing.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Dhcp Analysis (not scored): look at the DHCP exchange.'
+  summary: Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address of the
+    rogue DHCP server' = 10.0.16.200. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10`
+    and record 'Address guessing passwords' = 10.0.0.66. Apply the display filter `tcp.flags.reset == 1 && ip.addr
+    == 10.0.6.10` and record 'Address of the host that sent the reset' = 10.0.6.10.
   files_changed: []
   commands_run:
-  - ip -br addr
-  console_steps:
-  - apply the display filter `dhcp`
-  - apply the display filter `udp.port==67 or udp.port==68`
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
+  - record finding http-brute = 10.0.0.66
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the DHCP exchange:
+solution_explanation: '1. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes
+  over the network settings. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record
+  ''Address of the rogue DHCP server'' = 10.0.16.200.
 
-  1. In the Wireshark console, apply the display filter `dhcp`
+  2. Someone guessing passwords against a web page: A burst of 401 responses to one client is the signature of password
+  guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record ''Address guessing
+  passwords'' = 10.0.0.66.
 
-  2. In the Wireshark console, apply the display filter `udp.port==67 or udp.port==68`
-
-  3. In the terminal, run `ip -br addr`
-
-  Write down anything you would tighten.'
+  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 2
+    task: http-brute
+    command: '# task:http-brute'
+    next_on: task_check
+    title: Isolate the rejected requests and record the address that is guessing
+    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the rejected requests and record the address that is guessing
+  - step: 3
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+tasks:
+- id: task_1
+  title: A second DHCP server on the LAN, someone guessing passwords against a web page and a download cut off by
+    a reset
+  description: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the rejected requests
+    and record the address that is guessing. Isolate the reset that kills the export and record which host sent
+    it.
+  background: 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+    (2) The admin page on 10.0.10.10 logs many failed logins. (3) Exports from export-srv (10.0.6.10) end half-finished.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a second DHCP server on the LAN; someone guessing passwords against a web page;
+      a download cut off by a reset.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

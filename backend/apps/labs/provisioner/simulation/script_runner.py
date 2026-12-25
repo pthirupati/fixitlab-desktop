@@ -131,9 +131,9 @@ def build_harness(script_text: str, cases: list[ScriptCase]) -> str:
             out.append(f'f="$(dec {_b64(rel)})"; printf "%s" {shlex.quote(_b64(content))} | base64 -d > {t}/"$f"')
         cwd_dir = f'{d}/{shlex.quote(c.cwd)}' if c.cwd else d
         out.append(
-            f"( cd {cwd_dir} && printf '%s' {shlex.quote(stdin_b64)} | base64 -d > .stdin && "
+            f"( cd {cwd_dir} && printf '%s' {shlex.quote(stdin_b64)} | base64 -d > {d}/.stdin && "
             f"{ 'env ' + env_prefix + ' ' if env_prefix else ''}"
-            f"TMPDIR={t} \"$BASH\" \"$ROOT/learner.sh\" {args} < .stdin > .stdout 2> .stderr; echo $? > .rc ) &"
+            f"TMPDIR={t} \"$BASH\" \"$ROOT/learner.sh\" {args} < {d}/.stdin > {d}/.stdout 2> {d}/.stderr; echo $? > {d}/.rc ) &"
         )
         out.append("pid=$!")
         out.append(f"( sleep {PER_CASE_SECONDS}; kill -9 $pid 2>/dev/null; pkill -9 -P $pid 2>/dev/null ) >/dev/null 2>&1 &")
@@ -268,6 +268,10 @@ def runtime_available() -> tuple[bool, str]:
             return False, "the script sandbox is unavailable right now; your script was not run"
     except Exception:  # noqa: BLE001
         pass
+    from common import learner_sandbox
+    why = learner_sandbox.refusal()
+    if why:
+        return False, why
     from apps.labs import code_exec
     if not code_exec._inprocess_grading_allowed():  # noqa: SLF001
         return False, "script execution is disabled on this server; your script was not run"

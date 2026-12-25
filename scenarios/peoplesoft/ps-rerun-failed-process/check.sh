@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# PeopleSoft (PIA) simulation lab — validation runs in-process through
-# apps.vmware_sim.peoplesoft_engine.validate_peoplesoft_lab
-# (see apps.labs.provisioner.simulation_provisioner.run_validation).
-# This stub exists only to satisfy the scenario file contract.
+# PeopleSoft training-model lab: validation runs in-process through apps.vmware_sim.peoplesoft_engine
+# (validate_peoplesoft_lab -> peoplesoft_labs.LABS.validate), graded on the administration model: every task true and every
+# constraint holding. This stub only satisfies the scenario file contract.
 exit 0

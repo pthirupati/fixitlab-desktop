@@ -1,106 +1,378 @@
-title: Ansible Roles — Learn Lab (set 3)
 slug: academy-postgresql-021-learn-roles-3
-technology: postgresql
+title: The session service accounts can read payroll and delete data / The booking app is rejected by pg_hba.conf
+  although its rule exists
+summary: '2 tickets at once: A: Reduce the grants to exactly what each login needs B: Order the pg_hba rules so
+  the app gets in, the bad host does not, and nothing else does'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Learn
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Ansible Roles: automation used to manage the database host.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The session service accounts can read payroll and delete data): sessions_grants is the catalogue of granted privileges. The application needs SELECT, INSERT, UPDATE on sessions; the reporting login only SELECT on sessions.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The booking app is rejected by pg_hba.conf although its rule exists): booking_app connects from 10.34.0.0/16 to database bookings and gets 'pg_hba.conf rejects connection'. One host, 10.34.9.39, was compromised.
 
+  OBJECTIVE: A: Edit sessions_grants(grantee, object, privilege) so that session_app has SELECT, INSERT, UPDATE on sessions, session_report has SELECT on sessions, and nobody else has anything. Add what is missing and revoke everything beyond that. B: Edit booking_pg_hba.conf. booking_app must authenticate with scram-sha-256 to bookings from 10.34.0.0/16, except from 10.34.9.39 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on automation used to manage the database
-  host.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify automation used to manage the database host
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at automation used to manage the database host.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests evaluate your pg_hba.conf with first-match rules.
+objectives:
+- Reduce the grants to exactly what each login needs
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+initial_state: 'A: sessions_grants is the catalogue of granted privileges. The application needs SELECT, INSERT,
+  UPDATE on sessions; the reporting login only SELECT on sessions. B: booking_app connects from 10.34.0.0/16 to
+  database bookings and gets ''pg_hba.conf rejects connection''. One host, 10.34.9.39, was compromised.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Ansible Roles: automation used to manage
-    the database host.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM sessions_grants ORDER BY grantee; mark each line needed or not. Ticket B: Read booking_pg_hba.conf from
+    the top: which line matches the app first?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ps aux`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reduce the grants to exactly what each login needs
+    (Reduce the grants to exactly what each login needs; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Order the pg_hba rules so the app gets in, the bad host does not, and nothing
+    else does (Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `crontab -l`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Revoking is not enough: check that every needed line is actually there. Ticket B:
+    Read booking_pg_hba.conf from the top: which line matches the app first?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u postgresql -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Put the narrowest exception first, then the allow rule, then the
+    catch-all reject. Ticket A: Revoking is not enough: check that every needed line is actually there.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE the rows outside the two allowed sets, then INSERT OR IGNORE the reporting SELECT for session_report. Ticket B: First line: host all all 10.34.9.39/32 reject, then host bookings booking_app 10.34.0.0/16 scram-sha-256.
 
-    1. In the terminal, run `ps aux`
+    Reference solution (booking_pg_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host all all 10.34.9.39/32 reject
+    host bookings booking_app 10.34.0.0/16 scram-sha-256
+    host all all 0.0.0.0/0 reject
 
-    2. In the terminal, run `crontab -l`
 
-    3. In the terminal, run `journalctl -u postgresql -n 20`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The session service accounts can read payroll and delete data =====
+    DELETE FROM sessions_grants WHERE NOT ((grantee = 'session_app' AND object = 'sessions' AND privilege IN ('SELECT','INSERT','UPDATE')) OR (grantee = 'session_report' AND object = 'sessions' AND privilege = 'SELECT'));
+    INSERT OR IGNORE INTO sessions_grants VALUES ('session_report', 'sessions', 'SELECT');
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Ansible Roles (not scored): look at automation used to manage the database
-  host.'
-estimated_minutes: 15
-xp_reward: 100
+
+    -- ===== Ticket B: The booking app is rejected by pg_hba.conf although its rule exists =====
+    -- The booking app is rejected by pg_hba.conf although its rule exists
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- apply least privilege by comparing what is granted with what is needed
+- apply pg_hba.conf first-match ordering
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Reduce the grants to exactly what each login needs B: Order the pg_hba rules so the app gets in,
+    the bad host does not, and nothing else does'
+  files_changed:
+  - solution.sql
+  - booking_pg_hba.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The session service accounts can read payroll and delete data): Least privilege means no extra grant and no missing one.
+
+  Ticket B (The booking app is rejected by pg_hba.conf although its rule exists): Only the first matching line is used, so exceptions must precede the general rule.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests evaluate your pg_hba.conf with first-match rules.'
+tasks:
+- id: task_1
+  title: The session service accounts can read payroll and delete data
+  description: Reduce the grants to exactly what each login needs
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reduce the grants to exactly what each login needs
+- id: task_2
+  title: The booking app is rejected by pg_hba.conf although its rule exists
+  description: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- roles
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_grant_least_10.sql
+    content: |
+      CREATE TABLE sessions_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO sessions_grants (grantee, object, privilege) VALUES
+        ('session_app', 'sessions', 'SELECT'),
+        ('session_app', 'sessions', 'INSERT'),
+        ('session_app', 'sessions', 'UPDATE'),
+        ('session_app', 'sessions', 'DELETE'),
+        ('session_app', 'payroll', 'SELECT'),
+        ('session_report', 'sessions', 'UPDATE'),
+        ('session_report', 'payroll', 'SELECT'),
+        ('public', 'payroll', 'SELECT'),
+        ('intern', 'sessions', 'DELETE');
+    readonly: true
+  - path: ticket_b_schema_hba_order_2.sql
+    content: |
+      CREATE TABLE bookings_hba_note (host TEXT);
+      INSERT INTO bookings_hba_note VALUES ('10.34.9.39');
+    readonly: true
+  - path: booking_pg_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all all 0.0.0.0/0 reject
+      host bookings booking_app 10.34.0.0/16 scram-sha-256
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The session service accounts can read payroll and delete data =====
+      -- The session service accounts can read payroll and delete data
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The booking app is rejected by pg_hba.conf although its rule exists =====
+      -- The booking app is rejected by pg_hba.conf although its rule exists
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nobody can touch payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO sessions_grants (grantee, object, privilege) VALUES\n  ('session_app', 'sessions', 'SELECT'),\n  ('session_app', 'sessions', 'INSERT'),\n  ('session_app', 'sessions', 'UPDATE'),\n  ('session_app', 'sessions', 'DELETE'),\n  ('session_app', 'payroll', 'SELECT'),\n  ('session_report', 'sessions', 'UPDATE'),\n  ('session_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'sessions', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT * FROM sessions_grants WHERE object = 'payroll'") == []
+  - name: 'B: the app can connect'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hba_note (host TEXT);\nINSERT INTO bookings_hba_note VALUES ('10.34.9.39');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_app', 'bookings', '10.34.3.7') == 'scram-sha-256', decide('booking_app', 'bookings', '10.34.3.7')
+  hidden_tests:
+  - name: 'A: the grants are exactly the required set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO sessions_grants (grantee, object, privilege) VALUES\n  ('session_app', 'sessions', 'SELECT'),\n  ('session_app', 'sessions', 'INSERT'),\n  ('session_app', 'sessions', 'UPDATE'),\n  ('session_app', 'sessions', 'DELETE'),\n  ('session_app', 'payroll', 'SELECT'),\n  ('session_report', 'sessions', 'UPDATE'),\n  ('session_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'sessions', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM sessions_grants')) == [('session_app', 'sessions', 'INSERT'), ('session_app', 'sessions', 'SELECT'), ('session_app', 'sessions', 'UPDATE'), ('session_report', 'sessions', 'SELECT')]
+  - name: 'B: the compromised host is shut out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hba_note (host TEXT);\nINSERT INTO bookings_hba_note VALUES ('10.34.9.39');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_app', 'bookings', '10.34.9.39') == 'reject'
+  - name: 'B: its neighbours still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hba_note (host TEXT);\nINSERT INTO bookings_hba_note VALUES ('10.34.9.39');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_app', 'bookings', '10.34.9.38') == 'scram-sha-256'
+  - name: 'B: everyone else is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_hba_note (host TEXT);\nINSERT INTO bookings_hba_note VALUES ('10.34.9.39');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      for u, d, a in (('postgres', 'bookings', '10.34.1.1'), ('booking_app', 'payroll', '10.34.1.1'), ('booking_app', 'bookings', '192.0.2.9')):
+          assert decide(u, d, a) == 'reject', (u, d, a)
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Edit sessions_grants(grantee, object, privilege) so that session_app has SELECT, INSERT, UPDATE on sessions, session_report has SELECT on sessions, and nobody else has anything. Add what is missing and revoke everything beyond that.
+    Ticket B: Edit booking_pg_hba.conf. booking_app must authenticate with scram-sha-256 to bookings from 10.34.0.0/16, except from 10.34.9.39 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Ansible Roles (not scored): look at automation used to manage the
-    database host.'
-  files_changed: []
-  commands_run:
-  - ps aux
-  - crontab -l
-  - journalctl -u postgresql -n 20
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at automation used to manage the database host:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `crontab -l`
-
-  3. In the terminal, run `journalctl -u postgresql -n 20`
-
-  Write down what normal looks like.'

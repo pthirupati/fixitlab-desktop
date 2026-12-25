@@ -1,104 +1,337 @@
-title: Schemas — Build Lab (set 9)
 slug: academy-postgresql-082-build-schemas-9
-technology: postgresql
+title: 'Two account accounts, one address: sessions contacts differ only by letter case / The loan restore fails
+  on a foreign key and leaves orphans'
+summary: '2 tickets at once: A: Remove the case-only duplicates from sessions_contacts and make the database refuse
+  new ones B: Load the staged data in dependency order and set the orphan aside'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Schemas: schemas, owners and search path. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two account accounts, one address: sessions contacts differ only by letter case): sessions_contacts holds the same e-mail address more than once with different capitals, so platform messages go to the wrong account.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The loan restore fails on a foreign key and leaves orphans): The dump was loaded into staging tables. Loading loans_child before loans_parent fails, and one staged row points at a member that does not exist.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make sessions_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: With foreign keys on, load loans_parent from loans_parent_stage, then loans_child from loans_child_stage. Rows of loans_child_stage whose parent_id has no parent go to loans_child_rejects instead.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on schemas, owners and
-  search path.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify schemas, owners and search path
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at schemas, owners and search path.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from sessions_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Load the staged data in dependency order and set the orphan aside
+initial_state: 'A: sessions_contacts holds the same e-mail address more than once with different capitals, so platform
+  messages go to the wrong account. B: The dump was loaded into staging tables. Loading loans_child before loans_parent
+  fails, and one staged row points at a member that does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Schemas: schemas, owners and search path.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    sessions_contacts by lower(email) and look for counts above 1. Ticket B: Which table references which? SELECT
+    * FROM loans_child_stage WHERE parent_id NOT IN (SELECT id FROM loans_parent_stage).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dn"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from sessions_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from sessions_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Load the
+    staged data in dependency order and set the orphan aside (Load the staged data in dependency order and set the
+    orphan aside; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW search_path;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: Which table references which? SELECT * FROM loans_child_stage WHERE parent_id
+    NOT IN (SELECT id FROM loans_parent_stage).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Parents first. Split the staged children into valid and orphaned
+    with IN and NOT IN. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_sessions_contacts_email ON sessions_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: INSERT INTO loans_parent SELECT * FROM loans_parent_stage; then the rejects into loans_child_rejects, then the rest into loans_child.
 
-    1. In the terminal, run `psql -c "\dn"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two account accounts, one address: sessions contacts differ only by letter case =====
+    DELETE FROM sessions_contacts WHERE id NOT IN (SELECT MIN(id) FROM sessions_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_sessions_contacts_email ON sessions_contacts(lower(email));
 
-    2. In the terminal, run `psql -c "SHOW search_path;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: The loan restore fails on a foreign key and leaves orphans =====
+    INSERT INTO loans_parent SELECT * FROM loans_parent_stage;
+    INSERT INTO loans_child_rejects SELECT * FROM loans_child_stage WHERE parent_id NOT IN (SELECT id FROM loans_parent);
+    INSERT INTO loans_child SELECT * FROM loans_child_stage WHERE parent_id IN (SELECT id FROM loans_parent);
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- restore related tables in dependency order without dropping constraints
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from sessions_contacts and make the database refuse new ones B: Load
+    the staged data in dependency order and set the orphan aside'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two account accounts, one address: sessions contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (The loan restore fails on a foreign key and leaves orphans): Referential integrity decides the load order; orphans are a finding to keep, not to hide.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two account accounts, one address: sessions contacts differ only by letter case'
+  description: Remove the case-only duplicates from sessions_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from sessions_contacts and make the database refuse new ones
+- id: task_2
+  title: The loan restore fails on a foreign key and leaves orphans
+  description: Load the staged data in dependency order and set the orphan aside
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Load the staged data in dependency order and set the orphan aside
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- schemas
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_10.sql
+    content: |
+      CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO sessions_contacts (id, email, logins) VALUES
+        (1, 'lee@session.example', 88),
+        (2, 'ada@session.example', 49),
+        (3, 'jun@session.example', 70),
+        (4, 'kai@session.example', 75),
+        (5, 'ivo@session.example', 61),
+        (6, 'noor@session.example', 88),
+        (7, 'chen@session.example', 82),
+        (8, 'Lee@session.example', 3),
+        (9, 'JUN@session.example', 5),
+        (10, 'Ivo@SESSION.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_restore_fk_order_8.sql
+    content: |
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE loans_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE loans_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES loans_parent(id), amount INTEGER NOT NULL);
+      CREATE TABLE loans_parent_stage (id INTEGER, name TEXT);
+      INSERT INTO loans_parent_stage (id, name) VALUES
+        (1, 'member-1'),
+        (2, 'member-2'),
+        (3, 'member-3'),
+        (4, 'member-4');
+      CREATE TABLE loans_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);
+      INSERT INTO loans_child_stage (id, parent_id, amount) VALUES
+        (11, 4, 137),
+        (12, 1, 156),
+        (13, 3, 207),
+        (14, 2, 209),
+        (15, 1, 70),
+        (16, 2, 67),
+        (17, 3, 43),
+        (99, 9, 1);
+      CREATE TABLE loans_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two account accounts, one address: sessions contacts differ only by letter case =====
+      -- Two account accounts, one address: sessions contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The loan restore fails on a foreign key and leaves orphans =====
+      -- The loan restore fails on a foreign key and leaves orphans
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO sessions_contacts (id, email, logins) VALUES\n  (1, 'lee@session.example', 88),\n  (2, 'ada@session.example', 49),\n  (3, 'jun@session.example', 70),\n  (4, 'kai@session.example', 75),\n  (5, 'ivo@session.example', 61),\n  (6, 'noor@session.example', 88),\n  (7, 'chen@session.example', 82),\n  (8, 'Lee@session.example', 3),\n  (9, 'JUN@session.example', 5),\n  (10, 'Ivo@SESSION.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM sessions_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: parents and children are loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE loans_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE loans_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES loans_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE loans_parent_stage (id INTEGER, name TEXT);\nINSERT INTO loans_parent_stage (id, name) VALUES\n  (1, 'member-1'),\n  (2, 'member-2'),\n  (3, 'member-3'),\n  (4, 'member-4');\nCREATE TABLE loans_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO loans_child_stage (id, parent_id, amount) VALUES\n  (11, 4, 137),\n  (12, 1, 156),\n  (13, 3, 207),\n  (14, 2, 209),\n  (15, 1, 70),\n  (16, 2, 67),\n  (17, 3, 43),\n  (99, 9, 1);\nCREATE TABLE loans_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM loans_parent') == 4 and scalar('SELECT COUNT(*) FROM loans_child') == 7
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO sessions_contacts (id, email, logins) VALUES\n  (1, 'lee@session.example', 88),\n  (2, 'ada@session.example', 49),\n  (3, 'jun@session.example', 70),\n  (4, 'kai@session.example', 75),\n  (5, 'ivo@session.example', 61),\n  (6, 'noor@session.example', 88),\n  (7, 'chen@session.example', 82),\n  (8, 'Lee@session.example', 3),\n  (9, 'JUN@session.example', 5),\n  (10, 'Ivo@SESSION.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM sessions_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO sessions_contacts (id, email, logins) VALUES\n  (1, 'lee@session.example', 88),\n  (2, 'ada@session.example', 49),\n  (3, 'jun@session.example', 70),\n  (4, 'kai@session.example', 75),\n  (5, 'ivo@session.example', 61),\n  (6, 'noor@session.example', 88),\n  (7, 'chen@session.example', 82),\n  (8, 'Lee@session.example', 3),\n  (9, 'JUN@session.example', 5),\n  (10, 'Ivo@SESSION.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO sessions_contacts(email, logins) VALUES ('ADA@SESSION.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO sessions_contacts (id, email, logins) VALUES\n  (1, 'lee@session.example', 88),\n  (2, 'ada@session.example', 49),\n  (3, 'jun@session.example', 70),\n  (4, 'kai@session.example', 75),\n  (5, 'ivo@session.example', 61),\n  (6, 'noor@session.example', 88),\n  (7, 'chen@session.example', 82),\n  (8, 'Lee@session.example', 3),\n  (9, 'JUN@session.example', 5),\n  (10, 'Ivo@SESSION.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE sessions_contacts SET email = 'KAI@session.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE sessions_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO sessions_contacts (id, email, logins) VALUES\n  (1, 'lee@session.example', 88),\n  (2, 'ada@session.example', 49),\n  (3, 'jun@session.example', 70),\n  (4, 'kai@session.example', 75),\n  (5, 'ivo@session.example', 61),\n  (6, 'noor@session.example', 88),\n  (7, 'chen@session.example', 82),\n  (8, 'Lee@session.example', 3),\n  (9, 'JUN@session.example', 5),\n  (10, 'Ivo@SESSION.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO sessions_contacts(email, logins) VALUES ('new.person@session.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM sessions_contacts') == 8
+  - name: 'B: every valid child arrived unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE loans_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE loans_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES loans_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE loans_parent_stage (id INTEGER, name TEXT);\nINSERT INTO loans_parent_stage (id, name) VALUES\n  (1, 'member-1'),\n  (2, 'member-2'),\n  (3, 'member-3'),\n  (4, 'member-4');\nCREATE TABLE loans_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO loans_child_stage (id, parent_id, amount) VALUES\n  (11, 4, 137),\n  (12, 1, 156),\n  (13, 3, 207),\n  (14, 2, 209),\n  (15, 1, 70),\n  (16, 2, 67),\n  (17, 3, 43),\n  (99, 9, 1);\nCREATE TABLE loans_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM loans_child ORDER BY id') == [(11, 4, 137), (12, 1, 156), (13, 3, 207), (14, 2, 209), (15, 1, 70), (16, 2, 67), (17, 3, 43)]
+  - name: 'B: the orphan is kept for review'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE loans_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE loans_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES loans_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE loans_parent_stage (id INTEGER, name TEXT);\nINSERT INTO loans_parent_stage (id, name) VALUES\n  (1, 'member-1'),\n  (2, 'member-2'),\n  (3, 'member-3'),\n  (4, 'member-4');\nCREATE TABLE loans_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO loans_child_stage (id, parent_id, amount) VALUES\n  (11, 4, 137),\n  (12, 1, 156),\n  (13, 3, 207),\n  (14, 2, 209),\n  (15, 1, 70),\n  (16, 2, 67),\n  (17, 3, 43),\n  (99, 9, 1);\nCREATE TABLE loans_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM loans_child_rejects') == [(99, 9, 1)]
+  - name: 'B: the foreign key still exists and holds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE loans_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE loans_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES loans_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE loans_parent_stage (id INTEGER, name TEXT);\nINSERT INTO loans_parent_stage (id, name) VALUES\n  (1, 'member-1'),\n  (2, 'member-2'),\n  (3, 'member-3'),\n  (4, 'member-4');\nCREATE TABLE loans_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO loans_child_stage (id, parent_id, amount) VALUES\n  (11, 4, 137),\n  (12, 1, 156),\n  (13, 3, 207),\n  (14, 2, 209),\n  (15, 1, 70),\n  (16, 2, 67),\n  (17, 3, 43),\n  (99, 9, 1);\nCREATE TABLE loans_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('PRAGMA foreign_key_check') == []
+      assert raises('INSERT INTO loans_child VALUES (500, 500, 1)'), 'foreign key was removed'
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make sessions_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: With foreign keys on, load loans_parent from loans_parent_stage, then loans_child from loans_child_stage. Rows of loans_child_stage whose parent_id has no parent go to loans_child_rejects instead.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dn"
-  - psql -c "SHOW search_path;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at schemas, owners and search path:
-
-  1. In the terminal, run `psql -c "\dn"`
-
-  2. In the terminal, run `psql -c "SHOW search_path;"`
-
-  3. In the terminal, run `psql -c "\dt"`
-
-  Write down the pieces you would add.'

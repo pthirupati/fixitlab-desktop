@@ -16,7 +16,8 @@ from . import graded_labs
 from . import mesh_model as mm
 from . import mesh_traffic as mt
 
-LABS = graded_labs.LabSet("mesh", families=("mesh_labs_a", "mesh_labs_b", "mesh_labs_c", "mesh_labs_d"))
+LABS = graded_labs.LabSet("mesh", families=("mesh_labs_a", "mesh_labs_b", "mesh_labs_c", "mesh_labs_d",
+                                          "practice_service_mesh"))
 FIXES: dict[str, Callable[[dict], dict]] = {}
 DEFAULT_CLIENT = "shop/sleep"
 

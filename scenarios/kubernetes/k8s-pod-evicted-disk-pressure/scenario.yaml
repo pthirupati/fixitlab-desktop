@@ -1,4 +1,5 @@
-title: Pod Evicted from Node Disk Pressure
+title: 'Kubernetes: products cannot pull its image, cruncher cannot use its dedicated node and invoicer scaled to
+  zero'
 slug: k8s-pod-evicted-disk-pressure
 technology: kubernetes
 category: Fix
@@ -10,52 +11,77 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pod Evicted from Node Disk Pressure. A Kubernetes node tainted with DiskPressure,
-  evicting pods until disk is reclaimed.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm pods are evicted due to node DiskPressure; Reclaim disk on the node and clear the
-  taint; Verify pods reschedule and the cluster is healthy.
+  SYMPTOM:
+
+  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes node tainted with DiskPressure, evicting pods until disk is reclaimed.
-objectives: &id001
-- Confirm pods are evicted due to node DiskPressure
-- Reclaim disk on the node and clear the taint
-- Verify pods reschedule and the cluster is healthy
+  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+  an image tag that exists; cruncher runs on the dedicated node batch-1, which keeps its taint; Deployment invoicer
+  in namespace billing runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+  is 1.1.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.'
+objectives:
+- Diagnose an image pull failure
+- Tolerate a taint instead of removing it
+- Restore the replica count of a Deployment
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes node tainted with DiskPressure, evicting pods until disk is reclaimed.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
+    (Events section) (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl get deploy,pods
+    -n billing
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get nodes`. In the terminal, run `kubectl get
-    pods -A -o wide`.
+  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The node is
+    tainted dedicated=batch and the pods do not tolerate it. (3) The invoicer Deployment was scaled to 0 and never
+    scaled back.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm pods are evicted due to node DiskPressure.'
+  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (2) Add a toleration for dedicated=batch:NoSchedule to the pod template. (3) kubectl scale deployment
+    invoicer -n billing --replicas=2'
 - order: 4
   cost: 40
-  content: 'Then: Reclaim disk on the node and clear the taint; Verify pods reschedule and the cluster
-    is healthy.'
+  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
+    from an image tag that exists. (2) cruncher runs on the dedicated node batch-1, which keeps its taint. (3) Deployment
+    invoicer in namespace billing runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get nodes`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    2. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-    Then: Reclaim disk on the node and clear the taint; Verify pods reschedule and the cluster is healthy.'
-summary: 'Pod Evicted from Node Disk Pressure (practice, not scored): Confirm pods are evicted due to
-  node DiskPressure; Reclaim disk on the node and clear the taint; Verify pods reschedule and the cluster
-  is healthy.'
+    kubectl scale deployment invoicer -n billing --replicas=2'
+summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
+  image tag that exists; cruncher runs on the dedicated node batch-1, which keeps its taint; Deployment invoicer
+  in namespace billing runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +91,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ImagePullBackOff and set image
+- Taints and tolerations
+- Desired state and replicas
 environment:
   nodes:
   - role: primary
@@ -83,33 +112,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pod Evicted from Node Disk Pressure (practice, not scored): Confirm pods are evicted due to
-    node DiskPressure; Reclaim disk on the node and clear the taint; Verify pods reschedule and the cluster
-    is healthy.'
+  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl scale deployment invoicer -n billing --replicas=2'
   files_changed: []
   commands_run:
-  - kubectl get nodes
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes node tainted with DiskPressure, evicting pods until disk is reclaimed.
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - kubectl scale deployment invoicer -n billing --replicas=2
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
+  exists. Cause: The Deployment names tag 1.9, which was never pushed.
+
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
 
-  Walkthrough:
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  1. In the terminal, run `kubectl get nodes`
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-  2. In the terminal, run `kubectl get pods -A -o wide`
 
+  3. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment was scaled to
+  0 and never scaled back.
 
-  Goals:
+  kubectl scale deployment invoicer -n billing --replicas=2'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: products cannot pull its image, cruncher cannot use its dedicated node and invoicer scaled
+    to zero'
+  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+    an image tag that exists; cruncher runs on the dedicated node batch-1, which keeps its taint; Deployment invoicer
+    in namespace billing runs 2 ready replicas.'
+  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+    is 1.1.
 
-  1. Confirm pods are evicted due to node DiskPressure
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
 
-  2. Reclaim disk on the node and clear the taint
-
-  3. Verify pods reschedule and the cluster is healthy'
+    3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

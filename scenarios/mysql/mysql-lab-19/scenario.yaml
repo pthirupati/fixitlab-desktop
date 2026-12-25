@@ -1,133 +1,528 @@
-is_active: false
-title: Harden mysql logging (lab 19)
+title: Two teams booked the same meeting room at the same time / The app works from a laptop but not from the app
+  servers
 slug: mysql-lab-19
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL logging: error and slow query logs. Nothing is marked pass or
-  fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on error and slow query
-  logs.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify error and slow query logs
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at error and slow query logs.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Two teams booked the same meeting room at the same time): Two teams booked the same meeting room at the same time. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Two teams turned up for room 1 at 10:00. The booking form checked availability and then inserted; a second request slipped in between the check and the insert.
+
+  TICKET B (The app works from a laptop but not from the app servers): The app works from a laptop but not from the app servers. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts fail with 'command denied' only from the 10.0.x.x app servers, yet the same user works from a laptop. The analytics user lost access to the shop schema after someone created a subnet account for it.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  OBJECTIVE: A: Make overlapping reservations of the same room impossible in the database, for inserts and for moves, with back-to-back bookings allowed.
+  Task: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+    - ends_at must be later than starts_at;
+    - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+    - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+    - different rooms never conflict, and existing rows are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Untangle MySQL's 'most specific host wins, privileges are not merged' rule: fix two shadowed accounts and close an over-broad one.
+  Task: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+  Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+    - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+    - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+    - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+    - backup@localhost is unchanged.
+  Do not edit the connection_privileges view.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking protocol. The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: state the interval-overlap test precisely (half-open intervals)'
+- 'Learn to: explain how MySQL selects one account per connection'
+initial_state: 'A: Two teams turned up for room 1 at 10:00. The booking form checked availability and then inserted;
+  a second request slipped in between the check and the insert. solution.sql contains the starting point; the tests
+  fail until you finish it. B: Inserts fail with ''command denied'' only from the 10.0.x.x app servers, yet the
+  same user works from a laptop. The analytics user lost access to the shop schema after someone created a subnet
+  account for it. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: error and slow query logs.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    booking form checks and then inserts, leaving a window between the two. The rule has to be checked by the database
+    as part of the write to reservations. Which writes can create a clash? Ticket B: SELECT * FROM connection_privileges
+    WHERE user = ''app''. Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''log_error'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make overlapping reservations of the same room impossible
+    in the database, for inserts and for moves, with back-to-back bookings allowed. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    state the interval-overlap test precisely (half-open intervals)). Ticket B: Untangle MySQL''s ''most specific
+    host wins, privileges are not merged'' rule: fix two shadowed accounts and close an over-broad one. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: explain how MySQL selects one account per connection).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query_log'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: A BEFORE INSERT trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS (an overlapping
+    row with room_id = NEW.room_id). Add a separate guard for ends_at <= starts_at. Ticket B: SELECT * FROM connection_privileges
+    WHERE user = ''app''. Compare 10.0.3.7 with 192.168.1.9: why does the same user name get different rights?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u mysqld -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Put the rights on the account that is actually used: add INSERT
+    and UPDATE on shop to ''app''@''10.0.%'' (GRANT is modelled as INSERT INTO db_grants). Ticket A: A BEFORE INSERT
+    trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS (an overlapping row with room_id = NEW.room_id). Add a separate
+    guard for ends_at <= starts_at.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create reservations_valid_insert (BEFORE INSERT) and reservations_valid_update (BEFORE UPDATE), each with two statements: RAISE when NEW.ends_at <= NEW.starts_at, and RAISE when EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at), adding r.id <> OLD.id in the update trigger. Ticket B: In solution.sql: INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE'), ('report','10.0.5.%','shop','SELECT'); DELETE FROM db_grants WHERE user = 'app' AND host = '%'; DELETE FROM accounts WHERE user = 'app' AND host = '%';
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''log_error'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two teams booked the same meeting room at the same time =====
+    CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query_log'';"`
+    CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
 
-    3. In the terminal, run `journalctl -u mysqld -n 20`
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: harden logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at error and slow query logs.'
-estimated_minutes: 20
+    -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+    -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+    INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+    DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+    DELETE FROM accounts WHERE user = 'app' AND host = '%';
+    -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+    INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+summary: '2 tickets at once: A: Make overlapping reservations of the same room impossible in the database, for inserts
+  and for moves, with back-to-back bookings allowed. B: Untangle MySQL''s ''most specific host wins, privileges
+  are not merged'' rule: fix two shadowed accounts and close an over-broad one.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- State the interval-overlap test precisely (half-open intervals)
+- Enforce a cross-row rule with triggers on every write path
+- Exclude the row itself when validating an update
+- Explain how MySQL selects one account per connection
+- Find privileges hidden by a more specific host pattern
+- Fix the account that is used and remove the over-broad one
+limitations:
+- PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking
+  protocol.
+- The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal
+  length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Harden mysql logging (lab 19)
-  description: Restore healthy behavior for Harden mysql logging (lab 19) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Two teams booked the same meeting room at the same time
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The app works from a laptop but not from the app servers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at error and slow query logs.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'log_error';"
-  - mysql -e "SHOW VARIABLES LIKE 'slow_query_log';"
-  - journalctl -u mysqld -n 20
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at error and slow query logs:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Two teams booked the same meeting room at the same time): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''log_error'';"`
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query_log'';"`
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  3. In the terminal, run `journalctl -u mysqld -n 20`
+  Reference solution (solution.sql):
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  Write down anything you would tighten.'
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+
+  Ticket B (The app works from a laptop but not from the app servers): One correct solution (others pass too: the grader tests behaviour):
+
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+
+  Reference solution (solution.sql):
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE reservations (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, booked_by TEXT NOT NULL);
+      INSERT INTO reservations VALUES
+       (1, 1, '2026-06-01 09:00', '2026-06-01 10:00', 'ana'),
+       (2, 1, '2026-06-01 10:00', '2026-06-01 11:30', 'ben'),
+       (3, 2, '2026-06-01 09:30', '2026-06-01 10:30', 'cat');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.
+      CREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));
+      CREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));
+      CREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));
+      INSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');
+      INSERT INTO db_grants VALUES
+       ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),
+       ('app','10.0.%','shop','SELECT'),
+       ('report','%','shop','SELECT'),
+       ('report','10.0.5.%','analytics','SELECT'),
+       ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');
+      INSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');
+      -- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.
+      CREATE VIEW connection_privileges AS
+      WITH match AS (
+        SELECT c.user, c.client_host, a.host,
+               ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn
+        FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)
+      SELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two teams booked the same meeting room at the same time =====
+      -- reservations exists (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: The app works from a laptop but not from the app servers =====
+      -- GRANT = INSERT INTO db_grants(user, host, db, priv); REVOKE = DELETE FROM db_grants.
+    readonly: false
+  visible_tests:
+  - name: 'A: an overlapping booking is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:30', '2026-06-01 10:30', 'x')")
+  - name: 'A: back-to-back bookings are allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 11:30', '2026-06-01 12:00', 'x')")
+  - name: 'B: the app servers can read and write shop'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'app' AND client_host = '10.0.3.7'"))
+      assert got == [('shop', 'INSERT'), ('shop', 'SELECT'), ('shop', 'UPDATE')], got
+  - name: 'B: a client outside the subnet gets nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE client_host = '192.168.1.9'") == []
+  hidden_tests:
+  - name: 'A: the same room, a booking inside an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:15', '2026-06-01 09:45', 'x')")
+  - name: 'A: the same room, a booking that swallows an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 12:00', 'x')")
+  - name: 'A: a booking that ends exactly when another starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 09:00', 'x')")
+  - name: 'A: a different room is independent'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (3, '2026-06-01 09:00', '2026-06-01 10:00', 'x')")
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (2, '2026-06-01 10:30', '2026-06-01 11:00', 'x')")
+  - name: 'A: ends must be after starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 10:00', 'x')")
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 09:00', 'x')")
+  - name: 'A: lengthening a booking into its neighbour is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET ends_at = '2026-06-01 10:30' WHERE id = 1")
+      assert scalar('SELECT ends_at FROM reservations WHERE id = 1') == '2026-06-01 10:00'
+  - name: 'A: moving a booking to a free slot works and does not clash with itself'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE reservations SET starts_at = '2026-06-01 09:10', ends_at = '2026-06-01 09:50' WHERE id = 1")
+      assert rows('SELECT starts_at, ends_at FROM reservations WHERE id = 1') == [('2026-06-01 09:10', '2026-06-01 09:50')]
+  - name: 'A: moving a booking to another room''s busy slot is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET room_id = 2 WHERE id = 1")
+  - name: 'A: the existing reservations are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM reservations') == 3
+  - name: 'B: report keeps shop and gains analytics in the subnet'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '10.0.5.20'"))
+      assert got == [('analytics', 'SELECT'), ('shop', 'SELECT')], got
+  - name: 'B: report from elsewhere is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '172.16.0.4'"))
+      assert got == [('shop', 'SELECT')], got
+  - name: 'B: backup is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.\nCREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));\nCREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));\nCREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));\nINSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');\nINSERT INTO db_grants VALUES\n ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),\n ('app','10.0.%','shop','SELECT'),\n ('report','%','shop','SELECT'),\n ('report','10.0.5.%','analytics','SELECT'),\n ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');\nINSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');\n-- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.\nCREATE VIEW connection_privileges AS\nWITH match AS (\n  SELECT c.user, c.client_host, a.host,\n         ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn\n  FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)\nSELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT db, priv FROM connection_privileges WHERE user = 'backup'").fetchall())
+      assert sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'backup'")) == want and want, want
+  - name: 'B: there is no world-open app account'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM accounts WHERE user = 'app' AND host = '%'") == []
+      assert rows("SELECT 1 FROM db_grants WHERE user = 'app' AND host = '%'") == []
+  - name: 'B: app cannot delete anywhere'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE user = 'app' AND priv = 'DELETE'") == []
+  - name: 'B: nothing was granted to the whole world'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM db_grants WHERE host = '%' AND priv NOT IN ('SELECT')") == []
+  - name: 'B: the view that models the server was not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'ROW_NUMBER() OVER' in scalar("SELECT sql FROM sqlite_master WHERE name = 'connection_privileges'")
+      assert scalar('SELECT COUNT(*) FROM clients') == 5
+  timeout: 30
+  instructions: |
+    Ticket A: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+      - ends_at must be later than starts_at;
+      - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+      - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+      - different rooms never conflict, and existing rows are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+    Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+      - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+      - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+      - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+      - backup@localhost is unchanged.
+    Do not edit the connection_privileges view.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

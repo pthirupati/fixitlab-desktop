@@ -97,6 +97,8 @@ def patch_yaml(path: Path, topic: str, cycle: int, *, dry_run: bool) -> bool:
     ]
     data["initial_state"] = spec["symptom"] + " solution.sql contains the starting point; the tests fail until you finish it."
     data["hints"] = hints(spec)
+    data["summary"] = spec["summary"]
+    data["what_you_will_learn"] = spec["learn"]
     data["solution_explanation"] = (
         "One correct solution (others pass too — the grader tests behaviour):\n\n" + spec["solution"]
     )

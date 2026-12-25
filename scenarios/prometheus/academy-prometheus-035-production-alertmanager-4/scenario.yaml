@@ -1,4 +1,4 @@
-title: Alertmanager — Production Lab (set 4)
+title: 'Prometheus: vault scraped in plain HTTP, one critical silencing all warnings and alert on a raw counter'
 slug: academy-prometheus-035-production-alertmanager-4
 technology: prometheus
 category: Project
@@ -11,49 +11,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alertmanager: routes, receivers and silences. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on routes, receivers and silences.
+  SYMPTOM:
+
+  1. The vault target returns HTTP 400 on every scrape.
+
+  2. While any critical alert fires, every warning in the company goes quiet.
+
+  3. LoginFailures has been firing for weeks although logins work.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify routes, receivers and silences
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at routes, receivers and silences.
+  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; Inhibition only applies between
+  alerts of the same instance; LoginFailures alerts on the current error rate, not the lifetime total.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Scrape a TLS-only exporter
+- Scope an inhibit rule
+- Alert on rates
+initial_state: '1. The vault target returns HTTP 400 on every scrape.
+
+  2. While any critical alert fires, every warning in the company goes quiet.
+
+  3. LoginFailures has been firing for weeks although logins work.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alertmanager: routes, receivers and silences.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
+    inhibit_rules in alertmanager.yml (3) the LoginFailures expression
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status alertmanager`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) the inhibit
+    rule has no equal: list. (3) it compares the ever-growing counter with a fixed number.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
+    An inhibit rule needs an equal: list. (3) Counters only ever grow: alert on rate(), here more than 1 error per
+    second.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u alertmanager -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) Inhibition only
+    applies between alerts of the same instance. (3) LoginFailures alerts on the current error rate, not the lifetime
+    total.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status alertmanager`
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
 
-    3. In the terminal, run `journalctl -u alertmanager -n 20`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; Inhibition only applies between
+  alerts of the same instance; LoginFailures alerts on the current error rate, not the lifetime total.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scheme and tls_config
+- inhibit_rules equal
+- rate() on counters
 environment:
   nodes:
   - role: primary
@@ -81,23 +106,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
+    reload.
+
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
   files_changed: []
   commands_run:
-  - systemctl status alertmanager
-  - curl -s http://localhost:9090/api/v1/alerts
-  - journalctl -u alertmanager -n 20
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at routes, receivers and silences:
+solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
+  plain HTTP.
 
-  1. In the terminal, run `systemctl status alertmanager`
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `journalctl -u alertmanager -n 20`
+  2. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
 
-  Write down what is missing before you would sign off.'
+  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+
+
+  3. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
+  counter with a fixed number.
+
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: vault scraped in plain HTTP, one critical silencing all warnings and alert on a raw counter'
+  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; Inhibition only applies
+    between alerts of the same instance; LoginFailures alerts on the current error rate, not the lifetime total.'
+  background: '1. The vault target returns HTTP 400 on every scrape.
+
+    2. While any critical alert fires, every warning in the company goes quiet.
+
+    3. LoginFailures has been firing for weeks although logins work.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

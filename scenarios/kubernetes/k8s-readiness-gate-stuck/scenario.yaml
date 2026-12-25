@@ -1,4 +1,5 @@
-title: Pods Never Ready From Readiness Gate
+title: 'Kubernetes: the nightly dump stopped running, products cannot pull its image and avatars pods never become
+  ready'
 slug: k8s-readiness-gate-stuck
 technology: kubernetes
 category: Fix
@@ -10,50 +11,77 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Pods Never Ready From Readiness Gate. A Kubernetes Deployment whose pods are blocked
-  by an unsatisfied readiness gate.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes Deployment whose pods are blocked by an unsatisfied readiness gate.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; Deployment
+  products in namespace catalog runs 2 ready replicas from an image tag that exists; avatars runs 2 ready replicas
+  and still has a readiness probe.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+  02:00 daily) still exists.
+
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+objectives:
+- Resume a suspended CronJob
+- Diagnose an image pull failure
+- Repair a readiness probe
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes Deployment whose pods are blocked by an unsatisfied readiness gate.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get cronjob -n archive
+    (2) kubectl describe pod -n catalog (Events section) (3) kubectl describe pod -n profile (probe failures in
+    Events)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The CronJob is suspended. (2) The Deployment names tag 1.9, which was
+    never pushed. (3) The readiness probe requests /redy, which returns 404.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
+    (2) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (3) The application serves /ready: correct the probe path.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) CronJob nightly-dump runs again on its original schedule. (2)
+    Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) avatars runs
+    2 ready replicas and still has a readiness probe.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Pods Never Ready From Readiness Gate (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+summary: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; Deployment products
+  in namespace catalog runs 2 ready replicas from an image tag that exists; avatars runs 2 ready replicas and still
+  has a readiness probe.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +91,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- spec.suspend
+- ImagePullBackOff and set image
+- Readiness controls endpoints
 environment:
   nodes:
   - role: primary
@@ -81,32 +112,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pods Never Ready From Readiness Gate (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes Deployment whose pods are blocked by an unsatisfied readiness gate.
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
+
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
 
-  Walkthrough:
+  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
 
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
 
-  Goals:
+  3. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
 
-  1. Confirm the workload is unhealthy
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the nightly dump stopped running, products cannot pull its image and avatars pods never become
+    ready'
+  description: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; Deployment
+    products in namespace catalog runs 2 ready replicas from an image tag that exists; avatars runs 2 ready replicas
+    and still has a readiness probe.'
+  background: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
+    02:00 daily) still exists.
 
-  2. Apply the documented fix and roll out
+    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
-  3. Verify all pods are Running'
+    3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

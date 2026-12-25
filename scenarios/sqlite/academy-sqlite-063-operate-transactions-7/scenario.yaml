@@ -31,21 +31,28 @@ initial_state: Rows are written one statement at a time with no atomicity; a fai
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — A transaction groups statements so they all apply, or none do.
+  content: ORIENT — shipments starts with two 'packed' rows (100 and 250) for supplier_id 1. The load adds two 'in_transit'
+    rows all-or-nothing and tries a 'delivered' row that must be thrown away. What groups statements, and what undoes
+    only part of a group?
 - order: 2
   cost: 10
-  content: APPROACH — BEGIN starts one; COMMIT makes it permanent; ROLLBACK discards it.
+  content: APPROACH — Wrap the whole shipment load in BEGIN ... COMMIT. The first insert is (supplier_id, amount,
+    status) = (1, 300, 'in_transit'). A script that ends with the transaction still open fails.
 - order: 3
   cost: 25
-  content: WHICH TOOL — SAVEPOINT name marks a point inside a transaction you can undo to without abandoning
-    it.
+  content: WHICH TOOL — Set a SAVEPOINT just before the tentative 999 'delivered' row. ROLLBACK TO that name undoes
+    only the work after it; a plain ROLLBACK would also lose the 300 'in_transit' row.
 - order: 4
   cost: 40
-  content: NARROW DOWN — ROLLBACK TO name undoes work since the savepoint; RELEASE name removes the marker.
+  content: 'NARROW DOWN — The 999 row has to be really inserted and then undone: the grader counts changes, so leaving
+    the ''delivered'' insert out fails. After rolling back, RELEASE the savepoint and add the 400 row. shipments
+    ends with four rows.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — Order: BEGIN; insert; SAVEPOINT; insert; ROLLBACK TO; RELEASE; insert; COMMIT.'
-summary: Complete the transactions — operate lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql below the seed rows: BEGIN; INSERT (1,300,''in_transit''); SAVEPOINT
+    sp; INSERT (1,999,''delivered''); ROLLBACK TO sp; RELEASE sp; INSERT (1,400,''in_transit''); COMMIT;  (each
+    INSERT INTO shipments(supplier_id, amount, status)).'
+summary: Load two 'in_transit' shipments atomically while rolling a tentative 'delivered' row back to a savepoint.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -56,9 +63,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Day-2 transactions work completes safely in this environment
-- Changes are verified with before/after checks
-- The system remains stable for dependent teams
+- Group several shipments inserts into one transaction
+- Undo a tentative shipment with SAVEPOINT and ROLLBACK TO without losing earlier work
+- Check that no transaction is left open after the script
 environment:
   nodes:
   - role: primary

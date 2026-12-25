@@ -498,12 +498,20 @@ LABS: dict[str, dict] = {
 
 # ── public API ──────────────────────────────────────────────────────────────
 
+CROSS: dict[str, dict] = {}   # vSphere sides of cross-technology labs (apps.labs.crosstech)
+
+
+def _get(slug: str | None) -> dict | None:
+    key = (slug or "").lower()
+    return LABS.get(key) or CROSS.get(key)
+
+
 def has_lab(slug: str | None) -> bool:
-    return (slug or "").lower() in LABS
+    return _get(slug) is not None
 
 
 def setup_lab(state: dict, slug: str) -> bool:
-    lab = LABS.get((slug or "").lower())
+    lab = _get(slug)
     if not lab:
         return False
     lab["setup"](state)
@@ -512,7 +520,7 @@ def setup_lab(state: dict, slug: str) -> bool:
 
 
 def task_results(state: dict, slug: str) -> list[dict] | None:
-    lab = LABS.get((slug or "").lower())
+    lab = _get(slug)
     if lab is None:
         return None
     out = []
@@ -527,7 +535,7 @@ def task_results(state: dict, slug: str) -> list[dict] | None:
 
 def validate(state: dict, slug: str) -> tuple[bool, str] | None:
     """(passed, message) for a registered lab, or None when the slug is not registered. Fails closed."""
-    lab = LABS.get((slug or "").lower())
+    lab = _get(slug)
     if lab is None:
         return None
     for check in lab["constraints"]:
@@ -547,7 +555,8 @@ def validate(state: dict, slug: str) -> tuple[bool, str] | None:
 
 import importlib  # noqa: E402
 
-FAMILY_MODULES = ("vmware_labs_hosts", "vmware_labs_vcenter", "vmware_labs_storage", "vmware_labs_guest")
+FAMILY_MODULES = ("vmware_labs_hosts", "vmware_labs_vcenter", "vmware_labs_storage", "vmware_labs_guest",
+                  "vmware_labs_practice")
 for _name in FAMILY_MODULES:
     try:
         importlib.import_module(f"{__package__}.{_name}")

@@ -1,32 +1,46 @@
-title: 'Docker → Linux: Compose Stack Must Run Under systemd'
+title: 'Docker: the status image has no built-in health check, mailer will not come back after a reboot and reporting
+  is frozen'
 slug: docker-handoff-systemd-managed-stack
 technology: docker
 category: Build
 difficulty: medium
-description: 'CONTEXT: Docker → Linux: Compose Stack Must Run Under systemd. A Linux host with Docker
-  installed and a compose stack under /opt/app. The `appstack` systemd unit that should manage the stack
-  is failed and disabled.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the appstack service is failed/disabled and the stack is not supervised; Correct
-  the unit so it manages `docker compose up -d` correctly (ordering after docker, Type/RemainAfterExit);
-  Enable and start appstack; verify the service is active.
+  SYMPTOM:
+
+  1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
+
+  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'A Linux host with Docker installed and a compose stack under /opt/app. The
+  OBJECTIVE: Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `mailer` restarts
+  by itself after a crash or host reboot; `reporting` answers on port 9470 again.
 
-  `appstack` systemd unit that should manage the stack is failed and disabled.
 
-  '
-objectives: &id001
-- Confirm the appstack service is failed/disabled and the stack is not supervised
-- Correct the unit so it manages `docker compose up -d` correctly (ordering after docker, Type/RemainAfterExit)
-- Enable and start appstack; verify the service is active
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built
+  from the project Dockerfile.
+
+  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
+objectives:
+- Bake a health check into an image
+- Give a long-running service a restart policy
+- Tell a paused container from a running one
 lab_mode: simulation
 simulation_type: docker
 cross_technology: true
@@ -38,35 +52,41 @@ dual_terminal: false
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Linux host with Docker installed and a compose stack under /opt/app. The `appstack`
-    systemd unit that should manage the stack is failed and disabled. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Healthcheck}}'
+    acme/status:1.0 (2) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' mailer (3) docker ps (read the STATUS
+    column)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker compose up -d`. In the terminal, run `docker
-    compose ps`.
+  content: 'What is wrong underneath: (1) The Dockerfile has no HEALTHCHECK instruction. (2) `mailer` was started
+    without any restart policy. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the appstack service is failed/disabled and the stack is not supervised.'
+  content: 'How to approach each repair: (1) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit
+    1` to the Dockerfile and build acme/status:1.1. (2) Restart policy is a runtime setting you can change in place:
+    docker update --restart unless-stopped mailer. (3) docker unpause reporting'
 - order: 4
   cost: 40
-  content: 'Then: Correct the unit so it manages `docker compose up -d` correctly (ordering after docker,
-    Type/RemainAfterExit); Enable and start appstack; verify the service is active.'
+  content: 'What has to be true when you finish: (1) acme/status:1.1 carries its own HTTP HEALTHCHECK. (2) `mailer`
+    restarts by itself after a crash or host reboot. (3) `reporting` answers on port 9470 again.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker compose up -d`
+    Edit Dockerfile so that it reads:
 
-    2. In the terminal, run `docker compose ps`
+    FROM nginx:1.25
 
-    3. In the terminal, run `docker ps -a`
+    EXPOSE 80
 
-    Then: Correct the unit so it manages `docker compose up -d` correctly (ordering after docker, Type/RemainAfterExit);
-    Enable and start appstack; verify the service is active.'
-summary: 'Docker → Linux: Compose Stack Must Run Under systemd (practice, not scored): Confirm the appstack
-  service is failed/disabled and the stack is not supervised; Correct the unit so it manages `docker compose
-  up -d` correctly (ordering after docker, Type/RemainAfterExit); Enable and start appstack; verify the
-  service is active.'
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker update --restart unless-stopped mailer
+
+    docker unpause reporting'
+summary: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `mailer` restarts by
+  itself after a crash or host reboot; `reporting` answers on port 9470 again.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The HEALTHCHECK instruction
+- How Docker restart policies behave
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -93,37 +116,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Docker → Linux: Compose Stack Must Run Under systemd (practice, not scored): Confirm the appstack
-    service is failed/disabled and the stack is not supervised; Correct the unit so it manages `docker
-    compose up -d` correctly (ordering after docker, Type/RemainAfterExit); Enable and start appstack;
-    verify the service is active.'
-  files_changed: []
+  summary: 'Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker update --restart unless-stopped mailer
+
+    docker unpause reporting'
+  files_changed:
+  - Dockerfile
   commands_run:
-  - docker compose up -d
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader is only `systemctl is-active appstack`: `systemctl start appstack` passes without
-  any compose stack, unit file or health work the title promises (verified in the probe). No graded lab
-  covers compose-under-systemd yet.'
-solution_explanation: 'A Linux host with Docker installed and a compose stack under /opt/app. The `appstack`
-  systemd unit that should manage the stack is failed and disabled.
+  - docker build -t acme/status:1.1 .
+  - docker update --restart unless-stopped mailer
+  - docker unpause reporting
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK
+  instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM nginx:1.25
+
+  EXPOSE 80
+
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+  docker build -t acme/status:1.1 .
 
 
-  Walkthrough:
+  2. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
 
-  1. In the terminal, run `docker compose up -d`
-
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
+  docker update --restart unless-stopped mailer
 
 
-  Goals:
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
 
-  1. Confirm the appstack service is failed/disabled and the stack is not supervised
+  docker unpause reporting'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the status image has no built-in health check, mailer will not come back after a reboot and reporting
+    is frozen'
+  description: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `mailer` restarts
+    by itself after a crash or host reboot; `reporting` answers on port 9470 again.'
+  background: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from
+    the project Dockerfile.
 
-  2. Correct the unit so it manages `docker compose up -d` correctly (ordering after docker, Type/RemainAfterExit)
+    2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
-  3. Enable and start appstack; verify the service is active'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

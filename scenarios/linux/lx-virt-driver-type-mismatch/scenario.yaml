@@ -1,0 +1,163 @@
+title: VM is 'running' but shows 'No bootable device'
+slug: lx-virt-driver-type-mismatch
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: db01 was rebuilt from a template this morning. virsh says it is running, the application
+  says the database is down.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: db01 is running; its console stops at ''No bootable device''.
+
+
+  OBJECTIVE: Get the db01 guest to boot its existing disk
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Get the db01 guest to boot its existing disk
+- Make the definition match the real image format
+- Enable autostart
+initial_state: db01 is running; its console stops at 'No bootable device'.
+hints:
+- order: 1
+  cost: 0
+  content: '''Running'' only means the qemu process exists. Look at what the guest sees with `virsh console db01`.'
+- order: 2
+  cost: 10
+  content: Compare `virsh dumpxml db01` (the <driver type=...>) with `qemu-img info -U` of the file in `virsh domblklist
+    db01`.
+- order: 3
+  cost: 25
+  content: A qcow2 file opened as raw shows the guest the qcow2 header instead of a partition table.
+- order: 4
+  cost: 40
+  content: '`virsh dumpxml db01 > /root/db01.xml`, then `sed -i "s/name=''qemu'' type=''raw''/name=''qemu'' type=''qcow2''/"
+    /root/db01.xml` and `virsh define /root/db01.xml`. A running guest keeps its old settings.'
+- order: 5
+  cost: 60
+  content: 'Power-cycle: `virsh destroy db01` then `virsh start db01` (a `virsh reboot` is not enough), then `virsh
+    autostart db01`.'
+summary: Get the db01 guest to boot its existing disk
+estimated_minutes: 20
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- virsh
+- qemu-img
+- disk-format
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- qcow2 versus raw
+- Live versus persistent definition
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: VM is 'running' but shows 'No bootable device'
+  description: Get the db01 guest to boot its existing disk
+  background: db01 is running; its console stops at 'No bootable device'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: The disk driver type was raw for a qcow2 image. Fix the XML, define, power the guest off and on, enable
+    autostart.
+  files_changed: []
+  commands_run:
+  - virsh dumpxml db01 > /root/db01.xml
+  - sed -i "s/name='qemu' type='raw'/name='qemu' type='qcow2'/" /root/db01.xml
+  - virsh define /root/db01.xml
+  - virsh destroy db01
+  - virsh start db01
+  - virsh autostart db01
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh console db01\nConnected to domain 'db01'\nEscape character is ^] (Ctrl + ])\n\nSeaBIOS\
+    \ (version 1.16.3)\nBooting from Hard Disk...\nXFS (vda1): Ending clean mount; root filesystem 40G\n\ndb01 login:\n\
+    \n(console closed)\n# virsh domblklist db01\n Target   Source\n----------------------------------------------\n\
+    \ vda      /var/lib/libvirt/images/db01.qcow2"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: db01's disk driver type matches the image format
+    instruction: db01's disk driver type matches the image format. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: db01's disk driver type matches the image format
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: db01 is running and its guest booted
+    instruction: db01 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: db01 is running and its guest booted
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: db01 starts automatically with the host
+    instruction: db01 starts automatically with the host. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: "db01 starts automatically with the host\n# virsh console db01\nConnected to domain 'db01'\n\
+      Escape character is ^] (Ctrl + ])\n\nSeaBIOS (version 1.16.3)\nBooting from Hard Disk...\nXFS (vda1): Ending\
+      \ clean mount; root filesystem 40G\n\ndb01 login:\n\n(console closed)\n# virsh domblklist db01\n Target  \
+      \ Source\n----------------------------------------------\n vda      /var/lib/libvirt/images/db01.qcow2"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "The disk driver type was raw for a qcow2 image. Fix the XML, define, power the guest off\
+  \ and on, enable autostart.\n\nCommands:\nvirsh dumpxml db01 > /root/db01.xml\nsed -i \"s/name='qemu' type='raw'/name='qemu'\
+  \ type='qcow2'/\" /root/db01.xml\nvirsh define /root/db01.xml\nvirsh destroy db01\nvirsh start db01\nvirsh autostart\
+  \ db01\n\nExpected output afterwards:\n# virsh console db01\nConnected to domain 'db01'\nEscape character is ^]\
+  \ (Ctrl + ])\n\nSeaBIOS (version 1.16.3)\nBooting from Hard Disk...\nXFS (vda1): Ending clean mount; root filesystem\
+  \ 40G\n\ndb01 login:\n\n(console closed)\n# virsh domblklist db01\n Target   Source\n----------------------------------------------\n\
+  \ vda      /var/lib/libvirt/images/db01.qcow2"

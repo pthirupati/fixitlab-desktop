@@ -1,102 +1,164 @@
-title: Dcgm — Production Lab (set 6)
-slug: academy-gpu-055-production-dcgm-6
-technology: gpu
-category: Project
-difficulty: medium
-scenario_type: fix
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on GPU & NVIDIA Dcgm: GPU health checks and diagnostics. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Decide whether this is ready for production. Focus on GPU health checks and diagnostics.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify GPU health checks and diagnostics
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at GPU health checks and diagnostics.
-hints:
-- order: 1
-  cost: 0
-  content: 'Look first and change nothing. This lab is about Dcgm: GPU health checks and diagnostics.'
-- order: 2
-  cost: 10
-  content: 'Step 1: In the terminal, run `dcgmi discovery -l`. Read everything it shows.'
-- order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `dcgmi health -c`. Compare it with what the first step showed.'
-- order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `dcgmi diag -r 1`. Put the three results together.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `dcgmi discovery -l`
-
-    2. In the terminal, run `dcgmi health -c`
-
-    3. In the terminal, run `dcgmi diag -r 1`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health checks and diagnostics.'
-estimated_minutes: 20
-xp_reward: 100
-prerequisites:
-- Basic gpu literacy
-tags:
-- fix
+max_score: 100
+consoles:
 - gpu
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: DCGM exporter listens on the wrong port / GPU close to its retired page limit
+summary: '2 tickets at once: A: Prometheus scrapes :9400 and gets connection refused. B: GPU 1 has 60 retired pages
+  (limit 64); replace it before it fails in a job.'
+initial_state: 'A: Prometheus scrapes :9400 and gets connection refused. B: GPU 1 has 60 retired pages (limit 64);
+  replace it before it fails in a job.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
+
+  TICKET A (DCGM exporter listens on the wrong port): Prometheus scrapes :9400 and gets connection refused.
+
+  TICKET B (GPU close to its retired page limit): GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job.
+
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
+
+  OBJECTIVE: A: Resolved on the running system: DCGM exporter listens on the wrong port; Survives a restart: DCGM exporter listens on the wrong port; Confirmed with `systemctl status dcgm-exporter-cfg`: DCGM exporter listens on the wrong port. B: Resolved on the running system: GPU close to its retired page limit; Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit.
+
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: DCGM exporter listens on the wrong port'
+- 'Survives a restart: DCGM exporter listens on the wrong port'
+- 'Confirmed with `systemctl status dcgm-exporter-cfg`: DCGM exporter listens on the wrong port'
+- 'Resolved on the running system: GPU close to its retired page limit'
+- 'Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
+hints:
+- order: 1
+  cost: 0
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `journalctl -u dcgm-exporter-cfg; cat /etc/default/dcgm-exporter-listen` and check it against the symptom:
+    Prometheus scrapes :9400 and gets connection refused. Ticket B: Start with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`
+    and check it against the symptom: GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job.'
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done. Ticket A: Prometheus scrapes :9400 and gets connection refused.
+    (Resolved on the running system: DCGM exporter listens on the wrong port; Survives a restart: DCGM exporter
+    listens on the wrong port; Confirmed with `systemctl status dcgm-exporter-cfg`: DCGM exporter listens on the
+    wrong port). Ticket B: GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job. (Resolved
+    on the running system: GPU close to its retired page limit; Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`:
+    GPU close to its retired page limit).'
+- order: 3
+  cost: 25
+  content: 'Approach. Ticket A: For ''Prometheus scrapes :9400 and gets connection refused'': work on the `DCGM_EXPORTER_LISTEN`
+    entry in /etc/default/dcgm-exporter-listen. Confirm with `systemctl status dcgm-exporter-cfg`. Ticket B: Start
+    with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT` and check it against the symptom: GPU 1 has 60 retired pages (limit
+    64); replace it before it fails in a job.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. Ticket B: For ''GPU 1 has 60 retired pages (limit 64); replace it before it
+    fails in a job'': work on `kubectl drain gpu-node-07 ...`; `dcops-ticket replace-gpu 1 ...`; `kubectl uncordon
+    gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`. Ticket A: For ''Prometheus scrapes :9400
+    and gets connection refused'': work on the `DCGM_EXPORTER_LISTEN` entry in /etc/default/dcgm-exporter-listen.
+    Confirm with `systemctl status dcgm-exporter-cfg`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^DCGM_EXPORTER_LISTEN=:9500$|DCGM_EXPORTER_LISTEN=:9400|''
+    /etc/default/dcgm-exporter-listen ; systemctl restart dcgm-exporter-cfg ; systemctl status dcgm-exporter-cfg
+    Ticket B: Commands: kubectl drain gpu-node-07 --ignore-daemonsets ; dcops-ticket replace-gpu 1 ; kubectl uncordon
+    gpu-node-07 ; nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+what_you_will_learn:
+- DCGM exporter listens on the wrong port
+- GPU close to its retired page limit
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health checks and diagnostics.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^DCGM_EXPORTER_LISTEN=:9500$|DCGM_EXPORTER_LISTEN=:9400|'' /etc/default/dcgm-exporter-listen
+    ; systemctl restart dcgm-exporter-cfg ; systemctl status dcgm-exporter-cfg B: kubectl drain gpu-node-07 --ignore-daemonsets
+    ; dcops-ticket replace-gpu 1 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+  files_changed:
+  - /etc/default/dcgm-exporter-listen
   commands_run:
-  - dcgmi discovery -l
-  - dcgmi health -c
-  - dcgmi diag -r 1
-  reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at GPU health checks and diagnostics:
+  - sed -i 's|^DCGM_EXPORTER_LISTEN=:9500$|DCGM_EXPORTER_LISTEN=:9400|' /etc/default/dcgm-exporter-listen
+  - systemctl restart dcgm-exporter-cfg
+  - systemctl status dcgm-exporter-cfg
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - dcops-ticket replace-gpu 1
+  - kubectl uncordon gpu-node-07
+  - nvidia-smi -q -i 1 -d PAGE_RETIREMENT
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (DCGM exporter listens on the wrong port): For 'Prometheus scrapes :9400 and gets connection refused': work on the `DCGM_EXPORTER_LISTEN` entry in /etc/default/dcgm-exporter-listen. Confirm with `systemctl status dcgm-exporter-cfg`. Commands, in order: sed -i 's|^DCGM_EXPORTER_LISTEN=:9500$|DCGM_EXPORTER_LISTEN=:9400|' /etc/default/dcgm-exporter-listen ; systemctl restart dcgm-exporter-cfg ; systemctl status dcgm-exporter-cfg
 
-  1. In the terminal, run `dcgmi discovery -l`
-
-  2. In the terminal, run `dcgmi health -c`
-
-  3. In the terminal, run `dcgmi diag -r 1`
-
-  Write down what is missing before you would sign off.'
+  Ticket B (GPU close to its retired page limit): For 'GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job': work on `kubectl drain gpu-node-07 ...`; `dcops-ticket replace-gpu 1 ...`; `kubectl uncordon gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`. Commands, in order: kubectl drain gpu-node-07 --ignore-daemonsets ; dcops-ticket replace-gpu 1 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 1 -d PAGE_RETIREMENT
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: DCGM exporter listens on the wrong port'
+  description: 'Start with: journalctl -u dcgm-exporter-cfg; cat /etc/default/dcgm-exporter-listen'
+  background: DCGM exporter listens on the wrong port
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u dcgm-exporter-cfg; cat /etc/default/dcgm-exporter-listen'
+- id: task_2
+  title: 'Survives a restart: DCGM exporter listens on the wrong port'
+  description: Put the correct value in the configuration file.
+  background: DCGM exporter listens on the wrong port
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `systemctl status dcgm-exporter-cfg`: DCGM exporter listens on the wrong port'
+  description: Run systemctl status dcgm-exporter-cfg after the change.
+  background: DCGM exporter listens on the wrong port
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status dcgm-exporter-cfg after the change.
+- id: task_4
+  title: 'Resolved on the running system: GPU close to its retired page limit'
+  description: 'Start with: nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+  background: GPU close to its retired page limit
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+- id: task_5
+  title: 'Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit'
+  description: Run nvidia-smi -q -i 1 -d PAGE_RETIREMENT after the change.
+  background: GPU close to its retired page limit
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi -q -i 1 -d PAGE_RETIREMENT after the change.
+slug: academy-gpu-055-production-dcgm-6
+technology: gpu
+category: Project
+scenario_type: fix
+is_free: false
+xp_reward: 100
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- gpu
+- dcgm
+jira_priority: Medium
+graded_family: practice_composite

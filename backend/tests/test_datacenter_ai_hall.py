@@ -247,6 +247,127 @@ class AiHallTests(SimpleTestCase):
             self.act("aihall_plant", unit=unit, on=False)
         self.assertEqual(dc.lab_task_results(self.sid, "dc-dimm-ecc-replace"), before)
 
+    def full_case(self, device, part, vendor, remove, refit):
+        """Bundle, case, dock, swap (callbacks take the machine apart and back), verify, return, close."""
+        self.act("aihall_diag", server=device)
+        self.act("aihall_ticket", op="open", device=device, part=part, vendor=vendor)
+        case = self.hall()["tickets"][-1]["id"]
+        self.clock += hall_mod.SHIP_SECONDS + 1
+        self.act("aihall_ticket", op="receive", ticket=case)
+        remove()
+        self.act("aihall_part", server=device, part=part, op="install")
+        refit()
+        self.act("aihall_ticket", op="verify", ticket=case)
+        self.act("aihall_ticket", op="return", ticket=case)
+        self.act("aihall_ticket", op="close", ticket=case)
+
+    def inject(self, name):
+        entry = dc._load(self.sid)
+        self.assertTrue(hall_mod.inject(entry["state"]["ai_hall_model"], name))
+        dc._save(self.sid, entry)
+
+    def test_a_system_board_swap_leaves_the_bmc_to_be_configured(self):
+        self.inject("board-r760")
+        self.assertEqual(self.device("r760-01")["status"], "post-failed")
+
+        def remove():
+            self.cold_swap("r760-01", "board0")
+
+        def refit():
+            self.restore_power("r760-01")
+            self.assertIn("BMC network is not configured", self.issues("r760-01"))
+            self.assertIn("Unable to establish", self.sh(BMC.replace(".11 ", ".21 ") + "sel list")[0])
+            self.assertIn("0.0.0.0", self.sh("ipmitool lan print 1", "r760-01")[0])
+            self.sh("ipmitool lan set 1 ipsrc static", "r760-01")
+            self.sh("ipmitool lan set 1 ipaddr 10.40.1.21", "r760-01")
+
+        self.full_case("r760-01", "board0", "Dell", remove, refit)
+        self.assertEqual(self.issues("r760-01"), [])
+
+    def test_a_rail_swap_needs_the_chassis_out_of_the_rack(self):
+        self.inject("rail-xe")
+
+        def remove():
+            self.assertIn("out of the rack before", self.act("aihall_part", ok=False, server="xe-02", part="rail0", op="remove")["error"])
+            self.assertIn("Power xe-02 off", self.act("aihall_rack", ok=False, server="xe-02", racked=False)["error"])
+            self.act("aihall_power", server="xe-02", op="off")
+            self.assertIn("Unplug every rear cable", self.act("aihall_rack", ok=False, server="xe-02", racked=False)["error"])
+            self.act("aihall_cable", server="xe-02", cable="all", connected=False)
+            self.act("aihall_rack", server="xe-02", racked=False)
+            self.assertIn("back in the rack", self.act("aihall_cable", ok=False, server="xe-02", cable="all", connected=True)["error"])
+            self.assertIn("fit a good left rail", self.act("aihall_rack", ok=False, server="xe-02", racked=True)["error"])
+            self.act("aihall_part", server="xe-02", part="rail0", op="remove")
+
+        def refit():
+            self.act("aihall_rack", server="xe-02", racked=True)
+            self.act("aihall_cable", server="xe-02", cable="all", connected=True)
+            self.act("aihall_power", server="xe-02", op="on")
+
+        self.full_case("xe-02", "rail0", "Dell", remove, refit)
+        self.assertEqual(self.issues("xe-02"), [])
+
+    def test_a_cable_arm_is_swapped_from_the_shelf_with_the_server_running(self):
+        self.inject("cma-hpe")
+        self.act("aihall_part", server="hpe-01", part="cma0", op="remove")
+        self.act("aihall_part", server="hpe-01", part="cma0", op="install")
+        self.assertEqual(self.device("hpe-01")["status"], "up")
+        self.assertEqual(self.issues("hpe-01"), [])
+
+    def test_hpe_and_amd_cases_close_end_to_end(self):
+        for fault, device, part, vendor in (("dimm-hpe", "hpe-01", "dimm-C2", "HPE"), ("gpu-amd", "amd-01", "gpu5", "AMD")):
+            self.inject(fault)
+            self.act("aihall_cable", server="amd-01", cable="ib1", connected=True)
+            self.full_case(device, part, vendor, lambda d=device, p=part: self.cold_swap(d, p),
+                           lambda d=device: self.restore_power(d))
+            self.assertEqual(self.issues(device), [])
+
+    def test_the_bmc_can_be_set_from_the_crash_cart_without_a_network(self):
+        self.act("aihall_part", ok=False, server="r760-01", part="board0", op="remove")
+        self.cold_swap("r760-01", "board0")
+        self.act("aihall_part", server="r760-01", part="board0", op="install")
+        self.assertIn("no power", self.act("aihall_bmc", ok=False, server="r760-01")["error"])
+        self.restore_power("r760-01")
+        self.act("aihall_cable", server="r760-01", cable="eno1", connected=False)
+        self.assertFalse(self.device("r760-01")["bmc_configured"])
+        self.act("aihall_bmc", server="r760-01")
+        self.assertTrue(self.device("r760-01")["bmc_reachable"])
+
+    def test_switches_have_no_rails(self):
+        self.assertIn("fixed-mount", self.act("aihall_rack", ok=False, server="leaf-ib-01", racked=False)["error"])
+
+    def test_linux_tools_answer_in_their_usual_formats(self):
+        out = self.sh("nvidia-smi --query-gpu=index,temperature.gpu,power.limit --format=csv,noheader,nounits", "dgx-02")[0]
+        self.assertEqual(len(out.splitlines()), 8)
+        self.assertRegex(out.splitlines()[0], r"^0, \d+, 700\.00$")
+        self.assertIn("is not a valid field", self.sh("nvidia-smi --query-gpu=nope --format=csv", "dgx-02")[0])
+        self.assertIn("NVSMI LOG", self.sh("nvidia-smi -q -d TEMPERATURE", "dgx-02")[0])
+        self.assertIn("NV18", self.sh("nvidia-smi topo -m", "dgx-02")[0])
+        self.assertIn("ROCm System Management Interface", self.sh("rocm-smi --showtemp", "amd-01")[0])
+        for line, expect in (("nvme list", "/dev/nvme0n1"), ("smartctl -a /dev/nvme0n1", "PASSED"), ("ethtool eno1", "Speed: 25000Mb/s"),
+                             ("ibstatus", "4: ACTIVE"), ("ip -s link show eno1", "RX: bytes"), ("numactl -H", "node distances"),
+                             ("dmidecode -t baseboard", "Base Board"), ("uname -a", "GNU/Linux"), ("lsmod", "mlx5_core"),
+                             ("ipmitool sdr type fan", "RPM"), ("ipmitool mc info", "IPMI Version")):
+            self.assertIn(expect, self.sh(line, "dgx-02")[0], line)
+        self.assertIn("Asserted", self.sh("ipmitool sel elist", "dgx-01")[0])
+        self.sh("ipmitool chassis identify", "dgx-02")
+        self.assertTrue(self.device("dgx-02")["identify"])
+
+    def test_switch_storage_backup_and_scheduler_views(self):
+        for host, line, expect in (
+                ("leaf-ib-01", "show inventory", "QSFP transceiver"), ("leaf-ib-01", "show interfaces transceiver", "Rx(dBm)"),
+                ("leaf-ib-01", "show lldp neighbors", "dgx-01"), ("leaf-eth-01", "show mac address-table", "DYNAMIC"),
+                ("leaf-eth-01", "show interfaces counters errors", "FCS-Err"), ("leaf-eth-01", "show spanning-tree", "rstp"),
+                ("rtr-01", "show arp", "10.40.2.13"), ("rtr-01", "show ip interface brief", "mgmt0"),
+                ("nas-01", "show disks detail", "Wear"), ("nas-01", "show ports", "100GbE"), ("nas-01", "show hosts", "NVMe/TCP"),
+                ("nas-01", "show capacity", "Usable"), ("bak-01", "show job datasets-nightly", "Schedule"),
+                ("lib-01", "show media", "VolumeTag"), ("", "squeue", "llm-train"), ("", "scontrol show node dgx-02", "gpu:h100:8"),
+                ("", "traceroute 8.8.8.8", "rtr-01"), ("", "arp -a", "nas-01")):
+            self.assertIn(expect, self.sh(line, host)[0], f"{host}: {line}")
+        self.sh("job run datasets-nightly", "bak-01")
+        self.assertIn("datasets-nightly", self.sh("show history", "bak-01")[0])
+        self.inject("optic-ib")
+        self.assertIn("-40.0", self.sh("show interfaces transceiver", "leaf-ib-01")[0])
+
     def test_shell_refuses_oversized_and_unknown_input(self):
         self.act("aihall_exec", ok=False, line="x" * (hall_mod.MAX_LINE + 1))
         self.assertIn("command not found", self.sh("rm -rf /")[0])

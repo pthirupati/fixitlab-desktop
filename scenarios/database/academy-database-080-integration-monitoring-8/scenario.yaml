@@ -1,104 +1,321 @@
-title: Monitoring — Integration Lab (set 8)
 slug: academy-database-080-integration-monitoring-8
-technology: database
-category: Project
+title: 'The invoice throughput graph shows a huge negative spike / I/O stalls every few seconds: booking checkpoints
+  are forced by WAL volume'
+summary: '2 tickets at once: A: Compute per-second rates that survive a counter reset B: Make checkpoints time-driven
+  and spread out'
 difficulty: hard
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Project
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The invoice throughput graph shows a huge negative spike): invoices_counters stores a counter that only goes up, sampled every 60 s. It restarts from zero when the server restarts, and the graph subtracts blindly.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (I/O stalls every few seconds: booking checkpoints are forced by WAL volume): The server writes 10 MB of WAL per second and logs 'checkpoints are occurring too frequently'.
 
+  OBJECTIVE: A: Create view v_rate_invoices_counters(at, per_s) for every sample after the first: the increase since the previous sample divided by the seconds between them, rounded to 2 decimals. If the value went down the server restarted: the increase is then the new value itself. B: Edit booking_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 10 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Compute per-second rates that survive a counter reset
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Make checkpoints time-driven and spread out
+initial_state: 'A: invoices_counters stores a counter that only goes up, sampled every 60 s. It restarts from zero
+  when the server restarts, and the graph subtracts blindly. B: The server writes 10 MB of WAL per second and logs
+  ''checkpoints are occurring too frequently''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Order
+    invoices_counters by at and look for the sample that is smaller than the one before. Ticket B: A checkpoint
+    starts after checkpoint_timeout or when max_wal_size is reached, whichever comes first.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute per-second rates that survive a counter reset
+    (Compute per-second rates that survive a counter reset; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Make checkpoints time-driven and spread out (Make checkpoints time-driven and
+    spread out; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: LAG gives the previous value and time; a CASE handles the reset. Ticket B: A checkpoint
+    starts after checkpoint_timeout or when max_wal_size is reached, whichever comes first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WAL in one interval = 10 MB/s x 60 x minutes. Ticket A: LAG gives
+    the previous value and time; a CASE handles the reset.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_rate_invoices_counters AS SELECT at, ROUND(1.0*CASE WHEN value >= pv THEN value - pv ELSE value END/(at - pa), 2) AS per_s FROM (SELECT at, value, LAG(value) OVER (ORDER BY at) pv, LAG(at) OVER (ORDER BY at) pa FROM invoices_counters) WHERE pv IS NOT NULL; Ticket B: For example checkpoint_timeout = 15min, max_wal_size = 20GB, checkpoint_completion_target = 0.9 in booking_checkpoint.conf.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (booking_checkpoint.conf):
+    max_wal_size = 20GB
+    checkpoint_timeout = 15min
+    checkpoint_completion_target = 0.9
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The invoice throughput graph shows a huge negative spike =====
+    CREATE VIEW v_rate_invoices_counters AS SELECT at, ROUND(1.0 * CASE WHEN value >= pv THEN value - pv ELSE value END / (at - pa), 2) AS per_s
+    FROM (SELECT at, value, LAG(value) OVER (ORDER BY at) AS pv, LAG(at) OVER (ORDER BY at) AS pa FROM invoices_counters) WHERE pv IS NOT NULL;
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: I/O stalls every few seconds: booking checkpoints are forced by WAL volume =====
+    -- I/O stalls every few seconds: booking checkpoints are forced by WAL volume
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- derive rates from monotonic counters and handle resets
+- size max_wal_size from the WAL rate
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Compute per-second rates that survive a counter reset B: Make checkpoints time-driven and spread
+    out'
+  files_changed:
+  - solution.sql
+  - booking_checkpoint.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The invoice throughput graph shows a huge negative spike): A counter is only meaningful as a difference over time, and a drop means a restart.
+
+  Ticket B (I/O stalls every few seconds: booking checkpoints are forced by WAL volume): Frequent forced checkpoints flush everything at once and amplify full-page writes.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: The invoice throughput graph shows a huge negative spike
+  description: Compute per-second rates that survive a counter reset
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute per-second rates that survive a counter reset
+- id: task_2
+  title: 'I/O stalls every few seconds: booking checkpoints are forced by WAL volume'
+  description: Make checkpoints time-driven and spread out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make checkpoints time-driven and spread out
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- monitoring
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_mon_counter_rate_1.sql
+    content: |
+      CREATE TABLE invoices_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO invoices_counters (at, value) VALUES
+        (0, 6308),
+        (60, 6468),
+        (120, 6785),
+        (180, 534),
+        (240, 731),
+        (300, 1329),
+        (360, 1745),
+        (420, 2284);
+    readonly: true
+  - path: ticket_b_schema_wal_checkpoint_2.sql
+    content: |
+      CREATE TABLE bookings_wal_rate (mb_per_s INTEGER);
+      INSERT INTO bookings_wal_rate VALUES (10);
+    readonly: true
+  - path: booking_checkpoint.conf
+    content: |
+      max_wal_size = 1GB
+      checkpoint_timeout = 5min
+      checkpoint_completion_target = 0.3
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The invoice throughput graph shows a huge negative spike =====
+      -- The invoice throughput graph shows a huge negative spike
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: I/O stalls every few seconds: booking checkpoints are forced by WAL volume =====
+      -- I/O stalls every few seconds: booking checkpoints are forced by WAL volume
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no rate is negative'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO invoices_counters (at, value) VALUES\n  (0, 6308),\n  (60, 6468),\n  (120, 6785),\n  (180, 534),\n  (240, 731),\n  (300, 1329),\n  (360, 1745),\n  (420, 2284);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(per_s) FROM v_rate_invoices_counters') >= 0
+      assert scalar('SELECT COUNT(*) FROM v_rate_invoices_counters') == 7
+  - name: 'B: checkpoints are spaced out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_wal_rate (mb_per_s INTEGER);\nINSERT INTO bookings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('checkpoint_timeout').replace('min', '')) >= 15
+  hidden_tests:
+  - name: 'A: every rate is right, the reset included'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO invoices_counters (at, value) VALUES\n  (0, 6308),\n  (60, 6468),\n  (120, 6785),\n  (180, 534),\n  (240, 731),\n  (300, 1329),\n  (360, 1745),\n  (420, 2284);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT at, per_s FROM v_rate_invoices_counters ORDER BY at') == [(60, 2.67), (120, 5.28), (180, 8.9), (240, 3.28), (300, 9.97), (360, 6.93), (420, 8.98)]
+  - name: 'A: uneven sampling is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_counters (at INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO invoices_counters (at, value) VALUES\n  (0, 6308),\n  (60, 6468),\n  (120, 6785),\n  (180, 534),\n  (240, 731),\n  (300, 1329),\n  (360, 1745),\n  (420, 2284);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      last = scalar('SELECT value FROM invoices_counters ORDER BY at DESC LIMIT 1')
+      db.execute('INSERT INTO invoices_counters VALUES (540, ?)', (last + 600,))
+      assert scalar('SELECT per_s FROM v_rate_invoices_counters WHERE at = 540') == 5.0
+  - name: 'B: WAL volume does not force an early checkpoint'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_wal_rate (mb_per_s INTEGER);\nINSERT INTO bookings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      t = int(cfg('checkpoint_timeout').replace('min', ''))
+      assert size(cfg('max_wal_size')) >= 10 * 60 * t * 1024 ** 2
+  - name: 'B: writes are spread over the interval'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_wal_rate (mb_per_s INTEGER);\nINSERT INTO bookings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['booking_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert 0.7 <= float(cfg('checkpoint_completion_target')) <= 0.9
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_rate_invoices_counters(at, per_s) for every sample after the first: the increase since the previous sample divided by the seconds between them, rounded to 2 decimals. If the value went down the server restarted: the increase is then the new value itself.
+    Ticket B: Edit booking_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 10 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down each dependency you can see.'

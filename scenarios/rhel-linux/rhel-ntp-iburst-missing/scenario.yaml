@@ -3,114 +3,147 @@ slug: rhel-ntp-iburst-missing
 technology: rhel-linux
 category: Fix
 difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 900
 max_score: 100
 is_free: true
-jira_priority: High
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL Slow Initial Time Sync. A RHEL host whose chrony sources lack iburst.
+description: 'CONTEXT: rhel-87 was handed over with open items: (1) The clock drifts: the public pool is blocked;
+  use ntp2.corp.example with fast initial sync. (2) The application still connects to the decommissioned server
+  for quarry-db.corp.example.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-87). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Slow first sync after boot; Apply the documented fix in /etc/chrony.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: The clock drifts: the public pool is blocked; use ntp2.corp.example with fast initial sync. The application
+  still connects to the decommissioned server for quarry-db.corp.example.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host whose chrony sources lack iburst.
-objectives: &id001
-- 'Confirm the issue: Slow first sync after boot'
-- Apply the documented fix in /etc/chrony.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Synchronise to ntp2.corp.example. Remove the stale override for quarry-db.corp.example.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Synchronise to ntp2.corp.example
+- Remove the stale override for quarry-db.corp.example
+- Verify the result on the live host before closing the ticket
+initial_state: 'The clock drifts: the public pool is blocked; use ntp2.corp.example with fast initial sync. The
+  application still connects to the decommissioned server for quarry-db.corp.example.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host whose chrony sources lack iburst. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `chronyc sources`, `cat /etc/chrony.conf`.
+    (2) `getent hosts quarry-db.corp.example` and `cat /etc/hosts`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/chrony.conf`. In the terminal, run `timedatectl`.
+  content: (1) A server line with iburst syncs quickly; chronyd reads it at start. (2) /etc/hosts is consulted before
+    DNS.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Slow first sync after boot.'
+  content: 'Commands to work with: (1) edit chrony.conf; systemctl restart chronyd; chronyc sources (2) delete the
+    line from /etc/hosts'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/chrony.conf; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: sed -i ''s/^pool .*/server ntp2.corp.example iburst/'' /etc/chrony.conf;
+    systemctl restart chronyd'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/chrony.conf`
-
-    2. In the terminal, run `timedatectl`
-
-    3. In the terminal, run `systemctl status chronyd`
-
-    4. In the terminal, run `uname -r`
-
-    Put this in /etc/chrony.conf:
-
-    server ntp.lab.local iburst'
-summary: 'RHEL Slow Initial Time Sync (practice, not scored): Confirm the issue: Slow first sync after
-  boot; Apply the documented fix in /etc/chrony.conf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^pool .*/server ntp2.corp.example iburst/'' /etc/chrony.conf; systemctl restart
+    chronyd; sed -i ''/quarry-db.corp.example/d'' /etc/hosts'
+summary: Synchronise to ntp2.corp.example. Remove the stale override for quarry-db.corp.example.
+estimated_minutes: 15
+xp_reward: 150
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- chrony
+- dns
+- hosts
+- ntp
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Synchronise to ntp2.corp.example
+- Remove the stale override for quarry-db.corp.example
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-87
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL Slow Initial Time Sync
+  description: Synchronise to ntp2.corp.example. Remove the stale override for quarry-db.corp.example.
+  background: 'The clock drifts: the public pool is blocked; use ntp2.corp.example with fast initial sync. The application
+    still connects to the decommissioned server for quarry-db.corp.example.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL Slow Initial Time Sync (practice, not scored): Confirm the issue: Slow first sync after
-    boot; Apply the documented fix in /etc/chrony.conf; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/chrony.conf
+  summary: '(1) A server line with iburst syncs quickly; chronyd reads it at start. (2) /etc/hosts is consulted
+    before DNS. Commands: sed -i ''s/^pool .*/server ntp2.corp.example iburst/'' /etc/chrony.conf; systemctl restart
+    chronyd; sed -i ''/quarry-db.corp.example/d'' /etc/hosts'
+  files_changed: []
   commands_run:
-  - cat /etc/chrony.conf
-  - timedatectl
-  - systemctl status chronyd
-  - uname -r
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about time; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host whose chrony sources lack iburst.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/chrony.conf`
-
-  2. In the terminal, run `timedatectl`
-
-  3. In the terminal, run `systemctl status chronyd`
-
-  4. In the terminal, run `uname -r`
-
-
-  Put this in /etc/chrony.conf:
-
-  server ntp.lab.local iburst'
+  - '(1) A server line with iburst syncs quickly; chronyd reads it at start. (2) /etc/hosts is consulted before
+    DNS. Commands: sed -i ''s/^pool .*/server ntp2.corp.example iburst/'' /etc/chrony.conf; systemctl restart chronyd;
+    sed -i ''/quarry-db.corp.example/d'' /etc/hosts'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: chrony.conf uses `server ntp2.corp.example iburst`
+    instruction: chrony.conf uses `server ntp2.corp.example iburst`. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: chrony.conf uses `server ntp2.corp.example iburst`
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: chronyd is synchronised to that server
+    instruction: chronyd is synchronised to that server. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: chronyd is synchronised to that server
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: quarry-db.corp.example resolves to its current address from DNS
+    instruction: quarry-db.corp.example resolves to its current address from DNS. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: quarry-db.corp.example resolves to its current address from DNS
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) A server line with iburst syncs quickly; chronyd reads it at start. (2) /etc/hosts is
+  consulted before DNS. Commands: sed -i ''s/^pool .*/server ntp2.corp.example iburst/'' /etc/chrony.conf; systemctl
+  restart chronyd; sed -i ''/quarry-db.corp.example/d'' /etc/hosts'

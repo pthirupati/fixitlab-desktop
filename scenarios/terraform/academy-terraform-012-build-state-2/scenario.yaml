@@ -1,4 +1,4 @@
-title: Terraform State — Build Lab (set 2)
+title: 'State: a hand-made bucket is unmanaged, logs are kept forever and count-indexed resources must become keyed'
 slug: academy-terraform-012-build-state-2
 technology: terraform
 category: Build
@@ -6,55 +6,71 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
-time_limit: 900
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Terraform Terraform State: resources recorded in state. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: The platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Terraform practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files in the editor, a Terraform CLI console and a modelled
+  AWS account.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on resources recorded in
-  state.
+  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill grows.
+  Removing a name from the count list would shift indexes.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify resources recorded in state
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at resources recorded in state.
+  OBJECTIVE: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating
+  it. Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Convert aws_cloudwatch_log_group.svc from
+  count to for_each keyed "auth" and "cart" without recreating anything, and apply.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
+  language, resource types and CLI flags exists, and nothing is created in a real cloud.'
+objectives:
+- Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating it.
+- Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
+- Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
+  and apply.
+initial_state: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
+  grows. Removing a name from the count list would shift indexes.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Terraform State: resources recorded in state.'
+  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) log_retention.tf. (3) log_foreach.tf and
+    terraform plan.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `terraform state list`. Read everything it shows.'
+  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) retention_in_days
+    is 0 (never expire). (3) The groups are addressed svc[0] and svc[1].
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `terraform show`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Change retention_in_days
+    and apply. (3) Use for_each = toset([...]) and two moved blocks.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `terraform output`. Put the three results together.'
+  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) retention_in_days
+    90. (3) State addresses svc["auth"] and svc["cart"], same log groups.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `terraform state list`
+    1. a hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media in
+    state for that bucket and no planned change.
 
-    2. In the terminal, run `terraform show`
+    2. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
 
-    3. In the terminal, run `terraform output`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Terraform State (not scored): look at resources recorded in state.'
-estimated_minutes: 15
+    3. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups.'
+summary: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; count-indexed resources must become
+  keyed.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic terraform literacy
@@ -63,7 +79,10 @@ tags:
 - hands-on
 - terraform
 linked_tutorial: terraform-iac-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The bucket exists in the account but not in state or configuration.
+- retention_in_days is 0 (never expire).
+- The groups are addressed svc[0] and svc[1].
 environment:
   nodes:
   - role: primary
@@ -79,23 +98,73 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Terraform State (not scored): look at resources recorded in state.'
+  summary: 'A hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media
+    in state for that bucket and no planned change. Logs are kept forever: Change retention_in_days and apply. retention_in_days
+    90. Count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups.'
   files_changed: []
   commands_run:
-  - terraform state list
-  - terraform show
-  - terraform output
+  - "Add to s3_import.tf:\nresource \"aws_s3_bucket\" \"media\" {\n  bucket = \"fixitlab-legacy-media\"\n}"
+  - terraform import aws_s3_bucket.media fixitlab-legacy-media
+  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
+  - terraform apply -auto-approve
+  - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
+    \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
+  - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
+    auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
+    ]\n}"
+  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-is_active: false
-retired_reason: Template clone whose grader passed after any init, plan and apply regardless of its text
-  (147 of 150 Terraform labs graded as 'Run terraform plan before apply'); replaced by the graded terraform-*/tf-*
-  labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at resources recorded in state:
+solution_explanation: '1. The bucket exists in the account but not in state or configuration. Write the resource
+  block, then terraform import. aws_s3_bucket.media in state for that bucket and no planned change.
 
-  1. In the terminal, run `terraform state list`
+  2. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.
 
-  2. In the terminal, run `terraform show`
-
-  3. In the terminal, run `terraform output`
-
-  Write down the pieces you would add.'
+  3. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved blocks. State addresses
+  svc["auth"] and svc["cart"], same log groups.'
+graded_family: terraform_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: s3_import
+    command: '# task:s3_import'
+    next_on: task_check
+    title: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clea…
+    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without
+      recreating it.
+  - step: 2
+    task: log_retention
+    command: '# task:log_retention'
+    next_on: task_check
+    title: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
+    instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
+  - step: 3
+    task: log_foreach
+    command: '# task:log_foreach'
+    next_on: task_check
+    title: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "c…
+    instruction: Use for_each = toset([...]) and two moved blocks. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
+      recreating anything, and apply.
+tasks:
+- id: task_1
+  title: 'State: a hand-made bucket is unmanaged, logs are kept forever and count-indexed resources must become
+    keyed'
+  description: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; count-indexed resources
+    must become keyed.'
+  background: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
+    grows. Removing a name from the count list would shift indexes.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language,
+  resource types and CLI flags exists, and nothing is created in a real cloud.'

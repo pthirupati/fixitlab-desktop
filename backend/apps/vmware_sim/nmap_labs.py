@@ -15,7 +15,7 @@ from . import graded_labs
 from . import nmap_model as nm
 from .nmap_scan import RISKS, covers
 
-LABS = graded_labs.LabSet("nmap", families=("nmap_labs_a", "nmap_labs_b"))
+LABS = graded_labs.LabSet("nmap", families=("nmap_labs_a", "nmap_labs_b", "nmap_labs_practice"))
 
 LAB_LIMITS = [
     "A training model of nmap over a lab network, not the real tool: nothing is ever sent to a real address. Options the model "

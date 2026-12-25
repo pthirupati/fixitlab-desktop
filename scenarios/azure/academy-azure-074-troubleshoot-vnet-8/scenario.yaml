@@ -1,4 +1,4 @@
-title: 'Microsoft Azure: Vnet — Troubleshooting Drill (set 8)'
+title: 'Vnet: the portal refuses HTTPS, the pipeline cannot read its secret and an application secret is missing'
 slug: academy-azure-074-troubleshoot-vnet-8
 technology: azure
 category: Troubleshooting
@@ -6,74 +6,132 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Microsoft Azure Vnet: virtual networks, subnets and peering. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Microsoft Azure practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline Azure subscription (resource group rg-fixitlab-prod, East US). Sign in to the
+  portal in the lab console or use az there. No real Azure API is called.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on virtual
-  networks, subnets and peering.
+  SYMPTOM: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when it
+  reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify virtual networks, subnets and peering
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at virtual networks, subnets and peering.
+  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Allow sp-release-pipeline to get and list secrets
+  in kv-release, nothing more. Create the secret smtp-password in kv-mailer.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
+  apply at once and only the behaviours this lab needs are modelled.'
+objectives:
+- Allow inbound TCP 443 from the internet on nsg-portal.
+- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+- Create the secret smtp-password in kv-mailer.
+initial_state: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when
+  it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vnet: virtual networks, subnets and peering.'
+  content: Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Key vaults > kv-release >
+    Access policies. (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `az network vnet list -o table`. Read everything it shows.'
+  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) kv-release uses vault
+    access policies and none exists for sp-release-pipeline. (3) kv-mailer has no secret smtp-password.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `az network nic list -o table`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Set an access policy
+    (az keyvault set-policy). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `az network nsg list -o table`. Put the three results together.'
+  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
+    Secret permissions get and list only. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `az network vnet list -o table`
+    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports.
 
-    2. In the terminal, run `az network nic list -o table`
+    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
+    and list only.
 
-    3. In the terminal, run `az network nsg list -o table`
-
-    Write down your theory and the one output that supports it.'
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (117 of 147 academy-azure-*
-  had no validation, 15 required the same unattached disk and 15 the same NSG fix); replaced by the graded
-  az-* labs, see docs/implementation-progress.md
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'Practice walkthrough for Vnet (not scored): look at virtual networks, subnets and peering.'
+  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports. The pipeline cannot read its secret: Set an access policy
+    (az keyvault set-policy). Secret permissions get and list only. An application secret is missing: Create the
+    secret (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - az network vnet list -o table
-  - az network nic list -o table
-  - az network nsg list -o table
+  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
+  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: 'Work through these, looking at virtual networks, subnets and peering:
+solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
+  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
 
-  1. In the terminal, run `az network vnet list -o table`
+  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
+  set-policy). Secret permissions get and list only.
 
-  2. In the terminal, run `az network nic list -o table`
-
-  3. In the terminal, run `az network nsg list -o table`
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Vnet (not scored): look at virtual networks, subnets and peering.'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
+what_you_will_learn:
+- nsg-portal has no rule for 443, so DenyAllInBound drops it.
+- kv-release uses vault access policies and none exists for sp-release-pipeline.
+- kv-mailer has no secret smtp-password.
+summary: 'Fix 3 problems: the portal refuses HTTPS; the pipeline cannot read its secret; an application secret is
+  missing.'
+estimated_minutes: 36
+graded_family: azure_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: nsg_https
+    command: '# task:nsg_https'
+    next_on: task_check
+    title: Allow inbound TCP 443 from the internet on nsg-portal.
+    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+  - step: 2
+    task: kv_policy
+    command: '# task:kv_policy'
+    next_on: task_check
+    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+  - step: 3
+    task: kv_secret
+    command: '# task:kv_secret'
+    next_on: task_check
+    title: Create the secret smtp-password in kv-mailer.
+    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create the secret smtp-password in kv-mailer.
+tasks:
+- id: task_1
+  title: 'Vnet: the portal refuses HTTPS, the pipeline cannot read its secret and an application secret is missing'
+  description: 'Fix 3 problems: the portal refuses HTTPS; the pipeline cannot read its secret; an application secret
+    is missing.'
+  background: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when
+    it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of the Azure portal and CLI: it was never compared with a real subscription, changes apply at
+  once and only the behaviours this lab needs are modelled.'

@@ -36,6 +36,7 @@ export const WALLS = [
     hz(-14, 14, -12), hz(-14, 14, 12), vt(-12, 12, -14), vt(-12, 12, 14),
     vt(-12, -10.4, 8), vt(-9, 1.4, 8), vt(1.4, 4.2, 8, glass), vt(4.2, 5, 8), vt(6.4, 12, 8),
     hz(8, 11.3, -1.8), hz(12.7, 14, -1.8), // NOC front wall
+    vt(-12, -9.7, -11.6), vt(-8.3, -6, -11.6), hz(-14, -11.6, -6), // meet-me room
     vt(STAIRS.zTop, STAIRS.zBottom, STAIRS.x1, rail), vt(STAIRS.zTop, STAIRS.zBottom, STAIRS.x2, rail),
     hz(STAIRS.x1, STAIRS.x2, STAIRS.zBottom, rail), ...lift,
   ],
@@ -52,6 +53,7 @@ export const DOORS = [
   { id: 'hall-rear', level: 1, x: 8, z: -9.7, w: 1.4, axis: 'z', badge: true },
   { id: 'hall-noc', level: 1, x: 8, z: 5.7, w: 1.4, axis: 'z', badge: true },
   { id: 'noc', level: 1, x: 12, z: -1.8, w: 1.4, axis: 'x', badge: true },
+  { id: 'mmr', level: 1, x: -11.6, z: -9, w: 1.4, axis: 'z', badge: true },
 ]
 
 export const BADGE_DESK = { x: 2.6, z: 8, w: 2.2, d: 0.8, level: 0 }
@@ -59,6 +61,7 @@ export const BADGE_DESK = { x: 2.6, z: 8, w: 2.2, d: 0.8, level: 0 }
 /** Furniture that blocks the way (the scene draws each according to its `kind`). */
 export const FURNITURE = [
   { kind: 'reception', ...BADGE_DESK },
+  { kind: 'security-desk', level: 0, x: -3.6, z: 5, w: 1.6, d: 0.6 },
   { kind: 'bench-seat', level: 0, x: -3.8, z: 8, w: 0.7, d: 3 },
   { kind: 'shelf', level: 0, x: -9, z: 8.2, w: 3.4, d: 0.6 },
   { kind: 'shelf', level: 0, x: -9, z: 10.4, w: 3.4, d: 0.6 },
@@ -106,6 +109,8 @@ export const ROOMS = {
   hot: { label: 'Hot aisle', level: 1, x: 2, z: -3.5, yaw: Math.PI / 2, pitch: -0.12, secure: true },
   network: { label: 'Network row', level: 1, x: -0.4, z: -5.4, yaw: 0, pitch: -0.14, secure: true },
   noc: { label: 'NOC room', level: 1, x: 11, z: 0.4, yaw: Math.PI, pitch: -0.14, secure: true },
+  mmr: { label: 'Meet-me room', level: 1, x: -11.95, z: -6.4, yaw: 0.55, pitch: -0.12, secure: true },
+  bays: { label: 'Your racks', level: 1, x: -0.7, z: 0.5, yaw: Math.PI / 2 - 0.55, pitch: -0.14, secure: true },
 }
 
 export const onStairs = (x, z) => x > STAIRS.x1 && x < STAIRS.x2 && z > STAIRS.zTop && z < STAIRS.zBottom
@@ -156,6 +161,7 @@ export function areaAt(x, z, y) {
   if (inLift(x, z)) return 'lift'
   if (levelOf(y) === 1) {
     if (x > 8) return z > -1.8 ? 'noc' : 'stairs'
+    if (x < -11.6 && z < -6) return 'mmr'
     return z < -5 ? 'network' : Math.abs(z) > 2.4 ? 'hot' : 'hall'
   }
   if (z > 12) return 'entrance'
@@ -167,7 +173,7 @@ export function areaAt(x, z, y) {
 export const AREA_LABEL = {
   entrance: 'Outside', reception: 'Reception', store: 'Parts store', dock: 'Loading dock', staging: 'Staging room',
   corridor: 'Corridor', power: 'Power room', cooling: 'Cooling plant', stairs: 'Stairwell', lift: 'Lift',
-  hall: 'Data hall, cold aisle', hot: 'Data hall, hot aisle', network: 'Network row', noc: 'NOC room',
+  hall: 'Data hall, cold aisle', hot: 'Data hall, hot aisle', network: 'Network row', noc: 'NOC room', mmr: 'Meet-me room',
 }
 
 // ── devices ──────────────────────────────────────────────────────────────────
@@ -207,6 +213,19 @@ export function partBox(part, height, i, n) {
     case 'controller': return at(i ? 0.115 : -0.115, -0.13, fit(0.2, 0.06, 0.26))
     case 'sfp': return at(spread(i % 16, 16, 0.44), 0.39 - Math.floor(i / 16) * 0.07, fit(0.022, 0.016, 0.055))
     case 'tapedrive': return at(i ? 0.12 : -0.12, 0.2, fit(0.19, 0.08, 0.22))
+    case 'heatsink': {
+      const size = fit(0.075, 0.022, 0.08)
+      return { pos: [i ? 0.115 : -0.115, Math.min(height / 2 - size[1] / 2, floor + 0.068), -0.15], size }
+    }
+    case 'gpubase': return { pos: [0, floor + 0.003, 0.07], size: [CHASSIS.w - 0.04, 0.005, 0.28] }
+    case 'nvswitch': return at(spread(i, 4, 0.45), -0.083, fit(0.06, 0.055, 0.04))
+    case 'pcisw': return at(0, -0.215, fit(0.3, 0.018, 0.028))
+    case 'bmcmod': return at(0.218, -0.15, fit(0.028, 0.05, 0.11))
+    case 'dpu': return at(-0.218, -0.15, fit(0.028, 0.05, 0.11))
+    // The board lies under everything; rails run along the outside; the cable arm hangs behind.
+    case 'board': return { pos: [0, floor + 0.004, -0.06], size: [CHASSIS.w - 0.03, 0.006, 0.56] }
+    case 'rail': return { pos: [(i ? 1 : -1) * (CHASSIS.w / 2 + 0.014), 0, 0], size: [0.018, Math.min(0.036, height - 0.006), CHASSIS.d - 0.04] }
+    case 'cma': return { pos: [0, 0, -CHASSIS.d / 2 - 0.1], size: [CHASSIS.w - 0.05, 0.014, 0.03] }
     default: return at(0, 0, fit(0.05, 0.05, 0.05))
   }
 }

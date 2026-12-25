@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Mail, Wrench, Mic, ShieldCheck, Send, Github, ArrowRight, Info } from 'lucide-react'
+import { Mail, Wrench, Mic, ShieldCheck, Send, Github, ArrowRight, Info, Bug, Lightbulb, MessageSquare, LifeBuoy } from 'lucide-react'
 import Page from '../components/Chrome'
 import Panel from '../components/Panel'
 import Shell from '../components/Shell'
@@ -13,6 +13,26 @@ const SUBJECTS = [
   { label: 'Suggest a scenario', value: 'Scenario suggestion', to: PRIMARY_EMAIL },
   { label: 'Privacy', value: 'Privacy request', to: PRIVACY_EMAIL },
 ]
+const ENVIRONMENT = 'Operating system and version:\nFixItLab version:\n'
+/** Each action has a template for email and for the public issue tracker. */
+const ACTIONS = [
+  { id: 'bug', icon: Bug, title: 'Report a bug', desc: 'Something fails, freezes or grades wrongly.', subject: 'Bug: ', body: `${ENVIRONMENT}Technology and lab name:\nWhat you did:\nWhat you expected:\nWhat happened (exact error text):\n` },
+  { id: 'feature', icon: Lightbulb, title: 'Request a feature', desc: 'A lab, topic or option you are missing.', subject: 'Feature request: ', body: 'What you want to do:\nHow you do it today:\nWhy it matters to you:\n' },
+  { id: 'feedback', icon: MessageSquare, title: 'Send feedback', desc: 'What helped and what got in your way.', subject: 'Feedback: ', body: `${ENVIRONMENT}What worked well:\nWhat was confusing:\n` },
+  { id: 'help', icon: LifeBuoy, title: 'Get help', desc: 'Cannot install, open or use something.', subject: 'Help: ', body: `${ENVIRONMENT}What you are trying to do:\nWhat happens instead:\n` },
+]
+const TROUBLE = [
+  ['macOS says the app is damaged or cannot be opened', 'The installers are not code-signed. Control-click the app and choose Open, or use System Settings, Privacy & Security, Open Anyway. If it is still blocked, run xattr -cr /Applications/FixItLab.app in Terminal.'],
+  ['Windows protected your PC', 'Click More info, then Run anyway. Compare the file with SHA256SUMS.txt on the release page if you want to verify it.'],
+  ['Code labs do not run on Linux', 'Install bubblewrap with your package manager. Ubuntu 23.10 and newer also need an AppArmor profile for bwrap; the steps are in the README of the GitHub repository.'],
+  ['Code labs do not run on Windows', 'This is expected for now: JavaScript, HTML, Python and shell code labs have no sandbox on Windows. SQL labs and all other labs work.'],
+  ['A lab will not start or looks stuck', 'Reset or reload the lab and check that you are on the latest version. If it repeats, report it with the lab name and the exact error.'],
+  ['The interviewer is silent or does not hear you', 'Download the voice for your language, allow microphone access when your system asks, and turn the microphone on after you join. It is off every time you join.'],
+  ['An update did not apply', 'Download the installer from the download page and install it over the old version. Your progress is kept.'],
+  ['I want to start again from nothing', 'Quit the app and delete its data folder: ~/Library/Application Support/FixItLab (macOS), %APPDATA%\\FixItLab (Windows) or ~/.config/FixItLab (Linux). This removes your progress.'],
+]
+const mailto = (to, subject, body) => `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+
 const CARDS = [
   { icon: Wrench, label: 'Technical support', value: SUPPORT_EMAIL, color: 'text-accent-green', bg: 'bg-accent-green/10', border: 'border-accent-green/20' },
   { icon: Mail, label: 'General', value: PRIMARY_EMAIL, color: 'text-accent-cyan', bg: 'bg-accent-cyan/10', border: 'border-accent-cyan/20' },
@@ -27,7 +47,7 @@ export default function Contact() {
   // There is no server: the message opens in the visitor's own email app.
   const submit = (e) => {
     e.preventDefault()
-    window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(form.subject)}&body=${encodeURIComponent(form.message)}`
+    window.location.href = mailto(recipient, form.subject, form.message)
   }
   const field = (key) => ({
     id: `contact-${key}`,
@@ -50,6 +70,35 @@ export default function Contact() {
           </div>
           <Link to="/faq" className="text-xs text-accent-purple inline-flex items-center gap-1 whitespace-nowrap">Read the FAQ <ArrowRight size={12} /></Link>
         </Panel>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+          {ACTIONS.map(({ id, icon: Icon, title, desc, subject, body }) => (
+            <section key={id} id={id} className="scroll-mt-24">
+              <Panel padding="p-5" className="h-full flex flex-col">
+                <Icon size={22} className="text-accent-cyan mb-3" />
+                <h2 className="text-base font-bold text-white mb-1">{title}</h2>
+                <p className="text-sm text-surface-400 flex-1">{desc}</p>
+                <a className="btn-primary text-sm text-center no-underline mt-4" href={mailto(SUPPORT_EMAIL, subject, body)}>Email</a>
+                <a className="btn-secondary text-sm text-center no-underline mt-2" rel="noopener noreferrer"
+                  href={`${ISSUES}/new?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>Open a public issue</a>
+              </Panel>
+            </section>
+          ))}
+        </div>
+
+        <section id="troubleshooting" className="scroll-mt-24 mb-10">
+          <h2 className="text-xl font-bold text-white mb-3">Troubleshooting</h2>
+          <div className="space-y-2">
+            {TROUBLE.map(([q, a]) => (
+              <Panel key={q} padding="p-0">
+                <details>
+                  <summary className="cursor-pointer font-medium text-white p-4">{q}</summary>
+                  <p className="text-sm text-surface-300 leading-relaxed px-4 pb-4 m-0 [overflow-wrap:anywhere]">{a}</p>
+                </details>
+              </Panel>
+            ))}
+          </div>
+        </section>
 
         <div className="grid lg:grid-cols-5 gap-8 items-start pb-8">
           <div className="lg:col-span-3 animate-slide-up min-w-0">

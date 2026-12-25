@@ -1,0 +1,153 @@
+title: Permission denied on a relocated image directory
+slug: lx-virt-image-dir-permission-denied
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: erp01''s disk was moved to the new array at /data/vms. It will not start. Security requires
+  VM images to carry the virt_image_t label persistently, and nothing may be world-writable.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh start erp01 fails with ''Permission denied'' although the file exists.
+
+
+  OBJECTIVE: Start erp01 from /data/vms with least privilege
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Start erp01 from /data/vms with least privilege
+- Let the qemu user reach the image
+- Label the directory persistently
+initial_state: virsh start erp01 fails with 'Permission denied' although the file exists.
+hints:
+- order: 1
+  cost: 0
+  content: 'The error says who was refused: uid 107 (qemu).'
+- order: 2
+  cost: 10
+  content: Check every directory on the path with `ls -ld /data /data/vms`; traversal needs the x bit.
+- order: 3
+  cost: 25
+  content: '`chmod 711 /data/vms` lets qemu reach a file by name without listing the directory.'
+- order: 4
+  cost: 40
+  content: 'For the label: `semanage fcontext -a -t virt_image_t ''/data/vms(/.*)?''` then `restorecon -Rv /data/vms`.'
+- order: 5
+  cost: 60
+  content: Then `virsh start erp01` and `virsh autostart erp01`. Do not use 777 or setenforce 0.
+summary: Start erp01 from /data/vms with least privilege
+estimated_minutes: 30
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- selinux
+- permissions
+- storage
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- qemu user permissions
+- virt_image_t
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Permission denied on a relocated image directory
+  description: Start erp01 from /data/vms with least privilege
+  background: virsh start erp01 fails with 'Permission denied' although the file exists.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Add execute (search) permission on the directory, add the fcontext rule and restorecon, start and autostart.
+  files_changed: []
+  commands_run:
+  - chmod 711 /data/vms
+  - semanage fcontext -a -t virt_image_t '/data/vms(/.*)?'
+  - restorecon -Rv /data/vms
+  - virsh start erp01
+  - virsh autostart erp01
+  reference_docs: linux-zero-hero
+  expected_output: "# ls -ldZ /data/vms\ndrwx--x--x. 1 root root unconfined_u:object_r:virt_image_t:s0    4096 Oct\
+    \ 26 14:02 /data/vms\n# virsh list --all\n Id   Name    State\n-----------------------\n 1    erp01   running"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: erp01 is running and its guest booted
+    instruction: erp01 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: erp01 is running and its guest booted
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /data/vms is persistently labelled for VM images
+    instruction: /data/vms is persistently labelled for VM images. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /data/vms is persistently labelled for VM images
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: erp01 starts automatically with the host
+    instruction: erp01 starts automatically with the host. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: "erp01 starts automatically with the host\n# ls -ldZ /data/vms\ndrwx--x--x. 1 root root unconfined_u:object_r:virt_image_t:s0\
+      \    4096 Oct 26 14:02 /data/vms\n# virsh list --all\n Id   Name    State\n-----------------------\n 1   \
+      \ erp01   running"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Add execute (search) permission on the directory, add the fcontext rule and restorecon, start\
+  \ and autostart.\n\nCommands:\nchmod 711 /data/vms\nsemanage fcontext -a -t virt_image_t '/data/vms(/.*)?'\nrestorecon\
+  \ -Rv /data/vms\nvirsh start erp01\nvirsh autostart erp01\n\nExpected output afterwards:\n# ls -ldZ /data/vms\n\
+  drwx--x--x. 1 root root unconfined_u:object_r:virt_image_t:s0    4096 Oct 26 14:02 /data/vms\n# virsh list --all\n\
+  \ Id   Name    State\n-----------------------\n 1    erp01   running"

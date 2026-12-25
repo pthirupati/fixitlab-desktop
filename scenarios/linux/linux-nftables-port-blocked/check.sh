@@ -1,3 +1,4 @@
-#!/bin/bash
-grep -q FIXED-OK /etc/nftables.conf
+#!/usr/bin/env bash
+# linux-nftables-port-blocked: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

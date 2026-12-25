@@ -1,116 +1,150 @@
 title: nproc Limit Prevents Forking
 slug: limits-nproc-exceeded
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: medium
-time_limit: 900
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q140 limits.conf — ulimit -u
-description: 'CONTEXT: nproc Limit Prevents Forking. Linux server where a /etc/security/limits.d/ rule
-  sets nproc too low for a user, so process creation fails once the cap is reached.
+dual_terminal: false
+description: 'CONTEXT: srv-57 was handed over with open items: (1) Jobs of mosaicbatch fail with ''fork: Resource
+  temporarily unavailable''; the limit must be 16384. (2) ledger-ingest logs ''Too many open files''; services need
+  65536 descriptors and limits.conf does not apply to units.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-57). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the failures are due to the nproc limit (ulimit -u); Raise the nproc soft/hard limit
-  (or fix the restrictive rule); Verify a new shell/session gets the increased limit.
+  SYMPTOM: Jobs of mosaicbatch fail with ''fork: Resource temporarily unavailable''; the limit must be 16384. ledger-ingest
+  logs ''Too many open files''; services need 65536 descriptors and limits.conf does not apply to units.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the failures are due to the nproc limit (ulimit -u)
-- Raise the nproc soft/hard limit (or fix the restrictive rule)
-- Verify a new shell/session gets the increased limit
-initial_state: Linux server where a /etc/security/limits.d/ rule sets nproc too low for a user, so process
-  creation fails once the cap is reached.
+  OBJECTIVE: Raise the process limit of mosaicbatch. Raise the descriptor limit of ledger-ingest to 65536.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Raise the process limit of mosaicbatch
+- Raise the descriptor limit of ledger-ingest to 65536
+- Verify the result on the live host before closing the ticket
+initial_state: 'Jobs of mosaicbatch fail with ''fork: Resource temporarily unavailable''; the limit must be 16384.
+  ledger-ingest logs ''Too many open files''; services need 65536 descriptors and limits.conf does not apply to
+  units.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where a /etc/security/limits.d/ rule sets nproc too low for a user,
-    so process creation fails once the cap is reached. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `cat /etc/security/limits.d/20-nproc.conf`.
+    (2) `systemctl cat ledger-ingest`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: (1) nproc limits processes per user; limits.d is read at login. (2) systemd units take limits from LimitNOFILE=,
+    not from /etc/security/limits.conf.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the failures are due to the nproc limit (ulimit -u).'
+  content: 'Commands to work with: (1) edit the soft and hard lines (2) edit LimitNOFILE=; daemon-reload; restart'
 - order: 4
   cost: 40
-  content: 'Then: Raise the nproc soft/hard limit (or fix the restrictive rule); Verify a new shell/session
-    gets the increased limit.'
+  content: 'Exact commands for the first part: sed -i ''s/nproc .*/nproc 16384/'' /etc/security/limits.d/20-nproc.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    Then: Raise the nproc soft/hard limit (or fix the restrictive rule); Verify a new shell/session gets
-    the increased limit.'
-summary: 'nproc Limit Prevents Forking (practice, not scored): Confirm the failures are due to the nproc
-  limit (ulimit -u); Raise the nproc soft/hard limit (or fix the restrictive rule); Verify a new shell/session
-  gets the increased limit.'
-estimated_minutes: 15
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/nproc .*/nproc 16384/'' /etc/security/limits.d/20-nproc.conf; sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=65536/''
+    /etc/systemd/system/ledger-ingest.service; systemctl daemon-reload; systemctl restart ledger-ingest'
+summary: Raise the process limit of mosaicbatch. Raise the descriptor limit of ledger-ingest to 65536.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- limits
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Raise the process limit of mosaicbatch
+- Raise the descriptor limit of ledger-ingest to 65536
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-57
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: nproc Limit Prevents Forking
+  description: Raise the process limit of mosaicbatch. Raise the descriptor limit of ledger-ingest to 65536.
+  background: 'Jobs of mosaicbatch fail with ''fork: Resource temporarily unavailable''; the limit must be 16384.
+    ledger-ingest logs ''Too many open files''; services need 65536 descriptors and limits.conf does not apply to
+    units.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'nproc Limit Prevents Forking (practice, not scored): Confirm the failures are due to the nproc
-    limit (ulimit -u); Raise the nproc soft/hard limit (or fix the restrictive rule); Verify a new shell/session
-    gets the increased limit.'
+  summary: '(1) nproc limits processes per user; limits.d is read at login. (2) systemd units take limits from LimitNOFILE=,
+    not from /etc/security/limits.conf. Commands: sed -i ''s/nproc .*/nproc 16384/'' /etc/security/limits.d/20-nproc.conf;
+    sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=65536/'' /etc/systemd/system/ledger-ingest.service; systemctl daemon-reload;
+    systemctl restart ledger-ingest'
   files_changed: []
   commands_run:
-  - ps aux
-  - free -h
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where a /etc/security/limits.d/ rule sets nproc too low for a user,
-  so process creation fails once the cap is reached.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-
-  Goals:
-
-  1. Confirm the failures are due to the nproc limit (ulimit -u)
-
-  2. Raise the nproc soft/hard limit (or fix the restrictive rule)
-
-  3. Verify a new shell/session gets the increased limit'
+  - '(1) nproc limits processes per user; limits.d is read at login. (2) systemd units take limits from LimitNOFILE=,
+    not from /etc/security/limits.conf. Commands: sed -i ''s/nproc .*/nproc 16384/'' /etc/security/limits.d/20-nproc.conf;
+    sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=65536/'' /etc/systemd/system/ledger-ingest.service; systemctl daemon-reload;
+    systemctl restart ledger-ingest'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: mosaicbatch has soft and hard nproc 16384
+    instruction: mosaicbatch has soft and hard nproc 16384. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: mosaicbatch has soft and hard nproc 16384
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: ledger-ingest.service is loaded with LimitNOFILE=65536
+    instruction: ledger-ingest.service is loaded with LimitNOFILE=65536. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: ledger-ingest.service is loaded with LimitNOFILE=65536
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: ledger-ingest.service was restarted with that limit and is active
+    instruction: ledger-ingest.service was restarted with that limit and is active. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: ledger-ingest.service was restarted with that limit and is active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) nproc limits processes per user; limits.d is read at login. (2) systemd units take limits
+  from LimitNOFILE=, not from /etc/security/limits.conf. Commands: sed -i ''s/nproc .*/nproc 16384/'' /etc/security/limits.d/20-nproc.conf;
+  sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=65536/'' /etc/systemd/system/ledger-ingest.service; systemctl daemon-reload;
+  systemctl restart ledger-ingest'

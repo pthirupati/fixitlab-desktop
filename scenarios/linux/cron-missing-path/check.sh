@@ -1,6 +1,4 @@
-#!/bin/bash
-[ -f /var/run/cron-ok ] && echo PASS && exit 0
-crontab -l 2>/dev/null | grep -qE 'PATH=.*usr/local' && echo PASS && exit 0
-crontab -l 2>/dev/null | grep -q '/usr/local/bin/backup.sh' && echo PASS && exit 0
-echo FAIL: add PATH=/usr/local/bin:/bin:/usr/bin to crontab or use full path to backup.sh
-exit 1
+#!/usr/bin/env bash
+# cron-missing-path: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

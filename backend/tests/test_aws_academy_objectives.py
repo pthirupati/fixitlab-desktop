@@ -190,12 +190,9 @@ class AcademyAwsSolvabilityTests(SimpleTestCase):
 
     def test_unmapped_pack_reports_no_validation_script(self):
         """So the dispatcher falls through to the terminal sentinel path."""
-        slug = next(
-            (s for s in _academy_slugs()
-             if ae._academy_parts(s)[1] in ae._ACADEMY_UNMAPPED_OK),
-            None,
-        )
-        self.assertIsNotNone(slug, "expected at least one allowlisted academy pack")
+        # Every shipped academy lab is now a graded lab, so use an allowlisted pack slug that no registry knows.
+        slug = "academy-aws-999-learn-cognito-99"
+        self.assertIn(ae._academy_parts(slug)[1], ae._ACADEMY_UNMAPPED_OK)
         sid = self._seed(slug)
         ok, msg = ae.validate_aws_lab(sid, slug)
         self.assertFalse(ok)

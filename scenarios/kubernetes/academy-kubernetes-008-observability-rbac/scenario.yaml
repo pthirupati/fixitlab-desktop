@@ -1,9 +1,9 @@
-title: Role-Based Access Control — Observability Lab (set 1)
+title: 'Kubernetes: painter is OOMKilled, exporter crash loops on a bad command and products cannot pull its image'
 slug: academy-kubernetes-008-observability-rbac
 technology: kubernetes
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +11,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Role-Based Access Control: roles, bindings and what a user
-  may do. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on roles, bindings and what a user may
-  do.
+  SYMPTOM:
+
+  1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify roles, bindings and what a user may do
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at roles, bindings and what a user may do.
+  OBJECTIVE: Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
+  Deployment exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog
+  runs 2 ready replicas from an image tag that exists.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Size memory requests and limits
+- Fix a container command
+- Diagnose an image pull failure
+initial_state: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
+  more than 512Mi.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Role-Based Access Control: roles, bindings
-    and what a user may do.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n render
+    (Last State) (2) kubectl describe pod -n reports (3) kubectl describe pod -n catalog (Events section)
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get roles,rolebindings -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The memory limit of 96Mi is below the working set. (2) The command override
+    points at /app/serv, which is not in the image. (3) The Deployment names tag 1.9, which was never pushed.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get clusterroles`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) kubectl set resources deployment painter -n render --requests=memory=256Mi
+    --limits=memory=384Mi (2) The image already has the right entrypoint: remove the command override from the Deployment.
+    (3) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i list pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) painter runs 2 ready replicas with a memory limit of 200Mi
+    to 512Mi. (2) Deployment exporter in namespace reports is running (2 ready replicas). (3) Deployment products
+    in namespace catalog runs 2 ready replicas from an image tag that exists.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get roles,rolebindings -A`
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-    2. In the terminal, run `kubectl get clusterroles`
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
 
-    3. In the terminal, run `kubectl auth can-i list pods`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Role-Based Access Control (not scored): look at roles, bindings and
-  what a user may do.'
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+summary: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment
+  exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog runs 2 ready
+  replicas from an image tag that exists.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +90,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- OOMKilled
+- command versus the image entrypoint
+- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -84,24 +111,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Role-Based Access Control (not scored): look at roles, bindings and
-    what a user may do.'
+  summary: 'kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
   files_changed: []
   commands_run:
-  - kubectl get roles,rolebindings -A
-  - kubectl get clusterroles
-  - kubectl auth can-i list pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at roles, bindings and what a user may do:
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory
+  limit of 96Mi is below the working set.
 
-  1. In the terminal, run `kubectl get roles,rolebindings -A`
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-  2. In the terminal, run `kubectl get clusterroles`
 
-  3. In the terminal, run `kubectl auth can-i list pods`
+  2. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
+  at /app/serv, which is not in the image.
 
-  Write down the signal and threshold you would use.'
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+
+
+  3. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
+
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: painter is OOMKilled, exporter crash loops on a bad command and products cannot pull its image'
+  description: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
+    Deployment exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog
+    runs 2 ready replicas from an image tag that exists.'
+  background: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
+    more than 512Mi.
+
+    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

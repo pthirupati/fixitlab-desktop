@@ -13,6 +13,10 @@ from apps.labs.code_exec import grade_submission
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import sqlite_academy_catalog as cat  # noqa: E402
+from build_coding_labs import load  # noqa: E402
+
+# Labs that replaced a repeat of a catalog task have their own source in scripts/coding_specs/sqlite.py.
+OWN_SPECS = {lab["slug"]: lab for lab in load("sqlite")}
 
 
 def _tests(spec):
@@ -71,9 +75,17 @@ class SqliteAcademyScenarioFileTests(SimpleTestCase):
                 problems.append(f"{slug}: still mentions systemctl")
             m = re.match(r"academy-sqlite-\d{3}-(\w+)-(.+?)(?:-(\d+))?$", slug)
             topic, cycle = f"{m.group(1)}-{m.group(2)}", int(m.group(3) or 1)
-            want = cat.catalog(topic, cycle)
+            if slug in OWN_SPECS:
+                want_codes = [c for _, c in OWN_SPECS[slug]["cases"]]
+                solved = grade_submission("sql", OWN_SPECS[slug]["ref"],
+                                          spec["visible_tests"] + spec["hidden_tests"], timeout=20)
+                if not solved.all_passed:
+                    problems.append(f"{slug}: reference fails")
+            else:
+                want = cat.catalog(topic, cycle)
+                want_codes = [c for _, c in want["visible"] + want["hidden"]]
             got_tests = spec["visible_tests"] + spec["hidden_tests"]
-            if [t["code"] for t in got_tests] != [c for _, c in want["visible"] + want["hidden"]]:
+            if [t["code"].strip() for t in got_tests] != [c.strip() for c in want_codes]:
                 problems.append(f"{slug}: tests differ from catalog")
             starter = spec["files"][0]["content"]
             tests = ([{"name": t["name"], "code": t["code"], "hidden": False} for t in spec["visible_tests"]]

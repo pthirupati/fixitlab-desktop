@@ -171,20 +171,17 @@ class ScenarioFileTests(SimpleTestCase):
             ro = [f["content"] for f in spec["files"] if f.get("readonly")]
             self.assertTrue(grade_submission("sql", "\n\n".join(ro + [lab["solution"]]), tests, timeout=40).all_passed, slug)
 
-    def test_clones_are_retired_with_a_reason_and_real_labs_are_active(self):
-        for tech in ("mysql", "postgresql", "database"):
-            for f in glob.glob(str(ROOT / "scenarios" / tech / "academy-*" / "scenario.yaml")):
+    def test_every_database_lab_is_graded_on_submitted_sql(self):
+        # The former service-health clones and stub labs are graded on the SQL the learner submits.
+        for tech in ("mysql", "postgresql", "database", "sqlite"):
+            for f in glob.glob(str(ROOT / "scenarios" / tech / "*" / "scenario.yaml")):
                 d = yaml.safe_load(Path(f).read_text(encoding="utf-8"))
-                if d.get("simulation_type") == "database" and not d.get("coding_mode"):
-                    self.assertIs(d.get("is_active"), False, d["slug"])
-                    self.assertIn("systemctl is-active", d.get("retired_reason", ""), d["slug"])
-        for tech in ("mysql", "postgresql", "sqlite"):
-            for f in glob.glob(str(ROOT / "scenarios" / tech / f"{tech}-lab-*" / "scenario.yaml")):
-                d = yaml.safe_load(Path(f).read_text(encoding="utf-8"))
-                self.assertIs(d.get("is_active"), False, d["slug"])
-                self.assertIn("NotImplementedError", d.get("retired_reason", ""), d["slug"])
+                if d.get("simulation_type") != "database":
+                    continue
+                self.assertIsNot(d.get("is_active"), False, d["slug"])
+                self.assertTrue(d.get("coding_mode") and (d.get("coding_spec") or {}).get("hidden_tests"), d["slug"])
+                self.assertNotIn("systemctl is-active", Path(f).with_name("check.sh").read_text(encoding="utf-8"), d["slug"])
 
-    def test_the_hundred_real_sqlite_academy_labs_are_untouched(self):
         files = glob.glob(str(ROOT / "scenarios" / "sqlite" / "academy-sqlite-*" / "scenario.yaml"))
         active = [f for f in files if yaml.safe_load(Path(f).read_text(encoding="utf-8")).get("is_active") is not False
                   and yaml.safe_load(Path(f).read_text(encoding="utf-8")).get("simulation_type") == "database"]

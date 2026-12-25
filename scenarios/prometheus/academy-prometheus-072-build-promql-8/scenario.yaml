@@ -1,9 +1,9 @@
-title: Promql Queries — Build Lab (set 8)
+title: 'Prometheus: vault scraped in plain HTTP, error ratio that is always one and critical route shadowed'
 slug: academy-prometheus-072-build-promql-8
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,51 +11,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Promql Queries: instant and range queries. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on instant and range queries.
+  SYMPTOM:
+
+  1. The vault target returns HTTP 400 on every scrape.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. Critical platform alerts only reach chat.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify instant and range queries
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at instant and range queries.
+  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above
+  5 percent errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings
+  stay in team-slack.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Scrape a TLS-only exporter
+- Compute an error ratio
+- Order a routing tree
+initial_state: '1. The vault target returns HTTP 400 on every scrape.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Promql Queries: instant and range queries.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
+    run both halves of the CheckoutErrors expression (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) without sum()
+    each 5xx series is only divided by itself. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
+    Aggregate numerator and denominator before dividing. (3) The first matching route wins: put the more specific
+    one first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) CheckoutErrors
+    fires above 5 percent errors and is quiet on a healthy service. (3) Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/metrics`
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above 5 percent
+  errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings stay in
+  team-slack.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -65,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scheme and tls_config
+- vector matching and aggregation
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -83,23 +108,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Promql Queries (not scored): look at instant and range queries.'
+  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
+    reload.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:9090/metrics
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at instant and range queries:
+solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
+  plain HTTP.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/metrics`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  Write down the pieces you would add.'
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: vault scraped in plain HTTP, error ratio that is always one and critical route shadowed'
+  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above
+    5 percent errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings
+    stay in team-slack.'
+  background: '1. The vault target returns HTTP 400 on every scrape.
+
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+    3. Critical platform alerts only reach chat.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

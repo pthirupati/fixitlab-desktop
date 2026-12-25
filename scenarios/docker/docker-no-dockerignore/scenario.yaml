@@ -1,4 +1,4 @@
-title: .dockerignore Missing Bloats Context
+title: 'Docker: gateway has no health check, the compose services do not restart and reporting is frozen'
 slug: docker-no-dockerignore
 technology: docker
 category: Build
@@ -10,55 +10,71 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: .dockerignore Missing Bloats Context. A build context without a .dockerignore.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Huge build context uploaded; Apply the documented fix in /opt/app/.dockerignore;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A build context without a .dockerignore.
-objectives: &id001
-- 'Confirm the issue: Huge build context uploaded'
-- Apply the documented fix in /opt/app/.dockerignore
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; Both
+  compose services are running with a restart policy, set in docker-compose.yml; `reporting` answers on port 9470
+  again.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+  reports no health status.
+
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
+objectives:
+- Define a health check that exercises the service
+- Declare restart behaviour in the compose file
+- Tell a paused container from a running one
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A build context without a .dockerignore. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.Health}}'
+    gateway (2) docker compose ps; read docker-compose.yml (3) docker ps (read the STATUS column)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) The compose file sets no
+    restart policy. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Huge build context uploaded.'
+  content: 'How to approach each repair: (1) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
+    || exit 1" --health-interval 5s (2) Add `restart: unless-stopped` under each service and run docker compose
+    up -d. (3) docker unpause reporting'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/.dockerignore; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `gateway` has a passing HTTP health check and serves port 9420.
+    (2) Both compose services are running with a restart policy, set in docker-compose.yml. (3) `reporting` answers
+    on port 9470 again.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images`
-
-    2. In the terminal, run `docker ps -a`
-
-    Make this change:
-
-    .git
-
-    node_modules
-
-    *.log
-
-    .env'
-summary: '.dockerignore Missing Bloats Context (practice, not scored): Confirm the issue: Huge build context
-  uploaded; Apply the documented fix in /opt/app/.dockerignore; Verify the configuration is corrected.'
+  content: "Full solution:\ndocker rm -f gateway\ndocker run -d --name gateway -p 9420:80 --health-cmd \"curl -f\
+    \ http://localhost/ || exit 1\" --health-interval 5s nginx:1.25\nEdit docker-compose.yml so that it reads:\n\
+    services:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n\
+    \    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d\ndocker unpause reporting"
+summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; Both compose
+  services are running with a restart policy, set in docker-compose.yml; `reporting` answers on port 9470 again.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +84,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- --health-cmd options
+- Compose service options
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -85,34 +104,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: '.dockerignore Missing Bloats Context (practice, not scored): Confirm the issue: Huge build
-    context uploaded; Apply the documented fix in /opt/app/.dockerignore; Verify the configuration is
-    corrected.'
-  files_changed: []
+  summary: "docker rm -f gateway\ndocker run -d --name gateway -p 9420:80 --health-cmd \"curl -f http://localhost/\
+    \ || exit 1\" --health-interval 5s nginx:1.25\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
+    \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+    \    ports:\n      - \"9492:80\"\ndocker compose up -d\ndocker unpause reporting"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/.dockerignore (no
-  container, image or config fixed) passed the production validator in the 2026-10-26 probe. Replaced
-  by graded lab `dock-build-fails-dockerignore` (same topic).'
-solution_explanation: 'A build context without a .dockerignore.
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker compose up -d
+  - docker unpause reporting
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK\
+  \ is defined for `gateway`.\ndocker rm -f gateway\ndocker run -d --name gateway -p 9420:80 --health-cmd \"curl\
+  \ -f http://localhost/ || exit 1\" --health-interval 5s nginx:1.25\n\n2. Both compose services are running with\
+  \ a restart policy, set in docker-compose.yml. Cause: The compose file sets no restart policy.\nEdit docker-compose.yml\
+  \ so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n \
+  \   image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n\
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.\n\
+  docker unpause reporting"
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: gateway has no health check, the compose services do not restart and reporting is frozen'
+  description: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420;
+    Both compose services are running with a restart policy, set in docker-compose.yml; `reporting` answers on port
+    9470 again.'
+  background: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+    reports no health status.
 
+    2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images`
-
-  2. In the terminal, run `docker ps -a`
-
-
-  Make this change:
-
-  .git
-
-  node_modules
-
-  *.log
-
-  .env'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

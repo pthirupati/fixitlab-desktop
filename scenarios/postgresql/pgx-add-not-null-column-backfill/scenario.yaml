@@ -40,24 +40,26 @@ initial_state: Product wants users.country. A first attempt copied the first two
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Count how each phone prefix is distributed before touching anything: SELECT substr(phone,1,5),
-    COUNT(*) FROM users GROUP BY 1.'
+  content: 'ORIENT - Compare ''+12425550123'' against dial_codes: how many prefixes match it? The first attempt
+    picked the wrong one and left unknown numbers empty.'
 - order: 2
   cost: 10
-  content: 'APPROACH - Several prefixes match one number: ''+1'' and ''+1242'' both match ''+12425550123''.
-    Pick the longest.'
+  content: 'APPROACH - The usual safe migration shape is: add the column nullable, backfill, verify, then tighten.
+    Only the last step needs a table rebuild in SQLite.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A correlated subquery per user: SELECT country FROM dial_codes WHERE users.phone
-    LIKE prefix || ''%'' ORDER BY LENGTH(prefix) DESC LIMIT 1.'
+  content: 'WHICH TOOL - Per user, pick the matching prefix with the greatest length: a subquery on dial_codes WHERE
+    users.phone LIKE prefix || ''%'' ORDER BY LENGTH(prefix) DESC LIMIT 1, wrapped in COALESCE(..., ''ZZ'').'
 - order: 4
   cost: 40
-  content: NARROW DOWN - COALESCE(that subquery, 'ZZ') covers numbers with no known prefix.
+  content: NARROW DOWN - NOT NULL and CHECK (length(country) = 2) cannot be added in place. Copy into users_new,
+    drop, rename, and only then create the index on country.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - ALTER TABLE ... ADD COLUMN cannot add NOT NULL without a default and cannot
-    add CHECK later. Create users_new with the constraints, copy, drop, rename, then CREATE INDEX again
-    (dropping the table drops its indexes).
+  content: 'NEAR-SOLUTION - In solution.sql: ALTER TABLE users ADD COLUMN country TEXT; UPDATE users SET country
+    = COALESCE((...), ''ZZ''); CREATE TABLE users_new (..., country TEXT NOT NULL CHECK (length(country) = 2));
+    INSERT ... SELECT; DROP TABLE users; ALTER TABLE users_new RENAME TO users; CREATE INDEX idx_users_country ON
+    users(country);'
 summary: Add a NOT NULL, validated column to a populated table, backfilling it with the longest matching
   dial-code prefix.
 estimated_minutes: 25

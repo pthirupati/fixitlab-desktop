@@ -1,22 +1,32 @@
-title: Pushgateway stale metrics
+title: 'Prometheus: kubelet rejected by sample_limit, etcd certificate name and error ratio that is always one'
 slug: prometheus-pushgateway-stale
 category: Fix
-description: 'CONTEXT: Pushgateway stale metrics. Pushgateway honor_labels/cleanup misconfigured; stale
-  jobs linger. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Pushgateway honor_labels/cleanup misconfigured; stale jobs linger; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The kubelet target is DOWN with ''sample limit exceeded''.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. CheckoutErrors fires all the time, even when almost every request succeeds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: kubelet is scraped and still has a sample limit; etcd-1 is scraped
+  with its certificate name verified; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,47 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Pushgateway honor_labels/cleanup misconfigured; stale jobs linger.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Pushgateway honor_labels/cleanup misconfigured; stale jobs linger. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Keep a sample limit that fits the target
+- Verify a certificate under its real name
+- Compute an error ratio
+initial_state: '1. The kubelet target is DOWN with ''sample limit exceeded''.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. CheckoutErrors fires all the time, even when almost every request succeeds.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Pushgateway honor_labels/cleanup misconfigured; stale jobs linger. The Prometheus
-    console renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) sample_limit of job kubelet
+    (2) the error text of job etcd (3) run both halves of the CheckoutErrors expression
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`.
-    In the terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the limit is far below what the exporter returns. (2) the certificate
+    is for etcd.internal but the target is addressed as etcd-1. (3) without sum() each 5xx series is only divided
+    by itself.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Raise the limit to fit the exporter (under 1000); do not remove it.
+    (2) The certificate is issued to etcd.internal: tell Prometheus to verify that name. (3) Aggregate numerator
+    and denominator before dividing.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Pushgateway honor_labels/cleanup misconfigured; stale jobs linger;
-    Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check
-    Solution to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) kubelet is scraped and still has a sample limit. (2) etcd-1
+    is scraped with its certificate name verified. (3) CheckoutErrors fires above 5 percent errors and is quiet
+    on a healthy service.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
-    Then: Diagnose the fault — Pushgateway honor_labels/cleanup misconfigured; stale jobs linger; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
 technology: prometheus
-summary: 'Pushgateway stale metrics (practice, not scored): Open the Prometheus console from the lab toolbar
-  and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Pushgateway honor_labels/cleanup
-  misconfigured; stale jobs linger; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; etcd-1 is scraped with
+  its certificate name verified; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- sample_limit
+- server_name
+- vector matching and aggregation
 environment:
   nodes:
   - role: primary
@@ -94,36 +106,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pushgateway stale metrics (practice, not scored): Open the Prometheus console from the lab
-    toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Pushgateway honor_labels/cleanup
-    misconfigured; stale jobs linger; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set `sample_limit: 500` on job kubelet, then reload.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Pushgateway honor_labels/cleanup misconfigured; stale jobs linger. The Prometheus
-  console renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the
+  exporter returns.
+
+  Set `sample_limit: 500` on job kubelet, then reload.
 
 
-  Walkthrough:
+  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
 
-  Goals:
+  3. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: kubelet rejected by sample_limit, etcd certificate name and error ratio that is always one'
+  description: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; etcd-1 is scraped
+    with its certificate name verified; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service.'
+  background: '1. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  2. Diagnose the fault — Pushgateway honor_labels/cleanup misconfigured; stale jobs linger.
+    2. The etcd target reports that its certificate is valid for a different name.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. CheckoutErrors fires all the time, even when almost every request succeeds.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

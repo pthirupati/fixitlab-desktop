@@ -1,9 +1,9 @@
-title: Network Policies — Backup Lab (set 1)
+title: 'Kubernetes: the journal volume claim stays Pending, the nightly dump stopped running and edge has no autoscaler'
 slug: academy-kubernetes-009-backup-networkpolicy
 technology: kubernetes
 category: Fix
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +11,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Network Policies: which traffic each namespace allows. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on which traffic
-  each namespace allows.
+  SYMPTOM:
+
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which traffic each namespace allows
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at which traffic each namespace allows.
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; CronJob
+  nightly-dump runs again on its original schedule; A HorizontalPodAutoscaler scales deployment edge between 2 and
+  6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Bind a volume claim
+- Resume a suspended CronJob
+- Add horizontal autoscaling
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Network Policies: which traffic each namespace
-    allows.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl get cronjob -n archive (3) kubectl get hpa -n front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get networkpolicies -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) The CronJob is
+    suspended. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -A --show-labels`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
+    (3) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get ns --show-labels`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) CronJob nightly-dump runs again on its original schedule. (3) A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get networkpolicies -A`
-
-    2. In the terminal, run `kubectl get pods -A --show-labels`
-
-    3. In the terminal, run `kubectl get ns --show-labels`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Network Policies (not scored): look at which traffic each namespace
-  allows.'
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch cronjob nightly-dump\
+    \ -n archive --type=merge -p '{\"spec\": {\"suspend\": false}}'\nkubectl autoscale deployment edge -n front\
+    \ --min=2 --max=6 --cpu-percent=70"
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; CronJob
+  nightly-dump runs again on its original schedule; A HorizontalPodAutoscaler scales deployment edge between 2 and
+  6 replicas at 70% CPU.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +89,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- StorageClasses
+- spec.suspend
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -84,24 +110,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Network Policies (not scored): look at which traffic each namespace
-    allows.'
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch cronjob nightly-dump -n archive\
+    \ --type=merge -p '{\"spec\": {\"suspend\": false}}'\nkubectl autoscale deployment edge -n front --min=2 --max=6\
+    \ --cpu-percent=70"
   files_changed: []
   commands_run:
-  - kubectl get networkpolicies -A
-  - kubectl get pods -A --show-labels
-  - kubectl get ns --show-labels
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at which traffic each namespace allows:
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. CronJob nightly-dump\
+  \ runs again on its original schedule. Cause: The CronJob is suspended.\nkubectl patch cronjob nightly-dump -n\
+  \ archive --type=merge -p '{\"spec\": {\"suspend\": false}}'\n\n3. A HorizontalPodAutoscaler scales deployment\
+  \ edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler was created.\nkubectl autoscale\
+  \ deployment edge -n front --min=2 --max=6 --cpu-percent=70"
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the journal volume claim stays Pending, the nightly dump stopped running and edge has no autoscaler'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    CronJob nightly-dump runs again on its original schedule; A HorizontalPodAutoscaler scales deployment edge between
+    2 and 6 replicas at 70% CPU.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  1. In the terminal, run `kubectl get networkpolicies -A`
+    2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.
 
-  2. In the terminal, run `kubectl get pods -A --show-labels`
-
-  3. In the terminal, run `kubectl get ns --show-labels`
-
-  Write down what you would save and how you would restore it.'
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

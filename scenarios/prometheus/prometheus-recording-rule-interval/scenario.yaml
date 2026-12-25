@@ -1,22 +1,33 @@
-title: Recording rule group interval too slow
+title: 'Prometheus: unacknowledged pages repeating weekly, load balancer metrics path and disk threshold in the
+  wrong unit'
 slug: prometheus-recording-rule-interval
 category: Fix
-description: 'CONTEXT: Recording rule group interval too slow. Group interval of 1h makes the recorded
-  series stale. The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/recording.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Group interval of 1h makes the recorded series stale; Edit /etc/prometheus/rules/recording.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. An ops alert paged once and was not sent again for a week while it kept firing.
+
+  2. The haproxy target answers 404 to every scrape.
+
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; lb-1 is
+  scraped successfully; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Group interval of 1h makes the recorded series stale.
-- Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Group interval of 1h makes the recorded series stale. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+objectives:
+- Tune notification repetition
+- Fix a metrics_path
+- Choose thresholds in the right unit
+initial_state: '1. An ops alert paged once and was not sent again for a week while it kept firing.
+
+  2. The haproxy target answers 404 to every scrape.
+
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Group interval of 1h makes the recorded series stale. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected. Look
-    before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="ops" route (2) the
+    scrape URL of job haproxy (3) the threshold of DiskAlmostFull
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) repeat_interval is a week. (2) metrics_path is misspelled. (3) the threshold
+    is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Look at repeat_interval on the ops route. (2) The load balancer serves
+    the default /metrics path. (3) The expression is a ratio between 0 and 1.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Group interval of 1h makes the recorded series stale; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) The ops route repeats unresolved alerts every 1 to 12 hours.
+    (2) lb-1 is scraped successfully. (3) DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
+    disk.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Then: Diagnose the fault — Group interval of 1h makes the recorded series stale; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
 technology: prometheus
-summary: 'Recording rule group interval too slow (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Group interval
-  of 1h makes the recorded series stale; Edit /etc/prometheus/rules/recording.yml in the terminal to apply
-  the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; lb-1 is scraped
+  successfully; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- repeat_interval
+- metrics_path
+- ratios versus percentages
 environment:
   nodes:
   - role: primary
@@ -94,36 +105,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Recording rule group interval too slow (practice, not scored): Open the Prometheus console
-    from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Group
-    interval of 1h makes the recorded series stale; Edit /etc/prometheus/rules/recording.yml in the terminal
-    to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
+
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/recording.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Group interval of 1h makes the recorded series stale. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+solution_explanation: '1. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is
+  a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
 
 
-  Walkthrough:
+  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
 
-  Goals:
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: unacknowledged pages repeating weekly, load balancer metrics path and disk threshold in the
+    wrong unit'
+  description: 'Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; lb-1
+    is scraped successfully; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
+  background: '1. An ops alert paged once and was not sent again for a week while it kept firing.
 
-  2. Diagnose the fault — Group interval of 1h makes the recorded series stale.
+    2. The haproxy target answers 404 to every scrape.
 
-  3. Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. disk-1 has 3 percent free and no disk alert fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

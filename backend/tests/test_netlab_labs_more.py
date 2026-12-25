@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, override_settings
 
 from apps.vmware_sim import netlab_engine as ne
 from apps.vmware_sim import netlab_labs as nl
+from apps.vmware_sim.practice_net_map import MAP as COMPOSED
 from tests.netlab_fixtures import FIX, NECESSARY, SHORTCUT_ON_TOP
 
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "netlab-labs-more"}}
@@ -52,7 +53,7 @@ class NetlabMoreLabTests(SimpleTestCase):
             self.assertGreaterEqual(len(lab["tasks"]), 3, slug)
             self.assertTrue(lab["limitations"] and lab["constraints"], slug)
             self.assertIn(slug, NECESSARY)
-        self.assertEqual(len(nl.LABS.labs), 13 + 36)
+        self.assertEqual(len(set(nl.LABS.labs) - set(COMPOSED)), 13 + 36)
 
     # -- grading --------------------------------------------------------------------
     def test_untouched_fails_with_a_reason_and_the_last_task_is_not_done(self):

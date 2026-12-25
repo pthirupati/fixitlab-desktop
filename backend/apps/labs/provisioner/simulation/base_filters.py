@@ -4,6 +4,20 @@ from __future__ import annotations
 import re
 
 from .lw_core import CmdOut, ok, fail
+from .shell_limits import MAX_FIELD_WIDTH
+
+
+def _number(value, default: int, name: str, minimum: int = 0):
+    """(number, error) for an option value."""
+    if value is None:
+        return default, None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None, fail(f"{name}: invalid number: '{value}'", 1)
+    if not minimum <= number <= MAX_FIELD_WIDTH:
+        return None, fail(f"{name}: invalid number: '{value}': Numerical result out of range", 1)
+    return number, None
 
 
 def _read(shell, name: str, files: list[str]):
@@ -49,9 +63,13 @@ def cmd_nl(shell, args):
     if err:
         return err
     every = flags.get("b") == "a"                       # default is -bt: blank lines are not numbered
-    width = int(flags.get("w") or 6)
+    width, err = _number(flags.get("w"), 6, "nl", 1)
+    if err:
+        return err
     sep = flags.get("s", "\t")
-    n = int(flags.get("v") or 1)
+    n, err = _number(flags.get("v"), 1, "nl", -MAX_FIELD_WIDTH)
+    if err:
+        return err
     out = []
     for line in "".join(texts).splitlines():
         if line or every:
@@ -79,7 +97,7 @@ def cmd_paste(shell, args):
     texts, err = _read(shell, "paste", files)
     if err:
         return err
-    delim = (flags.get("d") or "\t").replace("\\t", "\t").replace("\\n", "\n")[0]
+    delim = str(flags.get("d") or "\t").replace("\\t", "\t").replace("\\n", "\n")[0]
     cols = [t.splitlines() for t in texts]
     if flags.get("s"):
         return ok("\n".join(delim.join(c) for c in cols))
@@ -129,14 +147,17 @@ def cmd_fold(shell, args):
     texts, err = _read(shell, "fold", files)
     if err:
         return err
-    width = max(1, int(flags.get("w") or 80))
+    width, err = _number(flags.get("w"), 80, "fold", 1)
+    if err:
+        return err
     return ok("\n".join(ln[i:i + width] for t in texts for ln in t.splitlines() for i in range(0, max(1, len(ln)), width)))
 
 
 def cmd_expand(shell, args):
     flags, files = _split_flags(args, "t")
     texts, err = _read(shell, "expand", files)
-    return err or ok("\n".join(ln.expandtabs(int(flags.get("t") or 8)) for t in texts for ln in t.splitlines()))
+    tab, bad = _number(flags.get("t"), 8, "expand", 1)
+    return bad or err or ok("\n".join(ln.expandtabs(tab) for t in texts for ln in t.splitlines()))
 
 
 COMMANDS = {"nl": cmd_nl, "tac": cmd_tac, "rev": cmd_rev, "paste": cmd_paste, "comm": cmd_comm, "column": cmd_column,

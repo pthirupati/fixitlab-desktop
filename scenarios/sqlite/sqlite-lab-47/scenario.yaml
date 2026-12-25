@@ -1,131 +1,463 @@
-is_active: false
-title: Refactor sqlite storage (lab 47)
+title: 'Globex''s invoice 999 points at an Acme customer: make the schema impossible to cross tenants / The purge
+  ran, the file did not shrink, the planner is lying'
 slug: sqlite-lab-47
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite storage: file size and free pages. Nothing is marked pass or
-  fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Work through the area end to end. Focus on file size and free pages.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify file size and free pages
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at file size and free pages.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants): Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A support export showed an invoice of tenant 2 (globex) referencing customer 10, which belongs to tenant 1 (acme): the foreign key only checks that the customer exists, not whose it is. Application code is supposed to filter by tenant everywhere, and one query forgot.
+
+  TICKET B (The purge ran, the file did not shrink, the planner is lying): The purge ran, the file did not shrink, the planner is lying. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Ops purged 80% of the events table, yet the database file is the same size and the free-page count is huge. The planner statistics still describe 30,000 rows.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Repair the cross-tenant row, then enforce tenant consistency in the schema with composite keys so the database itself refuses it again.
+  Task: In solution.sql:
+    - repair invoice 999: the data says customer 10 is Acme's, the invoice belongs to tenant 2, so move the invoice to the globex customer (20) rather than deleting it;
+    - rebuild invoices so the pair (tenant_id, customer_id) must exist in customers(tenant_id, id): a UNIQUE (tenant_id, id) key on customers and a composite FOREIGN KEY on invoices;
+    - keep all 4 invoices and all 3 customers; with PRAGMA foreign_keys = ON, inserting an invoice for another tenant's customer must fail and a normal one must succeed.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: After a bulk delete, return the free pages to the file and refresh statistics so they describe the rows that remain.
+  Task: schema.sql builds events (30,000 rows) and an index on day. solution.sql starts with the retention job, which stays:
+
+      DELETE FROM events WHERE day < '2026-05-01';
+
+  Finish the job so that, after your script:
+    - the free list is empty (PRAGMA freelist_count = 0) and the database uses less than 40% of the pages it had before the purge (PRAGMA page_count);
+    - sqlite_stat1 has statistics for events and its row estimate equals the rows that REMAIN, not the rows before the purge;
+    - the surviving rows and the index are untouched.
+
+  Use Run to look at PRAGMA freelist_count and PRAGMA page_count before and after.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. VACUUM/ANALYZE are SQLite commands; PostgreSQL's VACUUM and ANALYZE and MySQL's OPTIMIZE/ANALYZE TABLE solve the same problem differently.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: see why a single-column foreign key cannot guarantee tenant consistency'
+- 'Learn to: explain why a delete does not shrink the file'
+initial_state: 'A: A support export showed an invoice of tenant 2 (globex) referencing customer 10, which belongs
+  to tenant 1 (acme): the foreign key only checks that the customer exists, not whose it is. Application code is
+  supposed to filter by tenant everywhere, and one query forgot. solution.sql contains the starting point; the tests
+  fail until you finish it. B: Ops purged 80% of the events table, yet the database file is the same size and the
+  free-page count is huge. The planner statistics still describe 30,000 rows. solution.sql contains the starting
+  point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: file size and free pages.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    i.id, i.tenant_id, c.tenant_id AS customer_tenant FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE
+    i.tenant_id <> c.tenant_id; finds the bad row (invoice 999). Ticket B: After the DELETE on events, run PRAGMA
+    freelist_count and PRAGMA page_count. Where did the deleted rows'' space go, and what still believes there are
+    30,000 rows?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Repair the cross-tenant row, then enforce tenant consistency
+    in the schema with composite keys so the database itself refuses it again. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: see why
+    a single-column foreign key cannot guarantee tenant consistency). Ticket B: After a bulk delete, return the
+    free pages to the file and refresh statistics so they describe the rows that remain. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: explain why a delete does not shrink the file).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: A foreign key can reference a pair of columns, but only if that pair is unique in
+    the parent: CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id); (id alone is unique already,
+    the pair makes it referenceable). Ticket B: After the DELETE on events, run PRAGMA freelist_count and PRAGMA
+    page_count. Where did the deleted rows'' space go, and what still believes there are 30,000 rows?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `du -sh app.db`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: VACUUM rebuilds the file without the free pages. It cannot run inside
+    a transaction, so do not wrap the script in BEGIN ... COMMIT. Ticket A: A foreign key can reference a pair of
+    columns, but only if that pair is unique in the parent: CREATE UNIQUE INDEX uq_customers_tenant_id ON customers
+    (tenant_id, id); (id alone is unique already, the pair makes it referenceable).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Keep the tenant_id foreign key to tenants as well. Verify with PRAGMA foreign_keys = ON; an INSERT of tenant 2 + customer 10 must fail, and PRAGMA foreign_key_check must return nothing. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql keep DELETE FROM events WHERE day < '2026-05-01'; and add VACUUM; then ANALYZE; below it.
 
-    1. In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants =====
+    UPDATE invoices SET customer_id = 20 WHERE id = 999;
+    CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+    CREATE TABLE invoices_new (
+      id INTEGER PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+      customer_id INTEGER NOT NULL,
+      total_cents INTEGER NOT NULL,
+      FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+    );
+    INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+    DROP TABLE invoices;
+    ALTER TABLE invoices_new RENAME TO invoices;
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`
 
-    3. In the terminal, run `du -sh app.db`
-
-    Write down a short summary of what you found.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: refactor storage on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for storage (not scored): look at file size and free pages.'
-estimated_minutes: 20
+    -- ===== Ticket B: The purge ran, the file did not shrink, the planner is lying =====
+    -- Retention job: purge everything before May.
+    DELETE FROM events WHERE day < '2026-05-01';
+    -- Give the pages back to the file, then let the planner see the real size.
+    VACUUM;
+    ANALYZE;
+summary: '2 tickets at once: A: Repair the cross-tenant row, then enforce tenant consistency in the schema with
+  composite keys so the database itself refuses it again. B: After a bulk delete, return the free pages to the file
+  and refresh statistics so they describe the rows that remain.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- See why a single-column foreign key cannot guarantee tenant consistency
+- Reference a composite unique key from a composite foreign key
+- Repair data before adding the constraint and rebuild the table in SQLite
+- Explain why a delete does not shrink the file
+- Use VACUUM and ANALYZE in the right order
+- Read freelist_count, page_count and sqlite_stat1
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- VACUUM/ANALYZE are SQLite commands; PostgreSQL's VACUUM and ANALYZE and MySQL's OPTIMIZE/ANALYZE TABLE solve the
+  same problem differently.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Refactor sqlite storage (lab 47)
-  description: Restore healthy behavior for Refactor sqlite storage (lab 47) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Globex''s invoice 999 points at an Acme customer: make the schema impossible to cross tenants'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The purge ran, the file did not shrink, the planner is lying
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at file size and free pages.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "PRAGMA page_count;"
-  - sqlite3 app.db "PRAGMA freelist_count;"
-  - du -sh app.db
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at file size and free pages:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "PRAGMA page_count;"`
+  UPDATE invoices SET customer_id = 20 WHERE id = 999;
+  CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+  CREATE TABLE invoices_new (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    customer_id INTEGER NOT NULL,
+    total_cents INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+  );
+  INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+  DROP TABLE invoices;
+  ALTER TABLE invoices_new RENAME TO invoices;
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA freelist_count;"`
+  Reference solution (solution.sql):
+  UPDATE invoices SET customer_id = 20 WHERE id = 999;
+  CREATE UNIQUE INDEX uq_customers_tenant_id ON customers (tenant_id, id);
+  CREATE TABLE invoices_new (
+    id INTEGER PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+    customer_id INTEGER NOT NULL,
+    total_cents INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id)
+  );
+  INSERT INTO invoices_new SELECT id, tenant_id, customer_id, total_cents FROM invoices;
+  DROP TABLE invoices;
+  ALTER TABLE invoices_new RENAME TO invoices;
 
-  3. In the terminal, run `du -sh app.db`
+  Ticket B (The purge ran, the file did not shrink, the planner is lying): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down a short summary of what you found.'
+  -- Retention job: purge everything before May.
+  DELETE FROM events WHERE day < '2026-05-01';
+  -- Give the pages back to the file, then let the planner see the real size.
+  VACUUM;
+  ANALYZE;
+
+  Reference solution (solution.sql):
+  -- Retention job: purge everything before May.
+  DELETE FROM events WHERE day < '2026-05-01';
+  -- Give the pages back to the file, then let the planner see the real size.
+  VACUUM;
+  ANALYZE;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tenants (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO tenants VALUES (1, 'acme'), (2, 'globex');
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), name TEXT NOT NULL);
+      INSERT INTO customers VALUES (10, 1, 'Acme Retail'), (11, 1, 'Acme Wholesale'), (20, 2, 'Globex Corp');
+      CREATE TABLE invoices (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), customer_id INTEGER NOT NULL REFERENCES customers(id), total_cents INTEGER NOT NULL);
+      INSERT INTO invoices VALUES (100, 1, 10, 5000), (101, 1, 11, 7000), (200, 2, 20, 900), (999, 2, 10, 123456);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
+      INSERT INTO events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, date('2026-01-01', '+' || (n % 150) || ' days'),
+             CASE n % 4 WHEN 0 THEN 'click' WHEN 1 THEN 'view' WHEN 2 THEN 'scroll' ELSE 'buy' END,
+             printf('%080d', n) FROM seq;
+      CREATE INDEX idx_events_day ON events(day);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Globex's invoice 999 points at an Acme customer: make the schema impossible to cross tenants =====
+      -- Repair first, then rebuild invoices with a composite foreign key (SQLite cannot ALTER a constraint in place)
+
+
+      -- ===== Ticket B: The purge ran, the file did not shrink, the planner is lying =====
+      -- Retention job (keep this statement):
+      DELETE FROM events WHERE day < '2026-05-01';
+
+      -- Now reclaim the space and refresh the statistics.
+    readonly: false
+  visible_tests:
+  - name: 'A: a cross-tenant invoice is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises("INSERT INTO invoices (id, tenant_id, customer_id, total_cents) VALUES (300, 2, 10, 1)")
+  - name: 'A: a same-tenant invoice is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      db.execute("INSERT INTO invoices (id, tenant_id, customer_id, total_cents) VALUES (301, 1, 11, 1)")
+      assert scalar('SELECT COUNT(*) FROM invoices WHERE id = 301') == 1
+  - name: 'B: the free list is empty'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('PRAGMA freelist_count') == 0, scalar('PRAGMA freelist_count')
+  - name: 'B: statistics exist for events'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'events'") >= 1, 'run ANALYZE'
+  hidden_tests:
+  - name: 'A: invoice 999 was moved to the right customer, not deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT tenant_id, customer_id, total_cents FROM invoices WHERE id = 999') == [(2, 20, 123456)]
+  - name: 'A: all invoices and customers are still there'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM invoices') == 4 and scalar('SELECT COUNT(*) FROM customers') == 3
+  - name: 'A: the rule is in the schema, not in a trigger'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(invoices)')
+      composite = [r for r in fk if r[2] == 'customers']
+      assert len(composite) == 2 and {r[3] for r in composite} == {'tenant_id', 'customer_id'}, fk
+  - name: 'A: customers has a unique (tenant_id, id) key'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok = any(len(rows('PRAGMA index_info(' + i[1] + ')')) == 2 and i[2] == 1 for i in rows('PRAGMA index_list(customers)'))
+      assert ok, rows('PRAGMA index_list(customers)')
+  - name: 'A: foreign_key_check is clean'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert rows('PRAGMA foreign_key_check') == []
+  - name: 'A: a customer of the same name in another tenant is still allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      db.execute("INSERT INTO customers (id, tenant_id, name) VALUES (21, 2, 'Acme Retail')")
+      assert scalar('SELECT COUNT(*) FROM customers') == 4
+  - name: 'B: the file really shrank'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('PRAGMA page_count') < 927 * 0.4, (scalar('PRAGMA page_count'), 927)
+  - name: 'B: statistics describe the remaining rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      stat = scalar("SELECT stat FROM sqlite_stat1 WHERE tbl = 'events' AND idx = 'idx_events_day'")
+      assert stat and int(stat.split()[0]) == 6000, stat
+  - name: 'B: only the old rows were purged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM events') == 6000
+      assert scalar("SELECT MIN(day) FROM events") >= '2026-05-01'
+  - name: 'B: the index survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'idx_events_day' in indexes('events'), indexes('events')
+  - name: 'B: the surviving data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);\nINSERT INTO events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, date('2026-01-01', '+' || (n % 150) || ' days'),\n       CASE n % 4 WHEN 0 THEN 'click' WHEN 1 THEN 'view' WHEN 2 THEN 'scroll' ELSE 'buy' END,\n       printf('%080d', n) FROM seq;\nCREATE INDEX idx_events_day ON events(day);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute("SELECT COUNT(*), SUM(id), MIN(payload) FROM events WHERE day >= '2026-05-01'").fetchone()
+      got = db.execute('SELECT COUNT(*), SUM(id), MIN(payload) FROM events').fetchone()
+      assert got == want, (got, want)
+  timeout: 30
+  instructions: |
+    Ticket A: In solution.sql:
+      - repair invoice 999: the data says customer 10 is Acme's, the invoice belongs to tenant 2, so move the invoice to the globex customer (20) rather than deleting it;
+      - rebuild invoices so the pair (tenant_id, customer_id) must exist in customers(tenant_id, id): a UNIQUE (tenant_id, id) key on customers and a composite FOREIGN KEY on invoices;
+      - keep all 4 invoices and all 3 customers; with PRAGMA foreign_keys = ON, inserting an invoice for another tenant's customer must fail and a normal one must succeed.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: schema.sql builds events (30,000 rows) and an index on day. solution.sql starts with the retention job, which stays:
+
+        DELETE FROM events WHERE day < '2026-05-01';
+
+    Finish the job so that, after your script:
+      - the free list is empty (PRAGMA freelist_count = 0) and the database uses less than 40% of the pages it had before the purge (PRAGMA page_count);
+      - sqlite_stat1 has statistics for events and its row estimate equals the rows that REMAIN, not the rows before the purge;
+      - the surviving rows and the index are untouched.
+
+    Use Run to look at PRAGMA freelist_count and PRAGMA page_count before and after.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

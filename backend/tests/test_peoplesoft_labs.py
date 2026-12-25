@@ -15,6 +15,9 @@ from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import peoplesoft_engine as eng
 from apps.vmware_sim import peoplesoft_labs as labs
 from apps.vmware_sim import peoplesoft_ops as ops_mod
+from apps.vmware_sim import practice_combo as pc
+from apps.vmware_sim import peoplesoft_labs_practice as pspr
+from apps.vmware_sim.practice_psft_map import MAP as COMPOSED
 from tests import AuthMixin, ScenarioMixin
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -142,10 +145,10 @@ def _steps(sid, slug):
 class PeopleSoftLabsTests(SimpleTestCase):
     def test_registry_matches_solutions(self):
         labs.LABS._load()
-        self.assertEqual(set(labs.LABS.labs), set(SOL))
+        self.assertEqual(set(labs.LABS.labs) - set(COMPOSED), set(SOL))
         self.assertGreaterEqual(len(labs.LABS.labs), 8)
         for slug, lab in labs.LABS.labs.items():
-            self.assertTrue(slug.startswith("psft-"))
+            self.assertTrue(slug.startswith("psft-") or slug in COMPOSED, slug)
             self.assertGreaterEqual(len(lab["tasks"]), 3, slug)
             self.assertTrue(lab["constraints"], slug)
             self.assertTrue(lab["limitations"], slug)
@@ -362,10 +365,32 @@ class PeopleSoftLabsTests(SimpleTestCase):
             self.assertGreaterEqual(len(d["objectives"]), 3)
             self.assertEqual(len(d["hints"]), 5)
             self.assertEqual(len(d["guided_mode"]["steps"]), len(labs.LABS.labs[slug]["tasks"]))
-        for p in (REPO / "scenarios/peoplesoft").glob("academy-peoplesoft-*/scenario.yaml"):
+        for p in (REPO / "scenarios/peoplesoft").glob("*/scenario.yaml"):
             d = yaml.safe_load(p.read_text())
-            self.assertIs(d.get("is_active"), False, p.parent.name)
-            self.assertTrue(d.get("retired_reason"))
+            self.assertIsNot(d.get("is_active"), False, p.parent.name)
+            if d["slug"] in COMPOSED:
+                self.assertEqual(d["graded_family"], "peoplesoft_practice")
+                self.assertEqual(len(d["guided_mode"]["steps"]), len(COMPOSED[d["slug"]]))
+
+
+class ComposedPeopleSoftLabTests(SimpleTestCase):
+    def test_every_lab_fails_untouched_and_needs_every_fix(self):
+        self.assertEqual(len({frozenset(v) for v in COMPOSED.values()}), len(COMPOSED))
+        for slug, keys in COMPOSED.items():
+            with self.subTest(slug=slug):
+                sid = _new(slug)
+                self.assertFalse(any(t["done"] for t in eng.lab_task_results(sid, slug)), "a task passed untouched")
+                _run_steps(sid, pc.reference(pspr.POOL, keys[:-1]))
+                self.assertFalse(eng.validate_peoplesoft_lab(sid, slug)[0])
+                _run_steps(sid, pc.reference(pspr.POOL, keys[-1:]))
+                ok, why = eng.validate_peoplesoft_lab(sid, slug)
+                self.assertTrue(ok, why)
+
+    def test_every_composed_fix_action_has_a_frontend_caller(self):
+        src = "\n".join(p.read_text() for p in (REPO / "frontend/src").rglob("*.js*")
+                        if "peoplesoft" in str(p).lower() or "PeopleSoft" in str(p))
+        used = {action for fault in pspr.POOL.values() for action, _ in fault.fix}
+        self.assertEqual(sorted(a for a in used if not re.search(rf"['\"]{a}['\"]", src)), [])
 
 
 class PeopleSoftProvisionerDispatchTests(TestCase, AuthMixin, ScenarioMixin):

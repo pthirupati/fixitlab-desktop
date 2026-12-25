@@ -1,0 +1,153 @@
+title: Storage outage left a corrupt qcow2
+slug: lx-virt-corrupt-qcow2-repair
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Highest
+dual_terminal: false
+description: 'CONTEXT: After the SAN outage crm01 will not start. Repair its disk, but take a copy first: repair
+  can lose data.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh start crm01 reports that the image is corrupt.
+
+
+  OBJECTIVE: Repair crm01''s disk and boot it
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Repair crm01's disk and boot it
+- Back up the damaged image before touching it
+- Use qemu-img check
+initial_state: virsh start crm01 reports that the image is corrupt.
+hints:
+- order: 1
+  cost: 0
+  content: Read the start error, then `qemu-img check` the disk (read-only without -r).
+- order: 2
+  cost: 10
+  content: 'Errors are worse than leaks: the image cannot be opened read/write.'
+- order: 3
+  cost: 25
+  content: 'Copy before repairing: `mkdir -p /var/lib/libvirt/images/backup; cp /var/lib/libvirt/images/crm01.qcow2
+    /var/lib/libvirt/images/backup/crm01.qcow2`.'
+- order: 4
+  cost: 40
+  content: '`qemu-img check -r all /var/lib/libvirt/images/crm01.qcow2` repairs both leaks and errors (-r leaks
+    does not fix errors).'
+- order: 5
+  cost: 60
+  content: '`virsh start crm01` and check the console.'
+summary: Repair crm01's disk and boot it
+estimated_minutes: 25
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- corruption
+- recovery
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- qemu-img check and repair modes
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Storage outage left a corrupt qcow2
+  description: Repair crm01's disk and boot it
+  background: virsh start crm01 reports that the image is corrupt.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Copy the image aside, repair with qemu-img check -r all, start the guest.
+  files_changed: []
+  commands_run:
+  - mkdir -p /var/lib/libvirt/images/backup
+  - cp /var/lib/libvirt/images/crm01.qcow2 /var/lib/libvirt/images/backup/crm01.qcow2
+  - qemu-img check -r all /var/lib/libvirt/images/crm01.qcow2
+  - virsh start crm01
+  reference_docs: linux-zero-hero
+  expected_output: "# qemu-img check -U /var/lib/libvirt/images/crm01.qcow2\nNo errors were found on the image.\n\
+    # virsh list --all\n Id   Name    State\n-----------------------\n 1    crm01   running"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A pre-repair copy of the image exists in backup/
+    instruction: A pre-repair copy of the image exists in backup/. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: A pre-repair copy of the image exists in backup/
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The image passes qemu-img check
+    instruction: The image passes qemu-img check. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The image passes qemu-img check
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: crm01 is running and its guest booted
+    instruction: crm01 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: "crm01 is running and its guest booted\n# qemu-img check -U /var/lib/libvirt/images/crm01.qcow2\n\
+      No errors were found on the image.\n# virsh list --all\n Id   Name    State\n-----------------------\n 1 \
+      \   crm01   running"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Copy the image aside, repair with qemu-img check -r all, start the guest.\n\nCommands:\n\
+  mkdir -p /var/lib/libvirt/images/backup\ncp /var/lib/libvirt/images/crm01.qcow2 /var/lib/libvirt/images/backup/crm01.qcow2\n\
+  qemu-img check -r all /var/lib/libvirt/images/crm01.qcow2\nvirsh start crm01\n\nExpected output afterwards:\n\
+  # qemu-img check -U /var/lib/libvirt/images/crm01.qcow2\nNo errors were found on the image.\n# virsh list --all\n\
+  \ Id   Name    State\n-----------------------\n 1    crm01   running"

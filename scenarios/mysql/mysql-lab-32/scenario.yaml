@@ -1,132 +1,410 @@
-is_active: false
-title: Diagnose mysql backups (lab 32)
+title: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it / Which reading volume fills first?
 slug: mysql-lab-32
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL backups: whether a recent, restorable dump exists. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on whether
-  a recent, restorable dump exists.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2700
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify whether a recent, restorable dump exists
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable dump exists.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The replica stopped on 'Duplicate entry 1042' and someone wants to skip it): The replica stopped on 'Duplicate entry 1042' and someone wants to skip it. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry '1042' for key 'accounts.PRIMARY'). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same id arrived from the source. The replica is falling behind and the reporting team is reading stale data.
+
+  TICKET B (Which reading volume fills first?): readings_disks has seven daily size samples per volume. The alert only looks at percent used today and misses fast growth.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  OBJECTIVE: A: Get a GTID replica running again without skipping a replicated transaction and without letting the errant write happen twice.
+  Task: You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\G, the accounts table and relay_log (the transactions the SQL thread has not applied yet).
+
+  Write solution.sql so that, afterwards:
+    - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;
+    - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';
+    - rows 1, 2 and 3 are untouched and no other row was deleted;
+    - the replica is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by hand;
+    - gtid_mode is still ON (do not turn GTIDs off to get around the problem).
+
+  The Console tab is a live session on the same lab: try the statements there before you put them in the script.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_full_readings_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read SHOW REPLICA STATUS: which thread stopped and why'
+- Forecast days until each volume is full
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry ''1042''
+  for key ''accounts.PRIMARY''). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same
+  id arrived from the source. The replica is falling behind and the reporting team is reading stale data. solution.sql
+  contains the starting point; the tests fail until you finish it. B: readings_disks has seven daily size samples
+  per volume. The alert only looks at percent used today and misses fast growth.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about backups: whether a recent, restorable dump
-    exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    SHOW REPLICA STATUS\G and read Last_SQL_Error: which key, which table, which transaction? Compare with SELECT
+    * FROM accounts WHERE id = 1042 and SELECT * FROM relay_log. Ticket B: Group by volume: first and last day,
+    first and last size.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Get a GTID replica running again without skipping a
+    replicated transaction and without letting the errant write happen twice. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read SHOW
+    REPLICA STATUS: which thread stopped and why). Ticket B: Forecast days until each volume is full (Forecast days
+    until each volume is full; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is refused (error 1858) and
+    skipping would lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM accounts WHERE id = 1042.
+    Ticket B: Group by volume: first and last day, first and last size.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW DATABASES;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: growth = change / days; guard against zero growth before dividing.
+    Ticket A: With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is refused (error 1858) and skipping would
+    lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM accounts WHERE id = 1042.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: To stop it happening again make the replica read-only: SET GLOBAL super_read_only = ON; (it also sets read_only). Order: STOP REPLICA; DELETE FROM accounts WHERE id = 1042; SET GLOBAL super_read_only = ON; START REPLICA; Write the statements in solution.sql and use Run to check each one. Ticket B: GROUP BY volume with MAX(used_gb) - MIN(used_gb) over MAX(day) - MIN(day), then (cap - latest)/growth, WHERE growth > 0 ORDER BY days_left.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it =====
+    STOP REPLICA;
+    DELETE FROM accounts WHERE id = 1042;
+    SET GLOBAL super_read_only = ON;
+    START REPLICA;
+    SHOW REPLICA STATUS\G
 
-    2. In the terminal, run `mysql --version`
 
-    3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: diagnose backups on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable dump exists.'
-estimated_minutes: 20
+    -- ===== Ticket B: Which reading volume fills first? =====
+    CREATE VIEW v_full_readings_disks AS SELECT volume, ROUND((cap - last) / growth, 1) AS days_left FROM (
+      SELECT volume, MAX(cap_gb) AS cap, MAX(used_gb) AS last, 1.0 * (MAX(used_gb) - MIN(used_gb)) / (MAX(day) - MIN(day)) AS growth
+      FROM readings_disks GROUP BY volume) WHERE growth > 0 ORDER BY days_left, volume;
+summary: '2 tickets at once: A: Get a GTID replica running again without skipping a replicated transaction and without
+  letting the errant write happen twice. B: Forecast days until each volume is full'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- replication
+- gtid
+- troubleshooting
+- show-replica-status
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Read SHOW REPLICA STATUS: which thread stopped and why'
+- Recognise an errant transaction and why GTID mode forbids sql_replica_skip_counter
+- Fix the cause, restart the SQL thread, then prevent a repeat with super_read_only
+- forecast capacity from the growth rate
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Diagnose mysql backups (lab 32)
-  description: Restore healthy behavior for Diagnose mysql backups (lab 32) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which reading volume fills first?
+  description: Forecast days until each volume is full
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forecast days until each volume is full
 solution:
-  summary: 'Practice walkthrough for backups (not scored): look at whether a recent, restorable dump exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql --version
-  - mysql -e "SHOW DATABASES;"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at whether a recent, restorable dump exists:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Forecast days until each volume
+    is full'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The replica stopped on 'Duplicate entry 1042' and someone wants to skip it): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ls -l /var`
+  STOP REPLICA;
+  DELETE FROM accounts WHERE id = 1042;
+  SET GLOBAL super_read_only = ON;
+  START REPLICA;
+  SHOW REPLICA STATUS\G
 
-  2. In the terminal, run `mysql --version`
+  Reference solution (solution.sql):
+  STOP REPLICA;
+  DELETE FROM accounts WHERE id = 1042;
+  SET GLOBAL super_read_only = ON;
+  START REPLICA;
+  SHOW REPLICA STATUS\G
 
-  3. In the terminal, run `mysql -e "SHOW DATABASES;"`
+  Ticket B (Which reading volume fills first?): Time until full depends on free space and growth, not on the current percentage.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
+      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app'),(3,'cy@x.com','Cy','app'),
+                                  (1042,'errant@x.com','typed by hand on the replica','dba');
+      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
+      INSERT INTO relay_log (seq, id, email, name) VALUES (1,1042,'dora@x.com','Dora'),(2,1043,'eli@x.com','Eli'),(3,1044,'fay@x.com','Fay');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('gtid_mode','enforce_gtid_consistency');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME IN ('read_only','super_read_only');
+      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Relay_Log_File,
+          Replica_IO_Running, Replica_SQL_Running, Last_Errno, Last_Error, Seconds_Behind_Source, Last_SQL_Errno, Last_SQL_Error, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
+      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000412', 8821, 'relay-bin.000009', 'Yes', 'No', 1062,
+          'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
+          NULL, 1062, 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY',
+          1, '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1041', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044');
+      CREATE TEMP TRIGGER replica_sql_conflict AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+           AND EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
+      BEGIN
+        UPDATE replica_status SET Replica_SQL_Running = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,
+          Last_Error = 'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
+          Last_SQL_Error = 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY';
+      END;
+      CREATE TEMP TRIGGER replica_sql_apply AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+           AND NOT EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error = '', Last_SQL_Errno = 0, Last_SQL_Error = '',
+          Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044';
+      END;
+    readonly: true
+  - path: ticket_b_schema_mon_disk_forecast_4.sql
+    content: |
+      CREATE TABLE readings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));
+      INSERT INTO readings_disks (volume, day, used_gb, cap_gb) VALUES
+        ('boiler-vol', 0, 243, 800),
+        ('boiler-vol', 1, 247, 800),
+        ('boiler-vol', 2, 251, 800),
+        ('boiler-vol', 3, 255, 800),
+        ('boiler-vol', 4, 259, 800),
+        ('boiler-vol', 5, 263, 800),
+        ('boiler-vol', 6, 267, 800),
+        ('chiller-vol', 0, 207, 800),
+        ('chiller-vol', 1, 216, 800),
+        ('chiller-vol', 2, 225, 800),
+        ('chiller-vol', 3, 234, 800),
+        ('chiller-vol', 4, 243, 800),
+        ('chiller-vol', 5, 252, 800),
+        ('chiller-vol', 6, 261, 800),
+        ('lift-vol', 0, 266, 500),
+        ('lift-vol', 1, 266, 500),
+        ('lift-vol', 2, 266, 500),
+        ('lift-vol', 3, 266, 500),
+        ('lift-vol', 4, 266, 500),
+        ('lift-vol', 5, 266, 500),
+        ('lift-vol', 6, 266, 500),
+        ('pump-vol', 0, 202, 600),
+        ('pump-vol', 1, 207, 600),
+        ('pump-vol', 2, 212, 600),
+        ('pump-vol', 3, 217, 600),
+        ('pump-vol', 4, 222, 600),
+        ('pump-vol', 5, 227, 600),
+        ('pump-vol', 6, 232, 600);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it =====
+      -- Connected to the replica. Start with:  SHOW REPLICA STATUS\G
+      -- accounts and relay_log (pending transactions) are in the lab database.
 
-  Write down your theory and the one output that supports it.'
+
+      -- ===== Ticket B: Which reading volume fills first? =====
+      -- Which reading volume fills first?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: both replication threads run and the lag is zero'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT Replica_IO_Running, Replica_SQL_Running, Last_SQL_Errno, Seconds_Behind_Source FROM __lab.replica_status')[0]
+      assert r == ('Yes', 'Yes', 0, 0), 'SHOW REPLICA STATUS must show both threads running with no error and no lag, got %r' % (r,)
+  - name: 'A: the replica is read-only again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'ON', 'super_read_only is OFF'
+      assert sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'ON'
+  - name: 'B: flat volumes are left out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO readings_disks (volume, day, used_gb, cap_gb) VALUES\n  ('boiler-vol', 0, 243, 800),\n  ('boiler-vol', 1, 247, 800),\n  ('boiler-vol', 2, 251, 800),\n  ('boiler-vol', 3, 255, 800),\n  ('boiler-vol', 4, 259, 800),\n  ('boiler-vol', 5, 263, 800),\n  ('boiler-vol', 6, 267, 800),\n  ('chiller-vol', 0, 207, 800),\n  ('chiller-vol', 1, 216, 800),\n  ('chiller-vol', 2, 225, 800),\n  ('chiller-vol', 3, 234, 800),\n  ('chiller-vol', 4, 243, 800),\n  ('chiller-vol', 5, 252, 800),\n  ('chiller-vol', 6, 261, 800),\n  ('lift-vol', 0, 266, 500),\n  ('lift-vol', 1, 266, 500),\n  ('lift-vol', 2, 266, 500),\n  ('lift-vol', 3, 266, 500),\n  ('lift-vol', 4, 266, 500),\n  ('lift-vol', 5, 266, 500),\n  ('lift-vol', 6, 266, 500),\n  ('pump-vol', 0, 202, 600),\n  ('pump-vol', 1, 207, 600),\n  ('pump-vol', 2, 212, 600),\n  ('pump-vol', 3, 217, 600),\n  ('pump-vol', 4, 222, 600),\n  ('pump-vol', 5, 227, 600),\n  ('pump-vol', 6, 232, 600);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM v_full_readings_disks') == 3
+  hidden_tests:
+  - name: 'A: the pending transactions were replicated, not typed in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id, email, created_by FROM accounts WHERE id >= 1042 ORDER BY id')
+      assert got == [(1042, 'dora@x.com', 'repl'), (1043, 'eli@x.com', 'repl'), (1044, 'fay@x.com', 'repl')], got
+  - name: 'A: the relay log was drained by the SQL thread'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
+      assert rows('SELECT COUNT(*) FROM relay_log')[0][0] == 3
+  - name: 'A: rows 1, 2 and 3 are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, email, created_by FROM accounts WHERE id < 1000 ORDER BY id') == [(1,'ann@x.com','app'),(2,'bo@x.com','app'),(3,'cy@x.com','app')]
+      assert rows('SELECT COUNT(*) FROM accounts')[0][0] == 6
+  - name: 'A: GTID mode was not switched off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+  - name: 'A: the executed GTID set covers the whole stream'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT Executed_Gtid_Set FROM __lab.replica_status')[0][0].endswith(':1-1044')
+  - name: 'A: the status output no longer carries the error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT Last_Error, Last_SQL_Error FROM __lab.replica_status')[0] == ('', '')
+  - name: 'B: forecast and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO readings_disks (volume, day, used_gb, cap_gb) VALUES\n  ('boiler-vol', 0, 243, 800),\n  ('boiler-vol', 1, 247, 800),\n  ('boiler-vol', 2, 251, 800),\n  ('boiler-vol', 3, 255, 800),\n  ('boiler-vol', 4, 259, 800),\n  ('boiler-vol', 5, 263, 800),\n  ('boiler-vol', 6, 267, 800),\n  ('chiller-vol', 0, 207, 800),\n  ('chiller-vol', 1, 216, 800),\n  ('chiller-vol', 2, 225, 800),\n  ('chiller-vol', 3, 234, 800),\n  ('chiller-vol', 4, 243, 800),\n  ('chiller-vol', 5, 252, 800),\n  ('chiller-vol', 6, 261, 800),\n  ('lift-vol', 0, 266, 500),\n  ('lift-vol', 1, 266, 500),\n  ('lift-vol', 2, 266, 500),\n  ('lift-vol', 3, 266, 500),\n  ('lift-vol', 4, 266, 500),\n  ('lift-vol', 5, 266, 500),\n  ('lift-vol', 6, 266, 500),\n  ('pump-vol', 0, 202, 600),\n  ('pump-vol', 1, 207, 600),\n  ('pump-vol', 2, 212, 600),\n  ('pump-vol', 3, 217, 600),\n  ('pump-vol', 4, 222, 600),\n  ('pump-vol', 5, 227, 600),\n  ('pump-vol', 6, 232, 600);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = rows('SELECT volume, days_left FROM v_full_readings_disks')
+      assert [g[0] for g in got] == ['chiller-vol', 'pump-vol', 'boiler-vol'], got
+      assert all(abs(g[1] - w) < 0.11 for g, w in zip(got, [59.9, 73.6, 133.2])), got
+  timeout: 30
+  instructions: |-
+    Ticket A: You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\G, the accounts table and relay_log (the transactions the SQL thread has not applied yet).
+
+    Write solution.sql so that, afterwards:
+      - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;
+      - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';
+      - rows 1, 2 and 3 are untouched and no other row was deleted;
+      - the replica is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by hand;
+      - gtid_mode is still ON (do not turn GTIDs off to get around the problem).
+
+    The Console tab is a live session on the same lab: try the statements there before you put them in the script.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_full_readings_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.

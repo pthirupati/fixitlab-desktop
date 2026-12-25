@@ -15,7 +15,8 @@ from typing import Callable
 from . import graded_labs
 
 LABS = graded_labs.LabSet("secops", families=("secops_labs_code", "secops_labs_code2", "secops_labs_infra", "secops_labs_pipe", "secops_labs_pipe2",
-                                                          "secops_labs_code3", "secops_labs_code4", "secops_labs_pipe3", "secops_labs_pipe4", "secops_labs_infra2"))
+                                                          "secops_labs_code3", "secops_labs_code4", "secops_labs_pipe3", "secops_labs_pipe4", "secops_labs_infra2",
+                                                          "practice_dso_labs", "practice_java_labs"))
 META: dict[str, dict] = {}
 
 Cmd = Callable[[dict, list], "tuple[int, str]"]
@@ -38,4 +39,5 @@ def register_lab(slug: str, *, tech: str, title: str, ticket: str, files: dict, 
 
 def lab_slugs(tech: str | None = None) -> list[str]:
     LABS._load()
-    return [s for s in LABS.labs if tech is None or META[s]["tech"] == tech]
+    # the three-module repair labs (practice_dso_labs) have their own tests and are not part of this hand-written catalogue
+    return [s for s in LABS.labs if not META[s].get("modular") and (tech is None or META[s]["tech"] == tech)]

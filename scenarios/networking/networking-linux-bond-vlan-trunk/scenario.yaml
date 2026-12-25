@@ -1,38 +1,46 @@
-title: 'Linux ↔ Network: Bonded VLAN Trunk Brings Down the App'
+title: Access switch acting as spanning-tree root, VLAN missing from a trunk's allowed list and branch router with
+  no route back
 slug: networking-linux-bond-vlan-trunk
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: hard
-description: 'CONTEXT: Linux ↔ Network: Bonded VLAN Trunk Brings Down the App. A Linux host whose two
-  NICs should form an 802.3ad (LACP) bond carrying a tagged VLAN 30 sub-interface. /etc/sysconfig/network-scripts/ifcfg-bond0
-  has the wrong bonding mode and no VLAN child, so bond0.30 never comes up and 10.30.0.0/24 is dark.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring shows the access
+  switch EDGE-S is the spanning-tree root for VLAN 100. (2) PC-TR behind switch ACC-T cannot reach its gateway although
+  management on the same uplink works. (3) PC-RT behind branch router BR-RT reaches its own router but nothing beyond
+  it. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm the switch side is an LACP trunk with VLAN 30 tagged and compare it to the host bond
-  config; Correct ifcfg-bond0 to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24;
-  Confirm the bonding/VLAN config is corrected so the app subnet comes back up.
+  SYMPTOM: Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-TR behind switch
+  ACC-T cannot reach its gateway although management on the same uplink works. PC-RT behind branch router BR-RT
+  reaches its own router but nothing beyond it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'A Linux host whose two NICs should form an 802.3ad (LACP) bond carrying a tagged
+  OBJECTIVE: CORE-S is the spanning-tree root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as
+  well as VLAN 10, and PC-TR reaches SRV1. PC-RT reaches SRV1 and the replies find their way back.
 
-  VLAN 30 sub-interface. /etc/sysconfig/network-scripts/ifcfg-bond0 has the wrong
 
-  bonding mode and no VLAN child, so bond0.30 never comes up and 10.30.0.0/24 is
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  dark.
 
-  '
-objectives: &id001
-- Confirm the switch side is an LACP trunk with VLAN 30 tagged and compare it to the host bond config
-- Correct ifcfg-bond0 to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24
-- Confirm the bonding/VLAN config is corrected so the app subnet comes back up
-lab_mode: simulation
-simulation_type: generic
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-TR behind switch
+  ACC-T cannot reach its gateway although management on the same uplink works. PC-RT behind branch router BR-RT
+  reaches its own router but nothing beyond it.
+objectives:
+- CORE-S is the spanning-tree root bridge for VLAN 100.
+- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- PC-RT reaches SRV1 and the replies find their way back.
+- Leave everything that already works exactly as it was.
+simulation_type: networking
 cross_technology: true
 time_limit: 1500
 max_score: 100
@@ -42,90 +50,135 @@ dual_terminal: false
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Linux host whose two NICs should form an 802.3ad (LACP) bond carrying a tagged
-    VLAN 30 sub-interface. /etc/sysconfig/network-scripts/ifcfg-bond0 has the wrong bonding mode and no
-    VLAN child, so bond0.30 never comes up and 10.30.0.0/24 is dark. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show spanning-tree vlan 100` on both switches
+    shows who the root is and each bridge priority. (2) Run `show interfaces trunk` on both DIST-T and ACC-T and
+    compare the allowed lists. (3) Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond
+    its two connected subnets?'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ip -d link show`. In the terminal, run `ip neigh show`.
+  content: 'What shows each one: (1) access switch acting as spanning-tree root: `show spanning-tree vlan 100`.
+    (2) VLAN missing from a trunk''s allowed list: `show interfaces trunk`. (3) branch router with no route back:
+    `show ip route`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the switch side is an LACP trunk with VLAN 30 tagged and compare it to
-    the host bond config.'
+  content: 'Cause of fault 1: EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN 100.
+    Still to find after that: VLAN missing from a trunk''s allowed list, branch router with no route back.'
 - order: 4
   cost: 40
-  content: 'Then: Correct ifcfg-bond0 to mode 802.3ad and define the tagged bond0.30 VLAN interface on
-    10.30.0.0/24; Confirm the bonding/VLAN config is corrected so the app subnet comes back up.'
+  content: 'All the causes: (1) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN
+    100. (2) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN 10. (3) BR-RT has
+    no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip -d link show`
-
-    2. In the terminal, run `ip neigh show`
-
-    Then: Correct ifcfg-bond0 to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24;
-    Confirm the bonding/VLAN config is corrected so the app subnet comes back up.'
-summary: 'Linux ↔ Network: Bonded VLAN Trunk Brings Down the App (practice, not scored): Confirm the switch
-  side is an LACP trunk with VLAN 30 tagged and compare it to the host bond config; Correct ifcfg-bond0
-  to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24; Confirm the bonding/VLAN
-  config is corrected so the app subnet comes back up.'
+  content: 'Full fix: (1) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. (2) On DIST-T:
+    configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. (3) On BR-RT: configure terminal;
+    ip route 0.0.0.0 0.0.0.0 10.255.16.1; end.'
+summary: CORE-S is the spanning-tree root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as well
+  as VLAN 10, and PC-TR reaches SRV1. PC-RT reaches SRV1 and the replies find their way back.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- harden
+- integration
 - networking
+- routing
+- static
+- switching
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
+- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- Routing has to work in both directions; every router on the path needs a route for the destination.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Linux ↔ Network: Bonded VLAN Trunk Brings Down the App (practice, not scored): Confirm the
-    switch side is an LACP trunk with VLAN 30 tagged and compare it to the host bond config; Correct ifcfg-bond0
-    to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24; Confirm the bonding/VLAN
-    config is corrected so the app subnet comes back up.'
+  summary: 'On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. On DIST-T: configure terminal;
+    interface gi0/2; switchport trunk allowed vlan add 60; end. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0
+    10.255.16.1; end.'
   files_changed: []
   commands_run:
-  - ip -d link show
-  - ip neigh show
+  - CORE-S | configure terminal
+  - CORE-S | spanning-tree vlan 100 priority 0
+  - CORE-S | end
+  - DIST-T | configure terminal
+  - DIST-T | interface gi0/2
+  - DIST-T | switchport trunk allowed vlan add 60
+  - DIST-T | end
+  - BR-RT | configure terminal
+  - BR-RT | ip route 0.0.0.0 0.0.0.0 10.255.16.1
+  - BR-RT | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only reads a marker file that `echo FIXED-OK > file` satisfies;
-  no network state is checked. Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'A Linux host whose two NICs should form an 802.3ad (LACP) bond carrying a tagged
-  VLAN 30 sub-interface. /etc/sysconfig/network-scripts/ifcfg-bond0 has the wrong bonding mode and no
-  VLAN child, so bond0.30 never comes up and 10.30.0.0/24 is dark.
+solution_explanation: '1. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so
+  the core should be configured to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority
+  0; end.
 
+  2. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
+  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ip -d link show`
-
-  2. In the terminal, run `ip neigh show`
-
-
-  Goals:
-
-  1. Confirm the switch side is an LACP trunk with VLAN 30 tagged and compare it to the host bond config
-
-  2. Correct ifcfg-bond0 to mode 802.3ad and define the tagged bond0.30 VLAN interface on 10.30.0.0/24
-
-  3. Confirm the bonding/VLAN config is corrected so the app subnet comes back up'
+  3. Branch router with no route back: Routing has to work in both directions; every router on the path needs a
+  route for the destination. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Access switch acting as spanning-tree root, VLAN missing from a trunk's allowed list and branch router
+    with no route back
+  description: CORE-S is the spanning-tree root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as
+    well as VLAN 10, and PC-TR reaches SRV1. PC-RT reaches SRV1 and the replies find their way back.
+  background: 3 problems have been reported. (1) Monitoring shows the access switch EDGE-S is the spanning-tree
+    root for VLAN 100. (2) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink
+    works. (3) PC-RT behind branch router BR-RT reaches its own router but nothing beyond it. Fix all of them without
+    breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: access switch acting as spanning-tree root; VLAN missing from a trunk''s allowed
+      list; branch router with no route back.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: stp-root
+    command: '# task:stp-root'
+    next_on: task_check
+    title: CORE-S is the spanning-tree root bridge for VLAN 100
+    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100
+  - step: 2
+    task: trunk-allowed
+    command: '# task:trunk-allowed'
+    next_on: task_check
+    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
+    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
+  - step: 3
+    task: return-route
+    command: '# task:return-route'
+    next_on: task_check
+    title: PC-RT reaches SRV1 and the replies find their way back
+    instruction: 'Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond its two connected
+      subnets? Press Check this task when you are done; the check reads the live state.'
+    expected_output: PC-RT reaches SRV1 and the replies find their way back

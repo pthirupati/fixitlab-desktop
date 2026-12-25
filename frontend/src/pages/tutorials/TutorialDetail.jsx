@@ -651,7 +651,7 @@ export default function TutorialDetail() {
           />
 
           <div className="grid lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
-            <aside className="hidden lg:block sticky top-24 space-y-6">
+            <aside aria-label="Tutorial contents" className="hidden lg:block sticky top-24 space-y-6">
               <FixitPanel padding="p-4" className="border-accent-cyan/10">
                 <div className="flex items-center gap-2 mb-3">
                   <GraduationCap size={16} className="text-accent-cyan" />

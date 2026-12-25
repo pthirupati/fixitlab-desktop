@@ -1,104 +1,437 @@
-title: Schemas — Build Lab (set 6)
+title: The app role can read payroll and truncate orders / The visit restore fails on a foreign key and leaves orphans
 slug: academy-postgresql-052-build-schemas-6
 technology: postgresql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Schemas: schemas, owners and search path. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The app role can read payroll and truncate orders): The app role can read payroll and truncate orders. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted it directly: some of it arrives through a shared group role and some through PUBLIC.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The visit restore fails on a foreign key and leaves orphans): The dump was loaded into staging tables. Loading visits_child before visits_parent fails, and one staged row points at a patient that does not exist.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on schemas, owners and
-  search path.
+  OBJECTIVE: A: Reduce an application role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.
+  Task: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
 
+  In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+    - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+      No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+    - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+    - nobody except dba can read payroll any more.
+  Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify schemas, owners and search path
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at schemas, owners and search path.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: With foreign keys on, load visits_parent from visits_parent_stage, then visits_child from visits_child_stage. Rows of visits_child_stage whose parent_id has no parent go to visits_child_rejects instead.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership). The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: trace effective privileges through role membership and PUBLIC'
+- Load the staged data in dependency order and set the orphan aside
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted
+  it directly: some of it arrives through a shared group role and some through PUBLIC. solution.sql contains the
+  starting point; the tests fail until you finish it. B: The dump was loaded into staging tables. Loading visits_child
+  before visits_parent fails, and one staged row points at a patient that does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Schemas: schemas, owners and search path.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM effective_privileges WHERE role = ''app_rw'', then trace each row to grants: is the grantee app_rw itself,
+    a group from role_members, or PUBLIC? Ticket B: Which table references which? SELECT * FROM visits_child_stage
+    WHERE parent_id NOT IN (SELECT id FROM visits_parent_stage).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dn"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reduce an application role to exactly the privileges
+    it needs through three different leaks, without breaking the ETL or DBA roles. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    trace effective privileges through role membership and PUBLIC). Ticket B: Load the staged data in dependency
+    order and set the orphan aside (Load the staged data in dependency order and set the orphan aside; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW search_path;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s membership
+    instead and give the role its own grants for orders, customers and products. Ticket B: Which table references
+    which? SELECT * FROM visits_child_stage WHERE parent_id NOT IN (SELECT id FROM visits_parent_stage).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Parents first. Split the staged children into valid and orphaned
+    with IN and NOT IN. Ticket A: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s membership
+    instead and give the role its own grants for orders, customers and products.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: DELETE FROM role_members WHERE member = 'app_rw'; INSERT app_rw SELECT/INSERT/UPDATE on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE'; DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll'; Ticket B: INSERT INTO visits_parent SELECT * FROM visits_parent_stage; then the rejects into visits_child_rejects, then the rest into visits_child.
 
-    1. In the terminal, run `psql -c "\dn"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The app role can read payroll and truncate orders =====
+    -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+    DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+    INSERT INTO grants VALUES
+     ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+     ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+     ('app_rw','products','SELECT');
+    -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+    DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+    DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-    2. In the terminal, run `psql -c "SHOW search_path;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-estimated_minutes: 15
+    -- ===== Ticket B: The visit restore fails on a foreign key and leaves orphans =====
+    INSERT INTO visits_parent SELECT * FROM visits_parent_stage;
+    INSERT INTO visits_child_rejects SELECT * FROM visits_child_stage WHERE parent_id NOT IN (SELECT id FROM visits_parent);
+    INSERT INTO visits_child SELECT * FROM visits_child_stage WHERE parent_id IN (SELECT id FROM visits_parent);
+summary: '2 tickets at once: A: Reduce an application role to exactly the privileges it needs through three different
+  leaks, without breaking the ETL or DBA roles. B: Load the staged data in dependency order and set the orphan aside'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- schemas
+- security
+- least-privilege
+- roles
+- grants
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Trace effective privileges through role membership and PUBLIC
+- Fix leaks at their source instead of patching one role
+- Prove no collateral damage by comparing other roles' effective rights
+- restore related tables in dependency order without dropping constraints
+limitations:
+- 'GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification
+  (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The app role can read payroll and truncate orders
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The visit restore fails on a foreign key and leaves orphans
+  description: Load the staged data in dependency order and set the orphan aside
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Load the staged data in dependency order and set the orphan aside
 solution:
-  summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dn"
-  - psql -c "SHOW search_path;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at schemas, owners and search path:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Load the staged data in dependency
+    order and set the orphan aside'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The app role can read payroll and truncate orders): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\dn"`
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-  2. In the terminal, run `psql -c "SHOW search_path;"`
+  Reference solution (solution.sql):
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (The visit restore fails on a foreign key and leaves orphans): Referential integrity decides the load order; orphans are a finding to keep, not to hide.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.
+      CREATE TABLE roles (name TEXT PRIMARY KEY);
+      CREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));
+      CREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');
+      INSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');
+      INSERT INTO grants VALUES
+       ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),
+       ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),
+       ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),
+       ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),
+       ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),
+       ('PUBLIC','payroll','SELECT'),
+       ('app_rw','orders','TRUNCATE');
+      CREATE VIEW effective_privileges AS
+      WITH RECURSIVE member_of(member, role) AS (
+        SELECT name, name FROM roles
+        UNION
+        SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)
+      SELECT DISTINCT m.member AS role, g.object, g.privilege
+      FROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';
+    readonly: true
+  - path: ticket_b_schema_restore_fk_order_7.sql
+    content: |
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE visits_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE visits_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES visits_parent(id), amount INTEGER NOT NULL);
+      CREATE TABLE visits_parent_stage (id INTEGER, name TEXT);
+      INSERT INTO visits_parent_stage (id, name) VALUES
+        (1, 'patient-1'),
+        (2, 'patient-2'),
+        (3, 'patient-3'),
+        (4, 'patient-4');
+      CREATE TABLE visits_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);
+      INSERT INTO visits_child_stage (id, parent_id, amount) VALUES
+        (11, 3, 69),
+        (12, 4, 126),
+        (13, 1, 187),
+        (14, 3, 18),
+        (15, 1, 112),
+        (16, 3, 287),
+        (17, 3, 66),
+        (18, 1, 216),
+        (99, 9, 1);
+      CREATE TABLE visits_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The app role can read payroll and truncate orders =====
+      -- GRANT = INSERT INTO grants, REVOKE = DELETE FROM grants, membership = role_members.
 
-  Write down the pieces you would add.'
+
+      -- ===== Ticket B: The visit restore fails on a foreign key and leaves orphans =====
+      -- The visit restore fails on a foreign key and leaves orphans
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: app_rw has exactly the privileges the application needs'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'app_rw'"))
+      want = sorted([('orders', 'SELECT'), ('orders', 'INSERT'), ('orders', 'UPDATE'), ('customers', 'SELECT'), ('customers', 'INSERT'), ('customers', 'UPDATE'), ('products', 'SELECT')])
+      assert got == want, (got, want)
+  - name: 'A: payroll is not readable by app_rw'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND object = 'payroll'") == []
+  - name: 'B: parents and children are loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE visits_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE visits_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES visits_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE visits_parent_stage (id INTEGER, name TEXT);\nINSERT INTO visits_parent_stage (id, name) VALUES\n  (1, 'patient-1'),\n  (2, 'patient-2'),\n  (3, 'patient-3'),\n  (4, 'patient-4');\nCREATE TABLE visits_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO visits_child_stage (id, parent_id, amount) VALUES\n  (11, 3, 69),\n  (12, 4, 126),\n  (13, 1, 187),\n  (14, 3, 18),\n  (15, 1, 112),\n  (16, 3, 287),\n  (17, 3, 66),\n  (18, 1, 216),\n  (99, 9, 1);\nCREATE TABLE visits_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM visits_parent') == 4 and scalar('SELECT COUNT(*) FROM visits_child') == 8
+  hidden_tests:
+  - name: 'A: etl_reader is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'"))
+      assert got == want and want, (got, want)
+  - name: 'A: dba keeps everything it had on the data tables and payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'"))
+      assert got == want and ('payroll', 'SELECT') in got, (set(want) - set(got))
+  - name: 'A: nobody but dba can read payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows("SELECT DISTINCT role FROM effective_privileges WHERE object = 'payroll' AND privilege = 'SELECT'")]
+      assert sorted(r) == ['dba', 'readwrite_all'], r
+  - name: 'A: app_rw cannot delete or truncate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND privilege IN ('DELETE', 'TRUNCATE')") == []
+  - name: 'A: etl_reader still cannot write'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'etl_reader' AND privilege <> 'SELECT'") == []
+  - name: 'A: the catalog definition and role list were not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM roles') == 5
+      assert 'WITH RECURSIVE member_of' in scalar("SELECT sql FROM sqlite_master WHERE name = 'effective_privileges'")
+  - name: 'B: every valid child arrived unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE visits_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE visits_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES visits_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE visits_parent_stage (id INTEGER, name TEXT);\nINSERT INTO visits_parent_stage (id, name) VALUES\n  (1, 'patient-1'),\n  (2, 'patient-2'),\n  (3, 'patient-3'),\n  (4, 'patient-4');\nCREATE TABLE visits_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO visits_child_stage (id, parent_id, amount) VALUES\n  (11, 3, 69),\n  (12, 4, 126),\n  (13, 1, 187),\n  (14, 3, 18),\n  (15, 1, 112),\n  (16, 3, 287),\n  (17, 3, 66),\n  (18, 1, 216),\n  (99, 9, 1);\nCREATE TABLE visits_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM visits_child ORDER BY id') == [(11, 3, 69), (12, 4, 126), (13, 1, 187), (14, 3, 18), (15, 1, 112), (16, 3, 287), (17, 3, 66), (18, 1, 216)]
+  - name: 'B: the orphan is kept for review'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE visits_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE visits_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES visits_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE visits_parent_stage (id INTEGER, name TEXT);\nINSERT INTO visits_parent_stage (id, name) VALUES\n  (1, 'patient-1'),\n  (2, 'patient-2'),\n  (3, 'patient-3'),\n  (4, 'patient-4');\nCREATE TABLE visits_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO visits_child_stage (id, parent_id, amount) VALUES\n  (11, 3, 69),\n  (12, 4, 126),\n  (13, 1, 187),\n  (14, 3, 18),\n  (15, 1, 112),\n  (16, 3, 287),\n  (17, 3, 66),\n  (18, 1, 216),\n  (99, 9, 1);\nCREATE TABLE visits_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM visits_child_rejects') == [(99, 9, 1)]
+  - name: 'B: the foreign key still exists and holds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE visits_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE visits_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES visits_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE visits_parent_stage (id INTEGER, name TEXT);\nINSERT INTO visits_parent_stage (id, name) VALUES\n  (1, 'patient-1'),\n  (2, 'patient-2'),\n  (3, 'patient-3'),\n  (4, 'patient-4');\nCREATE TABLE visits_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO visits_child_stage (id, parent_id, amount) VALUES\n  (11, 3, 69),\n  (12, 4, 126),\n  (13, 1, 187),\n  (14, 3, 18),\n  (15, 1, 112),\n  (16, 3, 287),\n  (17, 3, 66),\n  (18, 1, 216),\n  (99, 9, 1);\nCREATE TABLE visits_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('PRAGMA foreign_key_check') == []
+      assert raises('INSERT INTO visits_child VALUES (500, 500, 1)'), 'foreign key was removed'
+  timeout: 30
+  instructions: |-
+    Ticket A: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+    In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+      - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+        No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+      - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+      - nobody except dba can read payroll any more.
+    Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: With foreign keys on, load visits_parent from visits_parent_stage, then visits_child from visits_child_stage. Rows of visits_child_stage whose parent_id has no parent go to visits_child_rejects instead.

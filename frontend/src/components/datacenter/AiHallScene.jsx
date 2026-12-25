@@ -1,14 +1,16 @@
 /* eslint-disable react/no-unknown-property -- react-three-fiber elements */
 // Canvas, first-person walker, doors and interaction of the AI datacenter.
-import { useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ContextWatch } from './glRecovery'
 import { applyLook, isTypingTarget } from './hallControls'
 import { Box, usable } from './aiHallKit'
 import { Core, Level, Outside } from './aiHallBuilding'
+import { Detail, Reflections } from './aiHallDetail'
+import { VrMenu, VrRig } from './aiHallVR'
 import { Cables, Devices, Leds, Plant, Racks, ServiceLift } from './aiHallDevices'
-import { DOORS, EYE, FLOOR_H, areaAt, inspectPose, levelOf, walkStep } from './aiHallLayout'
+import { DOORS, EYE, FLOOR_H, LIFT, areaAt, inspectPose, levelOf, walkStep } from './aiHallLayout'
 
 const LOOK = { sensitivity: 0.0042, yScale: 1, invertY: false }
 const LOCKED_LOOK = { sensitivity: 0.0022, yScale: 1, invertY: false }
@@ -147,7 +149,9 @@ function Rig({ player, focus, walking, lift, onExitFocus, onPlace, onHover, onSt
         bob = Math.sin((s.stride / 0.75) * Math.PI * 2) * 0.022
       }
     }
-    if (focus) {
+    if (gl.xr?.isPresenting) {
+      // The headset drives the camera (see VrRig).
+    } else if (focus) {
       camera.position.lerp(goal.fromArray(focus.pos), 1 - Math.exp(-dt * 8))
       camera.lookAt(look.fromArray(focus.look))
     } else {
@@ -206,10 +210,63 @@ function Door({ door, player, badge, onDoor }) {
   )
 }
 
-/** Shows only the floor you are on (both while climbing), so half the building is never drawn. */
-function Floors({ player, levels, outside }) {
-  useFrame(() => {
+/** The lift car rides with the walker; its doors stay shut while it moves. */
+function LiftCar({ player, lift }) {
+  const car = useRef(null)
+  const doors = [useRef(null), useRef(null)]
+  const open = useRef(1)
+  const rest = useRef(0)
+  const cx = (LIFT.x1 + LIFT.x2) / 2
+  const cz = (LIFT.z1 + LIFT.z2) / 2
+  const depth = LIFT.z2 - LIFT.z1
+  useFrame((_, dt) => {
     const p = player.current
+    const inside = p.x > LIFT.x1 && p.z < LIFT.z2
+    if (lift.current) rest.current = p.y
+    else if (inside) rest.current = levelOf(p.y) * FLOOR_H
+    if (car.current) car.current.position.y = rest.current
+    const near = levelOf(p.y) === levelOf(rest.current) && Math.hypot(p.x - cx, p.z - cz) < 3.2
+    const want = !lift.current && near ? 1 : 0
+    open.current += Math.sign(want - open.current) * Math.min(Math.abs(want - open.current), dt * 2)
+    doors.forEach((d, i) => { if (d.current) d.current.position.z = cz + (i ? 1 : -1) * (depth / 4 + open.current * (depth / 2 - 0.1)) })
+  })
+  return (
+    <group ref={car} raycast={() => null}>
+      {doors.map((d, i) => (
+        <group key={i} ref={d} position={[LIFT.x1 + 0.03, 1.2, cz]}>
+          <Box size={[0.04, 2.35, depth / 2 - 0.02]} color="#aab4c2" metal={0.85} rough={0.3} at={[0, 0, 0]} />
+        </group>
+      ))}
+      <Box size={[LIFT.x2 - LIFT.x1 - 0.1, 0.04, depth - 0.1]} color="#94a3b8" metal={0.6} at={[cx, 0.035, cz]} />
+      <Box size={[LIFT.x2 - LIFT.x1 - 0.1, 0.06, depth - 0.1]} color="#e2e8f0" at={[cx, 2.46, cz]} />
+    </group>
+  )
+}
+
+/** The box in your arms while you carry hardware to a rack. */
+function Carried({ item }) {
+  const ref = useRef(null)
+  const offset = useMemo(() => new THREE.Vector3(), [])
+  useFrame(({ camera }) => {
+    if (!ref.current) return
+    offset.set(0, -0.34, -0.72).applyQuaternion(camera.quaternion)
+    ref.current.position.copy(camera.position).add(offset)
+    ref.current.quaternion.copy(camera.quaternion)
+  })
+  const h = Math.max(0.05, item.units * 0.045)
+  return (
+    <group ref={ref}>
+      <Box size={[0.4, h, 0.26]} color={item.item === 'switch' ? '#1e3a5f' : '#475569'} metal={0.6} at={[0, 0, 0]} />
+      <Box size={[0.4, 0.008, 0.008]} color="#f59e0b" basic at={[0, h / 2, 0.13]} />
+    </group>
+  )
+}
+
+/** Shows only the floor you are on (both while climbing), so half the building is never drawn. */
+function Floors({ player, levels, outside, inspecting }) {
+  useFrame(() => {
+    // A close-up of a machine shows its floor, wherever the walker was standing when it was picked.
+    const p = inspecting ? { x: 0, y: FLOOR_H, z: 0 } : player.current
     // the stairwell is open to both floors
     const between = (p.x > 8 && p.z < 1 && (levelOf(p.y) === 0 || p.x < 10.6)) || (p.y > 0.05 && p.y < FLOOR_H - 0.05)
     levels.forEach((ref, i) => { if (ref.current) ref.current.visible = between || levelOf(p.y) === i })
@@ -229,9 +286,9 @@ function FrameMeter({ onFps }) {
   return null
 }
 
-export default function AiHallScene({
+function AiHallScene({
   hall, player, lift, selection, view, low, walking, glKey, onSelect, onExitFocus, onBadge, onDesk, onStore,
-  onTickets, onLift, onLiftDone, onPlace, onHover, onStep, onDoor, onContextLost, onContextRestored, onFps,
+  onTickets, onLift, onLiftDone, onPlace, onHover, onStep, onDoor, onContextLost, onContextRestored, onFps, vr, carrying, onAct,
 }) {
   const selected = hall.devices.find((d) => d.id === selection?.device)
   const focus = selected && view !== 'walk' ? inspectPose(selected, view) : null
@@ -246,30 +303,40 @@ export default function AiHallScene({
       <ContextWatch onLost={onContextLost} onRestored={onContextRestored} />
       <color attach="background" args={['#9cc4e4']} />
       <fog attach="fog" args={['#9cc4e4', 30, 75]} />
-      <hemisphereLight args={['#f1f5f9', '#3b4252', 1.45]} />
+      {!low && <Reflections />}
+      <hemisphereLight args={['#f1f5f9', '#3b4252', low ? 1.45 : 1.1]} />
       <directionalLight position={[6, 14, 18]} intensity={1.25} />
       {!low && <directionalLight position={[-8, 9, -10]} intensity={0.6} color="#bcd4ff" />}
       <Rig player={player} focus={focus} walking={walking} lift={lift} onExitFocus={onExitFocus} onPlace={onPlace}
         onHover={onHover} onStep={onStep} onLiftDone={onLiftDone} />
-      <Floors player={player} levels={[ground, upper]} outside={outside} />
+      {vr && <VrRig player={player} vr={vr} pick={pickTarget} />}
+      {onAct && <VrMenu hall={hall} selection={selection} act={onAct} />}
+      {carrying && <Carried item={carrying} />}
+      <LiftCar player={player} lift={lift} />
+      <Floors player={player} levels={[ground, upper]} outside={outside} inspecting={Boolean(focus)} />
       <FrameMeter onFps={onFps} />
       <group ref={outside}><Outside /></group>
       <Core onLift={onLift} />
       <group ref={ground}>
         <Level level={0} {...actions} />
+        {!low && <Detail level={0} />}
         <Plant hall={hall} level={0} onSelect={onSelect} selection={selection} />
         {DOORS.filter((d) => d.level === 0).map((d) => <Door key={d.id} door={d} player={player} badge={hall.badge} onDoor={onDoor} />)}
       </group>
       <group ref={upper}>
         <Level level={1} {...actions} />
+        {!low && <Detail level={1} empty={(hall.colo?.bays || []).filter((b) => !hall.colo.racks[b]).join()} />}
         <Plant hall={hall} level={1} onSelect={onSelect} selection={selection} />
         {DOORS.filter((d) => d.level === 1).map((d) => <Door key={d.id} door={d} player={player} badge={hall.badge} onDoor={onDoor} />)}
-        <Racks hall={hall} />
+        <Racks hall={hall} onSelect={onSelect} />
         <Devices hall={hall} pulledId={pulledId} selection={selection} onSelect={onSelect} />
-        {pulledId && <ServiceLift device={selected} />}
+        {hall.devices.filter((d) => d.id === pulledId || d.racked === false).map((d) => <ServiceLift key={d.id} device={d} />)}
         <Cables hall={hall} pulledId={pulledId} selection={selection} onSelect={onSelect} low={low} />
         <Leds hall={hall} />
       </group>
     </Canvas>
   )
 }
+
+// The panel, HUD and notices change far more often than the building does.
+export default memo(AiHallScene)

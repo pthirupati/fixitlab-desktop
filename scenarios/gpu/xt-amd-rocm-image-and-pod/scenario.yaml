@@ -1,0 +1,172 @@
+title: ROCm Container Without Devices and a Pod That Will Not Schedule
+slug: xt-amd-rocm-image-and-pod
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'ROCm Container Without Devices and a Pod That Will Not Schedule: llm-server runs on gpu-amd-01; llm-server
+  requests one amd.com/gpu; The start script passes the devices and a matching image; Container infer runs with
+  the GPUs.'
+what_you_will_learn:
+- AMD containers need --device /dev/kfd and --device /dev/dri, and a user space that matches the driver's major
+  release.
+- Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node's taint in place.
+description: 'TICKET: The migration from NVIDIA to AMD left both deployment paths broken. The inference container
+  from /opt/ml/run-infer.sh sees no GPU. Fix the script and run the container `infer` in the background. The GPU
+  workload llm-server in namespace serving stays Pending. It must run one replica on gpu-amd-01 and request one
+  amd.com/gpu.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) The inference container from /opt/ml/run-infer.sh sees no GPU. Fix the script and run the container
+  `infer` in the background. (2) The GPU workload llm-server in namespace serving stays Pending. It must run one
+  replica on gpu-amd-01 and request one amd.com/gpu.
+objectives:
+- llm-server runs on gpu-amd-01
+- llm-server requests one amd.com/gpu
+- The start script passes the devices and a matching image
+- Container infer runs with the GPUs
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) /opt/ml/run-infer.sh, `ls
+    /dev/kfd /dev/dri` and `rocm-smi --showdriverversion`. (2) `kubectl describe pod` in serving, `kubectl get node
+    gpu-amd-01 --show-labels` and its taints.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The script passes no GPU devices and uses a ROCm 5.7 image on a ROCm 6.2 kernel driver.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The nodeSelector asks for accelerator=nvidia, the gpu-amd-01 taint amd.com/gpu=present:NoSchedule
+    is not tolerated and no GPU is requested.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) AMD containers need --device /dev/kfd and --device /dev/dri, and a user
+    space that matches the driver''s major release. (2) Fix the selector, add a toleration for the GPU taint and
+    a resource limit; leave the node''s taint in place.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) write `docker run -d --name infer --device /dev/kfd --device /dev/dri --group-add video registry.fixitlab.local/ml/infer:rocm6.2`
+    into /opt/ml/run-infer.sh, then run it
+
+    (2) kubectl patch deployment llm-server -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "llm-server", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+    [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:rocm6.2  running`
+
+    (2) kubectl get pods -n serving -o wide -> the llm-server pod Running on gpu-amd-01'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-placed
+    command: '# task:k8s:b2-placed'
+    next_on: task_check
+    title: llm-server runs on gpu-amd-01
+    instruction: nodeSelector and toleration. Press Check this task when you are done.
+    expected_output: kubectl get pods -n serving -o wide -> the llm-server pod Running on gpu-amd-01
+  - step: 2
+    task: k8s:b2-limit
+    command: '# task:k8s:b2-limit'
+    next_on: task_check
+    title: llm-server requests one amd.com/gpu
+    instruction: resources.limits. Press Check this task when you are done.
+    expected_output: kubectl get pods -n serving -o wide -> the llm-server pod Running on gpu-amd-01
+  - step: 3
+    task: linux:b1-script
+    command: '# task:linux:b1-script'
+    next_on: task_check
+    title: The start script passes the devices and a matching image
+    instruction: Edit /opt/ml/run-infer.sh. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:rocm6.2  running`
+  - step: 4
+    task: linux:b1-run
+    command: '# task:linux:b1-run'
+    next_on: task_check
+    title: Container infer runs with the GPUs
+    instruction: Run the script's command. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:rocm6.2  running`
+tasks:
+- id: task_1
+  title: ROCm Container Without Devices and a Pod That Will Not Schedule
+  description: 'ROCm Container Without Devices and a Pod That Will Not Schedule: llm-server runs on gpu-amd-01;
+    llm-server requests one amd.com/gpu; The start script passes the devices and a matching image; Container infer
+    runs with the GPUs.'
+  background: The migration from NVIDIA to AMD left both deployment paths broken. The inference container from /opt/ml/run-infer.sh
+    sees no GPU. Fix the script and run the container `infer` in the background. The GPU workload llm-server in
+    namespace serving stays Pending. It must run one replica on gpu-amd-01 and request one amd.com/gpu.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) write `docker run -d --name infer --device /dev/kfd --device /dev/dri --group-add video registry.fixitlab.local/ml/infer:rocm6.2`
+    into /opt/ml/run-infer.sh, then run it
+
+    (2) kubectl patch deployment llm-server -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "llm-server", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+    [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - write `docker run -d --name infer --device /dev/kfd --device /dev/dri --group-add video registry.fixitlab.local/ml/infer:rocm6.2`
+    into /opt/ml/run-infer.sh, then run it
+  - 'kubectl patch deployment llm-server -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "llm-server", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+    [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The script passes no GPU devices and uses a ROCm 5.7 image on a ROCm 6.2 kernel driver. (2) The nodeSelector
+  asks for accelerator=nvidia, the gpu-amd-01 taint amd.com/gpu=present:NoSchedule is not tolerated and no GPU is
+  requested.
+
+
+  Fix:
+
+  (1) write `docker run -d --name infer --device /dev/kfd --device /dev/dri --group-add video registry.fixitlab.local/ml/infer:rocm6.2`
+  into /opt/ml/run-infer.sh, then run it
+
+  (2) kubectl patch deployment llm-server -n serving -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "llm-server", "resources": {"limits": {"amd.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "amd"}, "tolerations":
+  [{"key": "amd.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:rocm6.2  running`
+
+  (2) kubectl get pods -n serving -o wide -> the llm-server pod Running on gpu-amd-01'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

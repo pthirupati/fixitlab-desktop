@@ -9,6 +9,9 @@ vi.mock('../api/interviews', () => ({
   interviewsApi: { getVoiceConfig: vi.fn(() => Promise.resolve({})) },
 }))
 
+const refreshSession = vi.fn()
+vi.mock('../api/client', () => ({ refreshSession: (...a) => refreshSession(...a), default: {} }))
+
 import { useAuthStore } from '../store/authStore'
 import { authHeaders, useInterviewVoice, _resetSpeechUnlockStateForTests } from './useInterviewVoice'
 
@@ -101,5 +104,25 @@ describe('server STT / TTS requests', () => {
     expect(call).toBeTruthy()
     expect(call[1].headers['X-Requested-With']).toBe('XMLHttpRequest')
     expect(call[1].headers['Content-Type']).toBe('application/json')
+  })
+})
+
+describe('an expired access token', () => {
+  it('is renewed through the shared refresh and the request sent again', async () => {
+    holdToken('old')
+    mockFetch({ tts: { uses_server_tts: true, tts_provider: 'piper' } })
+    const plain = globalThis.fetch.getMockImplementation()
+    globalThis.fetch.mockImplementation((url, init) => (
+      String(url).includes('/tts/synthesize/') && init.headers.Authorization === 'Bearer old'
+        ? Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) })
+        : plain(url, init)
+    ))
+    refreshSession.mockImplementation(async () => { holdToken('new') })
+    const { result } = renderHook(() => useInterviewVoice())
+    await waitFor(() => expect(result.current.config.uses_server_tts).toBe(true))
+    await act(async () => { await result.current.speak('Walk me through the logs.', 'US_F_ZIRA') })
+    const sent = globalThis.fetch.mock.calls.filter(([u]) => String(u).includes('/tts/synthesize/'))
+    expect(refreshSession).toHaveBeenCalledTimes(1)
+    expect(sent.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer old', 'Bearer new'])
   })
 })

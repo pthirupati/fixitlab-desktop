@@ -1,103 +1,431 @@
-title: Query Plans — Integration Lab (set 1)
+title: Wrapping the column in a function makes the index useless / Finding a customer's refunds scans every JSON
+  document
 slug: academy-postgresql-010-integration-query-plan
 technology: postgresql
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Query Plans: the plan and cost of a query. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the plan and cost of a query.
+  OBJECTIVE: A: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the plan and cost of a query
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the plan and cost of a query.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
+
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite. PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise a non-sargable predicate'
+- 'Learn to: index an extracted value instead of the whole document'
+initial_state: 'A: ''Logins on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The refunds lookup reads and parses all 30,000
+  documents on every call. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Query Plans: the plan and cost of a query.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s
+    WHERE clause actually compare? Ticket B: EXPLAIN QUERY PLAN the refunds query: it says SCAN docs. The customer
+    id lives inside the JSON text in body, so what could an ordinary column index sort on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "EXPLAIN SELECT 1;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a day filter that applies a function to the
+    indexed column into a range the index can use, with identical results. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    a non-sargable predicate). Ticket B: Index a field inside a JSON document column so the lookup stops scanning
+    30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL
+    against data you have not seen; Learn to: index an extracted value instead of the whole document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dt"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A day is a range of strings: everything from the first possible text of the 14th
+    up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last moment. Ticket
+    B: EXPLAIN QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body,
+    so what could an ordinary column index sort on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW work_mem;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The planner uses it only if the query''s expression matches the
+    indexed one exactly: same function, same column, same path ''$.customer.id''. Ticket A: A day is a range of
+    strings: everything from the first possible text of the 14th up to, but excluding, the first text of the 15th.
+    A half-open range avoids guessing the last moment.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'. Ticket B: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-    1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-    2. In the terminal, run `psql -c "\dt"`
 
-    3. In the terminal, run `psql -c "SHOW work_mem;"`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-estimated_minutes: 20
+    -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+summary: '2 tickets at once: A: Rewrite a day filter that applies a function to the indexed column into a range
+  the index can use, with identical results. B: Index a field inside a JSON document column so the lookup stops
+  scanning 30,000 rows.'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- query-plan
+- database
+- index
+- sargable
+- ranges
+- json
+- expression-index
+- jsonb
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+limitations:
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Wrapping the column in a function makes the index useless
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Finding a customer's refunds scans every JSON document
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Query Plans (not scored): look at the plan and cost of a query.'
-  files_changed: []
-  commands_run:
-  - psql -c "EXPLAIN SELECT 1;"
-  - psql -c "\dt"
-  - psql -c "SHOW work_mem;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the plan and cost of a query:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "EXPLAIN SELECT 1;"`
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  2. In the terminal, run `psql -c "\dt"`
+  Reference solution (solution.sql):
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  3. In the terminal, run `psql -c "SHOW work_mem;"`
+  Ticket B (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down each dependency you can see.'
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
+
+
+      -- ===== Ticket B: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    readonly: false
+  visible_tests:
+  - name: 'A: the day filter searches the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'A: it still returns the rows of the day'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  - name: 'B: the lookup does not scan the table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'SCAN' not in p, p
+  - name: 'B: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: exactly the same ids as the function version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'A: midnight is in, the next midnight is out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'A: the last moment of the day is in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'A: it does not use a function on the column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'A: the table and index are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'A: the view exposes the same columns'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  - name: 'B: same ids as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'B: it searches on the customer id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'B: another customer is also fast'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'B: new documents are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'B: documents are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'B: one index is enough'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  timeout: 30
+  instructions: |
+    Ticket A: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: docs(id, body) stores JSON. The service runs exactly:
+
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

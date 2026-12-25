@@ -1,9 +1,10 @@
-title: 'Service Mesh: Traffic Split — Build From Scratch (set 4)'
+title: 'Service mesh: the old inventory URL returns 404, the QA header route never matches and shadow traffic doubles
+  the load on live ranking'
 slug: academy-service-mesh-032-build-traffic-split-4
 technology: service-mesh
 category: Build Lab
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,68 +12,151 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Service Mesh Traffic Split: weighted routes between subsets. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on weighted routes between
-  subsets.
+  SYMPTOM:
+
+  1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify weighted routes between subsets
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at weighted routes between subsets.
+  OBJECTIVE: Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  Requests with header x-team: qa reach feed v2; all others reach v1; ranking v1 serves users and a copy of the
+  traffic is mirrored to v2.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Rewrite a request path
+- Debug a header match
+- Mirror traffic to the right version
+initial_state: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+  `/stock`.
+
+  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Traffic Split: weighted routes between subsets.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice warehouse
+    -n logistics -o yaml (2) kubectl get virtualservice feed -n social -o yaml (3) kubectl get virtualservice ranking
+    -n discovery -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The route forwards the old path unchanged. (2) The rule matches header
+    x_team, not x-team. (3) The mirror destination is the live subset v1.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get destinationrules -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Add rewrite: {uri: /stock} to the /inventory route. (2) Check the exact
+    header name in the match. (3) Point mirror.subset at v2.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://warehouse.logistics/inventory works by being rewritten
+    to /stock. (2) Requests with header x-team: qa reach feed v2; all others reach v1. (3) ranking v1 serves users
+    and a copy of the traffic is mirrored to v2.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `kubectl get destinationrules -A`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n\
+    \    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n\
+    \      uri: /stock\nkubectl apply -f logistics.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  -\
+    \ match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n        host:\
+    \ feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host:\
+    \ feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+    \ v2\nkubectl apply -f social.yaml\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+    \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+    \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
 solution:
-  summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
-  files_changed: []
+  summary: "Edit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n\
+    \        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri:\
+    \ /stock\nkubectl apply -f logistics.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  -\
+    \ match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n        host:\
+    \ feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host:\
+    \ feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+    \ v2\nkubectl apply -f social.yaml\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
+    \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
+    \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
+  files_changed:
+  - logistics.yaml
+  - social.yaml
+  - discovery.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - kubectl get destinationrules -A
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at weighted routes between subsets:
+  - kubectl apply -f logistics.yaml
+  - kubectl apply -f social.yaml
+  - kubectl apply -f discovery.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://warehouse.logistics/inventory works by being rewritten to /stock. Cause: The route\
+  \ forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n \
+  \ http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+  \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n2. Requests with header x-team: qa reach\
+  \ feed v2; all others reach v1. Cause: The rule matches header x_team, not x-team.\nEdit social.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\n\
+  spec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n\
+  \    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n\
+  \        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n\
+  \  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\n\n3. ranking v1 serves users and a copy of\
+  \ the traffic is mirrored to v2. Cause: The mirror destination is the live subset v1.\nEdit discovery.yaml so\
+  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n  namespace:\
+  \ discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host: ranking\n  \
+  \      subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n      value: 100\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n  namespace: discovery\n\
+  spec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n\
+  \      version: v2\nkubectl apply -f discovery.yaml"
+what_you_will_learn:
+- rewrite.uri
+- Header-based routing
+- Traffic mirroring
+summary: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  Requests with header x-team: qa reach feed v2; all others reach v1; ranking v1 serves users and a copy of the
+  traffic is mirrored to v2.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the old inventory URL returns 404, the QA header route never matches and shadow traffic
+    doubles the load on live ranking'
+  description: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to
+    /stock; Requests with header x-team: qa reach feed v2; all others reach v1; ranking v1 serves users and a copy
+    of the traffic is mirrored to v2.'
+  background: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+    `/stock`.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
 
-  2. In the terminal, run `kubectl get destinationrules -A`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Traffic Split (not scored): look at weighted routes between subsets.'
+    3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

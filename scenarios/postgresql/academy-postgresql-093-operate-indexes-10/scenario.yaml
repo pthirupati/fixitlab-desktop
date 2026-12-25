@@ -1,107 +1,387 @@
-title: Database Indexes — Operate Lab (set 10)
+title: The database feels slow, the slow log is off, and the digest table knows why / Loan codes do not match because
+  of case and stray spaces
 slug: academy-postgresql-093-operate-indexes-10
 technology: postgresql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Database Indexes: indexes and whether queries use them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The database feels slow, the slow log is off, and the digest table knows why): The database feels slow, the slow log is off, and the digest table knows why. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The customer order history page takes seconds. slow_query_log is OFF and long_query_time is the default 10 seconds, so nothing was ever logged. performance_schema.events_statements_summary_by_digest has the numbers; nobody has read them.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Loan codes do not match because of case and stray spaces): Lookups on loans_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares byte by byte.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes and whether queries
-  use them.
+  OBJECTIVE: A: Switch the slow query log on with a sensible threshold, find the statement that costs the most in the statement digest, and index it with one index.
+  Task: Use performance_schema.events_statements_summary_by_digest (SUM_TIMER_WAIT is picoseconds of total time, SUM_NO_INDEX_USED counts executions with no index) to find the statement that costs the most overall, then fix it.
 
+  After your script, with the settings surviving a restart:
+    - slow_query_log is ON and long_query_time is between 0.5 and 2 seconds (do NOT set it to 0: that logs everything);
+    - log_queries_not_using_indexes stays OFF (it would flood the log);
+    - the top statement `SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20` uses an index, needs no filesort and returns the same rows;
+    - the orders table has at most 2 indexes (the primary key is not counted): do not index every column.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads. B: Trim spaces and upper-case every code in loans_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read the statement digest to find the statement that costs the most'
+- Normalise the codes and make them unique regardless of case
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The customer order history page takes seconds. slow_query_log is OFF and long_query_time is the
+  default 10 seconds, so nothing was ever logged. performance_schema.events_statements_summary_by_digest has the
+  numbers; nobody has read them. solution.sql contains the starting point; the tests fail until you finish it. B:
+  Lookups on loans_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column
+  compares byte by byte.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_NO_INDEX_USED FROM performance_schema.events_statements_summary_by_digest
+    ORDER BY SUM_TIMER_WAIT DESC; which statement has the biggest total and ran 48,210 times without an index? Ticket
+    B: SELECT id, quote(code) FROM loans_codes shows the hidden spaces.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Switch the slow query log on with a sensible threshold,
+    find the statement that costs the most in the statement digest, and index it with one index. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read the statement digest to find the statement that costs the most). Ticket B: Normalise the codes and
+    make them unique regardless of case (Normalise the codes and make them unique regardless of case; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Index the filter column first, then the sort column so the rows come out in order:
+    CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);  Check with EXPLAIN SELECT ...: key
+    = idx_orders_cust_created and no ''Using filesort''. Ticket B: SELECT id, quote(code) FROM loans_codes shows
+    the hidden spaces.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE
+    fixes the comparison. Ticket A: Index the filter column first, then the sort column so the rows come out in
+    order: CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);  Check with EXPLAIN SELECT
+    ...: key = idx_orders_cust_created and no ''Using filesort''.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: SET GLOBAL is lost at restart; SET PERSIST (or my.cnf) is not. Verify the whole thing with EXPLAIN and SHOW VARIABLES LIKE 'slow_query_log'; Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE loans_codes SET code = upper(trim(code)); CREATE UNIQUE INDEX ux_loans_codes_code ON loans_codes(code COLLATE NOCASE);
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The database feels slow, the slow log is off, and the digest table knows why =====
+    CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);
+    SET PERSIST slow_query_log = ON;
+    SET PERSIST long_query_time = 1;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: Loan codes do not match because of case and stray spaces =====
+    UPDATE loans_codes SET code = upper(trim(code));
+    CREATE UNIQUE INDEX ux_loans_codes_code ON loans_codes(code COLLATE NOCASE);
+summary: '2 tickets at once: A: Switch the slow query log on with a sensible threshold, find the statement that
+  costs the most in the statement digest, and index it with one index. B: Normalise the codes and make them unique
+  regardless of case'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- indexes
+- mysql
+- slow-query-log
+- performance_schema
+- index
+- explain
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read the statement digest to find the statement that costs the most
+- Order index columns for a filter plus ORDER BY and verify with EXPLAIN
+- Enable the slow log with a threshold that finds problems, and persist it
+- choose a collation so equal-looking values compare equal
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The database feels slow, the slow log is off, and the digest table knows why
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Loan codes do not match because of case and stray spaces
+  description: Normalise the codes and make them unique regardless of case
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Normalise the codes and make them unique regardless of case
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Normalise the codes and make
+    them unique regardless of case'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The database feels slow, the slow log is off, and the digest table knows why): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);
+  SET PERSIST slow_query_log = ON;
+  SET PERSIST long_query_time = 1;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);
+  SET PERSIST slow_query_log = ON;
+  SET PERSIST long_query_time = 1;
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (Loan codes do not match because of case and stray spaces): The collation defines equality; the stored data still has to be trimmed.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME='slow_query_log';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='10' WHERE VARIABLE_NAME='long_query_time';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME='log_queries_not_using_indexes';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='151' WHERE VARIABLE_NAME='max_connections';
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 4000)
+        SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 7 = 0 THEN 'cancelled' WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' ', LPAD(n % 24, 2, '0'), ':', LPAD(n % 60, 2, '0'), ':00'), 500 + (n * 31) % 9000 FROM seq;
+      INSERT INTO performance_schema.events_statements_summary_by_digest VALUES
+       ('lab', 'SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?', 48210, 20260000000000, 420000000, 9650000000, 964200, 48210, 0, 1200000000, '2026-10-01 00:00:00', '2026-10-26 08:55:00'),
+       ('lab', 'SELECT COUNT(*) FROM orders WHERE status = ?', 912, 310000000000, 340000000, 18000000, 912, 912, 0, 10000000, '2026-10-01 00:00:00', '2026-10-26 08:50:00'),
+       ('lab', 'UPDATE orders SET status = ? WHERE id = ?', 120554, 90000000000, 740000, 120554, 0, 0, 0, 20000000, '2026-10-01 00:00:00', '2026-10-26 08:55:00');
+    readonly: true
+  - path: ticket_b_schema_cs_collation_8.sql
+    content: |
+      CREATE TABLE loans_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
+      INSERT INTO loans_codes (id, code) VALUES
+        (1, 'LOA-739'),
+        (2, 'LOA-721  '),
+        (3, ' loa-927'),
+        (4, 'loa-463'),
+        (5, 'LOA-798');
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      slow_query_log = OFF
+      long_query_time = 10
+      log_queries_not_using_indexes = OFF
+      max_connections = 151
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The database feels slow, the slow log is off, and the digest table knows why =====
+      -- SELECT DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_NO_INDEX_USED FROM performance_schema.events_statements_summary_by_digest ORDER BY SUM_TIMER_WAIT DESC;
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: Loan codes do not match because of case and stray spaces =====
+      -- Loan codes do not match because of case and stray spaces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the slow query log is on'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'slow_query_log'")[0][1] == 'ON'
+  - name: 'A: the top statement uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert r[0][5] is not None, r
+  - name: 'B: codes are normalised'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO loans_codes (id, code) VALUES\n  (1, 'LOA-739'),\n  (2, 'LOA-721  '),\n  (3, ' loa-927'),\n  (4, 'loa-463'),\n  (5, 'LOA-798');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, code FROM loans_codes ORDER BY id') == [(1, 'LOA-739'), (2, 'LOA-721'), (3, 'LOA-927'), (4, 'LOA-463'), (5, 'LOA-798')]
+  hidden_tests:
+  - name: 'A: the threshold is sensible and persisted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      assert sql("SHOW VARIABLES LIKE 'slow_query_log'")[0][1] == 'ON', 'slow_query_log is lost at restart: SET PERSIST or my.cnf'
+      v = float(sql("SHOW VARIABLES LIKE 'long_query_time'")[0][1])
+      assert 0.5 <= v <= 2, v
+  - name: 'A: indexes that do not use the index are not logged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'log_queries_not_using_indexes'")[0][1] == 'OFF'
+  - name: 'A: no filesort for the top statement'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert 'filesort' not in (r[0][-1] or ''), r
+  - name: 'A: the plan is a ref lookup on customer_id'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert r[0][3] in ('ref', 'range'), r
+  - name: 'A: at most two secondary indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('orders') if 'autoindex' not in i]) <= 2, indexes('orders')
+  - name: 'A: the rows are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 4000
+      assert 0 < len(rows("SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")) <= 20
+  - name: 'B: a lower-case copy is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO loans_codes (id, code) VALUES\n  (1, 'LOA-739'),\n  (2, 'LOA-721  '),\n  (3, ' loa-927'),\n  (4, 'loa-463'),\n  (5, 'LOA-798');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO loans_codes(code) VALUES ('loa-721')"), 'duplicate accepted'
+  - name: 'B: case-insensitive lookup uses the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO loans_codes (id, code) VALUES\n  (1, 'LOA-739'),\n  (2, 'LOA-721  '),\n  (3, ' loa-927'),\n  (4, 'loa-463'),\n  (5, 'LOA-798');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT id FROM loans_codes WHERE code = 'loa-739' COLLATE NOCASE")
+      assert 'INDEX' in p, p
+  timeout: 30
+  instructions: |-
+    Ticket A: Use performance_schema.events_statements_summary_by_digest (SUM_TIMER_WAIT is picoseconds of total time, SUM_NO_INDEX_USED counts executions with no index) to find the statement that costs the most overall, then fix it.
+
+    After your script, with the settings surviving a restart:
+      - slow_query_log is ON and long_query_time is between 0.5 and 2 seconds (do NOT set it to 0: that logs everything);
+      - log_queries_not_using_indexes stays OFF (it would flood the log);
+      - the top statement `SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20` uses an index, needs no filesort and returns the same rows;
+      - the orders table has at most 2 indexes (the primary key is not counted): do not index every column.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+
+    Ticket B: Trim spaces and upper-case every code in loans_codes, then add a unique index on code with the NOCASE collation so later variants are refused.

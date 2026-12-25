@@ -1,4 +1,4 @@
-title: Init Container Blocking Pod Start
+title: 'Kubernetes: painter is OOMKilled, the nightly dump stopped running and the portal Ingress points nowhere'
 slug: k8s-init-container-blocking
 technology: kubernetes
 category: Fix
@@ -10,51 +10,79 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Init Container Blocking Pod Start. A Kubernetes pod stuck in Init because its init
-  container loops waiting for an unavailable dependency.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the pod is stuck in Init; Fix the init container''s dependency/command and roll out;
-  Verify the pod is Running.
+  SYMPTOM:
+
+  1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes pod stuck in Init because its init container loops waiting for an unavailable
-  dependency.
-objectives: &id001
-- Confirm the pod is stuck in Init
-- Fix the init container's dependency/command and roll out
-- Verify the pod is Running
+  OBJECTIVE: Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
+  CronJob nightly-dump runs again on its original schedule; Ingress web routes portal.example.com to Service web
+  on port 8080.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
+  more than 512Mi.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.'
+objectives:
+- Size memory requests and limits
+- Resume a suspended CronJob
+- Repair an Ingress backend
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes pod stuck in Init because its init container loops waiting for an unavailable
-    dependency. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n render
+    (Last State) (2) kubectl get cronjob -n archive (3) kubectl describe ingress web -n portal; kubectl get service
+    -n portal
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The memory limit of 96Mi is below the working set. (2) The CronJob is
+    suspended. (3) The backend names Service web-svc on port 80; the Service is web on 8080.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the pod is stuck in Init.'
+  content: 'How to approach each repair: (1) kubectl set resources deployment painter -n render --requests=memory=256Mi
+    --limits=memory=384Mi (2) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false. (3) Point the
+    backend at service web, port 8080.'
 - order: 4
   cost: 40
-  content: 'Then: Fix the init container''s dependency/command and roll out; Verify the pod is Running.'
+  content: 'What has to be true when you finish: (1) painter runs 2 ready replicas with a memory limit of 200Mi
+    to 512Mi. (2) CronJob nightly-dump runs again on its original schedule. (3) Ingress web routes portal.example.com
+    to Service web on port 8080.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
-    Then: Fix the init container''s dependency/command and roll out; Verify the pod is Running.'
-summary: 'Init Container Blocking Pod Start (practice, not scored): Confirm the pod is stuck in Init;
-  Fix the init container''s dependency/command and roll out; Verify the pod is Running.'
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+summary: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; CronJob
+  nightly-dump runs again on its original schedule; Ingress web routes portal.example.com to Service web on port
+  8080.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- OOMKilled
+- spec.suspend
+- Ingress rules and Service ports
 environment:
   nodes:
   - role: primary
@@ -82,33 +113,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Init Container Blocking Pod Start (practice, not scored): Confirm the pod is stuck in Init;
-    Fix the init container''s dependency/command and roll out; Verify the pod is Running.'
+  summary: 'kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes pod stuck in Init because its init container loops waiting for an
-  unavailable dependency.
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory
+  limit of 96Mi is below the working set.
+
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
 
-  Walkthrough:
+  2. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
 
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
 
 
-  Goals:
+  3. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend names Service web-svc
+  on port 80; the Service is web on 8080.
 
-  1. Confirm the pod is stuck in Init
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: painter is OOMKilled, the nightly dump stopped running and the portal Ingress points nowhere'
+  description: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
+    CronJob nightly-dump runs again on its original schedule; Ingress web routes portal.example.com to Service web
+    on port 8080.'
+  background: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
+    more than 512Mi.
 
-  2. Fix the init container''s dependency/command and roll out
+    2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.
 
-  3. Verify the pod is Running'
+    3. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

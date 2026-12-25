@@ -1,125 +1,215 @@
-title: PostgreSQL pg_hba Rejecting App
 slug: db-postgres-pg-hba-deny
-technology: database
-category: Fix
+title: Clients get 'no pg_hba.conf entry'
+summary: Allow exactly that client with a password
 difficulty: medium
+time_limit: 900
+estimated_minutes: 15
+category: Fix
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: PostgreSQL pg_hba Rejecting App. A PostgreSQL host whose pg_hba.conf lacks an entry
-  for the application network, rejecting its logins.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: The application at 10.0.2.15 connects to database shop as shop_app; the only rule covers localhost.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Allow exactly that client with a password. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm logins fail on pg_hba rules; Add the correct host auth entry; Verify the configuration
-  is corrected.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A PostgreSQL host whose pg_hba.conf lacks an entry for the application network, rejecting
-  its logins.
-objectives: &id001
-- Confirm logins fail on pg_hba rules
-- Add the correct host auth entry
-- Verify the configuration is corrected
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Allow exactly that client with a password
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The application at 10.0.2.15 connects to database shop as shop_app; the only rule covers localhost.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A PostgreSQL host whose pg_hba.conf lacks an entry for the application network, rejecting
-    its logins. Look before changing anything.'
+  content: Where to look. The error names the host, user and database that had no rule.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status postgresql`. In the terminal, run `journalctl
-    -u postgresql -n 20`.
+  content: 'What has to be true when you are done: Allow exactly that client with a password.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm logins fail on pg_hba rules.'
+  content: Approach. host database user address method.
 - order: 4
   cost: 40
-  content: 'Then: Add the correct host auth entry; Verify the configuration is corrected.'
+  content: 'Read the failing check names: each states one behaviour that "Clients get ''no pg_hba.conf entry''"
+    still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. rule1 = host shop shop_app 10.0.2.15/32 scram-sha-256
 
-    1. In the terminal, run `systemctl status postgresql`
-
-    2. In the terminal, run `journalctl -u postgresql -n 20`
-
-    3. In the terminal, run `ss -tlnp`
-
-    4. In the terminal, run `firewall-cmd --list-all`
-
-    Then: Add the correct host auth entry; Verify the configuration is corrected.'
-summary: 'PostgreSQL pg_hba Rejecting App (practice, not scored): Confirm logins fail on pg_hba rules;
-  Add the correct host auth entry; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    rule1 = host shop shop_app 10.0.2.15/32 scram-sha-256
+    """
+what_you_will_learn:
+- read a pg_hba rejection
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Allow exactly that client with a password
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Read a pg_hba rejection.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: Clients get 'no pg_hba.conf entry'
+  description: Allow exactly that client with a password
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Allow exactly that client with a password
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Allow exactly that client with a password. Edit the CONFIG text in solution.py; the checks apply
+    it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      # one rule: type database user address method
+      rule1 = host shop shop_app 127.0.0.1/32 md5
+      """
+    readonly: false
+  visible_tests:
+  - name: the client address is covered
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert __import__('ipaddress').ip_address('10.0.2.15') in __import__('ipaddress').ip_network(c['rule1'].split()[3]), 'the client address is covered'
+  hidden_tests:
+  - name: only that host
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert __import__('ipaddress').ip_network(c['rule1'].split()[3]).num_addresses <= 256, 'only that host'
+  - name: the right database and user
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['rule1'].split()[:3] == ['host', 'shop', 'shop_app'], 'the right database and user'
+  - name: with scram passwords
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['rule1'].split()[4] == 'scram-sha-256', 'with scram passwords'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'PostgreSQL pg_hba Rejecting App (practice, not scored): Confirm logins fail on pg_hba rules;
-    Add the correct host auth entry; Verify the configuration is corrected.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - journalctl -u postgresql -n 20
-  - ss -tlnp
-  - firewall-cmd --list-all
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A PostgreSQL host whose pg_hba.conf lacks an entry for the application network,
-  rejecting its logins.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `journalctl -u postgresql -n 20`
-
-  3. In the terminal, run `ss -tlnp`
-
-  4. In the terminal, run `firewall-cmd --list-all`
-
-
-  Goals:
-
-  1. Confirm logins fail on pg_hba rules
-
-  2. Add the correct host auth entry
-
-  3. Verify the configuration is corrected'

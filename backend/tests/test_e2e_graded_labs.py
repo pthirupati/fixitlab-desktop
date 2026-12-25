@@ -113,6 +113,11 @@ class DocumentedFixProbeTests(GradedProbeBase):
 
 class RetiredAndGuardProbeTests(GradedProbeBase):
     def test_retired_labs_are_not_startable(self):
+        # Every catalogue lab is published now, so the probe's population is made here.
+        from apps.question_bank.models import Scenario
+
+        ids = list(Scenario.objects.filter(is_practice=False).order_by("slug").values_list("id", flat=True)[:4])
+        Scenario.objects.filter(id__in=ids).update(is_active=False)
         self.probes.probe_retired_not_startable(self.stats, self.user, sample=30)
         self.assert_clean(minimum_passes=2)
 

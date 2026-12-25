@@ -1,6 +1,4 @@
-#!/bin/bash
-# Validate: SELinux still Enforcing, port 8080 labelled http_port_t, nginx running.
-getenforce
-semanage port -l | grep http_port_t
-systemctl is-active nginx
+#!/usr/bin/env bash
+# linux-selinux-httpd-port-denied: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

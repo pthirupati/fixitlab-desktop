@@ -1,4 +1,5 @@
-title: Configmaps — Production Lab (set 7)
+title: 'Kubernetes: sender is missing its ConfigMap, a quota blocks the workers and display pods carry an API token
+  they never use'
 slug: academy-kubernetes-065-production-configmaps-7
 technology: kubernetes
 category: Project
@@ -11,52 +12,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Configmaps: configuration objects and who mounts them. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on configuration objects and who mounts
-  them.
+  SYMPTOM:
+
+  1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify configuration objects and who mounts them
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at configuration objects and who mounts them.
+  OBJECTIVE: Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and
+  sender runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10); display
+  pods run without a mounted ServiceAccount token.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Supply configuration through a ConfigMap
+- Adjust a namespace quota
+- Remove unused API credentials from pods
+initial_state: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+  smtp.internal.example.
+
+  2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Configmaps: configuration objects and who
-    mounts them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n mail
+    (2) kubectl describe quota -n team; kubectl get events -n team (3) kubectl get deploy display -n kiosk -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get configmaps -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment reads key smtp_host from a ConfigMap that does not exist.
+    (2) ResourceQuota team-quota allows only 2 pods. (3) Token automounting is left at its default.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl describe configmap kube-root-ca.crt`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+    (2) Raise the pods quota to 6, then restart the rollout so the missing pods are created. (3) Set spec.template.spec.automountServiceAccountToken
+    to false.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas. (2) workers runs 4 ready replicas and team-quota still limits pods (4 to 10).
+    (3) display pods run without a mounted ServiceAccount token.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get configmaps -A`
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
-    2. In the terminal, run `kubectl describe configmap kube-root-ca.crt`
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
 
-    3. In the terminal, run `kubectl get pods -A`
+    kubectl rollout restart deployment/workers -n team
 
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Configmaps (not scored): look at configuration objects and who mounts
-  them.'
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+summary: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and sender
+  runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10); display pods
+  run without a mounted ServiceAccount token.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +94,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- configMapKeyRef
+- ResourceQuota
+- automountServiceAccountToken
 environment:
   nodes:
   - role: primary
@@ -84,24 +115,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Configmaps (not scored): look at configuration objects and who mounts
-    them.'
+  summary: 'kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
   files_changed: []
   commands_run:
-  - kubectl get configmaps -A
-  - kubectl describe configmap kube-root-ca.crt
-  - kubectl get pods -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at configuration objects and who mounts them:
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready
+  replicas. Cause: The Deployment reads key smtp_host from a ConfigMap that does not exist.
 
-  1. In the terminal, run `kubectl get configmaps -A`
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
-  2. In the terminal, run `kubectl describe configmap kube-root-ca.crt`
 
-  3. In the terminal, run `kubectl get pods -A`
+  2. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows
+  only 2 pods.
 
-  Write down what is missing before you would sign off.'
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team
+
+
+  3. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: sender is missing its ConfigMap, a quota blocks the workers and display pods carry an API
+    token they never use'
+  description: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas; workers runs 4 ready replicas and team-quota still limits pods (4 to 10);
+    display pods run without a mounted ServiceAccount token.'
+  background: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+    smtp.internal.example.
+
+    2. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
+    pods.
+
+    3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

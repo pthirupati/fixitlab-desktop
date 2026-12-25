@@ -1,103 +1,186 @@
-title: Load Balancing — Observability Lab (set 10)
+title: Firewall rules in the wrong order, branch router with no route back and VLAN that was never created on a
+  distribution switch
 slug: academy-networking-098-observability-load-balancing-10
 technology: networking
-category: Optimize
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Networking Load Balancing: frontends, backends and health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) PC-RT behind branch router BR-RT reaches its
+  own router but nothing beyond it. (3) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. Fix
+  all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on frontends, backends and health.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-RT
+  behind branch router BR-RT reaches its own router but nothing beyond it. PC-MV behind ACC-M is isolated: its VLAN
+  80 stops at switch DIST-M.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify frontends, backends and health
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at frontends, backends and health.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-RT reaches SRV1 and the replies
+  find their way back. VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- PC-RT reaches SRV1 and the replies find their way back.
+- VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+- Leave everything that already works exactly as it was.
+initial_state: 'PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-RT
+  behind branch router BR-RT reaches its own router but nothing beyond it. PC-MV behind ACC-M is isolated: its VLAN
+  80 stops at switch DIST-M.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Load Balancing: frontends, backends and health.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond its
+    two connected subnets? (3) Compare `show vlan brief` on DIST-M with ACC-M.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status haproxy`. Read everything it shows.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) branch router with
+    no route back: `show ip route`. (3) VLAN that was never created on a distribution switch: `show vlan brief`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u haproxy -n 20`. Compare it with what the first
-    step showed.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: branch router with no route back, VLAN that was never created on a distribution switch.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) BR-RT has no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1). (3) DIST-M has ports assigned
+    to VLAN 80 but no VLAN 80 in its database.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status haproxy`
-
-    2. In the terminal, run `journalctl -u haproxy -n 20`
-
-    3. In the terminal, run `ss -tlnp`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Load Balancing (not scored): look at frontends, backends and health.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1;
+    end. (3) On DIST-M: configure terminal; vlan 80; name LAN8; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-RT reaches SRV1 and the replies
+  find their way back. VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- firewall
+- harden
+- integration
+- load
 - networking
+- routing
+- security
+- static
+- switching
+- tls
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- Routing has to work in both directions; every router on the path needs a route for the destination.
+- A switch forwards a VLAN only if the VLAN exists in its own database.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Load Balancing (not scored): look at frontends, backends and health.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end. On DIST-M:
+    configure terminal; vlan 80; name LAN8; end.'
   files_changed: []
   commands_run:
-  - systemctl status haproxy
-  - journalctl -u haproxy -n 20
-  - ss -tlnp
+  - R1 | configure terminal
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | end
+  - BR-RT | configure terminal
+  - BR-RT | ip route 0.0.0.0 0.0.0.0 10.255.16.1
+  - BR-RT | end
+  - DIST-M | configure terminal
+  - DIST-M | vlan 80
+  - DIST-M | name LAN8
+  - DIST-M | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at frontends, backends and health:
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  1. In the terminal, run `systemctl status haproxy`
+  2. Branch router with no route back: Routing has to work in both directions; every router on the path needs a
+  route for the destination. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end.
 
-  2. In the terminal, run `journalctl -u haproxy -n 20`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down the signal and threshold you would use.'
+  3. VLAN that was never created on a distribution switch: A switch forwards a VLAN only if the VLAN exists in its
+  own database. On DIST-M: configure terminal; vlan 80; name LAN8; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall rules in the wrong order, branch router with no route back and VLAN that was never created on
+    a distribution switch
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-RT reaches SRV1 and the replies
+    find their way back. VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+  background: '3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) PC-RT behind branch router BR-RT reaches its own router but nothing beyond
+    it. (3) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. Fix all of them without breaking
+    or loosening anything that works today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall rules in the wrong order; branch router with no route back; VLAN that
+      was never created on a distribution switch.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-order
+    command: '# task:acl-order'
+    next_on: task_check
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+  - step: 2
+    task: return-route
+    command: '# task:return-route'
+    next_on: task_check
+    title: PC-RT reaches SRV1 and the replies find their way back
+    instruction: 'Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond its two connected
+      subnets? Press Check this task when you are done; the check reads the live state.'
+    expected_output: PC-RT reaches SRV1 and the replies find their way back
+  - step: 3
+    task: vlan-missing
+    command: '# task:vlan-missing'
+    next_on: task_check
+    title: VLAN 80 exists along the whole path and PC-MV reaches SRV1
+    instruction: Compare `show vlan brief` on DIST-M with ACC-M. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: VLAN 80 exists along the whole path and PC-MV reaches SRV1

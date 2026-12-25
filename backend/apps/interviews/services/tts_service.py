@@ -57,7 +57,8 @@ def synthesize(text: str, voice_code: str = "default", streaming: bool = False, 
         try:
             from .speech import tts
 
-            gender = "f" if "female" in code or "_f_" in code else "m"
+            # The interviewer is a woman unless a male voice was chosen ("default" must not turn male).
+            gender = "m" if ("male" in code and "female" not in code) or "_m_" in code else "f"
             audio = tts.synthesize(text, language=language, gender=gender)
             if audio:
                 return TTSResult(provider="local_neural", audio_b64=base64.b64encode(audio).decode("ascii"), mime_type="audio/wav",

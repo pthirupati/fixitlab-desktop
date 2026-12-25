@@ -1,9 +1,10 @@
-title: Kubernetes Pods — Learn Lab (set 5)
+title: 'Kubernetes: avatars pods never become ready, sender is missing its ConfigMap and display pods carry an API
+  token they never use'
 slug: academy-kubernetes-041-learn-pods-5
 technology: kubernetes
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,50 +12,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Pods: pod phase, restarts and events. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on pod phase, restarts and events.
+  SYMPTOM:
+
+  1. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify pod phase, restarts and events
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at pod phase, restarts and events.
+  OBJECTIVE: Resolve every reported problem: avatars runs 2 ready replicas and still has a readiness probe; ConfigMap
+  sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; display pods run without
+  a mounted ServiceAccount token.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Repair a readiness probe
+- Supply configuration through a ConfigMap
+- Remove unused API credentials from pods
+initial_state: '1. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Pods: pod phase, restarts and
-    events.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n profile
+    (probe failures in Events) (2) kubectl describe pod -n mail (3) kubectl get deploy display -n kiosk -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A -o wide`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The readiness probe requests /redy, which returns 404. (2) The Deployment
+    reads key smtp_host from a ConfigMap that does not exist. (3) Token automounting is left at its default.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) The application serves /ready: correct the probe path. (2) kubectl
+    create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example (3) Set spec.template.spec.automountServiceAccountToken
+    to false.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) avatars runs 2 ready replicas and still has a readiness probe.
+    (2) ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas. (3) display
+    pods run without a mounted ServiceAccount token.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
-    3. In the terminal, run `kubectl describe pods`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+summary: 'Resolve every reported problem: avatars runs 2 ready replicas and still has a readiness probe; ConfigMap
+  sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; display pods run without
+  a mounted ServiceAccount token.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -64,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Readiness controls endpoints
+- configMapKeyRef
+- automountServiceAccountToken
 environment:
   nodes:
   - role: primary
@@ -82,23 +113,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+  summary: 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
+
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
   files_changed: []
   commands_run:
-  - kubectl get pods -A -o wide
-  - kubectl get events -A
-  - kubectl describe pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at pod phase, restarts and events:
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe
+  requests /redy, which returns 404.
 
-  1. In the terminal, run `kubectl get pods -A -o wide`
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]''
 
-  2. In the terminal, run `kubectl get events -A`
 
-  3. In the terminal, run `kubectl describe pods`
+  2. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas. Cause: The
+  Deployment reads key smtp_host from a ConfigMap that does not exist.
 
-  Write down what normal looks like.'
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+
+  3. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: avatars pods never become ready, sender is missing its ConfigMap and display pods carry an
+    API token they never use'
+  description: 'Resolve every reported problem: avatars runs 2 ready replicas and still has a readiness probe; ConfigMap
+    sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready replicas; display pods run without
+    a mounted ServiceAccount token.'
+  background: '1. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+    2. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+    3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -1,9 +1,10 @@
-title: 'Service Mesh: Failover — Integration Lab (set 1)'
+title: 'Service mesh: quotes fails every other call, statements times out and the orders policy rejects its real
+  caller'
 slug: academy-service-mesh-010-integration-failover
 technology: service-mesh
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,132 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Failover: locality and backup destinations. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on locality and backup destinations.
+  SYMPTOM:
+
+  1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+
+  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify locality and backup destinations
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at locality and backup destinations.
+  OBJECTIVE: Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
+  to statements succeed (it needs about 2 seconds); Only service account sleep in trade may call orders, and it
+  succeeds.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Configure retries for transient errors
+- Set a timeout that fits the backend
+- Fix an identity in an authorization policy
+initial_state: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
+  should retry.
+
+  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Failover: locality and backup destinations.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice quotes
+    -n broker -o yaml (2) kubectl get virtualservice -n banking -o yaml (3) kubectl get authorizationpolicy -n trade
+    -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get destinationrules -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Retries are set to 0 attempts. (2) The route timeout is 0.5s. (3) The
+    allowed principal names a service account that does not exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get svc -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Add retries with attempts 3 and retryOn 5xx. (2) Raise the route timeout
+    above the backend''s latency, for example 5s. (3) The principal is cluster.local/ns/<namespace>/sa/<service
+    account>.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get endpoints -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Clients of quotes see no errors thanks to a bounded retry policy.
+    (2) Requests to statements succeed (it needs about 2 seconds). (3) Only service account sleep in trade may call
+    orders, and it succeeds.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get destinationrules -A`
-
-    2. In the terminal, run `kubectl get svc -A`
-
-    3. In the terminal, run `kubectl get endpoints -A`
-
-    Write down each dependency you can see.'
+  content: "Full solution:\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
+    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit trade.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+    \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  -\
+    \ from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
-  files_changed: []
+  summary: "Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
+    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit trade.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+    \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  -\
+    \ from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
+  files_changed:
+  - broker.yaml
+  - banking.yaml
+  - trade.yaml
   commands_run:
-  - kubectl get destinationrules -A
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at locality and backup destinations:
+  - kubectl apply -f broker.yaml
+  - kubectl apply -f banking.yaml
+  - kubectl apply -f trade.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Clients of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set\
+  \ to 0 attempts.\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+  \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
+  \ -f broker.yaml\n\n2. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n3. Only service account sleep in\
+  \ trade may call orders, and it succeeds. Cause: The allowed principal names a service account that does not exist.\n\
+  Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name:\
+  \ orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n\
+  \  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply\
+  \ -f trade.yaml"
+what_you_will_learn:
+- retries and retryOn
+- Route timeouts
+- Principals in AuthorizationPolicy
+summary: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
+  to statements succeed (it needs about 2 seconds); Only service account sleep in trade may call orders, and it
+  succeeds.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: quotes fails every other call, statements times out and the orders policy rejects its real
+    caller'
+  description: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy;
+    Requests to statements succeed (it needs about 2 seconds); Only service account sleep in trade may call orders,
+    and it succeeds.'
+  background: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
+    should retry.
 
-  1. In the terminal, run `kubectl get destinationrules -A`
+    2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. In the terminal, run `kubectl get svc -A`
-
-  3. In the terminal, run `kubectl get endpoints -A`
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
+    3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

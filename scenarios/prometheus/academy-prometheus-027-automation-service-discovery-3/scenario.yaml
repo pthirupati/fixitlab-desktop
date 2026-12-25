@@ -1,9 +1,10 @@
-title: Service Discovery — Automation Lab (set 3)
+title: 'Prometheus: network alerts merged into one page, load balancer metrics path and unacknowledged pages repeating
+  weekly'
 slug: academy-prometheus-027-automation-service-discovery-3
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,45 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Service Discovery: how targets are found. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on how targets are found.
+  SYMPTOM:
+
+  1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  2. The haproxy target answers 404 to every scrape.
+
+  3. An ops alert paged once and was not sent again for a week while it kept firing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how targets are found
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at how targets are found.
+  OBJECTIVE: Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1
+  is scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Group notifications sensibly
+- Fix a metrics_path
+- Tune notification repetition
+initial_state: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  2. The haproxy target answers 404 to every scrape.
+
+  3. An ops alert paged once and was not sent again for a week while it kept firing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Service Discovery: how targets are found.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) group_by of the team="net" route
+    (2) the scrape URL of job haproxy (3) the team="ops" route
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) everything with the same env is grouped together. (2) metrics_path is
+    misspelled. (3) repeat_interval is a week.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) group_by decides which alerts share a notification. (2) The load balancer
+    serves the default /metrics path. (3) Look at repeat_interval on the ops route.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) The net route groups notifications by alertname and instance.
+    (2) lb-1 is scraped successfully. (3) The ops route repeats unresolved alerts every 1 to 12 hours.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1 is
+  scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- group_by
+- metrics_path
+- repeat_interval
 environment:
   nodes:
   - role: primary
@@ -77,20 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Service Discovery (not scored): look at how targets are found.'
+  summary: 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how targets are found:
+solution_explanation: '1. The net route groups notifications by alertname and instance. Cause: everything with the
+  same env is grouped together.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down the commands you would put in a script.'
+  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+
+  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: network alerts merged into one page, load balancer metrics path and unacknowledged pages repeating
+    weekly'
+  description: 'Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1
+    is scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.'
+  background: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+
+    2. The haproxy target answers 404 to every scrape.
+
+    3. An ops alert paged once and was not sent again for a week while it kept firing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

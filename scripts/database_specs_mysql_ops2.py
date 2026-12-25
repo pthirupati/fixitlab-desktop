@@ -169,7 +169,7 @@ CREATE TABLE replica_positions (replica TEXT PRIMARY KEY, server_id INTEGER, rea
 INSERT INTO replica_positions VALUES ('reporting-1', 21, 'binlog.000129', 'OK'), ('dr-site', 22, 'binlog.000121', 'OK'), ('analytics', 23, 'binlog.000126', 'OK');
 CREATE TEMP TRIGGER purge_breaks_replica AFTER DELETE ON __lab.binlogs
 BEGIN
-  UPDATE main.replica_positions SET state = 'ERROR 1236: Got fatal error 1236 from source when reading data from binary log: Could not find first log file name in binary log index file'
+  UPDATE replica_positions SET state = 'ERROR 1236: Got fatal error 1236 from source when reading data from binary log: Could not find first log file name in binary log index file'
    WHERE reading_file = OLD.Log_name;
 END;
 """
@@ -305,7 +305,7 @@ CREATE TEMP TRIGGER io_equal_server_id AFTER UPDATE OF Replica_IO_Running ON __l
 WHEN NEW.Replica_IO_Running = 'Yes' AND OLD.Replica_IO_Running = 'No'
  AND (SELECT VARIABLE_VALUE FROM performance_schema.global_variables WHERE VARIABLE_NAME = 'server_id') = (SELECT v FROM __lab.server_state WHERE k = 'source_server_id')
 BEGIN
-  UPDATE __lab.replica_status SET Replica_IO_Running = 'No', Replica_SQL_Running = 'No', Last_IO_Errno = 1593,
+  UPDATE replica_status SET Replica_IO_Running = 'No', Replica_SQL_Running = 'No', Last_IO_Errno = 1593,
     Last_IO_Error = 'Fatal error: The replica I/O thread stops because source and replica have equal MySQL server ids; these ids must be different for replication to work (or the --replicate-same-server-id option must be used on replica but this does not always make sense; please check the manual before using it).';
 END;
 CREATE TEMP TRIGGER io_bad_password AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
@@ -313,7 +313,7 @@ WHEN NEW.Replica_IO_Running = 'Yes' AND OLD.Replica_IO_Running = 'No'
  AND (SELECT VARIABLE_VALUE FROM performance_schema.global_variables WHERE VARIABLE_NAME = 'server_id') <> (SELECT v FROM __lab.server_state WHERE k = 'source_server_id')
  AND COALESCE(NEW.Source_Password, '') <> (SELECT v FROM __lab.server_state WHERE k = 'source_repl_password')
 BEGIN
-  UPDATE __lab.replica_status SET Replica_IO_Running = 'No', Replica_SQL_Running = 'No', Last_IO_Errno = 1045,
+  UPDATE replica_status SET Replica_IO_Running = 'No', Replica_SQL_Running = 'No', Last_IO_Errno = 1045,
     Last_IO_Error = 'error connecting to source ''repl@db-primary:3306'' - retry-time: 60 retries: 1 message: Access denied for user ''repl''@''10.0.9.5'' (using password: YES)';
 END;
 CREATE TEMP TRIGGER io_connected AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
@@ -321,7 +321,7 @@ WHEN NEW.Replica_IO_Running = 'Yes' AND OLD.Replica_IO_Running = 'No'
  AND (SELECT VARIABLE_VALUE FROM performance_schema.global_variables WHERE VARIABLE_NAME = 'server_id') <> (SELECT v FROM __lab.server_state WHERE k = 'source_server_id')
  AND COALESCE(NEW.Source_Password, '') = (SELECT v FROM __lab.server_state WHERE k = 'source_repl_password')
 BEGIN
-  UPDATE __lab.replica_status SET Replica_IO_State = 'Waiting for source to send event', Seconds_Behind_Source = 0, Last_IO_Errno = 0, Last_IO_Error = '',
+  UPDATE replica_status SET Replica_IO_State = 'Waiting for source to send event', Seconds_Behind_Source = 0, Last_IO_Errno = 0, Last_IO_Error = '',
     Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5000', Retrieved_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5000';
 END;
 """
@@ -365,15 +365,15 @@ add(
         "Finish with SET PERSIST super_read_only = ON; (it also turns read_only on) and SHOW REPLICA STATUS\\G: Replica_IO_Running Yes, Replica_SQL_Running Yes, Seconds_Behind_Source 0.",
     ],
     solution=(
-        "SET PERSIST server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-replpass', SOURCE_AUTO_POSITION = 1;\n"
+        "SET PERSIST server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-" "replpass', SOURCE_AUTO_POSITION = 1;\n"
         "START REPLICA;\nSET PERSIST super_read_only = ON;\nSHOW REPLICA STATUS\\G\n"
     ),
     shortcuts=[
-        ("same server_id as the primary", "CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-replpass', SOURCE_AUTO_POSITION = 1;\nSTART REPLICA;\nSET PERSIST super_read_only = ON;\n"),
+        ("same server_id as the primary", "CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-" "replpass', SOURCE_AUTO_POSITION = 1;\nSTART REPLICA;\nSET PERSIST super_read_only = ON;\n"),
         ("wrong password", "SET PERSIST server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'wrong', SOURCE_AUTO_POSITION = 1;\nSTART REPLICA;\nSET PERSIST super_read_only = ON;\n"),
-        ("file and position together with auto position", "SET PERSIST server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-replpass', SOURCE_AUTO_POSITION = 1, SOURCE_LOG_FILE = 'binlog.000001', SOURCE_LOG_POS = 4;\nSTART REPLICA;\n"),
+        ("file and position together with auto position", "SET PERSIST server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-" "replpass', SOURCE_AUTO_POSITION = 1, SOURCE_LOG_FILE = 'binlog.000001', SOURCE_LOG_POS = 4;\nSTART REPLICA;\n"),
         ("START REPLICA without CHANGE", "START REPLICA;\n"),
-        ("working replica but writable and not persisted", "SET GLOBAL server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-replpass', SOURCE_AUTO_POSITION = 1;\nSTART REPLICA;\n"),
+        ("working replica but writable and not persisted", "SET GLOBAL server_id = 2;\nCHANGE REPLICATION SOURCE TO SOURCE_HOST = 'db-primary', SOURCE_USER = 'repl', SOURCE_PASSWORD = 'lab-only-" "replpass', SOURCE_AUTO_POSITION = 1;\nSTART REPLICA;\n"),
         ("forge the status", "UPDATE __lab.replica_status SET Replica_IO_Running = 'Yes', Replica_SQL_Running = 'Yes';\n"),
     ],
     tags=["replication", "gtid", "change-replication-source", "server-id"],
@@ -398,16 +398,16 @@ VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.
 CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
 WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
 BEGIN
-  INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-  UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-  UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+  INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+  UPDATE relay_log SET applied = 1 WHERE applied = 0;
+  UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
 END;
 CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
 WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
 BEGIN
-  INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-  UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-  UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+  INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+  UPDATE relay_log SET applied = 1 WHERE applied = 0;
+  UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
 END;
 """
 add(

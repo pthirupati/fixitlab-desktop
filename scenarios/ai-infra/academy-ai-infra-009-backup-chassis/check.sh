@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# Data-centre service lab: graded by the datacenter console engine (validate_datacenter_lab) on the live state of the
-# hardware, never by a marker file. This stub only satisfies the scenario file contract.
+# Graded in-process from the simulated console state (see the lab registry in backend/apps/vmware_sim): every task true
+# and every constraint holding. This stub only satisfies the scenario file contract.
+# Registry: apps.vmware_sim.datacenter_labs (datacenter_labs.validate)
 exit 0

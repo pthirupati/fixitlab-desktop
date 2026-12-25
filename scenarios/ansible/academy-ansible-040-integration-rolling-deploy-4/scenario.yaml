@@ -1,111 +1,160 @@
-title: Rolling Deploys — Integration Lab (set 4)
+title: A deploy with no way back, a rolling update that takes every host down and a template that fails on a missing
+  value
 slug: academy-ansible-040-integration-rolling-deploy-4
 technology: ansible
 category: Project
 difficulty: hard
 scenario_type: do
 lab_mode: simulation
-simulation_type: ansible
-awx_link: true
-consoles:
-- terminal
-- awx
+simulation_type: secops
 time_limit: 1200
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Ansible Rolling Deploys: batch size and the health check between batches.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A deploy with no way back, a rolling update that takes every host down and a template that
+  fails on a missing value.
 
 
-  ENVIRONMENT: The Ansible practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
+  over the automation content. Offline and synthetic.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on batch size and the health check
-  between batches.
+  TICKET: Three problems were reported on this project. (1) A failed unpack left the application half written and
+  the job green on retry. (2) The upgrade took the whole web tier down. (3) Templating fails with a syntax error
+  and then ''http_port is undefined''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify batch size and the health check between batches
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at batch size and the health check between batches.
+  OBJECTIVE: Repair a deploy with no way back, a rolling update that takes every host down and a template that fails
+  on a missing value in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- A failed release restores the previous one and still reports failure
+- Hosts are drained, upgraded one at a time and verified before the next
+- The virtual host template renders, with port 80 as the default
+initial_state: Three problems were reported on this project. (1) A failed unpack left the application half written
+  and the job green on retry. (2) The upgrade took the whole web tier down. (3) Templating fails with a syntax error
+  and then 'http_port is undefined'.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Rolling Deploys: batch size and the health
-    check between batches.'
+  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: A failed unpack
+    left the application half written and the job green on retry. The upgrade took the whole web tier down. Templating
+    fails with a syntax error and then ''http_port is undefined''.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ansible all --list-hosts`. Read everything it shows.'
+  content: Where to look. In playbooks/deploy.yml, check the sections of the Release block. In playbooks/rolling.yml,
+    check serial, failure limit, delegation and the health wait. In templates/vhost.conf.j2, check the delimiters
+    and the optional variable.
 - order: 3
-  cost: 25
-  content: 'Step 2: In the terminal, run `ansible all -m ping -f 1`. Compare it with what the first step
-    showed.'
+  cost: 20
+  content: Background. rescue runs when a task in the block fails. serial batches hosts; delegate_to runs a task
+    elsewhere for the current host. Every {% for %} needs {% endfor %}.
 - order: 4
-  cost: 40
-  content: 'Step 3: In the terminal, run `ansible all -m command -a "uptime"`. Put the three results together.'
+  cost: 35
+  content: 'Start with playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task.
+    Then playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri
+    task that retries /healthz. For templates/vhost.conf.j2, apply the same thinking to the delimiters and the optional
+    variable.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ansible all --list-hosts`
-
-    2. In the terminal, run `ansible all -m ping -f 1`
-
-    3. In the terminal, run `ansible all -m command -a "uptime"`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Rolling Deploys (not scored): look at batch size and the health check
-  between batches.'
+  cost: 50
+  content: 'Full solution. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task.
+    playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri task
+    that retries /healthz. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80)
+    }}. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a deploy with no way back, a rolling update that takes every host down and a template that fails
+  on a missing value in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic ansible literacy
 tags:
 - ansible
-- do
-- hands-on
+- block
+- serial
+- jinja
 linked_tutorial: ansible-automation-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rescue runs when a task in the block fails.
+- serial batches hosts; delegate_to runs a task elsewhere for the current host.
+- Every {% for %} needs {% endfor %}.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Ansible control node
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - ansible
-  - ansible-playbook
-  - bash
-  - coreutils
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Rolling Deploys (not scored): look at batch size and the health check
-    between batches.'
-  files_changed: []
+  summary: 'playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. playbooks/rolling.yml:
+    set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri task that retries /healthz.
+    templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}.'
+  files_changed:
+  - playbooks/deploy.yml
+  - playbooks/rolling.yml
+  - templates/vhost.conf.j2
   commands_run:
-  - ansible all --list-hosts
-  - ansible all -m ping -f 1
-  - ansible all -m command -a "uptime"
-  reference_docs: ansible-fundamentals
-is_active: false
-retired_reason: Template clone, not a real lab. Its grader was the terminal check `ansible webservers
-  -m ping` (the same single ssh-copy-id fix for all 144 of them) or, for the 6 ansible-awx labs, an AWX
-  flag that a one-click action cleared without work. Replaced by the graded ans-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at batch size and the health check between batches:
+  - ansible-lint
+  reference_docs: ansible-automation-zero-hero
+solution_explanation: '1. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task.
+  Why: rescue runs when a task in the block fails.
 
-  1. In the terminal, run `ansible all --list-hosts`
+  2. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri task
+  that retries /healthz. Why: serial batches hosts; delegate_to runs a task elsewhere for the current host.
 
-  2. In the terminal, run `ansible all -m ping -f 1`
-
-  3. In the terminal, run `ansible all -m command -a "uptime"`
-
-  Write down each dependency you can see.'
+  3. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. Why: Every
+  {% for %} needs {% endfor %}.'
+dual_terminal: false
+graded_family: practice_dso_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A failed release restores the previous one and still reports failure
+    instruction: 'Edit playbooks/deploy.yml: the sections of the Release block. Press Check this task when you are
+      done.'
+    expected_output: A failed release restores the previous one and still reports failure
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Hosts are drained, upgraded one at a time and verified before the next
+    instruction: 'Edit playbooks/rolling.yml: serial, failure limit, delegation and the health wait. Press Check
+      this task when you are done.'
+    expected_output: Hosts are drained, upgraded one at a time and verified before the next
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The virtual host template renders, with port 80 as the default
+    instruction: 'Edit templates/vhost.conf.j2: the delimiters and the optional variable. Press Check this task
+      when you are done.'
+    expected_output: The virtual host template renders, with port 80 as the default
+tasks:
+- id: task_1
+  title: A deploy with no way back, a rolling update that takes every host down and a template that fails on a missing
+    value
+  description: Repair a deploy with no way back, a rolling update that takes every host down and a template that
+    fails on a missing value in the project files.
+  background: Three problems were reported on this project. (1) A failed unpack left the application half written
+    and the job green on retry. (2) The upgrade took the whole web tier down. (3) Templating fails with a syntax
+    error and then 'http_port is undefined'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs lint and dry-run rules over the automation content with a deterministic model that reads your
+  files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

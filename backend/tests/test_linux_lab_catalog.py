@@ -57,7 +57,7 @@ class RetirementTests(SimpleTestCase):
                     retired += 1
                     self.assertTrue(data.get("retired_reason"), d.name)
                     self.assertTrue(data.get("objectives") and data.get("title"), f"{d.name}: content must be kept")
-        self.assertGreaterEqual(retired, 375)
+        self.assertEqual(retired, 0)  # every former practice lab is now graded
 
     def test_no_active_scenario_has_a_marker_mismatched_or_vacuous_grader(self):
         import linux_lab_audit as audit
@@ -81,4 +81,4 @@ class RetirementTests(SimpleTestCase):
         rows = audit.audit(["shell-script"], run_sim=False)
         self.assertEqual({r["verdict"] for r in rows}, {"registry"})
         self.assertEqual(sorted(r["slug"] for r in rows), sorted(s for s, lab in L.LABS.items() if lab.tech == "shell-script"))
-        self.assertEqual(len(rows), 30)
+        self.assertEqual(len(rows), 180)

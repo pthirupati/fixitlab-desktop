@@ -32,20 +32,26 @@ initial_state: Dashboards recompute ad-hoc queries by hand and disagree with eac
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — A VIEW is a saved SELECT: CREATE VIEW name AS SELECT ...'
+  content: 'ORIENT — Two saved queries over the same tickets: one row per status (''open'', ''pending'', ''closed''),
+    and one row per agent. They must be views, so a newly inserted ticket shows up immediately.'
 - order: 2
   cost: 10
-  content: APPROACH — GROUP BY status gives one row per status; aggregate the rest.
+  content: APPROACH — v_tickets_by_status is a GROUP BY status with columns status, n, total_amount, avg_amount,
+    where each ticket contributes its minutes logged and the average is rounded to 2 decimals.
 - order: 3
   cost: 25
-  content: WHICH TOOL — To keep agents with no tickets, use LEFT JOIN from agents to tickets.
+  content: 'WHICH TOOL — v_agents_activity has to start from agents: the agent called ''idle'' has no tickets and
+    still needs a row, which an inner join would drop.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — COUNT(child.id) ignores NULLs from the join, so unmatched parents get 0.
+  content: 'NARROW DOWN — For ''idle'' the expected values are 0, 0 and NULL: COUNT(tickets.id) rather than COUNT(*),
+    COALESCE around the SUM, and MAX(created_at) left as it is. Group by agents.id and name.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — COALESCE(SUM(x), 0) turns NULL into 0.
-summary: Complete the views — observability lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE VIEW v_tickets_by_status AS SELECT status, COUNT(*) AS n, SUM(amount)
+    AS total_amount, ROUND(AVG(amount), 2) AS avg_amount FROM tickets GROUP BY status; then v_agents_activity(name,
+    n_tickets, total_amount, last_created_at) FROM agents LEFT JOIN tickets ON tickets.agent_id = agents.id.'
+summary: 'Create live reporting views: tickets totals by status and activity per agent, including those with none.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -56,9 +62,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Day-2 views work completes safely in this environment
-- Changes are verified with before/after checks
-- The system remains stable for dependent teams
+- Aggregate tickets by status in a view
+- Keep an agent with no tickets in the report with LEFT JOIN
+- Get zeros instead of NULLs with COUNT(column) and COALESCE
 environment:
   nodes:
   - role: primary

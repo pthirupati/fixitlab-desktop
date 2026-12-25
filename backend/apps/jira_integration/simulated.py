@@ -255,7 +255,7 @@ def sync_lab_completed(session, score=0, time_taken=0) -> dict:
         session.user,
         (
             f"Lab validation passed.\n"
-            f"Score: {score}/100\n"
+            f"Score: {score}{'/100' if score <= 100 else ' (includes time bonus)'}\n"
             f"Time: {minutes} min\n"
             f"Session: {session.id}\n\n"
             f"Please update the ticket status and close it when the incident is resolved."

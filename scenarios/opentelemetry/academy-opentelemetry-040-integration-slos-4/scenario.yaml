@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Slos — Integration Lab (set 4)'
+title: 'OpenTelemetry: checkout exports to localhost, the Tempo exporter insists on TLS and the metrics pipeline
+  never exposes metrics'
 slug: academy-opentelemetry-040-integration-slos-4
 technology: opentelemetry
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Slos: the indicators behind each objective. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the indicators behind each objective.
+  SYMPTOM:
+
+  1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+  3. Prometheus has no application metrics.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the indicators behind each objective
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the indicators behind each objective.
+  OBJECTIVE: Resolve every reported problem: Telemetry from checkout reaches the Collector; Traces reach Tempo (which
+  serves plaintext inside the cluster); Metrics are exposed to Prometheus.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Use the Collector Service address
+- Match exporter TLS settings to the backend
+- Expose metrics for scraping
+initial_state: '1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+  3. Prometheus has no application metrics.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slos: the indicators behind each objective.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the checkout endpoint in services.yaml
+    (2) the Collector log and the backend list in environment.txt (3) service.pipelines.metrics in collector.yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) The endpoint is localhost, where nothing listens. (2) The exporter attempts
+    TLS against a plaintext backend. (3) The metrics pipeline exports only to `debug`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:8888/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) The Collector runs in its own pod: use the Service name otel-collector.
+    (2) environment.txt says Tempo is plaintext: set tls.insecure to true. (3) Use the prometheus exporter in the
+    metrics pipeline.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Telemetry from checkout reaches the Collector. (2) Traces reach
+    Tempo (which serves plaintext inside the cluster). (3) Metrics are exposed to Prometheus.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-    2. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
-    3. In the terminal, run `systemctl status prometheus`
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    Write down each dependency you can see.'
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
-  files_changed: []
+  summary: 'In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:8888/metrics
-  - systemctl status prometheus
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the indicators behind each objective:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where
+  nothing listens.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-  2. In the terminal, run `curl -s http://localhost:8888/metrics`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
+  plaintext backend.
 
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
+  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+
+
+  3. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- In-cluster endpoints
+- tls.insecure
+- The prometheus exporter
+summary: 'Resolve every reported problem: Telemetry from checkout reaches the Collector; Traces reach Tempo (which
+  serves plaintext inside the cluster); Metrics are exposed to Prometheus.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: checkout exports to localhost, the Tempo exporter insists on TLS and the metrics pipeline
+    never exposes metrics'
+  description: 'Resolve every reported problem: Telemetry from checkout reaches the Collector; Traces reach Tempo
+    (which serves plaintext inside the cluster); Metrics are exposed to Prometheus.'
+  background: '1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+
+    2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+    3. Prometheus has no application metrics.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

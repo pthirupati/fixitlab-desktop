@@ -1,4 +1,5 @@
-title: 'Opentelemetry: Collector — Troubleshooting Drill (set 11)'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, a filter throws away failed spans and the OTLP
+  receivers listen on localhost only'
 slug: academy-opentelemetry-104-troubleshoot-collector-11
 technology: opentelemetry
 category: Troubleshooting
@@ -11,72 +12,132 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Collector: collector configuration and whether it is
-  running. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on collector
-  configuration and whether it is running.
+  SYMPTOM:
+
+  1. From a failed checkout trace there is no way to find the matching log lines.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. Every service logs ''connection refused'' when exporting telemetry.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify collector configuration and whether it is running
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at collector configuration and whether it is
-  running.
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Spans of failed requests reach
+  Tempo; Applications can reach the Collector''s OTLP receivers.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Correlate logs with traces
+- Check what a filter discards
+- Bind receivers so that clients can connect
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
+
+  2. Users report failed checkouts, but Tempo never shows an error span.
+
+  3. Every service logs ''connection refused'' when exporting telemetry.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Collector: collector configuration and whether
-    it is running.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) the filter processors in the traces pipeline (3) receivers.otlp.protocols'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status otelcol`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) filter/noise drops every span
+    with error status. (3) The receivers are bound to localhost.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl cat otelcol`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) Look at what filter/noise matches. (3) Listen on 0.0.0.0 so other pods can connect.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u otelcol -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Spans of failed
+    requests reach Tempo. (3) Applications can reach the Collector''s OTLP receivers.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    2. In the terminal, run `systemctl cat otelcol`
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    3. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
-    Write down your theory and the one output that supports it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Collector (not scored): look at collector configuration and whether
-    it is running.'
-  files_changed: []
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+    In collector.yaml remove filter/noise from the traces pipeline.
+
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - systemctl cat otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at collector configuration and whether it is running:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  1. In the terminal, run `systemctl status otelcol`
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-  2. In the terminal, run `systemctl cat otelcol`
 
-  3. In the terminal, run `journalctl -u otelcol -n 20`
+  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
 
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Collector (not scored): look at collector configuration and whether
-  it is running.'
+  In collector.yaml remove filter/noise from the traces pipeline.
+
+
+  3. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound to localhost.
+
+  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Log correlation
+- filter processor conditions
+- Receiver endpoints
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Spans of failed requests reach
+  Tempo; Applications can reach the Collector''s OTLP receivers.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, a filter throws away failed spans and the OTLP
+    receivers listen on localhost only'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Spans of failed requests
+    reach Tempo; Applications can reach the Collector''s OTLP receivers.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
+
+    2. Users report failed checkouts, but Tempo never shows an error span.
+
+    3. Every service logs ''connection refused'' when exporting telemetry.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

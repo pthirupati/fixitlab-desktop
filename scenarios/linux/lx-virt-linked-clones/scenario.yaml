@@ -1,0 +1,169 @@
+title: Provision two linked clones from a golden image
+slug: lx-virt-linked-clones
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Capacity request: two web guests, web-a and web-b, from /var/lib/libvirt/images/templates/rhel9-golden.qcow2.
+  Disk space is tight, so no full copies. A definition template is in /root/guest-template.xml (replace NAME).
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: Neither guest exists yet.
+
+
+  OBJECTIVE: Provision web-a and web-b as thin clones of the golden image
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Provision web-a and web-b as thin clones of the golden image
+- Define and boot both from their own disks
+- Keep the golden image immutable
+initial_state: Neither guest exists yet.
+hints:
+- order: 1
+  cost: 0
+  content: A linked clone is a small qcow2 whose backing file is the golden image.
+- order: 2
+  cost: 10
+  content: '`qemu-img create -f qcow2 -b /var/lib/libvirt/images/templates/rhel9-golden.qcow2 -F qcow2 /var/lib/libvirt/images/web-a.qcow2`
+    and the same for web-b.'
+- order: 3
+  cost: 25
+  content: Generate each definition from the template with sed, replacing NAME, then `virsh define` it.
+- order: 4
+  cost: 40
+  content: '`virsh start web-a; virsh start web-b` and check each with `virsh console`.'
+- order: 5
+  cost: 60
+  content: 'Lock the template: `chmod 444 /var/lib/libvirt/images/templates/rhel9-golden.qcow2`. Never point a guest
+    directly at it.'
+summary: Provision web-a and web-b as thin clones of the golden image
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- clone
+- template
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Backing files
+- Templating domain XML
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Provision two linked clones from a golden image
+  description: Provision web-a and web-b as thin clones of the golden image
+  background: Neither guest exists yet.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Create two overlays with -b/-F, generate the XML with sed, define and start both, make the golden image
+    read-only.
+  files_changed: []
+  commands_run:
+  - qemu-img create -f qcow2 -b /var/lib/libvirt/images/templates/rhel9-golden.qcow2 -F qcow2 /var/lib/libvirt/images/web-a.qcow2
+  - qemu-img create -f qcow2 -b /var/lib/libvirt/images/templates/rhel9-golden.qcow2 -F qcow2 /var/lib/libvirt/images/web-b.qcow2
+  - sed 's/NAME/web-a/g' /root/guest-template.xml > /root/web-a.xml
+  - sed 's/NAME/web-b/g' /root/guest-template.xml > /root/web-b.xml
+  - virsh define /root/web-a.xml
+  - virsh define /root/web-b.xml
+  - virsh start web-a
+  - virsh start web-b
+  - chmod 444 /var/lib/libvirt/images/templates/rhel9-golden.qcow2
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh list --all\n Id   Name    State\n-----------------------\n 1    web-a   running\n 2\
+    \    web-b   running\n# qemu-img info -U /var/lib/libvirt/images/web-a.qcow2\nimage: /var/lib/libvirt/images/web-a.qcow2\n\
+    file format: qcow2\nvirtual size: 20 GiB (21474836480 bytes)\ndisk size: 192.01 KiB\ncluster_size: 65536\nbacking\
+    \ file: /var/lib/libvirt/images/templates/rhel9-golden.qcow2\nbacking file format: qcow2"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: web-a and web-b have their own overlay disks on the golden image
+    instruction: web-a and web-b have their own overlay disks on the golden image. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: web-a and web-b have their own overlay disks on the golden image
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Both guests are running from their own disks
+    instruction: Both guests are running from their own disks. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Both guests are running from their own disks
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The golden image is read-only
+    instruction: The golden image is read-only. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: "The golden image is read-only\n# virsh list --all\n Id   Name    State\n-----------------------\n\
+      \ 1    web-a   running\n 2    web-b   running\n# qemu-img info -U /var/lib/libvirt/images/web-a.qcow2\nimage:\
+      \ /var/lib/libvirt/images/web-a.qcow2\nfile format: qcow2\nvirtual size: 20 GiB (21474836480 bytes)\ndisk\
+      \ size: 192.01 KiB\ncluster_size: 65536\nbacking file: /var/lib/libvirt/images/templates/rhel9-golden.qcow2\n\
+      backing file format: qcow2"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Create two overlays with -b/-F, generate the XML with sed, define and start both, make the\
+  \ golden image read-only.\n\nCommands:\nqemu-img create -f qcow2 -b /var/lib/libvirt/images/templates/rhel9-golden.qcow2\
+  \ -F qcow2 /var/lib/libvirt/images/web-a.qcow2\nqemu-img create -f qcow2 -b /var/lib/libvirt/images/templates/rhel9-golden.qcow2\
+  \ -F qcow2 /var/lib/libvirt/images/web-b.qcow2\nsed 's/NAME/web-a/g' /root/guest-template.xml > /root/web-a.xml\n\
+  sed 's/NAME/web-b/g' /root/guest-template.xml > /root/web-b.xml\nvirsh define /root/web-a.xml\nvirsh define /root/web-b.xml\n\
+  virsh start web-a\nvirsh start web-b\nchmod 444 /var/lib/libvirt/images/templates/rhel9-golden.qcow2\n\nExpected\
+  \ output afterwards:\n# virsh list --all\n Id   Name    State\n-----------------------\n 1    web-a   running\n\
+  \ 2    web-b   running\n# qemu-img info -U /var/lib/libvirt/images/web-a.qcow2\nimage: /var/lib/libvirt/images/web-a.qcow2\n\
+  file format: qcow2\nvirtual size: 20 GiB (21474836480 bytes)\ndisk size: 192.01 KiB\ncluster_size: 65536\nbacking\
+  \ file: /var/lib/libvirt/images/templates/rhel9-golden.qcow2\nbacking file format: qcow2"

@@ -44,7 +44,9 @@ class CliContractTests(GcpCliBaseTest):
 
     def test_unknown_binary_rejected(self):
         sid = self._session()
-        res = ge.run_command(sid, "kubectl get pods")
+        # kubectl is accepted here (Cloud Shell, for the GKE labs); other tools are not.
+        res = ge.run_command(sid, "terraform apply")
+        self.assertIn("not a recognized command", res["stderr"])
         self.assertFalse(res["ok"])
         self.assertNotEqual(res["rc"], 0)
 

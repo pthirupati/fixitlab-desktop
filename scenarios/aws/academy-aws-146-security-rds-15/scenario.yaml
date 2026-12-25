@@ -1,4 +1,5 @@
-title: Rds — Security Lab (set 15)
+title: 'Rds: ledger database accepts the whole internet, static assets are served without a CDN and pods stay pending
+  for lack of nodes'
 slug: academy-aws-146-security-rds-15
 technology: aws
 category: Harden
@@ -6,57 +7,69 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Rds: database instances, engine, backups and endpoints. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on database instances,
-  engine, backups and endpoints.
+  SYMPTOM: Audit finding: the ledger database port is reachable from any address. Images are slow for European users
+  and no distribution exists. The cluster''s node group has a single node and pods cannot be scheduled.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify database instances, engine, backups and endpoints
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at database instances, engine, backups and endpoints.
+  OBJECTIVE: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg. Create the CloudFront distribution
+  static-assets limited to North America and Europe. Scale the node group general-ng to 4 nodes.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+- Create the CloudFront distribution static-assets limited to North America and Europe.
+- Scale the node group general-ng to 4 nodes.
+initial_state: 'Audit finding: the ledger database port is reachable from any address. Images are slow for European
+  users and no distribution exists. The cluster''s node group has a single node and pods cannot be scheduled.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Rds: database instances, engine, backups
-    and endpoints.'
+  content: Where to look. (1) EC2 > Security Groups > ledger-db-sg, Inbound rules. (2) CloudFront > Distributions.
+    (3) EKS > Node groups > general-ng.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws rds describe-db-instances`. Read everything it shows.'
+  content: What is wrong. (1) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. (2) There is
+    no distribution for static assets. (3) general-ng has a desired size of 1.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws rds describe-db-snapshots`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Replace the rule on ledger-db-sg. (2) Create it from CloudFront > Distributions.
+    (3) Change the desired size of the node group.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws ec2 describe-security-groups`. Put the three results together.'
+  content: 'Target state. (1) 5432 is allowed from the security group ledger-api-sg and from no CIDR. (2) Price
+    class: Use only North America and Europe. (3) Desired size 4.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws rds describe-db-instances`
+    1. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
+    group ledger-api-sg and from no CIDR.
 
-    2. In the terminal, run `aws rds describe-db-snapshots`
+    2. static assets are served without a CDN: Create it from CloudFront > Distributions. Price class: Use only
+    North America and Europe.
 
-    3. In the terminal, run `aws ec2 describe-security-groups`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Rds (not scored): look at database instances, engine, backups and endpoints.'
-estimated_minutes: 20
+    3. pods stay pending for lack of nodes: Change the desired size of the node group. Desired size 4.'
+summary: 'Fix 3 problems: ledger database accepts the whole internet; static assets are served without a CDN; pods
+  stay pending for lack of nodes.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -66,7 +79,10 @@ tags:
 - hands-on
 - aws-track:security
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
+- There is no distribution for static assets.
+- general-ng has a desired size of 1.
 environment:
   nodes:
   - role: primary
@@ -84,25 +100,68 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Rds (not scored): look at database instances, engine, backups and
-    endpoints.'
+  summary: 'Ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the
+    security group ledger-api-sg and from no CIDR. Static assets are served without a CDN: Create it from CloudFront
+    > Distributions. Price class: Use only North America and Europe. Pods stay pending for lack of nodes: Change
+    the desired size of the node group. Desired size 4.'
   files_changed: []
   commands_run:
-  - aws rds describe-db-instances
-  - aws rds describe-db-snapshots
-  - aws ec2 describe-security-groups
+  - remove_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', port=5432, source='0.0.0.0/0')
+  - add_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
+    to_port=5432, source='sg-0a11ledgerapi0004')
+  - create_cloudfront_distribution(service='cloudfront', resource='distributions', name='static-assets', priceClass='Use
+    only North America and Europe')
+  - scale_eks(name='general-ng', id='eks-general-ng', desired=4)
   reference_docs: aws-fundamentals
 learning_track: security
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at database instances, engine, backups and endpoints:
+solution_explanation: '1. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule
+  on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg and from no CIDR.
 
-  1. In the terminal, run `aws rds describe-db-instances`
+  2. There is no distribution for static assets. Create it from CloudFront > Distributions. Price class: Use only
+  North America and Europe.
 
-  2. In the terminal, run `aws rds describe-db-snapshots`
-
-  3. In the terminal, run `aws ec2 describe-security-groups`
-
-  Write down anything you would tighten.'
+  3. general-ng has a desired size of 1. Change the desired size of the node group. Desired size 4.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: db_open
+    command: '# task:db_open'
+    next_on: task_check
+    title: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+    instruction: Replace the rule on ledger-db-sg. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+  - step: 2
+    task: cdn
+    command: '# task:cdn'
+    next_on: task_check
+    title: Create the CloudFront distribution static-assets limited to North America and E…
+    instruction: Create it from CloudFront > Distributions. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the CloudFront distribution static-assets limited to North America and Europe.
+  - step: 3
+    task: eks_nodes
+    command: '# task:eks_nodes'
+    next_on: task_check
+    title: Scale the node group general-ng to 4 nodes.
+    instruction: Change the desired size of the node group. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Scale the node group general-ng to 4 nodes.
+tasks:
+- id: task_1
+  title: 'Rds: ledger database accepts the whole internet, static assets are served without a CDN and pods stay
+    pending for lack of nodes'
+  description: 'Fix 3 problems: ledger database accepts the whole internet; static assets are served without a CDN;
+    pods stay pending for lack of nodes.'
+  background: 'Audit finding: the ledger database port is reachable from any address. Images are slow for European
+    users and no distribution exists. The cluster''s node group has a single node and pods cannot be scheduled.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

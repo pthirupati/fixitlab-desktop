@@ -1,5 +1,4 @@
-#!/bin/bash
-grep -q 'AllowUsers.*deploy' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* 2>/dev/null && echo PASS && exit 0
-! grep -q 'AllowUsers adminonly' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* 2>/dev/null && echo PASS && exit 0
-echo FAIL: add deploy to AllowUsers or remove restrictive AllowUsers line
-exit 1
+#!/usr/bin/env bash
+# ssh-allowusers-block: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

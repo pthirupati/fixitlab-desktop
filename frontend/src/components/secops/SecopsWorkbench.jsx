@@ -148,7 +148,11 @@ export default function SecopsWorkbench(props) {
     onHints, onCheck, onExtend, onStop, onBackToTerminal: onExit || onToggleTerminal, hintsLabel, checkDisabled, extendDisabled,
     backLabel: simTerminalOpen ? 'Hide terminal' : (onExit ? 'Close' : 'Terminal'), vmwareHref,
   }
-  const title = state?.technology === 'devsecops-supplychain' ? 'DevSecOps Supply Chain Workbench' : 'Security Workbench'
+  const title = {
+    'devsecops-supplychain': 'DevSecOps Supply Chain Workbench', devops: 'DevOps Delivery Workbench', gitops: 'GitOps Workbench',
+    ansible: 'Ansible Workbench', soc: 'SOC Workbench',
+    java: 'Java Project Workbench', html: 'Web Deployment Workbench', terraform: 'Terraform Workbench',
+  }[state?.technology] || 'Security Workbench'
 
   if (loading) {
     return (

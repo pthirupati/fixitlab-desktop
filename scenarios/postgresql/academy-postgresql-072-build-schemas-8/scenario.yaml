@@ -1,104 +1,312 @@
-title: Schemas — Build Lab (set 8)
 slug: academy-postgresql-072-build-schemas-8
-technology: postgresql
+title: 'Two holder accounts, one address: claims contacts differ only by letter case / Unqualified names resolve
+  to the wrong payment table'
+summary: '2 tickets at once: A: Remove the case-only duplicates from claims_contacts and make the database refuse
+  new ones B: Model search_path resolution and list shadowed objects'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Schemas: schemas, owners and search path. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two holder accounts, one address: claims contacts differ only by letter case): claims_contacts holds the same e-mail address more than once with different capitals, so insurance messages go to the wrong account.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Unqualified names resolve to the wrong payment table): payments_catalog lists objects per schema and payments_catalog_path the search_path order. Queries hit public objects although a tenant schema should win.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make claims_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: Create view v_resolve_payments_catalog(name, schema) giving, for every object name that is visible on the path in payments_catalog_path, the schema that wins (lowest position). Names that exist only in schemas outside the path must not appear.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on schemas, owners and
-  search path.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify schemas, owners and search path
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at schemas, owners and search path.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from claims_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Model search_path resolution and list shadowed objects
+initial_state: 'A: claims_contacts holds the same e-mail address more than once with different capitals, so insurance
+  messages go to the wrong account. B: payments_catalog lists objects per schema and payments_catalog_path the search_path
+  order. Queries hit public objects although a tenant schema should win.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Schemas: schemas, owners and search path.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    claims_contacts by lower(email) and look for counts above 1. Ticket B: SELECT o.name, o.schema, p.pos FROM payments_catalog
+    o JOIN payments_catalog_path p USING (schema) ORDER BY name, pos.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dn"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from claims_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from claims_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Model
+    search_path resolution and list shadowed objects (Model search_path resolution and list shadowed objects; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW search_path;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: SELECT o.name, o.schema, p.pos FROM payments_catalog o JOIN payments_catalog_path
+    p USING (schema) ORDER BY name, pos.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Join to the path (which removes schemas not on it), then keep the
+    first row per name with ROW_NUMBER. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique
+    index on the same expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_claims_contacts_email ON claims_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: CREATE VIEW v_resolve_payments_catalog AS SELECT name, schema FROM (SELECT o.name, o.schema, ROW_NUMBER() OVER (PARTITION BY o.name ORDER BY p.pos) AS rn FROM payments_catalog o JOIN payments_catalog_path p ON p.schema = o.schema) WHERE rn = 1;
 
-    1. In the terminal, run `psql -c "\dn"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two holder accounts, one address: claims contacts differ only by letter case =====
+    DELETE FROM claims_contacts WHERE id NOT IN (SELECT MIN(id) FROM claims_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_claims_contacts_email ON claims_contacts(lower(email));
 
-    2. In the terminal, run `psql -c "SHOW search_path;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: Unqualified names resolve to the wrong payment table =====
+    CREATE VIEW v_resolve_payments_catalog AS SELECT name, schema FROM (SELECT o.name, o.schema, ROW_NUMBER() OVER (PARTITION BY o.name ORDER BY p.pos) AS rn
+      FROM payments_catalog o JOIN payments_catalog_path p ON p.schema = o.schema) WHERE rn = 1;
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- predict how search_path resolves an unqualified name
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from claims_contacts and make the database refuse new ones B: Model
+    search_path resolution and list shadowed objects'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two holder accounts, one address: claims contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (Unqualified names resolve to the wrong payment table): The first schema on the path that has the name wins; schemas off the path are invisible.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two holder accounts, one address: claims contacts differ only by letter case'
+  description: Remove the case-only duplicates from claims_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from claims_contacts and make the database refuse new ones
+- id: task_2
+  title: Unqualified names resolve to the wrong payment table
+  description: Model search_path resolution and list shadowed objects
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Model search_path resolution and list shadowed objects
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- schemas
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_9.sql
+    content: |
+      CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO claims_contacts (id, email, logins) VALUES
+        (1, 'chen@claim.example', 35),
+        (2, 'jun@claim.example', 24),
+        (3, 'fay@claim.example', 88),
+        (4, 'noor@claim.example', 82),
+        (5, 'eli@claim.example', 15),
+        (6, 'lee@claim.example', 87),
+        (7, 'gus@claim.example', 87),
+        (8, 'Chen@claim.example', 3),
+        (9, 'FAY@claim.example', 5),
+        (10, 'Eli@CLAIM.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_schema_searchpath_6.sql
+    content: |
+      CREATE TABLE payments_catalog (schema TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (schema, name));
+      INSERT INTO payments_catalog (schema, name) VALUES
+        ('public', 'payments'),
+        ('wallet', 'payments'),
+        ('public', 'config'),
+        ('audit', 'config'),
+        ('public', 'now_utc'),
+        ('audit', 'payments_log');
+      CREATE TABLE payments_catalog_path (pos INTEGER PRIMARY KEY, schema TEXT NOT NULL);
+      INSERT INTO payments_catalog_path (pos, schema) VALUES
+        (1, 'wallet'),
+        (2, 'public');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two holder accounts, one address: claims contacts differ only by letter case =====
+      -- Two holder accounts, one address: claims contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Unqualified names resolve to the wrong payment table =====
+      -- Unqualified names resolve to the wrong payment table
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO claims_contacts (id, email, logins) VALUES\n  (1, 'chen@claim.example', 35),\n  (2, 'jun@claim.example', 24),\n  (3, 'fay@claim.example', 88),\n  (4, 'noor@claim.example', 82),\n  (5, 'eli@claim.example', 15),\n  (6, 'lee@claim.example', 87),\n  (7, 'gus@claim.example', 87),\n  (8, 'Chen@claim.example', 3),\n  (9, 'FAY@claim.example', 5),\n  (10, 'Eli@CLAIM.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM claims_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: the tenant table wins'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_catalog (schema TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (schema, name));\nINSERT INTO payments_catalog (schema, name) VALUES\n  ('public', 'payments'),\n  ('wallet', 'payments'),\n  ('public', 'config'),\n  ('audit', 'config'),\n  ('public', 'now_utc'),\n  ('audit', 'payments_log');\nCREATE TABLE payments_catalog_path (pos INTEGER PRIMARY KEY, schema TEXT NOT NULL);\nINSERT INTO payments_catalog_path (pos, schema) VALUES\n  (1, 'wallet'),\n  (2, 'public');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert ('payments', 'wallet') in rows('SELECT name, schema FROM v_resolve_payments_catalog')
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO claims_contacts (id, email, logins) VALUES\n  (1, 'chen@claim.example', 35),\n  (2, 'jun@claim.example', 24),\n  (3, 'fay@claim.example', 88),\n  (4, 'noor@claim.example', 82),\n  (5, 'eli@claim.example', 15),\n  (6, 'lee@claim.example', 87),\n  (7, 'gus@claim.example', 87),\n  (8, 'Chen@claim.example', 3),\n  (9, 'FAY@claim.example', 5),\n  (10, 'Eli@CLAIM.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM claims_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO claims_contacts (id, email, logins) VALUES\n  (1, 'chen@claim.example', 35),\n  (2, 'jun@claim.example', 24),\n  (3, 'fay@claim.example', 88),\n  (4, 'noor@claim.example', 82),\n  (5, 'eli@claim.example', 15),\n  (6, 'lee@claim.example', 87),\n  (7, 'gus@claim.example', 87),\n  (8, 'Chen@claim.example', 3),\n  (9, 'FAY@claim.example', 5),\n  (10, 'Eli@CLAIM.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO claims_contacts(email, logins) VALUES ('JUN@CLAIM.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO claims_contacts (id, email, logins) VALUES\n  (1, 'chen@claim.example', 35),\n  (2, 'jun@claim.example', 24),\n  (3, 'fay@claim.example', 88),\n  (4, 'noor@claim.example', 82),\n  (5, 'eli@claim.example', 15),\n  (6, 'lee@claim.example', 87),\n  (7, 'gus@claim.example', 87),\n  (8, 'Chen@claim.example', 3),\n  (9, 'FAY@claim.example', 5),\n  (10, 'Eli@CLAIM.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE claims_contacts SET email = 'NOOR@claim.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE claims_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO claims_contacts (id, email, logins) VALUES\n  (1, 'chen@claim.example', 35),\n  (2, 'jun@claim.example', 24),\n  (3, 'fay@claim.example', 88),\n  (4, 'noor@claim.example', 82),\n  (5, 'eli@claim.example', 15),\n  (6, 'lee@claim.example', 87),\n  (7, 'gus@claim.example', 87),\n  (8, 'Chen@claim.example', 3),\n  (9, 'FAY@claim.example', 5),\n  (10, 'Eli@CLAIM.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO claims_contacts(email, logins) VALUES ('new.person@claim.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM claims_contacts') == 8
+  - name: 'B: one winner per visible name'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_catalog (schema TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (schema, name));\nINSERT INTO payments_catalog (schema, name) VALUES\n  ('public', 'payments'),\n  ('wallet', 'payments'),\n  ('public', 'config'),\n  ('audit', 'config'),\n  ('public', 'now_utc'),\n  ('audit', 'payments_log');\nCREATE TABLE payments_catalog_path (pos INTEGER PRIMARY KEY, schema TEXT NOT NULL);\nINSERT INTO payments_catalog_path (pos, schema) VALUES\n  (1, 'wallet'),\n  (2, 'public');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, schema FROM v_resolve_payments_catalog')) == sorted([('payments', 'wallet'), ('config', 'public'), ('now_utc', 'public')])
+  - name: 'B: changing the path changes the answer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_catalog (schema TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (schema, name));\nINSERT INTO payments_catalog (schema, name) VALUES\n  ('public', 'payments'),\n  ('wallet', 'payments'),\n  ('public', 'config'),\n  ('audit', 'config'),\n  ('public', 'now_utc'),\n  ('audit', 'payments_log');\nCREATE TABLE payments_catalog_path (pos INTEGER PRIMARY KEY, schema TEXT NOT NULL);\nINSERT INTO payments_catalog_path (pos, schema) VALUES\n  (1, 'wallet'),\n  (2, 'public');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO payments_catalog_path VALUES (0, 'audit')")
+      assert ('config', 'audit') in rows('SELECT name, schema FROM v_resolve_payments_catalog')
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make claims_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: Create view v_resolve_payments_catalog(name, schema) giving, for every object name that is visible on the path in payments_catalog_path, the schema that wins (lowest position). Names that exist only in schemas outside the path must not appear.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dn"
-  - psql -c "SHOW search_path;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at schemas, owners and search path:
-
-  1. In the terminal, run `psql -c "\dn"`
-
-  2. In the terminal, run `psql -c "SHOW search_path;"`
-
-  3. In the terminal, run `psql -c "\dt"`
-
-  Write down the pieces you would add.'

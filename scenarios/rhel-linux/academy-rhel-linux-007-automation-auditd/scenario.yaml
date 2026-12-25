@@ -1,103 +1,180 @@
-title: Auditd — Automation Lab (set 1)
+title: 'Auditing: audit /etc/sudoers, start auditd and remove stray SUID from harvest-helper'
 slug: academy-rhel-linux-007-automation-auditd
 technology: rhel-linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Auditd: audit rules and recorded events. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-41 was handed over with open items: (1) Changes to /etc/sudoers are not audited (key
+  sudo-changes required). (2) No audit events are being recorded. (3) The security scan flags the script /usr/local/bin/harvest-helper
+  as SUID root.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-41). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on audit rules and recorded events.
+  SYMPTOM: Changes to /etc/sudoers are not audited (key sudo-changes required). No audit events are being recorded.
+  The security scan flags the script /usr/local/bin/harvest-helper as SUID root.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify audit rules and recorded events
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at audit rules and recorded events.
+  OBJECTIVE: Audit writes and attribute changes of /etc/sudoers persistently. Start and enable auditd. Drop the
+  SUID bit from /usr/local/bin/harvest-helper without disabling it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Audit writes and attribute changes of /etc/sudoers persistently
+- Start and enable auditd
+- Drop the SUID bit from /usr/local/bin/harvest-helper without disabling it
+initial_state: Changes to /etc/sudoers are not audited (key sudo-changes required). No audit events are being recorded.
+  The security scan flags the script /usr/local/bin/harvest-helper as SUID root.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Auditd: audit rules and recorded events.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `auditctl -l`, `ls /etc/audit/rules.d`.
+    (2) `systemctl status auditd`. (3) `ls -l /usr/local/bin/harvest-helper` (an 's' in the owner triad).
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status auditd`. Read everything it shows.'
+  content: (1) Rules in rules.d survive reboots; augenrules --load compiles and loads them. (2) The audit daemon
+    writes the kernel's events to disk. (3) SUID runs a program with its owner's identity; a helper script must
+    not have it.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `grep avc /var/log/audit/audit.log`. Compare it with what the
-    first step showed.'
+  content: 'Commands to work with: (1) write -w PATH -p PERMS -k KEY (or -a ... -S ...) into rules.d; augenrules
+    --load (2) systemctl enable --now auditd (3) chmod 0755 file'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 30`. Put the three results together.'
+  content: 'Exact commands for the first part: echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules;
+    augenrules --load; systemctl enable --now auditd'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status auditd`
-
-    2. In the terminal, run `grep avc /var/log/audit/audit.log`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Auditd (not scored): look at audit rules and recorded events.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules;
+    augenrules --load; systemctl enable --now auditd; chmod 0755 /usr/local/bin/harvest-helper'
+summary: Audit writes and attribute changes of /etc/sudoers persistently. Start and enable auditd. Drop the SUID
+  bit from /usr/local/bin/harvest-helper without disabling it.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- auditd
+- security
+- suid
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Audit writes and attribute changes of /etc/sudoers persistently
+- Start and enable auditd
+- Drop the SUID bit from /usr/local/bin/harvest-helper without disabling it
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-41
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Auditing: audit /etc/sudoers, start auditd and remove stray SUID from harvest-helper'
+  description: Audit writes and attribute changes of /etc/sudoers persistently. Start and enable auditd. Drop the
+    SUID bit from /usr/local/bin/harvest-helper without disabling it.
+  background: Changes to /etc/sudoers are not audited (key sudo-changes required). No audit events are being recorded.
+    The security scan flags the script /usr/local/bin/harvest-helper as SUID root.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Auditd (not scored): look at audit rules and recorded events.'
+  summary: '(1) Rules in rules.d survive reboots; augenrules --load compiles and loads them. (2) The audit daemon
+    writes the kernel''s events to disk. (3) SUID runs a program with its owner''s identity; a helper script must
+    not have it. Commands: echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules;
+    augenrules --load; systemctl enable --now auditd; chmod 0755 /usr/local/bin/harvest-helper'
   files_changed: []
   commands_run:
-  - systemctl status auditd
-  - grep avc /var/log/audit/audit.log
-  - journalctl -n 30
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of ~10 copies of one lab with a byte-identical single-line check.sh
-  (systemctl is-active auditd (same check as rhel-auditd-down)), templated hints. Replaced by the state-graded
-  rhel-*-down labs and the lx-* labs.'
-solution_explanation: 'Work through these, looking at audit rules and recorded events:
-
-  1. In the terminal, run `systemctl status auditd`
-
-  2. In the terminal, run `grep avc /var/log/audit/audit.log`
-
-  3. In the terminal, run `journalctl -n 30`
-
-  Write down the commands you would put in a script.'
+  - '(1) Rules in rules.d survive reboots; augenrules --load compiles and loads them. (2) The audit daemon writes
+    the kernel''s events to disk. (3) SUID runs a program with its owner''s identity; a helper script must not have
+    it. Commands: echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules; augenrules
+    --load; systemctl enable --now auditd; chmod 0755 /usr/local/bin/harvest-helper'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A rules.d file watches writes and attribute changes of /etc/sudoers with key su…
+    instruction: A rules.d file watches writes and attribute changes of /etc/sudoers with key sudo-changes. Work
+      in the terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: A rules.d file watches writes and attribute changes of /etc/sudoers with key sudo-changes
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The rule is loaded now
+    instruction: The rule is loaded now. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: The rule is loaded now
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: auditd is running
+    instruction: auditd is running. Work in the terminal, then press Check this task; the check reads the live state
+      of the host.
+    expected_output: auditd is running
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: auditd starts at boot
+    instruction: auditd starts at boot. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: auditd starts at boot
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /usr/local/bin/harvest-helper no longer runs with the SUID bit
+    instruction: /usr/local/bin/harvest-helper no longer runs with the SUID bit. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/harvest-helper no longer runs with the SUID bit
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: /usr/local/bin/harvest-helper is still executable by everyone
+    instruction: /usr/local/bin/harvest-helper is still executable by everyone. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/harvest-helper is still executable by everyone
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Rules in rules.d survive reboots; augenrules --load compiles and loads them. (2) The
+  audit daemon writes the kernel''s events to disk. (3) SUID runs a program with its owner''s identity; a helper
+  script must not have it. Commands: echo ''-w /etc/sudoers -p wa -k sudo-changes'' > /etc/audit/rules.d/50-sudo-changes.rules;
+  augenrules --load; systemctl enable --now auditd; chmod 0755 /usr/local/bin/harvest-helper'

@@ -1,4 +1,4 @@
-title: Tune SQLite for concurrent writers
+title: 'SQLite: cap the WAL file size and reclaim free pages'
 slug: academy-sqlite-044-troubleshoot-wal-5
 technology: sqlite
 category: Fix
@@ -11,44 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Tune SQLite for concurrent writers. A team runs this service on SQLite and has
-  raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL
-  editor on a real SQLite engine. You write one SQL script; Check Solution runs it on a fresh database
-  and tests the resulting tables, rows, indexes and query plans.\n\nSYMPTOM / STARTING STATE: Locked-database
-  errors under load and risk of corruption after power loss.\n\nOBJECTIVE: Production reports 'database
-  is locked' errors under load, and a power loss corrupted\nrecent writes. The startup script sets risky
-  pragmas. Fix it:\n\n  - use WAL journalling (readers no longer block the writer)\n  - keep durability
-  on: synchronous NORMAL (safe with WAL) — never OFF\n  - make writers wait for a lock for a few seconds
-  (busy_timeout, in milliseconds)\n  - let the WAL checkpoint automatically (wal_autocheckpoint, in pages)
-  — 0 lets it grow forever\n\nNote: the browser grader uses an in-memory database, which always reports
-  journal_mode\n'memory'; set journal_mode = WAL anyway — it is what you would run on the real file.\nThe
-  other three pragmas are verified.\n\nEdit solution.sql, then Check Solution to grade it.\n\nVERIFY:
-  Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks behaviour,
-  not wording."
+description: "CONTEXT: Ticket: SQLite: cap the WAL file size and reclaim free pages.\n\nENVIRONMENT: FixitLab\
+  \ code editor. Edit solution.sql, press Run for the visible checks, then Check Solution.\n\nSYMPTOM\
+  \ / STARTING STATE: solution.sql holds the current script (The disk alert fires every week although\
+  \ old events are purged), which does not meet this requirement yet: Fix the disk usage of the event\
+  \ store: the -wal file stays at its peak size and deleted rows free no space.\n\nOBJECTIVE: Fix the\
+  \ disk usage of the event store: the -wal file stays at its peak size and deleted rows free no space.\n\
+  \nRequirements:\n  - PRAGMA auto_vacuum = INCREMENTAL, set before the first table is created (it is\
+  \ ignored afterwards)\n  - PRAGMA journal_size_limit of 67108864 bytes (64 MiB), so the WAL is truncated\
+  \ back after a checkpoint\n  - delete the events with day earlier than '2026-02-01'\n  - keep the events\
+  \ table and its index on day\n\nVERIFY: Check Solution passes all hidden tests."
 objectives:
-- Complete solution.sql so the visible tests pass
-- Pass Check Solution (hidden tests assert real behaviour)
-- Understand why each constraint, index or pragma is needed
-initial_state: Locked-database errors under load and risk of corruption after power loss. solution.sql
-  contains the starting point; the tests fail until you finish it.
+- 'Fix the disk usage of the event store: the -wal file stays at its peak size and deleted rows free no
+  space.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.sql holds the current script (The disk alert fires every week although old events
+  are purged), which does not meet this requirement yet: Fix the disk usage of the event store: the -wal
+  file stays at its peak size and deleted rows free no space.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — PRAGMA name; (with no value) reads a setting; PRAGMA name = value; changes it.
+  content: "Read the task closely:\nFix the disk usage of the event store: the -wal file stays at its\
+    \ peak size and deleted rows free no space.\n\nRequirements:\n  - PRAGMA auto_vacuum = INCREMENTAL,\
+    \ set before the first table is created (it is ignored afterwards)\n  - PRAGMA journal_size_limit\
+    \ of 67108864 bytes (64 MiB), so the WAL is truncated back after a checkpoint\n  - delete the events\
+    \ with day earlier than '2026-02-01'\n  - keep ..."
 - order: 2
   cost: 10
-  content: APPROACH — busy_timeout = 0 means 'fail immediately' when another writer holds the lock.
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    assert scalar(''PRAGMA auto_vacuum'') == 2, scalar(''PRAGMA auto_vacuum'')'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — synchronous = OFF skips fsync: fast, but a power loss can corrupt the file.'
+  content: 'the starter code already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: Requirements: - PRAGMA auto_vacuum = INCREMENTAL, set before the first
+    table is created (it is ignored afterwards) - PRAGMA journal_size_limit of 67108864 bytes (64 MiB),
+    so the WAL is truncated back after a checkpoint - delete the events with day earlier than ''2026-02-01''
+    - keep the events table and its index on day Hidden checks also cover: wal size is capped, old events
+    purged, index kept.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — With WAL, synchronous = NORMAL is the recommended balance.
+  content: 'One line of a working answer:
+
+    (''2026-01-01'', ''a''), (''2026-01-02'', ''b''), (''2026-02-01'', ''c''), (''2026-02-02'', ''d'');'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — wal_autocheckpoint = 0 disables checkpoints; the -wal file then grows without
-    bound.
-summary: Complete the write-ahead log — troubleshoot lab sqlite lab and verify success with the checker
+  content: "Reference solution (solution.sql):\nPRAGMA auto_vacuum = INCREMENTAL;\nPRAGMA journal_size_limit\
+    \ = 67108864;\nCREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, payload TEXT);\nCREATE\
+    \ INDEX idx_events_day ON events(day);\nINSERT INTO events(day, payload) VALUES\n  ('2026-01-01',\
+    \ 'a'), ('2026-01-02', 'b'), ('2026-02-01', 'c'), ('2026-02-02', 'd');\nDELETE FROM events WHERE day\
+    \ < '2026-02-01';"
+summary: 'SQLite: cap the WAL file size and reclaim free pages: write solution.sql so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,9 +73,10 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- 'The incident symptom is clear: crash recovery or replication lags'
-- Root cause is isolated with evidence, not guesswork
-- Service behavior returns to normal after the fix
+- 'Fix the disk usage of the event store: the -wal file stays at its peak size and deleted rows free no
+  space.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -76,9 +91,9 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Tune SQLite for concurrent writers
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  title: 'SQLite: cap the WAL file size and reclaim free pages'
+  description: 'Fix the disk usage of the event store: the -wal file stays at its peak size and deleted
+    rows free no space.'
   validation:
     type: script
     script: hidden_tests
@@ -88,89 +103,38 @@ solution:
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: sqlite-embedded-zero-hero
+  reference_docs: sqlite-fundamentals
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
-  kind: impl
-  instructions: "Production reports 'database is locked' errors under load, and a power loss corrupted\nrecent
-    writes. The startup script sets risky pragmas. Fix it:\n\n  - use WAL journalling (readers no longer
-    block the writer)\n  - keep durability on: synchronous NORMAL (safe with WAL) — never OFF\n  - make
-    writers wait for a lock for a few seconds (busy_timeout, in milliseconds)\n  - let the WAL checkpoint
-    automatically (wal_autocheckpoint, in pages) — 0 lets it grow forever\n\nNote: the browser grader
-    uses an in-memory database, which always reports journal_mode\n'memory'; set journal_mode = WAL anyway
-    — it is what you would run on the real file.\nThe other three pragmas are verified.\n\nEdit solution.sql,
-    then Check Solution to grade it.\n"
+  kind: fix
+  instructions: "Fix the disk usage of the event store: the -wal file stays at its peak size and deleted\
+    \ rows free no space.\n\nRequirements:\n  - PRAGMA auto_vacuum = INCREMENTAL, set before the first\
+    \ table is created (it is ignored afterwards)\n  - PRAGMA journal_size_limit of 67108864 bytes (64\
+    \ MiB), so the WAL is truncated back after a checkpoint\n  - delete the events with day earlier than\
+    \ '2026-02-01'\n  - keep the events table and its index on day\nClick Run to try it, then Check Solution\
+    \ to grade.\n"
   files:
   - path: solution.sql
-    content: '-- Production reports ''database is locked'' under load, and the last power loss corrupted
-      writes.
-
-      PRAGMA journal_mode = DELETE;
-
-      PRAGMA synchronous = OFF;
-
-      PRAGMA busy_timeout = 0;
-
-      PRAGMA wal_autocheckpoint = 0;
-
-      CREATE TABLE enrollments (id INTEGER PRIMARY KEY, student_id INTEGER, status TEXT);
-
-      INSERT INTO enrollments(student_id, status) VALUES (1, ''pending''), (2, ''active'');
-
-      '
+    content: "-- The disk alert fires every week although old events are purged.\nPRAGMA journal_size_limit\
+      \ = -1;\nCREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, payload TEXT);\nCREATE\
+      \ INDEX idx_events_day ON events(day);\nINSERT INTO events(day, payload) VALUES\n  ('2026-01-01',\
+      \ 'a'), ('2026-01-02', 'b'), ('2026-02-01', 'c'), ('2026-02-02', 'd');\n-- TODO: reclaim space and\
+      \ purge January\n"
     readonly: false
   visible_tests:
-  - name: writers wait for locks instead of failing at once
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA busy_timeout') >= 1000, scalar('PRAGMA
-      busy_timeout')"
-  - name: durability is not disabled
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') != 0, 'synchronous=OFF
-      risks corruption on power loss'"
+  - name: incremental vacuum enabled
+    code: assert scalar('PRAGMA auto_vacuum') == 2, scalar('PRAGMA auto_vacuum')
   hidden_tests:
-  - name: busy timeout is sane (not unbounded)
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 1000 <= scalar('PRAGMA busy_timeout') <= 60000"
-  - name: synchronous is NORMAL or FULL
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') in (1, 2)"
-  - name: WAL auto-checkpoint is enabled and bounded
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 100 <= scalar('PRAGMA wal_autocheckpoint') <= 10000,
-      scalar('PRAGMA wal_autocheckpoint')"
-  - name: data survived
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('SELECT COUNT(*) FROM enrollments') == 2"
+  - name: wal size is capped
+    code: assert scalar('PRAGMA journal_size_limit') == 67108864, scalar('PRAGMA journal_size_limit')
+  - name: old events purged
+    code: assert rows('SELECT day FROM events ORDER BY day') == [('2026-02-01',), ('2026-02-02',)]
+  - name: index kept
+    code: assert 'idx_events_day' in indexes('events')
   timeout: 8
-solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
-
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE enrollments (id INTEGER PRIMARY KEY, student_id INTEGER, status TEXT);
-
-  INSERT INTO enrollments(student_id, status) VALUES (1, ''pending''), (2, ''active'');
-
-
-  Reference solution (solution.sql):
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE enrollments (id INTEGER PRIMARY KEY, student_id INTEGER, status TEXT);
-
-  INSERT INTO enrollments(student_id, status) VALUES (1, ''pending''), (2, ''active'');'
+solution_explanation: "Reference solution (solution.sql):\nPRAGMA auto_vacuum = INCREMENTAL;\nPRAGMA journal_size_limit\
+  \ = 67108864;\nCREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, payload TEXT);\nCREATE\
+  \ INDEX idx_events_day ON events(day);\nINSERT INTO events(day, payload) VALUES\n  ('2026-01-01', 'a'),\
+  \ ('2026-01-02', 'b'), ('2026-02-01', 'c'), ('2026-02-02', 'd');\nDELETE FROM events WHERE day < '2026-02-01';"

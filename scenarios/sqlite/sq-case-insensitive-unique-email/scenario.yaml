@@ -42,23 +42,25 @@ initial_state: 'Support found 20 customers with two accounts: ''user7@example.te
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Find the pairs first: group users by lower(email) and look at which groups have more
-    than one id.'
+  content: ORIENT - users_email is UNIQUE, yet 'user7@example.test' and 'USER7@Example.Test' both exist. What does
+    SQLite compare when it checks that index? Group users by lower(email) to see the affected pairs.
 - order: 2
   cost: 10
-  content: APPROACH - Repoint logins before deleting the duplicate users, otherwise you orphan them.
+  content: 'APPROACH - Three jobs, in this order: move each pair''s logins to the lower id, delete the other account,
+    then enforce case-insensitive uniqueness. Deleting first leaves logins pointing at nobody.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - A UNIQUE index can be built on an expression such as lower(email), or on a column
-    with a collation such as email COLLATE NOCASE. Either makes SQLite compare ignoring case.
+  content: 'WHICH TOOL - Repoint with a correlated UPDATE on logins.user_id: the MIN(users.id) whose lower(email)
+    equals the lower(email) of the login''s current user.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - The old index users_email is case-sensitive and still lets 'USER5@..' in next
-    to 'user5@..'. It has to go (or be replaced).
+  content: 'NARROW DOWN - Replace users_email with a unique index on lower(email) (or on email COLLATE NOCASE).
+    An expression index is only used when the query repeats the expression: WHERE lower(email) = lower(?).'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - A lookup can only use an expression index when the query repeats the same expression,
-    so the application must query WHERE lower(email) = lower(?) (or COLLATE NOCASE for the collation form).
+  content: 'NEAR-SOLUTION - In solution.sql: UPDATE logins SET user_id = (...MIN(id) by lower(email)...); DELETE
+    FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY lower(email)); DROP INDEX users_email; CREATE
+    UNIQUE INDEX users_email_ci ON users(lower(email));'
 summary: Merge accounts whose emails differ by letter case and make the database refuse new ones, with
   a fast lookup.
 estimated_minutes: 25

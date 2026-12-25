@@ -1,4 +1,5 @@
-title: Secrets — Security Lab (set 2)
+title: 'Kubernetes: parser may run as root, the watcher ServiceAccount is forbidden to list pods and avatars pods
+  never become ready'
 slug: academy-kubernetes-016-security-secrets-2
 technology: kubernetes
 category: Harden
@@ -11,50 +12,80 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Secrets: secret objects and who reads them. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on secret objects and
-  who reads them.
+  SYMPTOM:
+
+  1. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify secret objects and who reads them
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at secret objects and who reads them.
+  OBJECTIVE: Resolve every reported problem: parser enforces a non-root user and runs 2 ready replicas; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; avatars runs 2 ready replicas and still has
+  a readiness probe.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Enforce a non-root security context
+- Grant least-privilege RBAC
+- Repair a readiness probe
+initial_state: '1. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run
+  as a non-root user.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Secrets: secret objects and who reads them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy parser -n
+    intake -o yaml (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl describe
+    pod -n profile (probe failures in Events)
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get secrets -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) No securityContext is set. (2) No Role or binding grants the ServiceAccount
+    anything. (3) The readiness probe requests /redy, which returns 404.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get serviceaccounts -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Add securityContext with runAsNonRoot: true and runAsUser: 10001 to
+    the pod template. (2) Create a Role on pods and a RoleBinding to ops:watcher. (3) The application serves /ready:
+    correct the probe path.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i get secrets`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) parser enforces a non-root user and runs 2 ready replicas.
+    (2) ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) avatars runs 2 ready
+    replicas and still has a readiness probe.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get secrets -A`
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
 
-    2. In the terminal, run `kubectl get serviceaccounts -A`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    3. In the terminal, run `kubectl auth can-i get secrets`
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+summary: 'Resolve every reported problem: parser enforces a non-root user and runs 2 ready replicas; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; avatars runs 2 ready replicas and still has
+  a readiness probe.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +95,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- runAsNonRoot
+- Role and RoleBinding
+- Readiness controls endpoints
 environment:
   nodes:
   - role: primary
@@ -82,23 +116,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+  summary: 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
   files_changed: []
   commands_run:
-  - kubectl get secrets -A
-  - kubectl get serviceaccounts -A
-  - kubectl auth can-i get secrets
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at secret objects and who reads them:
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is
+  set.
 
-  1. In the terminal, run `kubectl get secrets -A`
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
 
-  2. In the terminal, run `kubectl get serviceaccounts -A`
 
-  3. In the terminal, run `kubectl auth can-i get secrets`
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
 
-  Write down anything you would tighten.'
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+
+  3. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
+
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: parser may run as root, the watcher ServiceAccount is forbidden to list pods and avatars pods
+    never become ready'
+  description: 'Resolve every reported problem: parser enforces a non-root user and runs 2 ready replicas; ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more; avatars runs 2 ready replicas and still has
+    a readiness probe.'
+  background: '1. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run
+    as a non-root user.
+
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+    3. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

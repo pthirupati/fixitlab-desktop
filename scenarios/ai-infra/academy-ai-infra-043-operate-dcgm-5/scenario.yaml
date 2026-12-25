@@ -1,95 +1,163 @@
-title: 'AI Infrastructure Engineering: Dcgm — Daily Operations (set 5)'
-slug: academy-ai-infra-043-operate-dcgm-5
-technology: ai-infra
-category: Operations
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Dcgm: GPU health and telemetry as DCGM sees them.
-  Nothing is marked pass or fail, so explore freely.
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: Remote DCGM clients are refused / DCGM extended diagnostic fails on thermals
+summary: '2 tickets at once: A: The fleet health collector cannot reach nv-hostengine: it listens on loopback only.
+  It must bind 0.0.0.0 (firewalled upstream). B: `dcgmi diag -r 4` aborts on thermal violations: the server fan
+  profile is set to minimum power.'
+initial_state: 'A: The fleet health collector cannot reach nv-hostengine: it listens on loopback only. It must bind
+  0.0.0.0 (firewalled upstream). B: `dcgmi diag -r 4` aborts on thermal violations: the server fan profile is set
+  to minimum power.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Remote DCGM clients are refused): The fleet health collector cannot reach nv-hostengine: it listens on loopback only. It must bind 0.0.0.0 (firewalled upstream).
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (DCGM extended diagnostic fails on thermals): `dcgmi diag -r 4` aborts on thermal violations: the server fan profile is set to minimum power.
 
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on GPU health and telemetry
-  as DCGM sees them.
+  OBJECTIVE: A: Resolved on the running system: Remote DCGM clients are refused; Survives a restart: Remote DCGM clients are refused; Confirmed with `systemctl status nv-hostengine-cfg`: Remote DCGM clients are refused. B: Resolved on the running system: DCGM extended diagnostic fails on thermals; Confirmed with `racadm get iDRAC.ThermalSettings.ThermalProfile`: DCGM extended diagnostic fails on thermals.
 
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify GPU health and telemetry as DCGM sees them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at GPU health and telemetry as DCGM sees them.
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: Remote DCGM clients are refused'
+- 'Survives a restart: Remote DCGM clients are refused'
+- 'Confirmed with `systemctl status nv-hostengine-cfg`: Remote DCGM clients are refused'
+- 'Resolved on the running system: DCGM extended diagnostic fails on thermals'
+- 'Confirmed with `racadm get iDRAC.ThermalSettings.ThermalProfile`: DCGM extended diagnostic fails on thermals'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 20
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dcgm: GPU health and telemetry as DCGM sees
-    them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `journalctl -u nv-hostengine-cfg; cat /etc/default/nvidia-dcgm` and check it against the symptom: The fleet
+    health collector cannot reach nv-hostengine: it listens on loopback only. Ticket B: Start with `nvidia-smi -q
+    -d TEMPERATURE; racadm get iDRAC.ThermalSettings` and check it against the symptom: `dcgmi diag -r 4` aborts
+    on thermal violations: the server fan profile is set to minimum power.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `dcgmi discovery -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: The fleet health collector cannot reach nv-hostengine:
+    it listens on loopback only. It must bind 0.0.0.0 (firewalled upstream). (Resolved on the running system: Remote
+    DCGM clients are refused; Survives a restart: Remote DCGM clients are refused; Confirmed with `systemctl status
+    nv-hostengine-cfg`: Remote DCGM clients are refused). Ticket B: `dcgmi diag -r 4` aborts on thermal violations:
+    the server fan profile is set to minimum power. (Resolved on the running system: DCGM extended diagnostic fails
+    on thermals; Confirmed with `racadm get iDRAC.ThermalSettings.ThermalProfile`: DCGM extended diagnostic fails
+    on thermals).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `dcgmi health -c`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For ''The fleet health collector cannot reach nv-hostengine: it listens on loopback
+    only'': work on the `BIND_INTERFACE` entry in /etc/default/nvidia-dcgm. Confirm with `systemctl status nv-hostengine-cfg`.
+    Ticket B: Start with `nvidia-smi -q -d TEMPERATURE; racadm get iDRAC.ThermalSettings` and check it against the
+    symptom: `dcgmi diag -r 4` aborts on thermal violations: the server fan profile is set to minimum power.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `dcgmi diag -r 1`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For ''`dcgmi diag -r 4` aborts on thermal violations: the server
+    fan profile is set to minimum power'': work on `racadm set iDRAC.ThermalSettings.ThermalProfile ...`. Confirm
+    with `racadm get iDRAC.ThermalSettings.ThermalProfile`. Ticket A: For ''The fleet health collector cannot reach
+    nv-hostengine: it listens on loopback only'': work on the `BIND_INTERFACE` entry in /etc/default/nvidia-dcgm.
+    Confirm with `systemctl status nv-hostengine-cfg`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `dcgmi discovery -l`
-
-    2. In the terminal, run `dcgmi health -c`
-
-    3. In the terminal, run `dcgmi diag -r 1`
-
-    Write down which values you would watch.'
-consoles:
-- terminal
-- baremetal
-- datacenter
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: linux
-appears_in:
-- terminal
-- baremetal
-- datacenter
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^BIND_INTERFACE=127\.0\.0\.1$|BIND_INTERFACE=0.0.0.0|''
+    /etc/default/nvidia-dcgm ; systemctl restart nv-hostengine-cfg ; systemctl status nv-hostengine-cfg Ticket B:
+    Commands: racadm set iDRAC.ThermalSettings.ThermalProfile MaximumPerformance ; racadm get iDRAC.ThermalSettings.ThermalProfile'
+what_you_will_learn:
+- Remote DCGM clients are refused
+- DCGM extended diagnostic fails on thermals
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health and telemetry as DCGM sees
-    them.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^BIND_INTERFACE=127\.0\.0\.1$|BIND_INTERFACE=0.0.0.0|'' /etc/default/nvidia-dcgm ; systemctl
+    restart nv-hostengine-cfg ; systemctl status nv-hostengine-cfg B: racadm set iDRAC.ThermalSettings.ThermalProfile
+    MaximumPerformance ; racadm get iDRAC.ThermalSettings.ThermalProfile'
+  files_changed:
+  - /etc/default/nvidia-dcgm
   commands_run:
-  - dcgmi discovery -l
-  - dcgmi health -c
-  - dcgmi diag -r 1
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at GPU health and telemetry as DCGM sees them:
+  - sed -i 's|^BIND_INTERFACE=127\.0\.0\.1$|BIND_INTERFACE=0.0.0.0|' /etc/default/nvidia-dcgm
+  - systemctl restart nv-hostengine-cfg
+  - systemctl status nv-hostengine-cfg
+  - racadm set iDRAC.ThermalSettings.ThermalProfile MaximumPerformance
+  - racadm get iDRAC.ThermalSettings.ThermalProfile
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Remote DCGM clients are refused): For 'The fleet health collector cannot reach nv-hostengine: it listens on loopback only': work on the `BIND_INTERFACE` entry in /etc/default/nvidia-dcgm. Confirm with `systemctl status nv-hostengine-cfg`. Commands, in order: sed -i 's|^BIND_INTERFACE=127\.0\.0\.1$|BIND_INTERFACE=0.0.0.0|' /etc/default/nvidia-dcgm ; systemctl restart nv-hostengine-cfg ; systemctl status nv-hostengine-cfg
 
-  1. In the terminal, run `dcgmi discovery -l`
-
-  2. In the terminal, run `dcgmi health -c`
-
-  3. In the terminal, run `dcgmi diag -r 1`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health and telemetry as DCGM sees them.'
+  Ticket B (DCGM extended diagnostic fails on thermals): For '`dcgmi diag -r 4` aborts on thermal violations: the server fan profile is set to minimum power': work on `racadm set iDRAC.ThermalSettings.ThermalProfile ...`. Confirm with `racadm get iDRAC.ThermalSettings.ThermalProfile`. Commands, in order: racadm set iDRAC.ThermalSettings.ThermalProfile MaximumPerformance ; racadm get iDRAC.ThermalSettings.ThermalProfile
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: Remote DCGM clients are refused'
+  description: 'Start with: journalctl -u nv-hostengine-cfg; cat /etc/default/nvidia-dcgm'
+  background: Remote DCGM clients are refused
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u nv-hostengine-cfg; cat /etc/default/nvidia-dcgm'
+- id: task_2
+  title: 'Survives a restart: Remote DCGM clients are refused'
+  description: Put the correct value in the configuration file.
+  background: Remote DCGM clients are refused
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `systemctl status nv-hostengine-cfg`: Remote DCGM clients are refused'
+  description: Run systemctl status nv-hostengine-cfg after the change.
+  background: Remote DCGM clients are refused
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status nv-hostengine-cfg after the change.
+- id: task_4
+  title: 'Resolved on the running system: DCGM extended diagnostic fails on thermals'
+  description: 'Start with: nvidia-smi -q -d TEMPERATURE; racadm get iDRAC.ThermalSettings'
+  background: DCGM extended diagnostic fails on thermals
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q -d TEMPERATURE; racadm get iDRAC.ThermalSettings'
+- id: task_5
+  title: 'Confirmed with `racadm get iDRAC.ThermalSettings.ThermalProfile`: DCGM extended diagnostic fails on thermals'
+  description: Run racadm get iDRAC.ThermalSettings.ThermalProfile after the change.
+  background: DCGM extended diagnostic fails on thermals
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run racadm get iDRAC.ThermalSettings.ThermalProfile after the change.
+slug: academy-ai-infra-043-operate-dcgm-5
+technology: ai-infra
+category: Operations
+scenario_type: do
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- dcgm
+jira_priority: Medium
+graded_family: practice_composite

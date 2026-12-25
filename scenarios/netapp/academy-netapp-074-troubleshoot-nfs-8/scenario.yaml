@@ -1,81 +1,141 @@
-title: 'NetApp ONTAP Storage: Nfs — Troubleshooting Drill (set 8)'
 slug: academy-netapp-074-troubleshoot-nfs-8
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Troubleshooting
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Nfs: NFS service and export policies. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+xp_reward: 250
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+consoles:
+- netapp
+- terminal
+title: vol_nfs_tools uses the wrong export policy / vol_nfs_tools is exported to the whole world
+summary: '2 tickets at once: A: vol_nfs_tools is exported with pol_tools and 10.0.52.22 can write. B: pol_tools
+  admits 10.0.52.22 and no open network.'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (vol_nfs_tools uses the wrong export policy): The client 10.0.52.22 is denied on vol_nfs_tools. The policy pol_tools written for it exists, but the volume still points at pol_quarantine_vol_nfs_tools.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_nfs_tools is exported to the whole world): A scan found vol_nfs_tools mountable from any address (0.0.0.0/0 in pol_tools). Only 10.0.52.22 may use it.
 
+  ENVIRONMENT: The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on NFS service
-  and export policies.
+  OBJECTIVE: A: vol_nfs_tools is exported with pol_tools and 10.0.52.22 can write. B: pol_tools admits 10.0.52.22 and no open network.
 
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify NFS service and export policies
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at NFS service and export policies.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The client 10.0.52.22 is denied on vol_nfs_tools. The policy pol_tools written for it exists,
+  but the volume still points at pol_quarantine_vol_nfs_tools. B: A scan found vol_nfs_tools mountable from any
+  address (0.0.0.0/0 in pol_tools). Only 10.0.52.22 may use it.'
+objectives:
+- vol_nfs_tools uses pol_tools
+- 10.0.52.22 may write to vol_nfs_tools
+- No rule of pol_tools is open to every address
+- 10.0.52.22 may still write
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nfs: NFS service and export policies.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    which export policy vol_nfs_tools is assigned. Ticket B: Open the rules of pol_tools and read clientmatch.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: vol_nfs_tools is exported with pol_tools and 10.0.52.22
+    can write. (vol_nfs_tools uses pol_tools; 10.0.52.22 may write to vol_nfs_tools). Ticket B: pol_tools admits
+    10.0.52.22 and no open network. (No rule of pol_tools is open to every address; 10.0.52.22 may still write).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Export policies and read the rules. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: Assign the prepared policy; do not edit the quarantine policy. Ticket B: Open the
+    rules of pol_tools and read clientmatch.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction
-    path. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Replace the open match with the one client that needs it. Ticket
+    A: Assign the prepared policy; do not edit the quarantine policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-    2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-    Write down your theory and the one output that supports it.'
+  content: 'Near-solution. Ticket A: Volumes -> vol_nfs_tools -> Export policy pol_tools. CLI: volume modify -volume
+    vol_nfs_tools -policy pol_tools. Ticket B: Export policies -> pol_tools: change the clientmatch of rule 1 to
+    10.0.52.22. CLI: vserver export-policy rule modify -clientmatch 10.0.52.22.'
+what_you_will_learn:
+- Rules only apply to the volumes that use their policy
+- 0.0.0.0/0 in an export rule publishes the volume to every host
 solution:
-  summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  summary: 'A: Volumes -> vol_nfs_tools -> Export policy pol_tools. CLI: volume modify -volume vol_nfs_tools -policy
+    pol_tools. B: Export policies -> pol_tools: change the clientmatch of rule 1 to 10.0.52.22. CLI: vserver export-policy
+    rule modify -clientmatch 10.0.52.22.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Storage VMs and check which serve NFS
-  - open Storage > Export policies and read the rules
-  - open Storage > Volumes and read each volume's junction path
-  reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at NFS service and export policies:
+  commands_run:
+  - 'Volumes -> vol_nfs_tools -> Export policy pol_tools. CLI: volume modify -volume vol_nfs_tools -policy pol_tools.'
+  - 'Export policies -> pol_tools: change the clientmatch of rule 1 to 10.0.52.22. CLI: vserver export-policy rule
+    modify -clientmatch 10.0.52.22.'
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (vol_nfs_tools uses the wrong export policy): Assign the prepared policy; do not edit the quarantine policy. Volumes -> vol_nfs_tools -> Export policy pol_tools. CLI: volume modify -volume vol_nfs_tools -policy pol_tools.
 
-  1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-  2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  Ticket B (vol_nfs_tools is exported to the whole world): Replace the open match with the one client that needs it. Export policies -> pol_tools: change the clientmatch of rule 1 to 10.0.52.22. CLI: vserver export-policy rule modify -clientmatch 10.0.52.22.
+tags:
+- fix
+- netapp
+- nfs
+tasks:
+- id: task_1
+  title: vol_nfs_tools uses pol_tools
+  description: Assign pol_tools to vol_nfs_tools
+  background: Rules only apply to the volumes that use their policy
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign pol_tools to vol_nfs_tools
+- id: task_2
+  title: 10.0.52.22 may write to vol_nfs_tools
+  description: Give 10.0.52.22 read-write through pol_tools
+  background: Rules only apply to the volumes that use their policy
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Give 10.0.52.22 read-write through pol_tools
+- id: task_3
+  title: No rule of pol_tools is open to every address
+  description: Remove the open clientmatch
+  background: 0.0.0.0/0 in an export rule publishes the volume to every host
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove the open clientmatch
+- id: task_4
+  title: 10.0.52.22 may still write
+  description: Keep 10.0.52.22 allowed
+  background: 0.0.0.0/0 in an export rule publishes the volume to every host
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Keep 10.0.52.22 allowed
+graded_family: practice_composite
+prerequisites:
+- Basic familiarity with the console
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp

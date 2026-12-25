@@ -3,116 +3,184 @@ slug: shell-exit-trap-overwrite
 technology: shell-script
 category: Fix
 difficulty: hard
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Overwrites Its Own EXIT Trap. An ops script clobbering its EXIT trap.
+description: 'CONTEXT: The team script exit_trap_overwrite.sh has defects reported by its users. `stage`: one of
+  the two temporary files stays behind. `long-job`: killing the job leaves worker.pid behind. `scratch`: a predictable
+  name overwrites someone else''s file.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: First cleanup never runs; Apply the documented fix in /opt/scripts/multi-trap.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `stage`: one of the two temporary files stays behind. `long-job`: killing the job leaves worker.pid behind.
+  `scratch`: a predictable name overwrites someone else''s file.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script clobbering its EXIT trap.
-objectives: &id001
-- 'Confirm the issue: First cleanup never runs'
-- Apply the documented fix in /opt/scripts/multi-trap.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `stage`, `long-job`, `scratch` of exit_trap_overwrite.sh so each behaves as
+  README.txt says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'stage: create two temporary files under $TMPDIR, print `staged`, and remove both on exit (files of others stay).'
+- 'long-job: hold worker.pid while `bin/work` runs; remove it on normal end and when the script receives TERM (exit
+  status then non-zero).'
+- 'scratch: write WORD to a new unique temporary file under $TMPDIR, print the word read back, and remove only that
+  file.'
+initial_state: '`stage`: one of the two temporary files stays behind. `long-job`: killing the job leaves worker.pid
+  behind. `scratch`: a predictable name overwrites someone else''s file.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script clobbering its EXIT trap. Look before changing anything.'
+  content: Read README.txt, then try `stage`, `long-job`, `scratch` of exit_trap_overwrite.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/multi-trap.sh`. In the terminal, run
-    `bash -n /opt/scripts/multi-trap.sh`.
+  content: 'stage: A second trap on the same signal replaces the first; clean everything in one handler. long-job:
+    A trap on EXIT together with trapping TERM/INT cleans up on signals too. scratch: Predictable temp names can
+    be hijacked; mktemp creates a unique one.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: First cleanup never runs.'
+  content: 'Constructs to use in exit_trap_overwrite.sh: stage: trap ''rm -f "$a" "$b"'' EXIT  long-job: trap ''rm
+    -f worker.pid'' EXIT; trap ''exit 143'' TERM INT  scratch: t=$(mktemp "${TMPDIR:-/tmp}/s.XXXXXX")'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/multi-trap.sh; Verify the configuration is
-    corrected.'
+  content: "A correct version of the `stage` part of exit_trap_overwrite.sh:\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/multi-trap.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/multi-trap.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/multi-trap.sh:
-
-    use one cleanup function and set `trap cleanup EXIT` once'
-summary: 'Script Overwrites Its Own EXIT Trap (practice, not scored): Confirm the issue: First cleanup
-  never runs; Apply the documented fix in /opt/scripts/multi-trap.sh; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of exit_trap_overwrite.sh:\nlong_job_cmd() {\n  trap 'rm -f worker.pid'\
+    \ EXIT\n  trap 'exit 143' TERM INT\n  echo $$ > worker.pid\n  bash bin/work\n}\nscratch_cmd() {\n  local t\n\
+    \  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\" > \"$t\"\n  cat \"$t\"\n  rm\
+    \ -f \"$t\"\n}"
+summary: Repair the subcommands `stage`, `long-job`, `scratch` of exit_trap_overwrite.sh so each behaves as README.txt
+  says.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- stage
+- long-job
+- scratch
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'overwritten EXIT trap: A second trap on the same signal replaces the first; clean everything in one handler.'
+- 'signal handling: A trap on EXIT together with trapping TERM/INT cleans up on signals too.'
+- 'secure temporary file: Predictable temp names can be hijacked; mktemp creates a unique one.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Overwrites Its Own EXIT Trap
+  description: Repair the subcommands `stage`, `long-job`, `scratch` of exit_trap_overwrite.sh so each behaves as
+    README.txt says.
+  background: '`stage`: one of the two temporary files stays behind. `long-job`: killing the job leaves worker.pid
+    behind. `scratch`: a predictable name overwrites someone else''s file.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Overwrites Its Own EXIT Trap (practice, not scored): Confirm the issue: First cleanup
-    never runs; Apply the documented fix in /opt/scripts/multi-trap.sh; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/scripts/multi-trap.sh
+  summary: "stage: A second trap on the same signal replaces the first; clean everything in one handler. long-job:\
+    \ A trap on EXIT together with trapping TERM/INT cleans up on signals too. scratch: Predictable temp names can\
+    \ be hijacked; mktemp creates a unique one.\n\n#!/usr/bin/env bash\n# exit_trap_overwrite.sh SUBCOMMAND [ARGS...]\
+    \   (the contract of each subcommand is in README.txt)\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nlong_job_cmd()\
+    \ {\n  trap 'rm -f worker.pid' EXIT\n  trap 'exit 143' TERM INT\n  echo $$ > worker.pid\n  bash bin/work\n}\n\
+    \nscratch_cmd() {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\"\
+    \ > \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case\
+    \ $cmd in\n    stage) stage_cmd \"$@\" ;;\n    long-job) long_job_cmd \"$@\" ;;\n    scratch) scratch_cmd \"\
+    $@\" ;;\n    *) echo \"usage: exit_trap_overwrite.sh {stage|long-job|scratch} ...\" >&2; exit 64 ;;\n  esac\n\
+    }\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/multi-trap.sh
-  - bash -n /opt/scripts/multi-trap.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops script clobbering its EXIT trap.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/multi-trap.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/multi-trap.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/multi-trap.sh:
-
-  use one cleanup function and set `trap cleanup EXIT` once'
+  - "stage: A second trap on the same signal replaces the first; clean everything in one handler. long-job: A trap\
+    \ on EXIT together with trapping TERM/INT cleans up on signals too. scratch: Predictable temp names can be hijacked;\
+    \ mktemp creates a unique one.\n\n#!/usr/bin/env bash\n# exit_trap_overwrite.sh SUBCOMMAND [ARGS...]   (the\
+    \ contract of each subcommand is in README.txt)\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nlong_job_cmd()\
+    \ {\n  trap 'rm -f worker.pid' EXIT\n  trap 'exit 143' TERM INT\n  echo $$ > worker.pid\n  bash bin/work\n}\n\
+    \nscratch_cmd() {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\"\
+    \ > \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case\
+    \ $cmd in\n    stage) stage_cmd \"$@\" ;;\n    long-job) long_job_cmd \"$@\" ;;\n    scratch) scratch_cmd \"\
+    $@\" ;;\n    *) echo \"usage: exit_trap_overwrite.sh {stage|long-job|scratch} ...\" >&2; exit 64 ;;\n  esac\n\
+    }\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`stage` behaves as described (overwritten EXIT trap)'
+    instruction: '`stage` behaves as described (overwritten EXIT trap). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`stage` behaves as described (overwritten EXIT trap)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`long-job` behaves as described (signal handling)'
+    instruction: '`long-job` behaves as described (signal handling). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`long-job` behaves as described (signal handling)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`scratch` behaves as described (secure temporary file)'
+    instruction: '`scratch` behaves as described (secure temporary file). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`scratch` behaves as described (secure temporary file)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "stage: A second trap on the same signal replaces the first; clean everything in one handler.\
+  \ long-job: A trap on EXIT together with trapping TERM/INT cleans up on signals too. scratch: Predictable temp\
+  \ names can be hijacked; mktemp creates a unique one.\n\n#!/usr/bin/env bash\n# exit_trap_overwrite.sh SUBCOMMAND\
+  \ [ARGS...]   (the contract of each subcommand is in README.txt)\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+  )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nlong_job_cmd()\
+  \ {\n  trap 'rm -f worker.pid' EXIT\n  trap 'exit 143' TERM INT\n  echo $$ > worker.pid\n  bash bin/work\n}\n\n\
+  scratch_cmd() {\n  local t\n  t=$(mktemp \"${TMPDIR:-/tmp}/s.XXXXXX\") || return 1\n  printf '%s\\n' \"$1\" >\
+  \ \"$t\"\n  cat \"$t\"\n  rm -f \"$t\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd\
+  \ in\n    stage) stage_cmd \"$@\" ;;\n    long-job) long_job_cmd \"$@\" ;;\n    scratch) scratch_cmd \"$@\" ;;\n\
+  \    *) echo \"usage: exit_trap_overwrite.sh {stage|long-job|scratch} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"\
+  $@\"\n"

@@ -212,7 +212,8 @@ function evaluateExercise(raw, success) {
   ;(s.must_contain_all || []).forEach((group) => mark(group.every((t) => text.includes(t.toLowerCase())), `contains: ${group.slice(0, 3).join(' / ')}`))
 
   const passed = missing.length === 0 && words > 0
-  return { passed, matched, missing, words }
+  // `task` rules live only on the server (apps.labs.prompt_tasks): passing here just means "ready to submit".
+  return { passed, matched, missing, words, serverChecked: Boolean(s.task) }
 }
 
 const scoreColor = (score) =>
@@ -315,11 +316,12 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
     })
   }, [exercises])
 
-  const passedCount = exercises.filter((ex) => results[ex.id]?.passed).length
+  const passedCount = exercises.filter((ex) => results[ex.id]?.passed && (solved || !results[ex.id].serverChecked)).length
   const allPassed = exercises.length > 0 && passedCount === exercises.length
 
   // Build a representative simulated reply for a submitted exercise prompt.
   const replyForExercise = useCallback((ex, evalResult) => {
+    if (evalResult.passed && evalResult.serverChecked) return 'This exercise is checked on the server. Press Complete Lesson to have it graded.'
     if (evalResult.passed) return ex.success_response || 'Nicely done — that prompt would reliably get what you asked for.'
     return ex.partial_response || 'Close — tighten the parts the checklist flags and try again.'
   }, [])
@@ -377,6 +379,14 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
         toast.success(result.message || 'Lesson complete!', { duration: 5000 })
         onSolved?.(result)
       } else {
+        // the server's checklist is the authoritative one, so show it
+        setResults((prev) => {
+          const next = { ...prev }
+          ;(result.results || []).forEach((r) => {
+            next[r.id] = { ...next[r.id], passed: r.passed, missing: r.missing || [], serverChecked: false }
+          })
+          return next
+        })
         toast(result.message || 'Not all exercises passed the server check — keep refining.', { icon: '🔍' })
       }
     } catch (err) {
@@ -543,7 +553,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
                       {replyForExercise(current, currentResult)}
                     </p>
                   </div>
-                  {currentResult.passed ? (
+                  {currentResult.passed && currentResult.serverChecked && !solved ? null : currentResult.passed ? (
                     <p className="text-xs text-emerald-400 flex items-center gap-1.5">
                       <CheckCircle2 size={12} /> Exercise cleared — meets every requirement.
                     </p>
@@ -570,7 +580,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
                     <h3 className="font-semibold text-[var(--vsc-text)] flex items-center gap-1.5 mb-1">
                       <Target size={13} className="text-cyan-400" /> {current.title}
                     </h3>
-                    <p className="text-[var(--vsc-muted)] leading-relaxed text-xs">{current.goal}</p>
+                    <p className="text-[var(--vsc-muted)] leading-relaxed text-xs whitespace-pre-wrap">{current.goal}</p>
                   </div>
                   {current.hints?.length > 0 && (
                     <div className="rounded border border-amber-500/20 bg-amber-500/5 p-2.5">

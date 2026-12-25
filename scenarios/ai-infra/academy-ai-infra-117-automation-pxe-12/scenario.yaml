@@ -1,97 +1,169 @@
-title: 'AI Infrastructure Engineering: Pxe Boot — Automation Practice (set 11)'
-slug: academy-ai-infra-117-automation-pxe-12
-technology: ai-infra
-category: Automation
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
-simulation_type: baremetal
-time_limit: 1200
-max_score: 100
-is_free: false
+simulation_type: gpu
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Pxe Boot: the DHCP and TFTP services a node boots
-  from. Nothing is marked pass or fail, so explore freely.
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: PXE service fails to start / Firewall drops TFTP from the provisioning VLAN
+summary: '2 tickets at once: A: dnsmasq is failed after last night''s edit. B: Clients time out on the boot file
+  although dnsmasq logs the request.'
+initial_state: 'A: dnsmasq is failed after last night''s edit. B: Clients time out on the boot file although dnsmasq
+  logs the request.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (PXE service fails to start): dnsmasq is failed after last night's edit.
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (Firewall drops TFTP from the provisioning VLAN): Clients time out on the boot file although dnsmasq logs the request.
 
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on the DHCP and TFTP services a node
-  boots from.
+  OBJECTIVE: A: Resolved on the running system: PXE service fails to start; Survives a restart: PXE service fails to start; Confirmed with `systemctl status dnsmasq`: PXE service fails to start. B: Resolved on the running system: Firewall drops TFTP from the provisioning VLAN; Survives a restart: Firewall drops TFTP from the provisioning VLAN; Confirmed with `systemctl status nftables`: Firewall drops TFTP from the provisioning VLAN.
 
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the DHCP and TFTP services a node boots from
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at the DHCP and TFTP services a node boots from.
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: PXE service fails to start'
+- 'Survives a restart: PXE service fails to start'
+- 'Confirmed with `systemctl status dnsmasq`: PXE service fails to start'
+- 'Resolved on the running system: Firewall drops TFTP from the provisioning VLAN'
+- 'Survives a restart: Firewall drops TFTP from the provisioning VLAN'
+- 'Confirmed with `systemctl status nftables`: Firewall drops TFTP from the provisioning VLAN'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 20
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Pxe Boot: the DHCP and TFTP services a node
-    boots from.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `journalctl -u dnsmasq; cat /etc/dnsmasq.d/pxe.conf` and check it against the symptom: dnsmasq is failed
+    after last night''s edit. Ticket B: Start with `journalctl -u nftables; cat /etc/nftables.d/pxe.nft` and check
+    it against the symptom: Clients time out on the boot file although dnsmasq logs the request.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status dnsmasq`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: dnsmasq is failed after last night''s edit. (Resolved
+    on the running system: PXE service fails to start; Survives a restart: PXE service fails to start; Confirmed
+    with `systemctl status dnsmasq`: PXE service fails to start). Ticket B: Clients time out on the boot file although
+    dnsmasq logs the request. (Resolved on the running system: Firewall drops TFTP from the provisioning VLAN; Survives
+    a restart: Firewall drops TFTP from the provisioning VLAN; Confirmed with `systemctl status nftables`: Firewall
+    drops TFTP from the provisioning VLAN).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u dnsmasq -n 20`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: For ''dnsmasq is failed after last night''s edit'': work on the `port` entry in
+    /etc/dnsmasq.d/pxe.conf. Confirm with `systemctl status dnsmasq`. Ticket B: Start with `journalctl -u nftables;
+    cat /etc/nftables.d/pxe.nft` and check it against the symptom: Clients time out on the boot file although dnsmasq
+    logs the request.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -ulnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For ''Clients time out on the boot file although dnsmasq logs the
+    request'': work on the `tftp_from_provisioning` entry in /etc/nftables.d/pxe.nft. Confirm with `systemctl status
+    nftables`. Ticket A: For ''dnsmasq is failed after last night''s edit'': work on the `port` entry in /etc/dnsmasq.d/pxe.conf.
+    Confirm with `systemctl status dnsmasq`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status dnsmasq`
-
-    2. In the terminal, run `journalctl -u dnsmasq -n 20`
-
-    3. In the terminal, run `ss -ulnp`
-
-    Write down the commands you would put in a script.'
-consoles:
-- vyos
-- baremetal
-- terminal
-- datacenter
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: baremetal
-appears_in:
-- vyos
-- baremetal
-- terminal
-- datacenter
-is_active: false
-retired_reason: Exact duplicate (same title, same grader) of another lab that is kept; see docs/implementation-progress.md
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^port=none$|port=0|'' /etc/dnsmasq.d/pxe.conf ; systemctl
+    restart dnsmasq ; systemctl status dnsmasq Ticket B: Commands: sed -i ''s|^tftp_from_provisioning\ drop$|tftp_from_provisioning
+    accept|'' /etc/nftables.d/pxe.nft ; systemctl restart nftables ; systemctl status nftables'
+what_you_will_learn:
+- PXE service fails to start
+- Firewall drops TFTP from the provisioning VLAN
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Pxe Boot (not scored): look at the DHCP and TFTP services a node
-    boots from.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^port=none$|port=0|'' /etc/dnsmasq.d/pxe.conf ; systemctl restart dnsmasq ; systemctl
+    status dnsmasq B: sed -i ''s|^tftp_from_provisioning\ drop$|tftp_from_provisioning accept|'' /etc/nftables.d/pxe.nft
+    ; systemctl restart nftables ; systemctl status nftables'
+  files_changed:
+  - /etc/dnsmasq.d/pxe.conf
+  - /etc/nftables.d/pxe.nft
   commands_run:
+  - sed -i 's|^port=none$|port=0|' /etc/dnsmasq.d/pxe.conf
+  - systemctl restart dnsmasq
   - systemctl status dnsmasq
-  - journalctl -u dnsmasq -n 20
-  - ss -ulnp
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at the DHCP and TFTP services a node boots from:
+  - sed -i 's|^tftp_from_provisioning\ drop$|tftp_from_provisioning accept|' /etc/nftables.d/pxe.nft
+  - systemctl restart nftables
+  - systemctl status nftables
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (PXE service fails to start): For 'dnsmasq is failed after last night's edit': work on the `port` entry in /etc/dnsmasq.d/pxe.conf. Confirm with `systemctl status dnsmasq`. Commands, in order: sed -i 's|^port=none$|port=0|' /etc/dnsmasq.d/pxe.conf ; systemctl restart dnsmasq ; systemctl status dnsmasq
 
-  1. In the terminal, run `systemctl status dnsmasq`
-
-  2. In the terminal, run `journalctl -u dnsmasq -n 20`
-
-  3. In the terminal, run `ss -ulnp`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Pxe Boot (not scored): look at the DHCP and TFTP services a node boots
-  from.'
+  Ticket B (Firewall drops TFTP from the provisioning VLAN): For 'Clients time out on the boot file although dnsmasq logs the request': work on the `tftp_from_provisioning` entry in /etc/nftables.d/pxe.nft. Confirm with `systemctl status nftables`. Commands, in order: sed -i 's|^tftp_from_provisioning\ drop$|tftp_from_provisioning accept|' /etc/nftables.d/pxe.nft ; systemctl restart nftables ; systemctl status nftables
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: PXE service fails to start'
+  description: 'Start with: journalctl -u dnsmasq; cat /etc/dnsmasq.d/pxe.conf'
+  background: PXE service fails to start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u dnsmasq; cat /etc/dnsmasq.d/pxe.conf'
+- id: task_2
+  title: 'Survives a restart: PXE service fails to start'
+  description: Put the correct value in the configuration file.
+  background: PXE service fails to start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `systemctl status dnsmasq`: PXE service fails to start'
+  description: Run systemctl status dnsmasq after the change.
+  background: PXE service fails to start
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status dnsmasq after the change.
+- id: task_4
+  title: 'Resolved on the running system: Firewall drops TFTP from the provisioning VLAN'
+  description: 'Start with: journalctl -u nftables; cat /etc/nftables.d/pxe.nft'
+  background: Firewall drops TFTP from the provisioning VLAN
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: journalctl -u nftables; cat /etc/nftables.d/pxe.nft'
+- id: task_5
+  title: 'Survives a restart: Firewall drops TFTP from the provisioning VLAN'
+  description: Put the correct value in the configuration file.
+  background: Firewall drops TFTP from the provisioning VLAN
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_6
+  title: 'Confirmed with `systemctl status nftables`: Firewall drops TFTP from the provisioning VLAN'
+  description: Run systemctl status nftables after the change.
+  background: Firewall drops TFTP from the provisioning VLAN
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run systemctl status nftables after the change.
+slug: academy-ai-infra-117-automation-pxe-12
+technology: ai-infra
+category: Automation
+scenario_type: do
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- pxe
+jira_priority: Medium
+graded_family: practice_composite

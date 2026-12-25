@@ -45,24 +45,25 @@ initial_state: Queries on 'sessions' keep getting slower while 'events' (20 mill
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Work one table by hand: sessions has 80,000 live tuples and an override of 1,000
-    for the threshold. What is its vacuum trigger, and is 16,050 above it?'
+  content: 'ORIENT - Work ''sessions'' by hand from table_stats and table_reloptions: 80,000 live, 17,500 dead,
+    threshold overridden to 1,000. What is its vacuum trigger, and has it been crossed?'
 - order: 2
   cost: 10
-  content: APPROACH - The override replaces only the setting it names. A NULL means the table does not
-    override that setting.
+  content: APPROACH - trigger = threshold + scale_factor * n_live_tup, due only when strictly greater. Each of the
+    two settings is overridden independently; NULL or a missing row means the global value.
 - order: 3
   cost: 25
-  content: WHICH TOOL - COALESCE(per-table value, global value) picks the override when present. Read
-    the global values from the settings table by name.
+  content: WHICH TOOL - LEFT JOIN table_reloptions so tables without overrides remain, and use COALESCE(r.autovacuum_vacuum_threshold,
+    value read from settings by name); same for the scale factor.
 - order: 4
   cost: 40
-  content: NARROW DOWN - The limit is threshold + scale_factor * n_live_tup, and the test is strictly
-    greater-than. You can reuse a column alias from SELECT in WHERE in SQLite.
+  content: NARROW DOWN - analyze_due uses n_mod_since_analyze with autovacuum_analyze_threshold and autovacuum_analyze_scale_factor
+    from settings; the vacuum reloptions do not apply to it.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - LEFT JOIN table_reloptions so tables without overrides still appear, then COALESCE
-    both options.
+  content: 'NEAR-SOLUTION - In solution.sql: vacuum_due(relname, dead, trigger_at) compares n_dead_tup with the
+    COALESCE(...) + COALESCE(...) * n_live_tup limit; analyze_due(relname, modified, trigger_at) compares n_mod_since_analyze
+    with the two global analyze settings.'
 summary: Compute, from statistics and per-table overrides, which tables have crossed the autovacuum vacuum
   and analyze triggers.
 estimated_minutes: 25

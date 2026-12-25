@@ -15,6 +15,7 @@ from apps.vmware_sim import aws_labs_model as m
 from apps.vmware_sim import aws_labs_net as net
 from apps.vmware_sim import aws_labs_compute as cmp_
 from apps.vmware_sim import aws_labs_iam as iam
+from apps.vmware_sim.aws_practice_map import MAP as PRACTICE
 
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "aws-labs"}}
 FRONTEND = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "src"
@@ -126,13 +127,14 @@ class AwsLabTests(SimpleTestCase):
         return ae.validate_aws_lab(sid, slug)
 
     # ── all labs ────────────────────────────────────────────────────────────
-    def test_ten_labs_registered_with_three_or_more_tasks(self):
-        self.assertEqual(sorted(L.LABS.labs), sorted(SLUGS))
+    def test_every_lab_registered_with_three_or_more_tasks(self):
+        L.LABS._load()
+        self.assertEqual(sorted(L.LABS.labs), sorted([*SLUGS, *PRACTICE]))
         for slug, lab in L.LABS.labs.items():
             self.assertGreaterEqual(len(lab["tasks"]), 3, slug)
             self.assertTrue(lab["constraints"], f"{slug} needs a collateral-damage constraint")
             self.assertTrue(lab["limitations"], f"{slug} must state its simplifications")
-            self.assertTrue(slug.startswith("aws-"))
+            self.assertTrue(slug.startswith(("aws-", "academy-aws-")))
 
     def test_untouched_fails_with_reason_and_last_task_not_done(self):
         for slug in SLUGS:

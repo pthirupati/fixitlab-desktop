@@ -1,134 +1,489 @@
-is_active: false
-title: Restore mysql caching (lab 38)
+title: A deleted customer can never sign up again / Orders 'placed on Sunday' depend on who is counting, and on
+  DST
 slug: mysql-lab-38
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL caching: buffer pool and table cache. Nothing is marked pass
-  or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on buffer pool and
-  table cache.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify buffer pool and table cache
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at buffer pool and table cache.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (A deleted customer can never sign up again): A deleted customer can never sign up again. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Support deletes accounts by setting deleted_at. When the same person returns, signup fails with a duplicate-email error, because the deleted row still holds the UNIQUE slot.
+
+  TICKET B (Orders 'placed on Sunday' depend on who is counting, and on DST): Orders 'placed on Sunday' depend on who is counting, and on DST. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The daily activity report groups by the UTC date. Berlin's evening events land on the next day, and the day the clocks changed looks 1 hour short or long depending on who checks.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  OBJECTIVE: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with the same email.
+  Task: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+    - an email may be reused once its previous owner is soft-deleted;
+    - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+    - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+  SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Group UTC timestamps into the business's local calendar days using the UTC offset that was valid at each moment, across a DST change.
+  Task: events(id, ts_utc) are stored in UTC. tz_rules(valid_from_utc, offset_minutes) lists the UTC offset of the business's time zone: each rule applies from its valid_from_utc (inclusive) until the next rule starts (here +60 minutes in winter, +120 in summer).
+
+  Create the view daily_activity(local_day, events) in solution.sql: the number of events per LOCAL calendar day (YYYY-MM-DD), where an event's local time is its UTC time plus the offset of the rule in force at that UTC instant. Do not hard-code offsets or dates: the checks add events and rules afterwards. (MySQL does this with CONVERT_TZ; here you apply the rules table yourself.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column for the same effect. The offsets table is a minimal written rule set for one zone; MySQL's CONVERT_TZ uses the server's time zone tables.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: scope a uniqueness rule to active rows with a partial unique index'
+- 'Learn to: convert UTC to local days using the offset valid at each instant'
+initial_state: 'A: Support deletes accounts by setting deleted_at. When the same person returns, signup fails with
+  a duplicate-email error, because the deleted row still holds the UNIQUE slot. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The daily activity report groups by the UTC date. Berlin''s evening
+  events land on the next day, and the day the clocks changed looks 1 hour short or long depending on who checks.
+  solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: buffer pool and table cache.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Look
+    at the users definition: email TEXT NOT NULL UNIQUE. Does that constraint know anything about deleted_at? Ticket
+    B: Take the event ''2026-03-28 23:30:00'' UTC. What date and time is that in Berlin, and which day does the
+    current view count it on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Keep soft-deleted rows but let their email be reused,
+    while still refusing two ACTIVE users with the same email. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: scope a uniqueness
+    rule to active rows with a partial unique index). Ticket B: Group UTC timestamps into the business''s local
+    calendar days using the UTC offset that was valid at each moment, across a DST change. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: convert UTC to local days using the offset valid at each instant).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: SQLite cannot drop the inline UNIQUE from a column, so rebuild: create users_new
+    without it, copy id, email, name, deleted_at, drop users, rename. Ticket B: Take the event ''2026-03-28 23:30:00''
+    UTC. What date and time is that in Berlin, and which day does the current view count it on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`.
-    Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The rule in force is the newest tz_rules row whose valid_from_utc
+    <= ts_utc: ORDER BY valid_from_utc DESC LIMIT 1. Nothing about 60, 120 or the 2026 switch dates should appear
+    in your view. Ticket A: SQLite cannot drop the inline UNIQUE from a column, so rebuild: create users_new without
+    it, copy id, email, name, deleted_at, drop users, rename.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT); INSERT INTO users_new SELECT id, email, name, deleted_at FROM users; DROP TABLE users; ALTER TABLE users_new RENAME TO users; CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL; Ticket B: In solution.sql: CREATE VIEW daily_activity AS SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day, COUNT(*) AS events FROM events e GROUP BY local_day;
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: A deleted customer can never sign up again =====
+    CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+    INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+    DROP TABLE users;
+    ALTER TABLE users_new RENAME TO users;
+    CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`
-
-    Write down what you would save and how you would restore it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: restore caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at buffer pool and table cache.'
-estimated_minutes: 20
+    -- ===== Ticket B: Orders 'placed on Sunday' depend on who is counting, and on DST =====
+    CREATE VIEW daily_activity AS
+    SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                           ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+           COUNT(*) AS events
+    FROM events e
+    GROUP BY local_day;
+summary: '2 tickets at once: A: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE
+  users with the same email. B: Group UTC timestamps into the business''s local calendar days using the UTC offset
+  that was valid at each moment, across a DST change.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Scope a uniqueness rule to active rows with a partial unique index
+- Rebuild a table to remove an inline constraint
+- Verify that migrations keep all data
+- Convert UTC to local days using the offset valid at each instant
+- Look up the rule in force with an ordered scalar subquery
+- Test the exact switchover seconds
+limitations:
+- Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column
+  for the same effect.
+- The offsets table is a minimal written rule set for one zone; MySQL's CONVERT_TZ uses the server's time zone tables.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Restore mysql caching (lab 38)
-  description: Restore healthy behavior for Restore mysql caching (lab 38) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: A deleted customer can never sign up again
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Orders 'placed on Sunday' depend on who is counting, and on DST
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at buffer pool and table cache.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW VARIABLES LIKE 'table_open_cache';"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_read%';"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at buffer pool and table cache:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (A deleted customer can never sign up again): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''table_open_cache'';"`
+  Reference solution (solution.sql):
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_buffer_pool_read%'';"`
+  Ticket B (Orders 'placed on Sunday' depend on who is counting, and on DST): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what you would save and how you would restore it.'
+  CREATE VIEW daily_activity AS
+  SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                         ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+         COUNT(*) AS events
+  FROM events e
+  GROUP BY local_day;
+
+  Reference solution (solution.sql):
+  CREATE VIEW daily_activity AS
+  SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                         ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+         COUNT(*) AS events
+  FROM events e
+  GROUP BY local_day;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)
+      SELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, ts_utc TEXT NOT NULL);
+      CREATE TABLE tz_rules (valid_from_utc TEXT PRIMARY KEY, offset_minutes INTEGER NOT NULL);   -- Europe/Berlin-like
+      INSERT INTO tz_rules VALUES ('1970-01-01 00:00:00', 60), ('2026-03-29 01:00:00', 120), ('2026-10-25 01:00:00', 60);
+      INSERT INTO events(ts_utc) VALUES
+       ('2026-03-28 10:00:00'), ('2026-03-28 22:30:00'), ('2026-03-28 23:30:00'), ('2026-03-29 00:30:00'),
+       ('2026-03-29 00:59:59'), ('2026-03-29 01:00:00'), ('2026-03-29 12:00:00'), ('2026-03-29 21:59:59'),
+       ('2026-03-29 22:00:00'), ('2026-03-30 05:00:00'), ('2026-10-24 21:59:59'), ('2026-10-24 22:00:00'),
+       ('2026-10-25 00:30:00'), ('2026-10-25 01:00:00'), ('2026-10-25 22:59:59'), ('2026-10-25 23:00:00');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: A deleted customer can never sign up again =====
+      -- users exists (see schema.sql).
+
+
+      -- ===== Ticket B: Orders 'placed on Sunday' depend on who is counting, and on DST =====
+      -- Broken: groups by the UTC date.
+      CREATE VIEW daily_activity AS SELECT date(ts_utc) AS local_day, COUNT(*) AS events FROM events GROUP BY 1;
+    readonly: false
+  visible_tests:
+  - name: 'A: a deleted user''s email can be reused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert scalar("SELECT COUNT(*) FROM users WHERE email = 'person7@mail.test'") == 2
+  - name: 'A: two active users still cannot share an email'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES ('person8@mail.test', 'Clash')")
+  - name: 'B: late-evening UTC events belong to the next local day (winter)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT local_day, events FROM daily_activity'))
+      assert r.get('2026-03-29', 0) >= 1 and '2026-03-28' in r, r
+  - name: 'B: the view reports local days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days(), (rows('SELECT local_day, events FROM daily_activity ORDER BY 1'), expected_days())
+  hidden_tests:
+  - name: 'A: undeleting into a clash is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert raises("UPDATE users SET deleted_at = NULL WHERE id = 7")
+  - name: 'A: an email cannot be reused twice among active users'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Again')")
+      assert raises("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Third')")
+  - name: 'A: deleting the new owner frees the email again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'A')")
+      db.execute("UPDATE users SET deleted_at = '2026-06-01' WHERE name = 'A'")
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'B')")
+  - name: 'A: no user was lost or altered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)\nSELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute('SELECT id, email, name, deleted_at FROM users ORDER BY id').fetchall()
+      got = rows('SELECT id, email, name, deleted_at FROM users ORDER BY id')
+      assert got == want, len(got)
+  - name: 'A: the uniqueness is a partial unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ix = [r for r in rows('PRAGMA index_list(users)') if r[2] == 1 and r[4] == 1]
+      assert ix, rows('PRAGMA index_list(users)')
+  - name: 'A: ids stay stable and new rows get new ids'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('fresh@mail.test', 'Fresh')")
+      assert scalar('SELECT MAX(id) FROM users') == 201
+  - name: 'A: emails are still required'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES (NULL, 'x')")
+  - name: 'B: the spring DST boundary is respected to the second'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2026-03-28 22:59:59'), ('2026-03-28 23:00:00'), ('2026-03-29 01:00:01')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: the autumn DST boundary is respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2026-10-25 00:59:59'), ('2026-10-25 01:00:01'), ('2026-10-24 21:59:59')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: a new rule is honoured without editing the view'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO tz_rules VALUES ('2027-03-28 01:00:00', 120)")
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2027-03-28 21:59:59'), ('2027-03-28 22:00:00'), ('2027-06-01 22:00:00')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: every event is counted exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(events) FROM daily_activity') == scalar('SELECT COUNT(*) FROM events')
+  - name: 'B: days with no events do not appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM daily_activity WHERE events = 0") == 0
+  - name: 'B: the data and the rules were not edited'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM events') == 16 and scalar('SELECT COUNT(*) FROM tz_rules') == 3
+      assert scalar("SELECT COUNT(*) FROM events WHERE ts_utc = '2026-03-28 23:30:00'") == 1
+  timeout: 30
+  instructions: |
+    Ticket A: users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+      - an email may be reused once its previous owner is soft-deleted;
+      - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+      - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+    SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: events(id, ts_utc) are stored in UTC. tz_rules(valid_from_utc, offset_minutes) lists the UTC offset of the business's time zone: each rule applies from its valid_from_utc (inclusive) until the next rule starts (here +60 minutes in winter, +120 in summer).
+
+    Create the view daily_activity(local_day, events) in solution.sql: the number of events per LOCAL calendar day (YYYY-MM-DD), where an event's local time is its UTC time plus the offset of the rule in force at that UTC instant. Do not hard-code offsets or dates: the checks add events and rules afterwards. (MySQL does this with CONVERT_TZ; here you apply the rules table yourself.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

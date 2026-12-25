@@ -1,107 +1,466 @@
-title: Database Indexes — Operate Lab (set 5)
+title: Wrapping the column in a function makes the index useless / Customers were charged twice when the gateway
+  retried
 slug: academy-postgresql-043-operate-indexes-5
 technology: postgresql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Database Indexes: indexes and whether queries use them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Customers were charged twice when the gateway retried): Customers were charged twice when the gateway retried. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes and whether queries
-  use them.
+  OBJECTIVE: A: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.
+  Task: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+  In solution.sql:
+    1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+    2. make a duplicate idem_key impossible from now on;
+    3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+  The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite. Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise a non-sargable predicate'
+- 'Learn to: deduplicate with a deterministic survivor'
+initial_state: 'A: ''Logins on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql
+  contains the starting point; the tests fail until you finish it. B: A gateway timeout made clients retry. Payments
+  with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse
+  them in future. 40 old payments predate idem_key and have NULL there. solution.sql contains the starting point;
+  the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s
+    WHERE clause actually compare? Ticket B: SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*)
+    > 1. Notice the NULL group: are those 40 rows duplicates of each other?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a day filter that applies a function to the
+    indexed column into a range the index can use, with identical results. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    a non-sargable predicate). Ticket B: Remove the duplicate charges created by retries and make duplicates impossible,
+    without touching the legacy payments that have no key. (Complete solution.sql so the visible tests pass; Pass
+    Check Solution: hidden tests run your SQL against data you have not seen; Learn to: deduplicate with a deterministic
+    survivor).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: A day is a range of strings: everything from the first possible text of the 14th
+    up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last moment. Ticket
+    B: SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group: are
+    those 40 rows duplicates of each other?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: GROUP BY puts all NULL keys in one group, so a plain ''keep MIN(id)
+    per key'' would delete 39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL. Ticket A: A day
+    is a range of strings: everything from the first possible text of the 14th up to, but excluding, the first text
+    of the 15th. A half-open range avoids guessing the last moment.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'. Ticket B: In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+    -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+    DELETE FROM payments
+    WHERE idem_key IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+    CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+summary: '2 tickets at once: A: Rewrite a day filter that applies a function to the indexed column into a range
+  the index can use, with identical results. B: Remove the duplicate charges created by retries and make duplicates
+  impossible, without touching the legacy payments that have no key.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
-- do
-- hands-on
 - postgresql
+- fix
+- hands-on
+- indexes
+- database
+- index
+- sargable
+- ranges
+- query-plan
+- mysql
+- idempotency
+- dedupe
+- unique
+- 'null'
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+- Deduplicate with a deterministic survivor
+- Add a UNIQUE constraint that tolerates NULL
+- Protect legacy rows from an over-eager GROUP BY
+limitations:
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+- Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Wrapping the column in a function makes the index useless
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Customers were charged twice when the gateway retried
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (Customers were charged twice when the gateway retried): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+
+  Reference solution (solution.sql):
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);
+      INSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)
+      SELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,
+             CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,
+             datetime('2026-05-01', '+' || n || ' minutes') FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
+
+
+      -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+      -- payments exists (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: 'A: the day filter searches the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'A: it still returns the rows of the day'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  - name: 'B: each idempotency key appears once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT idem_key FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1') == []
+  - name: 'B: a retry is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-100', '2026-06-01')")
+  hidden_tests:
+  - name: 'A: exactly the same ids as the function version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'A: midnight is in, the next midnight is out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'A: the last moment of the day is in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'A: it does not use a function on the column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'A: the table and index are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'A: the view exposes the same columns'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  - name: 'B: only the copies were deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments') == 360
+  - name: 'B: the earliest copy survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);\nINSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)\nSELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,\n       CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,\n       datetime('2026-05-01', '+' || n || ' minutes') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [r[0] for r in o.execute('SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key ORDER BY 1')]
+      got = [r[0] for r in rows('SELECT id FROM payments WHERE idem_key IS NOT NULL ORDER BY id')]
+      assert got == want
+  - name: 'B: legacy NULL-key payments are all kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 40
+  - name: 'B: more rows without a key can still be inserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 42
+  - name: 'B: ON CONFLICT DO NOTHING makes a retry harmless'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      before = scalar('SELECT COUNT(*) FROM payments')
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-200', '2026-06-01') ON CONFLICT(idem_key) DO NOTHING")
+      assert scalar('SELECT COUNT(*) FROM payments') == before
+  - name: 'B: a new key is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'brand-new', '2026-06-01')")
+      assert scalar("SELECT COUNT(*) FROM payments WHERE idem_key = 'brand-new'") == 1
+  - name: 'B: money is reduced by exactly the duplicates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(amount_cents) FROM payments') == 679660
+  timeout: 30
+  instructions: |
+    Ticket A: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+    In solution.sql:
+      1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+      2. make a duplicate idem_key impossible from now on;
+      3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+    The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

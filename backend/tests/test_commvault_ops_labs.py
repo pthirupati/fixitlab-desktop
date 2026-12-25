@@ -5,6 +5,8 @@ import uuid
 
 from django.test import SimpleTestCase
 
+from tests.composite_labs import composites
+
 from apps.vmware_sim import commvault_engine as cv
 from apps.vmware_sim import commvault_labs_ops as lops
 from apps.vmware_sim import commvault_ops as ops
@@ -167,7 +169,7 @@ FIXES = {
 
 class CommvaultOpsLabTests(SimpleTestCase):
     def test_every_lab_has_a_fix_recipe(self):
-        self.assertEqual(set(FIXES), set(lops.LABS.labs))
+        self.assertEqual(set(FIXES), set(lops.LABS.labs) - composites("commvault"))
         self.assertEqual(len(FIXES), 18)
 
     def test_untouched_fails_with_a_reason_and_last_task_not_done(self):

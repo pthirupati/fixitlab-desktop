@@ -1,4 +1,4 @@
-title: Healthcheck Hammering App
+title: 'Docker: the compose services do not restart, docs does not answer on 9380 and netagent runs privileged'
 slug: docker-healthcheck-interval-aggressive
 technology: docker
 category: Build
@@ -10,51 +10,72 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Healthcheck Hammering App. A container image with an over-aggressive healthcheck
-  interval.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Healthcheck runs every second; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A container image with an over-aggressive healthcheck interval.
-objectives: &id001
-- 'Confirm the issue: Healthcheck runs every second'
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  http://localhost:9380 is served by `docs`; `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.'
+objectives:
+- Declare restart behaviour in the compose file
+- Map a host port to the port the application really listens on
+- Replace privileged mode with a single capability
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A container image with an over-aggressive healthcheck interval. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
+    (2) docker port docs; docker inspect -f '{{.Config.ExposedPorts}}' docs (3) docker inspect -f '{{.HostConfig.Privileged}}
+    {{.HostConfig.CapAdd}}' netagent
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) Host port 9380 is mapped
+    to container port 80 while the application listens on 3000. (3) `netagent` was given every capability instead
+    of NET_ADMIN alone.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Healthcheck runs every second.'
+  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
+    up -d. (2) The application listens on 3000 inside the container: recreate with -p 9380:3000. (3) docker rm -f
+    netagent; docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
+    in docker-compose.yml. (2) http://localhost:9380 is served by `docs`. (3) `netagent` runs without --privileged,
+    with only the NET_ADMIN capability added.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images`
-
-    2. In the terminal, run `docker ps -a`
-
-    Make this change:
-
-    HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD curl -f http://localhost/health'
-summary: 'Healthcheck Hammering App (practice, not scored): Confirm the issue: Healthcheck runs every
-  second; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+    \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
+    \   - \"9492:80\"\ndocker compose up -d\ndocker rm -f docs\ndocker run -d --name docs -p 9380:3000 acme/docs:1.0\n\
+    docker rm -f netagent\ndocker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0"
+summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  http://localhost:9380 is served by `docs`; `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +85,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compose service options
+- Port publishing
+- Linux capabilities in containers
 environment:
   nodes:
   - role: primary
@@ -81,27 +105,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Healthcheck Hammering App (practice, not scored): Confirm the issue: Healthcheck runs every
-    second; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
-  files_changed: []
+  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
+    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
+    \ndocker compose up -d\ndocker rm -f docs\ndocker run -d --name docs -p 9380:3000 acme/docs:1.0\ndocker rm -f\
+    \ netagent\ndocker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A container image with an over-aggressive healthcheck interval.
+  - docker compose up -d
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker rm -f netagent
+  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
+  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
+  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. http://localhost:9380 is served by `docs`. Cause:\
+  \ Host port 9380 is mapped to container port 80 while the application listens on 3000.\ndocker rm -f docs\ndocker\
+  \ run -d --name docs -p 9380:3000 acme/docs:1.0\n\n3. `netagent` runs without --privileged, with only the NET_ADMIN\
+  \ capability added. Cause: `netagent` was given every capability instead of NET_ADMIN alone.\ndocker rm -f netagent\n\
+  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0"
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the compose services do not restart, docs does not answer on 9380 and netagent runs privileged'
+  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
+    docker-compose.yml; http://localhost:9380 is served by `docs`; `netagent` runs without --privileged, with only
+    the NET_ADMIN capability added.'
+  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
+    2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images`
-
-  2. In the terminal, run `docker ps -a`
-
-
-  Make this change:
-
-  HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD curl -f http://localhost/health'
+    3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

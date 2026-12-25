@@ -10,8 +10,10 @@ import copy
 
 from django.test import SimpleTestCase
 
+from apps.labs.linux_practice_labs import PRACTICE
 from apps.labs.provisioner.simulation import linux_labs as L
 from apps.labs.provisioner.simulation.linux_labs_sec import CERT_LAB_SLUGS
+from apps.labs.provisioner.simulation.sim_types import boot_console_for
 from apps.labs.provisioner.simulation.sim_persistence import restore_engine, snapshot_engine
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 
@@ -47,10 +49,9 @@ def verdict(e, slug):
 
 class Wave2LabContract(SimpleTestCase):
     def test_no_slug_triggers_the_legacy_boot_console(self):
-        # unified_sim.boot_console_for() puts any slug containing these words into the GRUB/boot sequence instead of a shell
+        # a graded lab must open at a shell even when its slug says "boot", "grub" or "patching"
         for slug in L.LABS:
-            for word in ("boot", "grub", "initramfs", "mbr", "kernel-panic", "dracut", "patching"):
-                self.assertNotIn(word, slug, slug)
+            self.assertFalse(boot_console_for(slug, "rhel"), slug)
 
     def test_labs_exist(self):
         self.assertGreaterEqual(len(WAVE2), 1)
@@ -66,7 +67,8 @@ class Wave2LabContract(SimpleTestCase):
             self.assertEqual(costs, sorted(costs), slug)
             self.assertEqual(costs[0], 0, slug)
             self.assertTrue(lab.limits and lab.constraint_text and lab.partial and lab.damage and lab.fix, slug)
-            self.assertTrue(slug.startswith("lx-"), slug)
+            if slug not in PRACTICE:  # practice tickets keep the slug they were published under
+                self.assertTrue(slug.startswith("lx-"), slug)
 
     def test_untouched_fails_with_reasons_and_constraint_holds(self):
         for slug in WAVE2:

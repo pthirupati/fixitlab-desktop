@@ -10,12 +10,14 @@ import { PageHeader } from '../components/design'
 import ScrollReveal from '../ui/ScrollReveal'
 import { fadeUp, staggerContainer } from '../ui/motion'
 import { usePageTitle } from '../hooks/usePageTitle'
+import { useIsInterest } from '../desktop/useInterests'
 
 export default function Technologies() {
   usePageTitle('Technologies', 'Every technology track on FixitLab — Linux, Kubernetes, Docker, AWS, VMware, networking, databases and AI infrastructure.')
   const getTechnologies = useDataStore(s => s.getTechnologies)
   const [technologies, setTechnologies] = useState([])
   const [loading, setLoading] = useState(true)
+  const isInterest = useIsInterest()
 
   useEffect(() => {
     getTechnologies()
@@ -61,7 +63,7 @@ export default function Technologies() {
         </div>
       ) : (
         <ScrollReveal variants={fadeUp}>
-          <TechCardGrid technologies={technologies} linkTo={linkTo} className="!grid-cols-1 sm:!grid-cols-2 xl:!grid-cols-3" />
+          <TechCardGrid technologies={technologies} linkTo={linkTo} isChosen={(t) => isInterest(t.slug)} heading="h2" className="!grid-cols-1 sm:!grid-cols-2 xl:!grid-cols-3" />
         </ScrollReveal>
       )}
 

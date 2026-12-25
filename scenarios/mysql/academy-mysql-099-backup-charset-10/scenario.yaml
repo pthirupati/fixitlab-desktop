@@ -1,108 +1,306 @@
-title: Character Sets — Backup Lab (set 10)
 slug: academy-mysql-099-backup-charset-10
-technology: mysql
+title: 'Two patient accounts, one address: visits contacts differ only by letter case / A payment label fits in
+  characters but not in bytes'
+summary: '2 tickets at once: A: Remove the case-only duplicates from visits_contacts and make the database refuse
+  new ones B: Report oversize labels by byte length and block new ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Character Sets: server, database and table character sets. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two patient accounts, one address: visits contacts differ only by letter case): visits_contacts holds the same e-mail address more than once with different capitals, so clinic messages go to the wrong account.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (A payment label fits in characters but not in bytes): The downstream system limits labels to 20 BYTES; payments_labels was validated with length(), which counts characters.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make visits_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: Create view v_over_payments_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on server, database
-  and table character sets.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify server, database and table character sets
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at server, database and table character sets.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from visits_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Report oversize labels by byte length and block new ones
+initial_state: 'A: visits_contacts holds the same e-mail address more than once with different capitals, so clinic
+  messages go to the wrong account. B: The downstream system limits labels to 20 BYTES; payments_labels was validated
+  with length(), which counts characters.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Character Sets: server, database and table
-    character sets.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    visits_contacts by lower(email) and look for counts above 1. Ticket B: Compare length(label) with length(CAST(label
+    AS BLOB)).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from visits_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from visits_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Report
+    oversize labels by byte length and block new ones (Report oversize labels by byte length and block new ones;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`. Compare it
-    with what the first step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: Compare length(label) with length(CAST(label AS BLOB)).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW DATABASES;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Casting to BLOB counts bytes; use the same expression in the view
+    and in the trigger. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_visits_contacts_email ON visits_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: WHERE length(CAST(label AS BLOB)) > 20, and a BEFORE INSERT trigger with the same condition and RAISE(ABORT, ...).
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two patient accounts, one address: visits contacts differ only by letter case =====
+    DELETE FROM visits_contacts WHERE id NOT IN (SELECT MIN(id) FROM visits_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_visits_contacts_email ON visits_contacts(lower(email));
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
 
-    3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-  sets.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: A payment label fits in characters but not in bytes =====
+    CREATE VIEW v_over_payments_labels AS SELECT id, length(CAST(label AS BLOB)) AS bytes FROM payments_labels WHERE length(CAST(label AS BLOB)) > 20;
+    CREATE TRIGGER payments_labels_len BEFORE INSERT ON payments_labels WHEN length(CAST(NEW.label AS BLOB)) > 20 BEGIN SELECT RAISE(ABORT, 'label too long'); END;
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- distinguish character length from byte length
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from visits_contacts and make the database refuse new ones B: Report
+    oversize labels by byte length and block new ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two patient accounts, one address: visits contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (A payment label fits in characters but not in bytes): Multibyte characters take 2 to 4 bytes, so a character limit does not enforce a byte limit.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two patient accounts, one address: visits contacts differ only by letter case'
+  description: Remove the case-only duplicates from visits_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from visits_contacts and make the database refuse new ones
+- id: task_2
+  title: A payment label fits in characters but not in bytes
+  description: Report oversize labels by byte length and block new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report oversize labels by byte length and block new ones
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- charset
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_7.sql
+    content: |
+      CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO visits_contacts (id, email, logins) VALUES
+        (1, 'fay@visit.example', 22),
+        (2, 'ivo@visit.example', 76),
+        (3, 'dia@visit.example', 90),
+        (4, 'noor@visit.example', 62),
+        (5, 'mia@visit.example', 76),
+        (6, 'jun@visit.example', 16),
+        (7, 'eli@visit.example', 23),
+        (8, 'Fay@visit.example', 3),
+        (9, 'DIA@visit.example', 5),
+        (10, 'Mia@VISIT.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_cs_bytes_6.sql
+    content: |
+      CREATE TABLE payments_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO payments_labels (id, label) VALUES
+        (1, 'äääääääääää'),
+        (2, '中中中中中中'),
+        (3, 'aaaaaaaaaaaaaaaaaaaa'),
+        (4, 'aaaaaaaaaaaaaaaaaaaé'),
+        (5, '€€€€€€€'),
+        (6, 'bbbbbbbbbbbbbbbbbbb');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two patient accounts, one address: visits contacts differ only by letter case =====
+      -- Two patient accounts, one address: visits contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: A payment label fits in characters but not in bytes =====
+      -- A payment label fits in characters but not in bytes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO visits_contacts (id, email, logins) VALUES\n  (1, 'fay@visit.example', 22),\n  (2, 'ivo@visit.example', 76),\n  (3, 'dia@visit.example', 90),\n  (4, 'noor@visit.example', 62),\n  (5, 'mia@visit.example', 76),\n  (6, 'jun@visit.example', 16),\n  (7, 'eli@visit.example', 23),\n  (8, 'Fay@visit.example', 3),\n  (9, 'DIA@visit.example', 5),\n  (10, 'Mia@VISIT.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM visits_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: oversize labels are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO payments_labels (id, label) VALUES\n  (1, 'äääääääääää'),\n  (2, '中中中中中中'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, 'aaaaaaaaaaaaaaaaaaaé'),\n  (5, '€€€€€€€'),\n  (6, 'bbbbbbbbbbbbbbbbbbb');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_over_payments_labels')) == [(1,), (4,), (5,)]
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO visits_contacts (id, email, logins) VALUES\n  (1, 'fay@visit.example', 22),\n  (2, 'ivo@visit.example', 76),\n  (3, 'dia@visit.example', 90),\n  (4, 'noor@visit.example', 62),\n  (5, 'mia@visit.example', 76),\n  (6, 'jun@visit.example', 16),\n  (7, 'eli@visit.example', 23),\n  (8, 'Fay@visit.example', 3),\n  (9, 'DIA@visit.example', 5),\n  (10, 'Mia@VISIT.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM visits_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO visits_contacts (id, email, logins) VALUES\n  (1, 'fay@visit.example', 22),\n  (2, 'ivo@visit.example', 76),\n  (3, 'dia@visit.example', 90),\n  (4, 'noor@visit.example', 62),\n  (5, 'mia@visit.example', 76),\n  (6, 'jun@visit.example', 16),\n  (7, 'eli@visit.example', 23),\n  (8, 'Fay@visit.example', 3),\n  (9, 'DIA@visit.example', 5),\n  (10, 'Mia@VISIT.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO visits_contacts(email, logins) VALUES ('IVO@VISIT.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO visits_contacts (id, email, logins) VALUES\n  (1, 'fay@visit.example', 22),\n  (2, 'ivo@visit.example', 76),\n  (3, 'dia@visit.example', 90),\n  (4, 'noor@visit.example', 62),\n  (5, 'mia@visit.example', 76),\n  (6, 'jun@visit.example', 16),\n  (7, 'eli@visit.example', 23),\n  (8, 'Fay@visit.example', 3),\n  (9, 'DIA@visit.example', 5),\n  (10, 'Mia@VISIT.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE visits_contacts SET email = 'NOOR@visit.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE visits_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO visits_contacts (id, email, logins) VALUES\n  (1, 'fay@visit.example', 22),\n  (2, 'ivo@visit.example', 76),\n  (3, 'dia@visit.example', 90),\n  (4, 'noor@visit.example', 62),\n  (5, 'mia@visit.example', 76),\n  (6, 'jun@visit.example', 16),\n  (7, 'eli@visit.example', 23),\n  (8, 'Fay@visit.example', 3),\n  (9, 'DIA@visit.example', 5),\n  (10, 'Mia@VISIT.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO visits_contacts(email, logins) VALUES ('new.person@visit.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM visits_contacts') == 8
+  - name: 'B: a short-looking multibyte label is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO payments_labels (id, label) VALUES\n  (1, 'äääääääääää'),\n  (2, '中中中中中中'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, 'aaaaaaaaaaaaaaaaaaaé'),\n  (5, '€€€€€€€'),\n  (6, 'bbbbbbbbbbbbbbbbbbb');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO payments_labels(label) VALUES ('üüüüüüüüüüü')"), 'accepted'
+  - name: 'B: a label of exactly the limit is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO payments_labels (id, label) VALUES\n  (1, 'äääääääääää'),\n  (2, '中中中中中中'),\n  (3, 'aaaaaaaaaaaaaaaaaaaa'),\n  (4, 'aaaaaaaaaaaaaaaaaaaé'),\n  (5, '€€€€€€€'),\n  (6, 'bbbbbbbbbbbbbbbbbbb');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO payments_labels(label) VALUES ('zzzzzzzzzzzzzzzzzzzz')")
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make visits_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: Create view v_over_payments_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-    sets.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'character_set%';"
-  - mysql -e "SHOW VARIABLES LIKE 'collation%';"
-  - mysql -e "SHOW DATABASES;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at server, database and table character sets:
-
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
-
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
-
-  3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  Write down what you would save and how you would restore it.'

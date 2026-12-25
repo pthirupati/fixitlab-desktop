@@ -1,134 +1,546 @@
-is_active: false
-title: Validate sqlite scheduling (lab 37)
+title: Which database volume fills first? Forecast from the last 7 days, not the last 30 / The reporting app can
+  read Social Security numbers
 slug: sqlite-lab-37
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite scheduling: jobs that back up and vacuum the file. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Decide whether this is ready for production. Focus on jobs that back up and vacuum the file.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify jobs that back up and vacuum the file
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at jobs that back up and vacuum the file.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Which database volume fills first? Forecast from the last 7 days, not the last 30): Which database volume fills first? Forecast from the last 7 days, not the last 30. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The capacity dashboard averages growth over the whole month. The sessions volume looked safe at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events are steady, archive is nearly flat.
+
+  TICKET B (The reporting app can read Social Security numbers): The reporting app can read Social Security numbers. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The reporting dashboard connects with a login that can read the whole patients table, including ssn, dob and diagnosis. A security review rejects that.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Compute each volume's growth rate from the last 7 samples and the days left until it is full, so a recent change (sessions) is not averaged away.
+  Task: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+    - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+    - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+    - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Give the reporting role exactly two views and nothing else, so PII cannot be read even by mistake.
+  Task: The reporting application may only read two views that you create in solution.sql:
+
+    v_ward_census(ward, patients)      the number of patients per ward, but ONLY wards with 5 or more patients (small groups could identify people).
+    v_patient_directory(id, name, ward) exactly these three columns.
+
+  The checks run queries as the reporting role: SQLite's authorizer allows SELECT on those two views only and denies every other read, every write and every schema change. Reading patients directly must therefore fail, and the views must work. The base table keeps all its columns: the clinical team still needs them.
+
+  (In MySQL and PostgreSQL you would GRANT SELECT on the views to the role; here the engine's authorizer plays the role of the grants.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL privilege model (roles, GRANT SELECT ON view) is not executed.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: compute growth over a recent window instead of an all-time average'
+- 'Learn to: apply least privilege with views that select explicit columns and rows'
+initial_state: 'A: The capacity dashboard averages growth over the whole month. The sessions volume looked safe
+  at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events
+  are steady, archive is nearly flat. solution.sql contains the starting point; the tests fail until you finish
+  it. B: The reporting dashboard connects with a login that can read the whole patients table, including ssn, dob
+  and diagnosis. A security review rejects that. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: jobs that back up and vacuum
-    the file.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: For
+    each db you need the latest day and the sample six days earlier. ROW_NUMBER() OVER (PARTITION BY db ORDER BY
+    day DESC) numbers the samples newest first: rn = 1 is the latest, rn = 7 is six days earlier. Ticket B: The
+    dashboard needs a head-count per ward and a name directory. Which columns of patients does neither of those
+    need?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute each volume''s growth rate from the last 7
+    samples and the days left until it is full, so a recent change (sessions) is not averaged away. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: compute growth over a recent window instead of an all-time average). Ticket B: Give the reporting role exactly
+    two views and nothing else, so PII cannot be read even by mistake. (Complete solution.sql so the visible tests
+    pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: apply least privilege
+    with views that select explicit columns and rows).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Join volumes for size_gb. days_left = CAST((size_gb - latest) / growth AS INTEGER)
+    when growth > 0, else NULL (a CASE expression). Ticket B: The dashboard needs a head-count per ward and a name
+    directory. Which columns of patients does neither of those need?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: v_patient_directory must list id, name, ward by name: SELECT * would
+    publish ssn, dob and diagnosis, and any column added later. Ticket A: Join volumes for size_gb. days_left =
+    CAST((size_gb - latest) / growth AS INTEGER) when growth > 0, else NULL (a CASE expression).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT * FROM days_to_full ORDER BY days_left IS NULL, days_left; sessions first with a few days left. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE VIEW v_ward_census AS SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5; CREATE VIEW v_patient_directory AS SELECT id, name, ward FROM patients;
 
-    1. In the terminal, run `crontab -l`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+    CREATE VIEW days_to_full AS
+    WITH ranked AS (
+      SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+    ),
+    pivot AS (
+      SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+    )
+    SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+           CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+    FROM pivot p JOIN volumes v ON v.db = p.db;
 
-    2. In the terminal, run `systemctl list-timers --all`
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`
+    -- ===== Ticket B: The reporting app can read Social Security numbers =====
+    CREATE VIEW v_ward_census AS
+    SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
 
-    Write down what is missing before you would sign off.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: validate scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at jobs that back up and vacuum the file.'
-estimated_minutes: 20
+    CREATE VIEW v_patient_directory AS
+    SELECT id, name, ward FROM patients;
+summary: '2 tickets at once: A: Compute each volume''s growth rate from the last 7 samples and the days left until
+  it is full, so a recent change (sessions) is not averaged away. B: Give the reporting role exactly two views and
+  nothing else, so PII cannot be read even by mistake.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute growth over a recent window instead of an all-time average
+- Pivot ranked samples with conditional aggregation
+- Handle non-growing volumes explicitly
+- Apply least privilege with views that select explicit columns and rows
+- Suppress small groups in the data layer
+- Prove access control by running queries as the restricted role
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL
+  privilege model (roles, GRANT SELECT ON view) is not executed.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Validate sqlite scheduling (lab 37)
-  description: Restore healthy behavior for Validate sqlite scheduling (lab 37) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Which database volume fills first? Forecast from the last 7 days, not the last 30
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The reporting app can read Social Security numbers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at jobs that back up and vacuum the
-    file.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - sqlite3 app.db "PRAGMA auto_vacuum;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at jobs that back up and vacuum the file:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Which database volume fills first? Forecast from the last 7 days, not the last 30): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `crontab -l`
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  2. In the terminal, run `systemctl list-timers --all`
+  Reference solution (solution.sql):
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`
+  Ticket B (The reporting app can read Social Security numbers): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what is missing before you would sign off.'
+  CREATE VIEW v_ward_census AS
+  SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+  CREATE VIEW v_patient_directory AS
+  SELECT id, name, ward FROM patients;
+
+  Reference solution (solution.sql):
+  CREATE VIEW v_ward_census AS
+  SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+  CREATE VIEW v_patient_directory AS
+  SELECT id, name, ward FROM patients;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE volumes (db TEXT PRIMARY KEY, size_gb INTEGER NOT NULL);
+      INSERT INTO volumes VALUES ('orders', 500), ('events', 2000), ('archive', 4000), ('sessions', 100);
+      CREATE TABLE usage_samples (db TEXT NOT NULL, day TEXT NOT NULL, used_gb REAL NOT NULL, PRIMARY KEY (db, day));
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'orders', date('2026-09-27', '+' || n || ' days'), 300 + n * 3.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'events', date('2026-09-27', '+' || n || ' days'), 900 + n * 31 + (n % 5) * 8 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'archive', date('2026-09-27', '+' || n || ' days'), 3000 + n * 0.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'sessions', date('2026-09-27', '+' || n || ' days'), CASE WHEN n <= 24 THEN 45 ELSE 45 + (n - 24) * 6 END FROM seq;
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE patients (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, ssn TEXT NOT NULL, dob TEXT NOT NULL, ward TEXT NOT NULL, diagnosis TEXT NOT NULL);
+      INSERT INTO patients WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 60)
+      SELECT n, 'Patient ' || n, printf('%03d-%02d-%04d', n, n % 100, n * 7),
+             date('1950-01-01', '+' || (n * 97) || ' days'),
+             CASE WHEN n <= 12 THEN 'A' WHEN n <= 21 THEN 'B' WHEN n <= 25 THEN 'C' WHEN n <= 30 THEN 'D' WHEN n <= 33 THEN 'E' ELSE 'F' END,
+             CASE n % 3 WHEN 0 THEN 'fracture' WHEN 1 THEN 'asthma' ELSE 'diabetes' END FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+      -- CREATE VIEW days_to_full AS ...
+
+
+      -- ===== Ticket B: The reporting app can read Social Security numbers =====
+      -- patients exists (see schema.sql). Create the two views.
+    readonly: false
+  visible_tests:
+  - name: 'A: sessions is the first to fill'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT db FROM days_to_full ORDER BY days_left IS NULL, days_left LIMIT 1')
+      assert r == [('sessions',)], r
+  - name: 'B: the census view hides small wards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT ward, patients FROM v_ward_census ORDER BY ward')
+      assert r == [('A', 12), ('B', 9), ('D', 5), ('F', 27)], r
+  - name: 'B: the directory exposes only id, name and ward'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('v_patient_directory') == ['id', 'name', 'ward'], columns('v_patient_directory')
+  hidden_tests:
+  - name: 'A: growth is measured over the last 7 samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: round(g, 2) for d, g in rows('SELECT db, growth_gb_per_day FROM days_to_full')}
+      assert r['sessions'] == 6.0 and abs(r['orders'] - 3.5) < 0.01 and abs(r['archive'] - 0.5) < 0.01, r
+  - name: 'A: days left are whole days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: x for d, x in rows('SELECT db, days_left FROM days_to_full')}
+      assert r['sessions'] == 3 and r['orders'] == 27, r
+      assert all(v is None or isinstance(v, int) for v in r.values())
+  - name: 'A: latest usage is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: u for d, u in rows('SELECT db, used_gb FROM days_to_full')}
+      assert abs(r['orders'] - (300 + 30 * 3.5)) < 0.01, r
+  - name: 'A: a shrinking volume has NULL days_left'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE usage_samples SET used_gb = 3100 - CAST(julianday(day) - julianday('2026-09-27') AS INTEGER) WHERE db = 'archive'")
+      assert rows("SELECT days_left FROM days_to_full WHERE db = 'archive'") == [(None,)]
+  - name: 'A: one row per volume'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM days_to_full') == 4
+  - name: 'B: the reporting role cannot read the base table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied('SELECT ssn FROM patients')
+      assert denied('SELECT * FROM patients')
+      assert denied('SELECT diagnosis FROM patients')
+  - name: 'B: the role cannot write or change the schema'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied("INSERT INTO patients VALUES (999,'x','x','x','A','x')")
+      assert denied('DROP VIEW v_ward_census')
+      assert denied('CREATE VIEW sneaky AS SELECT ssn FROM patients')
+  - name: 'B: the directory lists every patient'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT id, name, ward FROM v_patient_directory ORDER BY id')
+      assert len(r) == 60 and r[0] == (1, 'Patient 1', 'A'), r[:2]
+  - name: 'B: a small ward appears once it reaches 5 patients'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      db.execute("INSERT INTO patients(name, ssn, dob, ward, diagnosis) VALUES ('n1','1','1','E','x'), ('n2','2','2','E','x')")
+      r = as_reporting("SELECT patients FROM v_ward_census WHERE ward = 'E'")
+      assert r == [(5,)], r
+  - name: 'B: sensitive columns are not reachable through the views'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for v in ('v_ward_census', 'v_patient_directory'):
+          assert not ({'ssn', 'dob', 'diagnosis'} & set(columns(v))), (v, columns(v))
+  - name: 'B: the clinical table is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('patients') == ['id', 'name', 'ssn', 'dob', 'ward', 'diagnosis']
+      assert scalar('SELECT COUNT(*) FROM patients') == 60
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+      - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+      - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+      - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The reporting application may only read two views that you create in solution.sql:
+
+      v_ward_census(ward, patients)      the number of patients per ward, but ONLY wards with 5 or more patients (small groups could identify people).
+      v_patient_directory(id, name, ward) exactly these three columns.
+
+    The checks run queries as the reporting role: SQLite's authorizer allows SELECT on those two views only and denies every other read, every write and every schema change. Reading patients directly must therefore fail, and the views must work. The base table keeps all its columns: the clinical team still needs them.
+
+    (In MySQL and PostgreSQL you would GRANT SELECT on the views to the role; here the engine's authorizer plays the role of the grants.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

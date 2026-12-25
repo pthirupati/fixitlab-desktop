@@ -1,121 +1,193 @@
-title: PostgreSQL Standby Not Streaming
 slug: db-postgres-standby-stopped
-technology: database
-category: Fix
+title: Streaming standby is not receiving WAL
+summary: Reconnect the standby to 10.0.0.70 with a slot
 difficulty: hard
+time_limit: 900
+estimated_minutes: 15
+category: Fix
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: PostgreSQL Standby Not Streaming. A PostgreSQL standby whose replication has halted.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: The standby's primary_conninfo points at the wrong host and it has no replication slot, so the primary recycled WAL.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Reconnect the standby to 10.0.0.70 with a slot. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm postgresql is down (pg_stat_replication shows the standby disconnected); Resolve
-  the cause and start postgresql; Verify postgresql is active.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A PostgreSQL standby whose replication has halted.
-objectives: &id001
-- Confirm postgresql is down (pg_stat_replication shows the standby disconnected)
-- Resolve the cause and start postgresql
-- Verify postgresql is active
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Reconnect the standby to 10.0.0.70 with a slot
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The standby's primary_conninfo points at the wrong host and it has no replication slot, so the primary
+  recycled WAL.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A PostgreSQL standby whose replication has halted. Look before changing anything.'
+  content: Where to look. Without standby.signal the server starts as a normal primary.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status postgresql`. In the terminal, run `journalctl
-    -u postgresql -n 20`.
+  content: 'What has to be true when you are done: Reconnect the standby to 10.0.0.70 with a slot.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm postgresql is down (pg_stat_replication shows the standby disconnected).'
+  content: Approach. Correct the conninfo and name a replication slot.
 - order: 4
   cost: 40
-  content: 'Then: Resolve the cause and start postgresql; Verify postgresql is active.'
+  content: 'Read the failing check names: each states one behaviour that ''Streaming standby is not receiving WAL''
+    still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. host=10.0.0.70, primary_slot_name = standby1.
 
-    1. In the terminal, run `systemctl status postgresql`
-
-    2. In the terminal, run `journalctl -u postgresql -n 20`
-
-    3. In the terminal, run `ss -tlnp`
-
-    4. In the terminal, run `firewall-cmd --list-all`
-
-    Then: Resolve the cause and start postgresql; Verify postgresql is active.'
-summary: 'PostgreSQL Standby Not Streaming (practice, not scored): Confirm postgresql is down (pg_stat_replication
-  shows the standby disconnected); Resolve the cause and start postgresql; Verify postgresql is active.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    standby_signal = present
+    primary_conninfo = host=10.0.0.70 port=5432 user=replicator
+    primary_slot_name = standby1
+    """
+what_you_will_learn:
+- reconnect a streaming standby
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Reconnect the standby to 10.0.0.70 with a slot
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Reconnect a streaming standby.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: Streaming standby is not receiving WAL
+  description: Reconnect the standby to 10.0.0.70 with a slot
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reconnect the standby to 10.0.0.70 with a slot
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Reconnect the standby to 10.0.0.70 with a slot. Edit the CONFIG text in solution.py; the checks
+    apply it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      standby_signal = absent
+      primary_conninfo = host=10.0.0.99 port=5432 user=replicator
+      primary_slot_name =
+      """
+    readonly: false
+  visible_tests:
+  - name: it starts as a standby
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['standby_signal'] == 'present', 'it starts as a standby'
+  hidden_tests:
+  - name: it follows the primary
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert 'host=10.0.0.70' in c['primary_conninfo'].split() and 'user=replicator' in c['primary_conninfo'].split(), 'it follows the primary'
+  - name: the primary keeps WAL for it
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c.get('primary_slot_name', '') != '', 'the primary keeps WAL for it'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'PostgreSQL Standby Not Streaming (practice, not scored): Confirm postgresql is down (pg_stat_replication
-    shows the standby disconnected); Resolve the cause and start postgresql; Verify postgresql is active.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - journalctl -u postgresql -n 20
-  - ss -tlnp
-  - firewall-cmd --list-all
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A PostgreSQL standby whose replication has halted.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `journalctl -u postgresql -n 20`
-
-  3. In the terminal, run `ss -tlnp`
-
-  4. In the terminal, run `firewall-cmd --list-all`
-
-
-  Goals:
-
-  1. Confirm postgresql is down (pg_stat_replication shows the standby disconnected)
-
-  2. Resolve the cause and start postgresql
-
-  3. Verify postgresql is active'

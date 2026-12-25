@@ -1,105 +1,389 @@
-title: Innodb — Automation Lab (set 3)
+title: Customers were charged twice when the gateway retried / Which ticket tables are overdue for cleanup?
 slug: academy-mysql-027-automation-innodb-3
 technology: mysql
 category: Optimize
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Innodb: buffer pool size and engine status. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Customers were charged twice when the gateway retried): Customers were charged twice when the gateway retried. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Which ticket tables are overdue for cleanup?): tickets_tables has live and dead row counts. A table is overdue when dead rows exceed 51 + 0.2 x live rows; nobody has a report of them.
 
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on buffer pool size and engine status.
+  OBJECTIVE: A: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.
+  Task: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
 
+  In solution.sql:
+    1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+    2. make a duplicate idem_key impossible from now on;
+    3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify buffer pool size and engine status
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at buffer pool size and engine status.
+  The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_overdue_tickets_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 51 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: deduplicate with a deterministic survivor'
+- Build the overdue-table view from the autovacuum-style threshold
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance
+  wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and
+  have NULL there. solution.sql contains the starting point; the tests fail until you finish it. B: tickets_tables
+  has live and dead row counts. A table is overdue when dead rows exceed 51 + 0.2 x live rows; nobody has a report
+  of them.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Innodb: buffer pool size and engine status.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group: are those 40
+    rows duplicates of each other? Ticket B: The limit is different for each table: it grows with the number of
+    live rows.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the duplicate charges created by retries and
+    make duplicates impossible, without touching the legacy payments that have no key. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: deduplicate with a deterministic survivor). Ticket B: Build the overdue-table view from the autovacuum-style
+    threshold (Build the overdue-table view from the autovacuum-style threshold; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: GROUP BY puts all NULL keys in one group, so a plain ''keep MIN(id) per key'' would
+    delete 39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL. Ticket B: The limit is different
+    for each table: it grows with the number of live rows.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`. Put
-    the three results together.'
+  content: 'Approach, the other side. Ticket B: Compare dead_rows with CAST(51 + 0.2 * live_rows AS INTEGER), strictly
+    greater. Ticket A: GROUP BY puts all NULL keys in one group, so a plain ''keep MIN(id) per key'' would delete
+    39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key); Ticket B: CREATE VIEW v_overdue_tickets_tables AS SELECT name, dead_rows, CAST(51 + 0.2*live_rows AS INTEGER) AS threshold, ROUND(100.0*dead_rows/(live_rows+dead_rows),1) AS bloat_pct FROM tickets_tables WHERE dead_rows > CAST(51 + 0.2*live_rows AS INTEGER) ORDER BY bloat_pct DESC;
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Customers were charged twice when the gateway retried =====
+    -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+    DELETE FROM payments
+    WHERE idem_key IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+    CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
-    2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
 
-    3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-estimated_minutes: 20
+    -- ===== Ticket B: Which ticket tables are overdue for cleanup? =====
+    CREATE VIEW v_overdue_tickets_tables AS SELECT name, dead_rows, CAST(51 + 0.2 * live_rows AS INTEGER) AS threshold,
+      ROUND(100.0 * dead_rows / (live_rows + dead_rows), 1) AS bloat_pct FROM tickets_tables
+      WHERE dead_rows > CAST(51 + 0.2 * live_rows AS INTEGER) ORDER BY bloat_pct DESC;
+summary: '2 tickets at once: A: Remove the duplicate charges created by retries and make duplicates impossible,
+  without touching the legacy payments that have no key. B: Build the overdue-table view from the autovacuum-style
+  threshold'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- innodb
+- idempotency
+- dedupe
+- unique
+- 'null'
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Deduplicate with a deterministic survivor
+- Add a UNIQUE constraint that tolerates NULL
+- Protect legacy rows from an over-eager GROUP BY
+- compute autovacuum-style thresholds instead of looking at raw dead row counts
+limitations:
+- Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Customers were charged twice when the gateway retried
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which ticket tables are overdue for cleanup?
+  description: Build the overdue-table view from the autovacuum-style threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build the overdue-table view from the autovacuum-style threshold
 solution:
-  summary: 'Practice walkthrough for Innodb (not scored): look at buffer pool size and engine status.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';"
-  - mysql -e "SHOW ENGINE INNODB STATUS\G"
-  - mysql -e "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock%';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at buffer pool size and engine status:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Build the overdue-table view
+    from the autovacuum-style threshold'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Customers were charged twice when the gateway retried): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';"`
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
-  2. In the terminal, run `mysql -e "SHOW ENGINE INNODB STATUS\G"`
+  Reference solution (solution.sql):
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
-  3. In the terminal, run `mysql -e "SHOW GLOBAL STATUS LIKE ''Innodb_row_lock%'';"`
+  Ticket B (Which ticket tables are overdue for cleanup?): A fixed number of dead rows is meaningless without the table size.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);
+      INSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)
+      SELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,
+             CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,
+             datetime('2026-05-01', '+' || n || ' minutes') FROM seq;
+    readonly: true
+  - path: ticket_b_schema_store_bloat_3.sql
+    content: |
+      CREATE TABLE tickets_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);
+      INSERT INTO tickets_tables (name, live_rows, dead_rows, size_mb) VALUES
+        ('ticket_main', 7000, 1452, 207),
+        ('ticket_history', 7900, 1601, 652),
+        ('ticket_queue', 2300, 510, 46),
+        ('ticket_audit', 1800, 381, 361),
+        ('ticket_cache', 6500, 1321, 493),
+        ('ticket_staging', 8300, 1711, 301),
+        ('ticket_archive', 3300, 758, 824);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Customers were charged twice when the gateway retried =====
+      -- payments exists (see schema.sql).
 
-  Write down the commands you would put in a script.'
+
+      -- ===== Ticket B: Which ticket tables are overdue for cleanup? =====
+      -- Which ticket tables are overdue for cleanup?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: each idempotency key appears once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT idem_key FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1') == []
+  - name: 'A: a retry is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-100', '2026-06-01')")
+  - name: 'B: only tables over their own threshold are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO tickets_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('ticket_main', 7000, 1452, 207),\n  ('ticket_history', 7900, 1601, 652),\n  ('ticket_queue', 2300, 510, 46),\n  ('ticket_audit', 1800, 381, 361),\n  ('ticket_cache', 6500, 1321, 493),\n  ('ticket_staging', 8300, 1711, 301),\n  ('ticket_archive', 3300, 758, 824);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {n for n, l, d in o.execute('SELECT name, live_rows, dead_rows FROM tickets_tables') if d > int(51 + 0.2 * l)}
+      assert {r[0] for r in rows('SELECT name FROM v_overdue_tickets_tables')} == want
+  hidden_tests:
+  - name: 'A: only the copies were deleted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments') == 360
+  - name: 'A: the earliest copy survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);\nINSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)\nSELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,\n       CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,\n       datetime('2026-05-01', '+' || n || ' minutes') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [r[0] for r in o.execute('SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key ORDER BY 1')]
+      got = [r[0] for r in rows('SELECT id FROM payments WHERE idem_key IS NOT NULL ORDER BY id')]
+      assert got == want
+  - name: 'A: legacy NULL-key payments are all kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 40
+  - name: 'A: more rows without a key can still be inserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 42
+  - name: 'A: ON CONFLICT DO NOTHING makes a retry harmless'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      before = scalar('SELECT COUNT(*) FROM payments')
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-200', '2026-06-01') ON CONFLICT(idem_key) DO NOTHING")
+      assert scalar('SELECT COUNT(*) FROM payments') == before
+  - name: 'A: a new key is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'brand-new', '2026-06-01')")
+      assert scalar("SELECT COUNT(*) FROM payments WHERE idem_key = 'brand-new'") == 1
+  - name: 'A: money is reduced by exactly the duplicates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(amount_cents) FROM payments') == 679660
+  - name: 'B: columns and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO tickets_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('ticket_main', 7000, 1452, 207),\n  ('ticket_history', 7900, 1601, 652),\n  ('ticket_queue', 2300, 510, 46),\n  ('ticket_audit', 1800, 381, 361),\n  ('ticket_cache', 6500, 1321, 493),\n  ('ticket_staging', 8300, 1711, 301),\n  ('ticket_archive', 3300, 758, 824);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = sorted(((n, d, int(51 + 0.2 * l), round(100 * d / (l + d), 1)) for n, l, d in orig().execute('SELECT name, live_rows, dead_rows FROM tickets_tables') if d > int(51 + 0.2 * l)), key=lambda r: -r[3])
+      assert rows('SELECT * FROM v_overdue_tickets_tables') == want
+  - name: 'B: a table exactly on the line is not overdue'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_tables (name TEXT PRIMARY KEY, live_rows INTEGER NOT NULL, dead_rows INTEGER NOT NULL, size_mb INTEGER NOT NULL);\nINSERT INTO tickets_tables (name, live_rows, dead_rows, size_mb) VALUES\n  ('ticket_main', 7000, 1452, 207),\n  ('ticket_history', 7900, 1601, 652),\n  ('ticket_queue', 2300, 510, 46),\n  ('ticket_audit', 1800, 381, 361),\n  ('ticket_cache', 6500, 1321, 493),\n  ('ticket_staging', 8300, 1711, 301),\n  ('ticket_archive', 3300, 758, 824);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_tables VALUES ('edge', 1000, 251, 1)")
+      assert rows("SELECT * FROM v_overdue_tickets_tables WHERE name = 'edge'") == []
+  timeout: 30
+  instructions: |-
+    Ticket A: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+    In solution.sql:
+      1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+      2. make a duplicate idem_key impossible from now on;
+      3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+    The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_overdue_tickets_tables(name, dead_rows, threshold, bloat_pct): only tables with dead_rows > threshold, where threshold = 51 + 0.2 * live_rows (rounded down) and bloat_pct = 100 * dead / (live + dead) rounded to 1 decimal. Worst bloat_pct first.

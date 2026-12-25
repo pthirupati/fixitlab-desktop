@@ -42,26 +42,26 @@ initial_state: 'After placing an order, the confirmation page sometimes says ''n
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Take read 1: user 1 wrote at 100000 and reads at 100030. That is 30 ms after the
-    write. Which replicas have replayed 30 ms of history?'
+  content: 'ORIENT - Read 1: user 1 wrote at 100000 and reads at 100030. Which of the replicas rows can already
+    hold a write that is only 30 ms old?'
 - order: 2
   cost: 10
-  content: 'APPROACH - A replica with lag L is behind by L milliseconds, so it has the user''s write only
-    if the write is older than L: (read time - write time) > L. Read the rule again: ''lag smaller than
-    the age''.'
+  content: APPROACH - A replica that is L ms behind has the write only if L is smaller than the write's age (reads.at_ms
+    - last_writes.at_ms). Separately, over 2000 ms lag is never usable.
 - order: 3
   cost: 25
-  content: WHICH TOOL - Start with the set of usable replicas (lag <= 2000) and then keep the ones that
-    are also safe for this user. A user with no write row has no age to compare, so every usable replica
-    is safe.
+  content: WHICH TOOL - A user with no last_writes row has nothing to read back, so any replica within 2000 ms is
+    safe for them.
 - order: 4
   cost: 40
-  content: NARROW DOWN - Order the safe replicas by lag then name and take the first one; if there is
-    none, COALESCE to 'primary'.
+  content: NARROW DOWN - Per read, select safe replicas ordered by lag_ms, name and take the first; when the set
+    is empty fall back to 'primary' with COALESCE.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - A correlated subquery per read works well: (SELECT name FROM replicas WHERE
-    lag_ms <= 2000 AND (no write OR lag_ms < age) ORDER BY lag_ms, name LIMIT 1).'
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE VIEW read_route AS SELECT r.id AS read_id, COALESCE((SELECT
+    x.name FROM replicas x WHERE x.lag_ms <= 2000 AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id =
+    r.user_id) OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id)) ORDER BY
+    x.lag_ms, x.name LIMIT 1), ''primary'') AS target FROM reads r;'
 summary: Decide per read whether a lagging replica is safe, so users always see their own recent writes.
 estimated_minutes: 25
 xp_reward: 180

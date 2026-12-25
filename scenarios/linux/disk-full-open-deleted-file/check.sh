@@ -1,5 +1,4 @@
-#!/bin/bash
-USE=$(df /var/log | tail -1 | awk '{print $5}' | tr -d '%')
-[ "$USE" -lt 85 ] && echo PASS && exit 0
-echo FAIL: /var/log still full — find deleted-but-open files: lsof +L1 /var/log
-exit 1
+#!/usr/bin/env bash
+# disk-full-open-deleted-file: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

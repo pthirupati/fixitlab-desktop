@@ -1,83 +1,150 @@
-is_active: false
-title: Scale nodejs clustering (lab 45)
+title: 'Node: keep one leader with expiring leases'
 slug: nodejs-lab-45
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Practice on Node.js clustering: one process per CPU. Nothing is marked pass or
-  fail, so explore freely.
+description: 'CONTEXT: Ticket: Node: keep one leader with expiring leases.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on one process per CPU.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `createLeaderLease` that gives wrong results
+  or misses cases. It must make `(()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''),
+  b=l.acquire...` give `[{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {...`, among
+  the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+
+  It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
+  acquire time plus ttlMs.
+
+  acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
+  it returns
+
+  {leader: true, term}. Otherwise {leader: false, term}. term is a fencing number that starts at 0 and
+  grows by 1 every time
+
+  leadership is newly taken (not on renewal). release(id) ends the lease only when id is the current live
+  leader and returns whether
+
+  it did. leader() returns the live leader id or null.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify one process per CPU
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at one process per CPU.
+objectives:
+- Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.js has a first version of `createLeaderLease` that gives wrong results or misses
+  cases. It must make `(()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire...`
+  give `[{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {...`, among the other checks.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: one process per CPU.'
+  content: 'Read the task closely:
+
+    Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+
+    It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
+    acquire time plus ttlMs.
+
+    acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
+    it returns
+
+    {leader: true, term}. Otherwise {leader: false, term}. term is a fencing ...'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `nproc`. Read everything it shows.'
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    (()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire(''b'');
+    t=10; return [a, b, l.leader(), l.acquire(''b'')]})()
+
+    should give [{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {"leader": true, "term":
+    2}]'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `node -e "console.log(require(''os'').cpus().length)"`. Compare
-    it with what the first step showed.'
+  content: '`createLeaderLease` already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: leader() returns the live leader id or null.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ps aux`. Put the three results together.'
+  content: 'One line of a working answer:
+
+    if (current !== null && current !== id) return { leader: false, term };'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nproc`
-
-    2. In the terminal, run `node -e "console.log(require(''os'').cpus().length)"`
-
-    3. In the terminal, run `ps aux`
-
-    Write down which values you would watch.'
+  content: "Reference solution (solution.js):\nfunction createLeaderLease(ttlMs, now) {\n  let owner =\
+    \ null, until = 0, term = 0;\n  const live = () => (owner !== null && now() < until ? owner : null);\n\
+    \  return {\n    acquire(id) {\n      const current = live();\n      if (current !== null && current\
+    \ !== id) return { leader: false, term };\n      if (current === null) { owner = id; term++; }\n \
+    \     until = now() + ttlMs;\n      return { leader: true, term };\n    },\n    release(id) {\n  \
+    \    if (live() !== id) return false;\n      owner = null;\n      return true;\n    },\n    leader:\
+    \ live,\n  };\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: 'Hands-on nodejs scenario: scale clustering on this host.'
+  instructions: 'Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+
+    It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
+    acquire time plus ttlMs.
+
+    acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
+    it returns
+
+    {leader: true, term}. Otherwise {leader: false, term}. term is a fencing number that starts at 0 and
+    grows by 1 every time
+
+    leadership is newly taken (not on renewal). release(id) ends the lease only when id is the current
+    live leader and returns whether
+
+    it did. leader() returns the live leader id or null.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function createLeaderLease(ttlMs, now) {\n  let owner = null;\n  return {\n    acquire(id)\
+      \ {\n      if (!owner) owner = id;\n      return { leader: owner === id, term: 1 };\n    },\n  \
+      \  release(id) { owner = null; return true; },\n    leader() { return owner; },\n  };\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire(''b'');
+      t=10; return [a, b, l.leader(), l.acquire(''b'')]})()); assert(__eq(__got, ([{"leader": true, "term":
+      1}, {"leader": false, "term": 1}, null, {"leader": true, "term": 2}])), ''got '' + JSON.stringify(__got));'
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let t=0; const l=createLeaderLease(10,()=>t); l.acquire(''a''); t=8; const r=l.acquire(''a'');
+      t=17; return [r, l.leader()]})()); assert(__eq(__got, ([{"leader": true, "term": 1}, "a"])), ''got
+      '' + JSON.stringify(__got));'
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const l=createLeaderLease(10,()=>0); l.acquire('a'); return [l.release('b'),
+      l.leader(), l.release('a'), l.leader()]})()); assert(__eq(__got, ([false, "a", true, null])), 'got
+      ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let t=0; const l=createLeaderLease(5,()=>t); l.acquire('a'); t=5; return [l.release('a'),
+      l.acquire('a').term]})()); assert(__eq(__got, ([false, 2])), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=(createLeaderLease(5,()=>0).leader()); assert(__eq(__got, (null)), 'got ' + JSON.stringify(__got));
   timeout: 8
-summary: 'Practice walkthrough for clustering (not scored): look at one process per CPU.'
+summary: 'Node: keep one leader with expiring leases: write createLeaderLease so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,7 +154,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -106,31 +176,23 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Scale nodejs clustering (lab 45)
-  description: Restore healthy behavior for Scale nodejs clustering (lab 45) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: keep one leader with expiring leases'
+  description: Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at one process per CPU.'
-  files_changed: []
-  commands_run:
-  - nproc
-  - node -e "console.log(require('os').cpus().length)"
-  - ps aux
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
+  commands_run: []
   reference_docs: nodejs-fundamentals
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'Work through these, looking at one process per CPU:
-
-  1. In the terminal, run `nproc`
-
-  2. In the terminal, run `node -e "console.log(require(''os'').cpus().length)"`
-
-  3. In the terminal, run `ps aux`
-
-  Write down which values you would watch.'
+solution_explanation: "Reference solution (solution.js):\nfunction createLeaderLease(ttlMs, now) {\n \
+  \ let owner = null, until = 0, term = 0;\n  const live = () => (owner !== null && now() < until ? owner\
+  \ : null);\n  return {\n    acquire(id) {\n      const current = live();\n      if (current !== null\
+  \ && current !== id) return { leader: false, term };\n      if (current === null) { owner = id; term++;\
+  \ }\n      until = now() + ttlMs;\n      return { leader: true, term };\n    },\n    release(id) {\n\
+  \      if (live() !== id) return false;\n      owner = null;\n      return true;\n    },\n    leader:\
+  \ live,\n  };\n}"

@@ -1,9 +1,10 @@
-title: Labels And Cardinality — Backup Lab (set 8)
+title: 'Prometheus: database exporters not scraped, finance alerts skipping a receiver and memory alert on a missing
+  metric'
 slug: academy-prometheus-079-backup-labels-8
 technology: prometheus
 category: Fix
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,54 +12,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Labels And Cardinality: label sets and series counts. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on label sets and
-  series counts.
+  SYMPTOM:
+
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+
+  2. Finance alerts are written to the audit log but never page finance.
+
+  3. mem-1 is out of memory and HighMemory never fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify label sets and series counts
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at label sets and series counts.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  team=fin alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Add a scrape job
+- Deliver to several receivers
+- Validate metric names in rules
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
+
+  2. Finance alerts are written to the audit log but never page finance.
+
+  3. mem-1 is out of memory and HighMemory never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Labels And Cardinality: label sets and series
-    counts.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    the two team="fin" routes (3) the HighMemory expression in alerts.yml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/labels`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) the first matching route stops evaluation.
+    (3) the expression uses a metric name no exporter exposes.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Compare it
-    with what the first step showed.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Sibling
+    routes are only tried when the first match says to go on. (3) Query the metric name on its own and see what
+    exists.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Put
-    the three results together.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) team=fin alerts reach both audit-log and finance-pager. (3) HighMemory fires for mem-1 and only
+    when memory is low.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Add `continue: true` to the audit-log route and reload Alertmanager.
 
-    3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-  counts.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; team=fin
+  alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- static_configs and target labels
+- continue
+- an empty vector never alerts
 environment:
   nodes:
   - role: primary
@@ -86,24 +108,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-    counts.'
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+    Add `continue: true` to the audit-log route and reload Alertmanager.
+
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/labels
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at label sets and series counts:
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
 
-  3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  2. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
 
-  Write down what you would save and how you would restore it.'
+  Add `continue: true` to the audit-log route and reload Alertmanager.
+
+
+  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
+
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: database exporters not scraped, finance alerts skipping a receiver and memory alert on a missing
+    metric'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    team=fin alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+
+    2. Finance alerts are written to the audit log but never page finance.
+
+    3. mem-1 is out of memory and HighMemory never fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

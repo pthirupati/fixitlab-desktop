@@ -8,13 +8,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import backup, config_store, diagnostics, jobs, ollama, self_update, updater
+from . import backup, config_store, diagnostics, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
 
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.5")
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
 
 
 def _is_loopback(request) -> bool:
@@ -234,6 +234,75 @@ class BackupView(_LoopbackOnly):
             # Absurd nesting, half a UTF-16 pair and the like. The restore is one
             # transaction, so nothing was changed.
             return Response({"error": "The backup file is damaged."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ShutdownView(_LoopbackOnly):
+    """POST: the app is about to quit; stop what must not outlive it."""
+
+    def post(self, request):
+        return Response({"stopped_labs": lifecycle.shutdown_cleanup()})
+
+
+class UiStateView(_LoopbackOnly):
+    """GET/PUT the interface preferences mirrored from the window's storage."""
+
+    def get(self, request):
+        return Response(ui_state.load())
+
+    def put(self, request):
+        try:
+            return Response({"rev": ui_state.save(request.data.get("values"))})
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class _WorkspaceBase(_LoopbackOnly):
+    def handle_exception(self, exc):
+        if isinstance(exc, workspaces.NotFound):
+            return Response({"error": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        if isinstance(exc, workspaces.WorkspaceError):
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if isinstance(exc, OSError):
+            return Response({"error": f"Could not use the workspace folder ({exc.strerror or exc.__class__.__name__})"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+
+class WorkspacesView(_WorkspaceBase):
+    def get(self, request):
+        return Response({"root": str(workspaces.root()), "workspaces": workspaces.listing()})
+
+    def post(self, request):
+        made = workspaces.create(request.data.get("name"), request.data.get("notes", ""))
+        return Response(made, status=status.HTTP_201_CREATED)
+
+
+class WorkspaceView(_WorkspaceBase):
+    def patch(self, request, ws_id):
+        return Response(workspaces.update(ws_id, request.data))
+
+    def delete(self, request, ws_id):
+        workspaces.delete(ws_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class WorkspaceOpenView(_WorkspaceBase):
+    def post(self, request, ws_id):
+        return Response({"opened": workspaces.open_folder(ws_id)})
+
+
+class WorkspaceExportView(_WorkspaceBase):
+    def post(self, request, ws_id):
+        from django.core.exceptions import ValidationError
+
+        from apps.labs.models import LabSession
+
+        try:
+            session = LabSession.objects.select_related("scenario__technology").get(
+                pk=str(request.data.get("session_id", "")), user=ensure_local_user())
+        except (LabSession.DoesNotExist, ValidationError, ValueError) as exc:
+            raise workspaces.NotFound("That lab session does not exist") from exc
+        return Response(workspaces.export_lab(ws_id, session), status=status.HTTP_201_CREATED)
 
 
 class DesktopSessionView(_LoopbackOnly):

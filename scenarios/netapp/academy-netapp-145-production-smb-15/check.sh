@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-systemctl is-active nginx
+# Graded lab - validation runs in-process through the netapp engine (state-derived), not through this script.
+# This stub only satisfies the scenario file contract.
 exit 0

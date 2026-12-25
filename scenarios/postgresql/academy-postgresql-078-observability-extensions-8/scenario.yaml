@@ -1,104 +1,260 @@
-title: Extensions — Observability Lab (set 8)
 slug: academy-postgresql-078-observability-extensions-8
-technology: postgresql
+title: 'The alert service accounts can read payroll and delete data / CREATE EXTENSION fails for ticket search:
+  a required extension is missing'
+summary: '2 tickets at once: A: Reduce the grants to exactly what each login needs B: Install the two extensions
+  the application needs, dependencies first'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Extensions: installed and available extensions. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The alert service accounts can read payroll and delete data): alerts_grants is the catalogue of granted privileges. The application needs SELECT, INSERT, UPDATE on alerts; the reporting login only SELECT on alerts.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (CREATE EXTENSION fails for ticket search: a required extension is missing): tickets_ext_available lists extensions and what each requires. Installing earthdistance or ticket_search directly fails with 'required extension is not installed'.
 
+  OBJECTIVE: A: Edit alerts_grants(grantee, object, privilege) so that alert_app has SELECT, INSERT, UPDATE on alerts, alert_report has SELECT on alerts, and nobody else has anything. Add what is missing and revoke everything beyond that. B: Install earthdistance and ticket_search by inserting into tickets_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on installed and available extensions.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify installed and available extensions
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at installed and available extensions.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Reduce the grants to exactly what each login needs
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Install the two extensions the application needs, dependencies first
+initial_state: 'A: alerts_grants is the catalogue of granted privileges. The application needs SELECT, INSERT, UPDATE
+  on alerts; the reporting login only SELECT on alerts. B: tickets_ext_available lists extensions and what each
+  requires. Installing earthdistance or ticket_search directly fails with ''required extension is not installed''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Extensions: installed and available extensions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM alerts_grants ORDER BY grantee; mark each line needed or not. Ticket B: SELECT * FROM tickets_ext_available:
+    follow the requires column.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dx"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Reduce the grants to exactly what each login needs
+    (Reduce the grants to exactly what each login needs; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Install the two extensions the application needs, dependencies first (Install
+    the two extensions the application needs, dependencies first; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Revoking is not enough: check that every needed line is actually there. Ticket B:
+    SELECT * FROM tickets_ext_available: follow the requires column.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW shared_preload_libraries;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Install the requirement before the extension that needs it. Ticket
+    A: Revoking is not enough: check that every needed line is actually there.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE the rows outside the two allowed sets, then INSERT OR IGNORE the reporting SELECT for alert_report. Ticket B: INSERT cube before earthdistance, and pg_trgm before ticket_search, taking the version from tickets_ext_available.
 
-    1. In the terminal, run `psql -c "\dx"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The alert service accounts can read payroll and delete data =====
+    DELETE FROM alerts_grants WHERE NOT ((grantee = 'alert_app' AND object = 'alerts' AND privilege IN ('SELECT','INSERT','UPDATE')) OR (grantee = 'alert_report' AND object = 'alerts' AND privilege = 'SELECT'));
+    INSERT OR IGNORE INTO alerts_grants VALUES ('alert_report', 'alerts', 'SELECT');
 
-    2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
 
-    3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: CREATE EXTENSION fails for ticket search: a required extension is missing =====
+    INSERT INTO tickets_ext_installed SELECT name, version FROM tickets_ext_available WHERE name = 'cube';
+    INSERT INTO tickets_ext_installed SELECT name, version FROM tickets_ext_available WHERE name = 'earthdistance';
+    INSERT INTO tickets_ext_installed SELECT name, version FROM tickets_ext_available WHERE name = 'pg_trgm';
+    INSERT INTO tickets_ext_installed SELECT name, version FROM tickets_ext_available WHERE name = 'ticket_search';
+what_you_will_learn:
+- apply least privilege by comparing what is granted with what is needed
+- install extensions in dependency order
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Reduce the grants to exactly what each login needs B: Install the two extensions the application
+    needs, dependencies first'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The alert service accounts can read payroll and delete data): Least privilege means no extra grant and no missing one.
+
+  Ticket B (CREATE EXTENSION fails for ticket search: a required extension is missing): An extension's objects build on those of its requirements.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The alert service accounts can read payroll and delete data
+  description: Reduce the grants to exactly what each login needs
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reduce the grants to exactly what each login needs
+- id: task_2
+  title: 'CREATE EXTENSION fails for ticket search: a required extension is missing'
+  description: Install the two extensions the application needs, dependencies first
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Install the two extensions the application needs, dependencies first
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- extensions
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_grant_least_13.sql
+    content: |
+      CREATE TABLE alerts_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO alerts_grants (grantee, object, privilege) VALUES
+        ('alert_app', 'alerts', 'SELECT'),
+        ('alert_app', 'alerts', 'INSERT'),
+        ('alert_app', 'alerts', 'UPDATE'),
+        ('alert_app', 'alerts', 'DELETE'),
+        ('alert_app', 'payroll', 'SELECT'),
+        ('alert_report', 'alerts', 'UPDATE'),
+        ('alert_report', 'payroll', 'SELECT'),
+        ('public', 'payroll', 'SELECT'),
+        ('intern', 'alerts', 'DELETE');
+    readonly: true
+  - path: ticket_b_schema_ext_deps_3.sql
+    content: |
+      CREATE TABLE tickets_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);
+      INSERT INTO tickets_ext_available (name, version, requires) VALUES
+        ('cube', '1.5', NULL),
+        ('earthdistance', '1.1', 'cube'),
+        ('pg_trgm', '1.6', NULL),
+        ('ticket_search', '2.0', 'pg_trgm'),
+        ('plperl', '1.0', NULL);
+      CREATE TABLE tickets_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);
+      CREATE TRIGGER tickets_ext_check BEFORE INSERT ON tickets_ext_installed WHEN EXISTS (SELECT 1 FROM tickets_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL
+        AND a.requires NOT IN (SELECT name FROM tickets_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The alert service accounts can read payroll and delete data =====
+      -- The alert service accounts can read payroll and delete data
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: CREATE EXTENSION fails for ticket search: a required extension is missing =====
+      -- CREATE EXTENSION fails for ticket search: a required extension is missing
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: nobody can touch payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE alerts_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO alerts_grants (grantee, object, privilege) VALUES\n  ('alert_app', 'alerts', 'SELECT'),\n  ('alert_app', 'alerts', 'INSERT'),\n  ('alert_app', 'alerts', 'UPDATE'),\n  ('alert_app', 'alerts', 'DELETE'),\n  ('alert_app', 'payroll', 'SELECT'),\n  ('alert_report', 'alerts', 'UPDATE'),\n  ('alert_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'alerts', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT * FROM alerts_grants WHERE object = 'payroll'") == []
+  - name: 'B: the two extensions are installed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO tickets_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('ticket_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE tickets_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER tickets_ext_check BEFORE INSERT ON tickets_ext_installed WHEN EXISTS (SELECT 1 FROM tickets_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM tickets_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert {'earthdistance', 'ticket_search'} <= {r[0] for r in rows('SELECT name FROM tickets_ext_installed')}
+  hidden_tests:
+  - name: 'A: the grants are exactly the required set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE alerts_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO alerts_grants (grantee, object, privilege) VALUES\n  ('alert_app', 'alerts', 'SELECT'),\n  ('alert_app', 'alerts', 'INSERT'),\n  ('alert_app', 'alerts', 'UPDATE'),\n  ('alert_app', 'alerts', 'DELETE'),\n  ('alert_app', 'payroll', 'SELECT'),\n  ('alert_report', 'alerts', 'UPDATE'),\n  ('alert_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'alerts', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM alerts_grants')) == [('alert_app', 'alerts', 'INSERT'), ('alert_app', 'alerts', 'SELECT'), ('alert_app', 'alerts', 'UPDATE'), ('alert_report', 'alerts', 'SELECT')]
+  - name: 'B: with their requirements and nothing else'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO tickets_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('ticket_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE tickets_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER tickets_ext_check BEFORE INSERT ON tickets_ext_installed WHEN EXISTS (SELECT 1 FROM tickets_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM tickets_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, version FROM tickets_ext_installed')) == sorted([('cube', '1.5'), ('earthdistance', '1.1'), ('pg_trgm', '1.6'), ('ticket_search', '2.0')])
+  - name: 'B: the dependency check was not removed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ext_available (name TEXT PRIMARY KEY, version TEXT NOT NULL, requires TEXT);\nINSERT INTO tickets_ext_available (name, version, requires) VALUES\n  ('cube', '1.5', NULL),\n  ('earthdistance', '1.1', 'cube'),\n  ('pg_trgm', '1.6', NULL),\n  ('ticket_search', '2.0', 'pg_trgm'),\n  ('plperl', '1.0', NULL);\nCREATE TABLE tickets_ext_installed (name TEXT PRIMARY KEY, version TEXT NOT NULL);\nCREATE TRIGGER tickets_ext_check BEFORE INSERT ON tickets_ext_installed WHEN EXISTS (SELECT 1 FROM tickets_ext_available a WHERE a.name = NEW.name AND a.requires IS NOT NULL\n  AND a.requires NOT IN (SELECT name FROM tickets_ext_installed)) BEGIN SELECT RAISE(ABORT, 'required extension is not installed'); END;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("DELETE FROM tickets_ext_installed")
+      assert raises("INSERT INTO tickets_ext_installed VALUES ('earthdistance', '1.1')")
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit alerts_grants(grantee, object, privilege) so that alert_app has SELECT, INSERT, UPDATE on alerts, alert_report has SELECT on alerts, and nobody else has anything. Add what is missing and revoke everything beyond that.
+    Ticket B: Install earthdistance and ticket_search by inserting into tickets_ext_installed(name, version). A trigger rejects an extension whose requirement is not installed yet. Install only what is needed, at the available version.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Extensions (not scored): look at installed and available extensions.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dx"
-  - psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"
-  - psql -c "SHOW shared_preload_libraries;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at installed and available extensions:
-
-  1. In the terminal, run `psql -c "\dx"`
-
-  2. In the terminal, run `psql -c "SELECT name FROM pg_available_extensions LIMIT 10;"`
-
-  3. In the terminal, run `psql -c "SHOW shared_preload_libraries;"`
-
-  Write down the signal and threshold you would use.'

@@ -1,103 +1,185 @@
-title: Retransmissions — Automation Lab (set 1)
+title: A receiver sending duplicate acknowledgements, a host calling home on a timer and a large upload to an unknown
+  internet host
 slug: academy-wireshark-007-automation-retransmits
 technology: wireshark
-category: Optimize
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Retransmissions: retransmitted segments. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
+  freezes now and then. (2) Endpoint protection suspects malware on 10.0.0.39. (3) Egress volume jumped and nobody
+  knows which server received it. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on retransmitted segments.
+  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Endpoint protection suspects malware on 10.0.0.39.
+  Egress volume jumped and nobody knows which server received it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify retransmitted segments
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at retransmitted segments.
+  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the repeating
+  connections and record the interval between them in seconds. Find the external host receiving the bulk upload,
+  isolate that conversation and record its address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the repeating connections and record the interval between them in seconds.
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Endpoint protection suspects malware
+  on 10.0.0.39. Egress volume jumped and nobody knows which server received it.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Retransmissions: retransmitted segments.'
+  content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
+    10.0.2.10 and read the source column. (2) Plot the conversations of 10.0.0.39 over time in the I/O graph. (3)
+    Statistics > Conversations sorted by bytes shows the outlier.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `tcp.analysis.retransmission`.
-    Read everything it shows.'
+  content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
+    (2) a host calling home on a timer: `ip.src == 10.0.0.39`. (3) a large upload to an unknown internet host: `tcp.len
+    > 1000`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `netstat -s`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
+    find after that: a host calling home on a timer, a large upload to an unknown internet host.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -ti`. Put the three results together.'
+  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) The
+    host opens the same short connection to 203.0.113.19 at a fixed interval. (3) An internal host pushes a large
+    volume of data to an external address.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `tcp.analysis.retransmission`
-
-    2. In the terminal, run `netstat -s`
-
-    3. In the terminal, run `ss -ti`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Retransmissions (not scored): look at retransmitted segments.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
+    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `ip.addr ==
+    203.0.113.19` and record ''Seconds between two connections'' = 5. (3) Apply the display filter `ip.addr == 198.51.100.77`
+    and record ''External address receiving the data'' = 198.51.100.77.'
+summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the repeating connections
+  and record the interval between them in seconds. Find the external host receiving the bulk upload, isolate that
+  conversation and record its address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- automation
+- export
+- filters
+- latency
+- observability
+- retransmits
+- security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- Machine-regular timing separates a beacon from human traffic.
+- Conversation statistics find volume anomalies that are invisible packet by packet.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Retransmissions (not scored): look at retransmitted segments.'
+  summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
+    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `ip.addr == 203.0.113.19` and
+    record 'Seconds between two connections' = 5. Apply the display filter `ip.addr == 198.51.100.77` and record
+    'External address receiving the data' = 198.51.100.77.
   files_changed: []
   commands_run:
-  - netstat -s
-  - ss -ti
-  console_steps:
-  - apply the display filter `tcp.analysis.retransmission`
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: ip.addr == 203.0.113.19'
+  - record finding beacon = 5
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at retransmitted segments:
+solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
+  is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
+  && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  1. In the Wireshark console, apply the display filter `tcp.analysis.retransmission`
+  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
+  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
 
-  2. In the terminal, run `netstat -s`
-
-  3. In the terminal, run `ss -ti`
-
-  Write down the commands you would put in a script.'
+  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
+  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+  the data'' = 198.51.100.77.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
+    next_on: task_check
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+  - step: 2
+    task: beacon
+    command: '# task:beacon'
+    next_on: task_check
+    title: Isolate the repeating connections and record the interval between them in secon…
+    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the repeating connections and record the interval between them in seconds
+  - step: 3
+    task: exfil
+    command: '# task:exfil'
+    next_on: task_check
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
+tasks:
+- id: task_1
+  title: A receiver sending duplicate acknowledgements, a host calling home on a timer and a large upload to an
+    unknown internet host
+  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the repeating
+    connections and record the interval between them in seconds. Find the external host receiving the bulk upload,
+    isolate that conversation and record its address.
+  background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
+    Endpoint protection suspects malware on 10.0.0.39. (3) Egress volume jumped and nobody knows which server received
+    it. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; a host calling home on a timer;
+      a large upload to an unknown internet host.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

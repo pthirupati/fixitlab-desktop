@@ -74,6 +74,8 @@ import SimLabWizard from '../components/SimLabWizard'
 import LabJourneyStrip from '../components/lab/LabJourneyStrip'
 import useLabShortcuts from '../hooks/useLabShortcuts'
 import { useIsMobile } from '../hooks/useMediaQuery'
+import RuntimeBadge, { labRuntime } from '../desktop/RuntimeBadge'
+import LabTopology from '../desktop/LabTopology'
 import useHintFeedback from '../hooks/useHintFeedback'
 import { scenarioTagHaystack } from '../utils/scenarioTags'
 import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative'
@@ -245,6 +247,11 @@ function hintSubtitleForOrder(order) {
   return 'Additional guidance'
 }
 
+// Mirrors hint_cost() in backend/apps/labs/completion.py, used only when the API sent no tiers.
+function hintCost(order) {
+  return order <= 3 ? [0, 25, 50][order - 1] : 10
+}
+
 function normalizeHintTiers(hints) {
   if (Array.isArray(hints?.tiers) && hints.tiers.length > 0) return hints.tiers
   const total = hints?.total_hints || hints?.revealed?.length || 0
@@ -257,8 +264,8 @@ function normalizeHintTiers(hints) {
       label: hintTitleForOrder(order),
       title: hintSubtitleForOrder(order),
       content: revealed?.content || '',
-      penalty: revealed?.penalty || (order === 1 ? 0 : order === 2 ? 25 : 50),
-      xp_cost: order === 1 ? 0 : order === 2 ? 25 : 50,
+      penalty: revealed?.penalty ?? hintCost(order),
+      xp_cost: hintCost(order),
       revealed: Boolean(revealed),
       unlocked: order <= ((hints?.hints_used || 0) + 1),
       locked: order > ((hints?.hints_used || 0) + 1),
@@ -369,6 +376,7 @@ export default function LabRunner() {
   const [isCloudLab, setIsCloudLab] = useState(false)
   const [validating, setValidating] = useState(false)
   const [validationResult, setValidationResult] = useState(null)
+  const [browserHintsOpen, setBrowserHintsOpen] = useState(false)
   const [hints, setHints] = useState({ revealed: [], tiers: [], next_available: false, total_hints: 0, hints_used: 0, interview_mode: false })
   const [interviewMode, setInterviewMode] = useState(false)
   const [failedValidationCount, setFailedValidationCount] = useState(0)
@@ -376,7 +384,7 @@ export default function LabRunner() {
   const { feedback: hintFeedback, mark: markHintFeedback, seed: seedHintFeedback } = useHintFeedback(sessionId)
   // Lab panel: open on a desktop-sized window so the task is visible; choice and width are remembered.
   const [sidebarOpen, setSidebarOpen] = usePersistentState(
-    'fixitlab_lab_panel_open', typeof window !== 'undefined' && window.innerWidth >= 1024)
+    'fixitlab_lab_panel_open', typeof window !== 'undefined' && window.innerWidth >= (IS_DESKTOP ? 768 : 1024))
   const [panelWidth, setPanelWidth] = usePersistentState('fixitlab_lab_panel_width', 340)
   const isMobile = useIsMobile()
   const [sidebarTab, setSidebarTab] = useState('instructions') // instructions | guided | hints | result
@@ -2287,8 +2295,8 @@ export default function LabRunner() {
   // Stop was the only exit (audit L445/L450/L453).
   //
   // Deliberately NOT wired here:
-  //  • onHints — the hints panel lives in the sidebar these layouts never mount,
-  //    so the button would open nothing.
+  //  • onHints — opens the sidebar, which these layouts never mount; they have
+  //    their own Hints button and drawer below.
   //  • onCheck — PromptPlayground's "Complete Lesson" and CodingIDE's Run/Check
   //    already grade on the backend and call onSolved. A header Check routed to
   //    handleValidate would be a SECOND, different grader: it could report a
@@ -2298,8 +2306,20 @@ export default function LabRunner() {
   // Back leaves the session RUNNING on purpose — it is "step away", not "quit".
   // Quitting is Stop, which goes through the confirm dialog and tears the
   // session down. The timer keeps burning either way, so the label says so.
+  // The two browser-surface layouts have no sidebar, so their hints (the last one is the reference solution) open
+  // in a drawer over the editor.
   const browserLabHeaderControls = (
     <>
+      {!interviewMode && (hints.total_hints || 0) > 0 && (
+        <button
+          type="button"
+          onClick={() => setBrowserHintsOpen((open) => !open)}
+          aria-expanded={browserHintsOpen}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-accent-amber/30 text-accent-amber hover:bg-accent-amber/10 text-xs"
+        >
+          <Lightbulb size={13} /> Hints ({hints.hints_used}/{hints.total_hints})
+        </button>
+      )}
       <button
         type="button"
         onClick={handleExtendLab}
@@ -2325,6 +2345,26 @@ export default function LabRunner() {
     </>
   )
 
+  const browserHintsDrawer = browserHintsOpen && (
+    <aside aria-label="Hints and solution" className="absolute right-0 top-11 bottom-0 z-40 w-full sm:w-[420px] overflow-y-auto bg-surface-900 border-l border-surface-700 p-3 space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-white">Hints. The last one is the reference solution.</p>
+        <button type="button" onClick={() => setBrowserHintsOpen(false)} className="text-xs text-surface-400 hover:text-white">Close</button>
+      </div>
+      {normalizeHintTiers(hints).map((tier) => (
+        <HintTierCard
+          key={tier.order}
+          tier={tier}
+          collapsed={!!collapsedHints[tier.order]}
+          feedback={hintFeedback[tier.order]}
+          onCollapse={toggleHintCollapsed}
+          onFeedback={markHintFeedback}
+          onReveal={handleRevealHint}
+        />
+      ))}
+    </aside>
+  )
+
   // ── Prompt Engineering layout (rule-based AI practice console, free) ──
   if (isPromptLab) {
     return (
@@ -2335,6 +2375,7 @@ export default function LabRunner() {
             <h2 className="text-sm font-semibold text-white truncate max-w-[280px]">
               {scenario.title || 'Prompt Engineering'}
             </h2>
+            <RuntimeBadge kind="simulated" />
             {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
           </div>
           <div className="flex items-center gap-2">
@@ -2354,6 +2395,7 @@ export default function LabRunner() {
           </div>
         )}
         {isPracticeLab && <PracticeBanner />}
+        {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyPromptPlayground}
           label="prompt playground"
@@ -2386,6 +2428,7 @@ export default function LabRunner() {
             <h2 className="text-sm font-semibold text-white truncate max-w-[280px]">
               {scenario.title || 'Coding Challenge'}
             </h2>
+            <RuntimeBadge kind="code" />
             {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
             {session?.jira_issue_key && (
               <JiraTicketLink
@@ -2415,6 +2458,7 @@ export default function LabRunner() {
           </div>
         )}
         {isPracticeLab && <PracticeBanner />}
+        {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyCodingIDE}
           label="coding IDE"
@@ -2440,6 +2484,8 @@ export default function LabRunner() {
 
   return (
     <div className="fixed inset-0 sm:relative flex flex-col bg-surface-950 sm:min-h-0 sm:h-full z-20">
+      {/* Full-screen consoles cover the top bar, so keep the label on top of them too. */}
+      {simOverlayOpen && <RuntimeBadge kind={labRuntime({ session, scenario })} className="fixed bottom-7 left-1 z-[95] pointer-events-none" />}
       {/* Mobile top bar */}
       <div className="sm:hidden flex items-center justify-between px-3 py-2 bg-surface-900 border-b border-surface-700/50 shrink-0">
         <button type="button" aria-label="Open lab instructions" onClick={() => { setSidebarTab('instructions'); setSidebarOpen(true) }} className="p-1.5 text-surface-400">
@@ -2484,6 +2530,7 @@ export default function LabRunner() {
           <h2 className="text-sm font-semibold text-white truncate max-w-[280px]">
             {scenario.title || 'Lab Session'}
           </h2>
+          <RuntimeBadge kind={labRuntime({ session, scenario })} />
           {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
           {session?.jira_issue_key && (
             <span
@@ -2535,12 +2582,26 @@ export default function LabRunner() {
             ? `fixed inset-y-0 left-0 ${simOverlayOpen && sidebarOpen ? 'z-[70]' : 'z-40'} w-80 max-w-[85vw] transform transition-transform ${sidebarOpen && !terminalFullscreen ? 'translate-x-0' : '-translate-x-full'}`
             : ''
         } overflow-hidden border-r border-surface-700/50 bg-surface-900 shrink-0`}
-          style={isMobile ? undefined : { width: sidebarOpen && !terminalFullscreen ? panelWidth : 0 }}
+          style={isMobile ? undefined : { width: sidebarOpen && !terminalFullscreen ? `min(${panelWidth}px, 45vw)` : 0 }}
           inert={sidebarOpen && !terminalFullscreen ? undefined : ''}
         >
-          <div className="h-full flex flex-col" style={{ width: isMobile ? '20rem' : panelWidth }}>
+          <div className="h-full flex flex-col" style={{ width: isMobile ? '20rem' : `min(${panelWidth}px, 45vw)` }}>
             {/* Tabs */}
-            <div className="flex border-b border-surface-800">
+            <div
+              className="flex border-b border-surface-800"
+              role="tablist"
+              aria-label="Lab panel"
+              tabIndex={-1}
+              onKeyDown={(e) => {
+                const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+                if (!step) return
+                const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')]
+                const next = tabs[(tabs.indexOf(e.target) + step + tabs.length) % tabs.length]
+                e.preventDefault()
+                next?.focus()
+                next?.click()
+              }}
+            >
               {[
                 { key: 'instructions', label: 'Info', icon: FileText },
                 ...(Array.isArray(scenario?.objectives) && scenario.objectives.length > 0
@@ -2551,6 +2612,12 @@ export default function LabRunner() {
               ].map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
+                  type="button"
+                  role="tab"
+                  id={`lab-tab-${key}`}
+                  aria-selected={sidebarTab === key}
+                  aria-controls="lab-tabpanel"
+                  tabIndex={sidebarTab === key ? 0 : -1}
                   onClick={() => setSidebarTab(key)}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors ${
                     sidebarTab === key
@@ -2561,7 +2628,7 @@ export default function LabRunner() {
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div id="lab-tabpanel" role="tabpanel" aria-labelledby={`lab-tab-${sidebarTab}`} className="flex-1 overflow-y-auto p-4 space-y-4">
               {/* Instructions tab */}
               {sidebarTab === 'instructions' && (
                 <>
@@ -2580,6 +2647,7 @@ export default function LabRunner() {
                       pendingReply={jiraPendingReply}
                     />
                   )}
+                  <LabTopology hosts={labHosts} />
                   <div>
                     <h3 className="text-xs font-semibold text-surface-400 uppercase tracking-wider mb-2">Description</h3>
                     {(() => {
@@ -2916,7 +2984,7 @@ export default function LabRunner() {
                       </div>
                       <p className="text-[11px] text-surface-400 mb-2.5">
                         Get a personalized coaching nudge without revealing the full solution.
-                        {aiCreditsRemaining == null && <span className="text-surface-500"> (costs 1 credit)</span>}
+                        {!IS_DESKTOP && aiCreditsRemaining == null && <span className="text-surface-500"> (costs 1 credit)</span>}
                       </p>
                       {aiHint ? (
                         <div className="rounded-md bg-accent-cyan/5 border border-accent-cyan/20 p-2.5 text-xs text-surface-200 leading-relaxed whitespace-pre-wrap">

@@ -1,9 +1,9 @@
-title: Scrape Config — Learn Lab (set 3)
+title: 'Prometheus: gateway alert without severity, security webhook pointing nowhere and etcd certificate name'
 slug: academy-prometheus-021-learn-scrape-config-3
 technology: prometheus
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,46 +11,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Scrape Config: jobs, intervals and target health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on jobs, intervals and target health.
+  SYMPTOM:
+
+  1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify jobs, intervals and target health
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at jobs, intervals and target health.
+  OBJECTIVE: Resolve every reported problem: GatewaySaturated is labelled severity=critical; sec-webhook posts to
+  the pager bridge; etcd-1 is scraped with its certificate name verified.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Label alerts for routing
+- Fix a webhook receiver
+- Verify a certificate under its real name
+initial_state: '1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+  2. Security alerts are routed but the webhook never arrives.
+
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Scrape Config: jobs, intervals and target
-    health.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of GatewaySaturated
+    (2) the sec-webhook receiver (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the rule has no severity label, so no route matches it. (2) the webhook
+    URL has the wrong port. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Routing decides by labels; give the rule a severity label. (2) The
+    pager bridge listens at http://pager-bridge:9094/alert. (3) The certificate is issued to etcd.internal: tell
+    Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) GatewaySaturated is labelled severity=critical. (2) sec-webhook
+    posts to the pager bridge. (3) etcd-1 is scraped with its certificate name verified.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: GatewaySaturated is labelled severity=critical; sec-webhook posts to the
+  pager bridge; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -60,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- alert labels
+- webhook_configs
+- server_name
 environment:
   nodes:
   - role: primary
@@ -78,20 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+  summary: 'Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at jobs, intervals and target health:
+solution_explanation: '1. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label,
+  so no route matches it.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down what normal looks like.'
+  2. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: gateway alert without severity, security webhook pointing nowhere and etcd certificate name'
+  description: 'Resolve every reported problem: GatewaySaturated is labelled severity=critical; sec-webhook posts
+    to the pager bridge; etcd-1 is scraped with its certificate name verified.'
+  background: '1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+
+    2. Security alerts are routed but the webhook never arrives.
+
+    3. The etcd target reports that its certificate is valid for a different name.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

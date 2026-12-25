@@ -1,81 +1,166 @@
-title: 'NetApp ONTAP Storage: Host Mapping — Integration Lab (set 4)'
+title: Access Denied When app01 Mounts vol_db_data / The retired host old3 can still see production data
 slug: academy-netapp-040-integration-host-mapping-4
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Cross-Technology
-difficulty: hard
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Host Mapping: initiator groups and LUN maps. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Grant one NFS client access to a volume without opening it to the world. B: Only
+  new3 sees the LUN.'
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- export-policy
+- fix
+- foundations
+- netapp
+- nfs
+- security
+- host-mapping
+what_you_will_learn:
+- Matching a client address against an export rule
+- Least-privilege export scoping
+- Verifying access from the client
+- Decommissioning includes removing the host's initiators
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Access Denied When app01 Mounts vol_db_data): Ticket STG-2057: after a network renumbering, app01 (10.0.20.15) is refused when it mounts vol_db_data over NFS. The storage VM and the volume are healthy and other clients are unaffected. The application server cannot reach its data. Security has asked that the fix does not widen access beyond what the client needs. The mount from app01 fails with 'access denied by server'. Other clients mount normally and the dashboard shows no storage alert.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (The retired host old3 can still see production data): old3 was decommissioned and reimaged as a test box, yet its IQN iqn.1998-01.com.example:old3 is still in the group that maps /vol/vol_hm_g/shared.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on initiator groups and LUN maps.
+  OBJECTIVE: A: app01 mounts vol_db_data, and no export rule is open to the world. B: Only new3 sees the LUN.
 
+  RULES: A: Keep every export rule scoped. A match of the whole internet (0.0.0.0/0) or any very broad range is not an acceptable fix. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify initiator groups and LUN maps
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at initiator groups and LUN maps.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Export rules are per volume here; real ONTAP attaches export policies (with ordered rules) to volumes and qtrees. Superuser/ro/rw per-protocol options are not modelled. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The mount from app01 fails with ''access denied by server''. Other clients mount normally and
+  the dashboard shows no storage alert. B: old3 was decommissioned and reimaged as a test box, yet its IQN iqn.1998-01.com.example:old3
+  is still in the group that maps /vol/vol_hm_g/shared.'
+objectives:
+- The reason app01 is denied has been read from a mount test
+- app01 (10.0.20.15) is granted access by a scoped export rule, not a world-open one
+- app01 can mount vol_db_data
+- Only new3 sees the LUN
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Mapping: initiator groups and LUN maps.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the mount test and read why it was denied. Open the exports table. Which client match does vol_db_data have,
+    and is 10.0.20.15 inside it? Ticket B: Read every initiator of the mapped group.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Hosts > SAN initiator groups. Read everything it
-    shows.'
+  content: 'What has to be true when you are done. Ticket A: Grant one NFS client access to a volume without opening
+    it to the world. (The reason app01 is denied has been read from a mount test; app01 (10.0.20.15) is granted
+    access by a scoped export rule, not a world-open one; app01 can mount vol_db_data). Ticket B: Only new3 sees
+    the LUN. (Only new3 sees the LUN).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: You need a rule for the client''s address (10.0.20.15) or its subnet (10.0.20.0/24).
+    0.0.0.0/0 would make the mount work, but the objective says not to open the volume to everyone — the grader
+    rejects it. Ticket B: Read every initiator of the mapped group.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state.
-    Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Remove only the retired initiator. Ticket A: You need a rule for
+    the client''s address (10.0.20.15) or its subnet (10.0.20.0/24). 0.0.0.0/0 would make the mount work, but the
+    objective says not to open the volume to everyone — the grader rejects it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Hosts > SAN initiator groups
-
-    2. In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column
-
-    3. In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state
-
-    Write down each dependency you can see.'
-cross_technology: true
+  content: 'Near-solution. Ticket A: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the
+    mount test. CLI: export-policy rule create -volume vol_db_data -clientmatch 10.0.20.15, then mount-test -host
+    app01 -volume vol_db_data. Ticket B: Initiator groups -> ig_new3 -> remove iqn.1998-01.com.example:old3. CLI:
+    lun igroup remove -igroup ig_new3 -initiator iqn.1998-01.com.example:old3.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The reason app01 is denied has been read from a mount test
+  description: Run a mount test of vol_db_data from app01 and read the denial
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_2
+  title: app01 (10.0.20.15) is granted access by a scoped export rule, not a world-open one
+  description: Add an export rule that covers 10.0.20.15 (the client or its subnet) without opening the volume to
+    the world
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_3
+  title: app01 can mount vol_db_data
+  description: 'Prove it: app01 mounts vol_db_data'
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_4
+  title: Only new3 sees the LUN
+  description: Remove old3 to close this ticket
+  background: Decommissioning includes removing the host's initiators
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove old3 to close this ticket
 solution:
-  summary: 'Practice walkthrough for Host Mapping (not scored): look at initiator groups and LUN maps.'
+  summary: 'A: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test. B: Initiator
+    groups -> ig_new3 -> remove iqn.1998-01.com.example:old3. CLI: lun igroup remove -igroup ig_new3 -initiator
+    iqn.1998-01.com.example:old3.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Hosts > SAN initiator groups
-  - open Storage > LUNs and read the Mapped column
-  - open Storage > LUNs and read each LUN's size and state
+  commands_run:
+  - Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
+  - 'Initiator groups -> ig_new3 -> remove iqn.1998-01.com.example:old3. CLI: lun igroup remove -igroup ig_new3
+    -initiator iqn.1998-01.com.example:old3.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at initiator groups and LUN maps:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Export rules are per volume here; real ONTAP attaches export policies (with ordered rules) to volumes and qtrees.
+  Superuser/ro/rw per-protocol options are not modelled.
+solution_explanation: |-
+  Ticket A (Access Denied When app01 Mounts vol_db_data): Reference solution: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
 
-  1. In the NetApp ONTAP console, open Hosts > SAN initiator groups
+  Commands:
+  1. Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
 
-  2. In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column
-
-  3. In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Host Mapping (not scored): look at initiator groups and LUN maps.'
+  Ticket B (The retired host old3 can still see production data): Remove only the retired initiator. Initiator groups -> ig_new3 -> remove iqn.1998-01.com.example:old3. CLI: lun igroup remove -igroup ig_new3 -initiator iqn.1998-01.com.example:old3.
+graded_family: practice_composite

@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-grep -q FIXED-OK /opt/fixitlab/academy/academy-vmware-020-integration-vcenter-rbac-2.conf
+# vSphere training-model lab: validation runs in-process through apps.vmware_sim.engine.validate_vmware_lab
+# (vmware_labs.validate), graded on the live inventory: every task true and every constraint holding.
+# This stub only satisfies the scenario file contract.
 exit 0

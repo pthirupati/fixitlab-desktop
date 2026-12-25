@@ -1,4 +1,5 @@
-title: 'Service Mesh: Authorization — Troubleshooting Drill (set 11)'
+title: 'Service mesh: the orders policy rejects its real caller, a deny rule blocks reads and quotes fails every
+  other call'
 slug: academy-service-mesh-104-troubleshoot-authorization-11
 technology: service-mesh
 category: Troubleshooting
@@ -11,67 +12,127 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Authorization: which workloads may call which. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on which workloads
-  may call which.
+  SYMPTOM:
+
+  1. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
+
+  2. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
+
+  3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which workloads may call which
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at which workloads may call which.
+  OBJECTIVE: Resolve every reported problem: Only service account sleep in trade may call orders, and it succeeds;
+  documents can be read (GET) but DELETE is refused; Clients of quotes see no errors thanks to a bounded retry policy.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Fix an identity in an authorization policy
+- Narrow a DENY policy
+- Configure retries for transient errors
+initial_state: '1. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
+
+  2. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
+
+  3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Authorization: which workloads may call which.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get authorizationpolicy
+    -n trade -o yaml (2) kubectl get authorizationpolicy -n library -o yaml (3) kubectl get virtualservice quotes
+    -n broker -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get authorizationpolicies -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The allowed principal names a service account that does not exist. (2)
+    The DENY rule also lists GET. (3) Retries are set to 0 attempts.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) The principal is cluster.local/ns/<namespace>/sa/<service account>.
+    (2) The DENY rule should list only DELETE. (3) Add retries with attempts 3 and retryOn 5xx.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Only service account sleep in trade may call orders, and it
+    succeeds. (2) documents can be read (GET) but DELETE is refused. (3) Clients of quotes see no errors thanks
+    to a bounded retry policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get authorizationpolicies -A`
-
-    2. In the terminal, run `kubectl get pods -A`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down your theory and the one output that supports it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n\
+    \  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+    \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+    Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n      \
+    \  host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
+    \ -f broker.yaml"
 solution:
-  summary: 'Practice walkthrough for Authorization (not scored): look at which workloads may call which.'
-  files_changed: []
+  summary: "Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action:\
+    \ ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+    \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+    Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n      \
+    \  host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
+    \ -f broker.yaml"
+  files_changed:
+  - trade.yaml
+  - library.yaml
+  - broker.yaml
   commands_run:
-  - kubectl get authorizationpolicies -A
-  - kubectl get pods -A
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at which workloads may call which:
+  - kubectl apply -f trade.yaml
+  - kubectl apply -f library.yaml
+  - kubectl apply -f broker.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Only service account sleep in trade may call orders, and it succeeds. Cause: The allowed\
+  \ principal names a service account that does not exist.\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n\
+  \      app: orders\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+  kubectl apply -f trade.yaml\n\n2. documents can be read (GET) but DELETE is refused. Cause: The DENY rule also\
+  \ lists GET.\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+  metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+  \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+  \n3. Clients of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\n\
+  Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host:\
+  \ quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml"
+what_you_will_learn:
+- Principals in AuthorizationPolicy
+- DENY is evaluated before ALLOW
+- retries and retryOn
+summary: 'Resolve every reported problem: Only service account sleep in trade may call orders, and it succeeds;
+  documents can be read (GET) but DELETE is refused; Clients of quotes see no errors thanks to a bounded retry policy.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the orders policy rejects its real caller, a deny rule blocks reads and quotes fails every
+    other call'
+  description: 'Resolve every reported problem: Only service account sleep in trade may call orders, and it succeeds;
+    documents can be read (GET) but DELETE is refused; Clients of quotes see no errors thanks to a bounded retry
+    policy.'
+  background: '1. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
 
-  1. In the terminal, run `kubectl get authorizationpolicies -A`
+    2. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
 
-  2. In the terminal, run `kubectl get pods -A`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Authorization (not scored): look at which workloads may call which.'
+    3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

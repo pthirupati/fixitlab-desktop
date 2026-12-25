@@ -1,4 +1,5 @@
-title: Traffic Mirror Accidentally Doubles Prod Writes
+title: 'Service mesh: shipping pods have no sidecar, the uploads circuit breaker rejects normal load and the staff
+  portal route is not bound to its gateway'
 slug: mesh-mirror-traffic-hits-prod
 technology: service-mesh
 category: Fix
@@ -11,57 +12,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Traffic Mirror Accidentally Doubles Prod Writes. A shadow test caused duplicate
-  orders in production. The VirtualService `mirror` targets the production subset (not a shadow) at 100%
-  mirrorPercentage, so mirrored write requests are replayed against real prod.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Mirrored traffic no longer hits the production write path; The mirror targeting prod is confirmed
-  as root cause; Shadow traffic goes to a non-prod subset after the mirror is repointed.
+  SYMPTOM:
+
+  1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
+
+  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Mirrored traffic no longer hits the production write path
-- The mirror targeting prod is confirmed as root cause
-- Shadow traffic goes to a non-prod subset after the mirror is repointed
-initial_state: A shadow test caused duplicate orders in production. The VirtualService `mirror` targets
-  the production subset (not a shadow) at 100% mirrorPercentage, so mirrored write requests are replayed
-  against real prod.
+  OBJECTIVE: Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; 20 concurrent
+  requests to uploads succeed with a circuit breaker still in place; http://staff.example.com/ answers through the
+  ingress gateway.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Add workloads to the mesh
+- Size a circuit breaker
+- Bind a route to a gateway
+initial_state: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
+
+  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A shadow test caused duplicate orders in production. The VirtualService `mirror`
-    targets the production subset (not a shadow) at 100% mirrorPercentage, so mirrored write requests
-    are replayed against real prod. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get ns --show-labels;
+    kubectl get pods -n shipping (2) kubectl get destinationrule uploads -n files -o yaml (3) istioctl analyze -n
+    staff
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The namespace is not labelled for injection. (2) The connection pool allows
+    one connection and one pending request. (3) The VirtualService references a gateway name that does not exist.'
 - order: 3
   cost: 25
-  content: 'First goal: Mirrored traffic no longer hits the production write path.'
+  content: 'How to approach each repair: (1) Label the namespace istio-injection=enabled, then restart the deployments.
+    (2) Raise maxConnections and http1MaxPendingRequests (for example to 50). (3) The gateways field of the VirtualService
+    must name the Gateway.'
 - order: 4
   cost: 40
-  content: 'Then: The mirror targeting prod is confirmed as root cause; Shadow traffic goes to a non-prod
-    subset after the mirror is repointed.'
+  content: 'What has to be true when you finish: (1) Every pod in namespace shipping runs with an Istio sidecar.
+    (2) 20 concurrent requests to uploads succeed with a circuit breaker still in place. (3) http://staff.example.com/
+    answers through the ingress gateway.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The mirror targeting prod is confirmed as root cause; Shadow traffic goes to a non-prod subset
-    after the mirror is repointed.'
-summary: 'Traffic Mirror Accidentally Doubles Prod Writes (practice, not scored): Mirrored traffic no
-  longer hits the production write path; The mirror targeting prod is confirmed as root cause; Shadow
-  traffic goes to a non-prod subset after the mirror is repointed.'
+  content: "Full solution:\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit files.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: uploads\n  namespace: files\nspec:\n  host:\
+    \ uploads\n  trafficPolicy:\n    connectionPool:\n      tcp:\n        maxConnections: 50\n      http:\n    \
+    \    http1MaxPendingRequests: 50\nkubectl apply -f files.yaml\nEdit staff.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n\
+    \    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n\
+    \    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n\
+    \  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml"
+summary: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; 20 concurrent
+  requests to uploads succeed with a circuit breaker still in place; http://staff.example.com/ answers through the
+  ingress gateway.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -72,7 +92,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The istio-injection label
+- connectionPool and the UO flag
+- The gateways field
 environment:
   nodes:
   - role: primary
@@ -90,33 +113,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Traffic Mirror Accidentally Doubles Prod Writes (practice, not scored): Mirrored traffic no
-    longer hits the production write path; The mirror targeting prod is confirmed as root cause; Shadow
-    traffic goes to a non-prod subset after the mirror is repointed.'
-  files_changed: []
+  summary: "kubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit files.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: uploads\n  namespace: files\nspec:\n  host:\
+    \ uploads\n  trafficPolicy:\n    connectionPool:\n      tcp:\n        maxConnections: 50\n      http:\n    \
+    \    http1MaxPendingRequests: 50\nkubectl apply -f files.yaml\nEdit staff.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n\
+    \    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n\
+    \    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n\
+    \  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml"
+  files_changed:
+  - files.yaml
+  - staff.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'A shadow test caused duplicate orders in production. The VirtualService `mirror`
-  targets the production subset (not a shadow) at 100% mirrorPercentage, so mirrored write requests are
-  replayed against real prod.
+  - kubectl label namespace shipping istio-injection=enabled
+  - kubectl rollout restart deployment/parcels -n shipping
+  - kubectl rollout restart deployment/sleep -n shipping
+  - kubectl apply -f files.yaml
+  - kubectl apply -f staff.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Every pod in namespace shipping runs with an Istio sidecar. Cause: The namespace is not\
+  \ labelled for injection.\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+  \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\n\n2. 20 concurrent requests to uploads succeed\
+  \ with a circuit breaker still in place. Cause: The connection pool allows one connection and one pending request.\n\
+  Edit files.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name:\
+  \ uploads\n  namespace: files\nspec:\n  host: uploads\n  trafficPolicy:\n    connectionPool:\n      tcp:\n   \
+  \     maxConnections: 50\n      http:\n        http1MaxPendingRequests: 50\nkubectl apply -f files.yaml\n\n3.\
+  \ http://staff.example.com/ answers through the ingress gateway. Cause: The VirtualService references a gateway\
+  \ name that does not exist.\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+  metadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n \
+  \ - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n\
+  \  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n       \
+  \ host: portal\nkubectl apply -f staff.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: shipping pods have no sidecar, the uploads circuit breaker rejects normal load and the staff
+    portal route is not bound to its gateway'
+  description: 'Resolve every reported problem: Every pod in namespace shipping runs with an Istio sidecar; 20 concurrent
+    requests to uploads succeed with a circuit breaker still in place; http://staff.example.com/ answers through
+    the ingress gateway.'
+  background: '1. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
 
+    2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. Mirrored traffic no longer hits the production write path
-
-  2. The mirror targeting prod is confirmed as root cause
-
-  3. Shadow traffic goes to a non-prod subset after the mirror is repointed'
+    3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

@@ -1,22 +1,32 @@
-title: Alert annotation template error
+title: 'Prometheus: alert on a raw counter, JVM targets dropped by relabeling and memory alert on a missing metric'
 slug: prometheus-alert-annotation-template
 category: Fix
-description: 'CONTEXT: Alert annotation template error. Annotation uses a bad Go template and renders
-  empty. The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/alerts.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Annotation uses a bad Go template and renders empty; Edit /etc/prometheus/rules/alerts.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. LoginFailures has been firing for weeks although logins work.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. mem-1 is out of memory and HighMemory never fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  jmx-1 is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Annotation uses a bad Go template and renders empty.
-- Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Annotation uses a bad Go template and renders empty. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+objectives:
+- Alert on rates
+- Debug dropped targets
+- Validate metric names in rules
+initial_state: '1. LoginFailures has been firing for weeks although logins work.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. mem-1 is out of memory and HighMemory never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Annotation uses a bad Go template and renders empty. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected. Look
-    before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
+    (2) Service Discovery: dropped targets of job jmx (3) the HighMemory expression in alerts.yml'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) a keep rule
+    matches a host prefix that does not exist. (3) the expression uses a metric name no exporter exposes.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
+    second. (2) Compare the keep regex with the target address; see Status > Service Discovery. (3) Query the metric
+    name on its own and see what exists.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Annotation uses a bad Go template and renders empty; Edit /etc/prometheus/rules/alerts.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
+    total. (2) jmx-1 is kept by relabeling and scraped. (3) HighMemory fires for mem-1 and only when memory is low.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Then: Diagnose the fault — Annotation uses a bad Go template and renders empty; Edit /etc/prometheus/rules/alerts.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
 technology: prometheus
-summary: 'Alert annotation template error (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Annotation uses
-  a bad Go template and renders empty; Edit /etc/prometheus/rules/alerts.yml in the terminal to apply
-  the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  jmx-1 is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rate() on counters
+- relabel_configs keep
+- an empty vector never alerts
 environment:
   nodes:
   - role: primary
@@ -94,36 +104,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Alert annotation template error (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Annotation uses
-    a bad Go template and renders empty; Edit /etc/prometheus/rules/alerts.yml in the terminal to apply
-    the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/alerts.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Annotation uses a bad Go template and renders empty. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
+  the ever-growing counter with a fixed number.
+
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
-  Walkthrough:
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  Goals:
+  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: alert on a raw counter, JVM targets dropped by relabeling and memory alert on a missing metric'
+  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
+    total; jmx-1 is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.'
+  background: '1. LoginFailures has been firing for weeks although logins work.
 
-  2. Diagnose the fault — Annotation uses a bad Go template and renders empty.
+    2. The jmx job shows zero targets although one is configured.
 
-  3. Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. mem-1 is out of memory and HighMemory never fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

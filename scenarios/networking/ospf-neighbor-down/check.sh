@@ -1,14 +1,5 @@
-#!/bin/bash
-# Check that OSPF neighbor has reached Full state
-OSPF_FULL=$(vtysh -c 'show ip ospf neighbor' 2>/dev/null | grep -c 'Full')
-if [ "$OSPF_FULL" -gt 0 ]; then
-  echo "OK: OSPF neighbor adjacency reached Full state"
-  exit 0
-fi
-OSPF_STATE=$(vtysh -c 'show ip ospf neighbor' 2>/dev/null | grep -oE 'ExStart|Exchange|Loading' | head -1)
-if [ "$OSPF_STATE" = "ExStart" ]; then
-  echo "FAIL: OSPF neighbor still stuck in ExStart — check MTU mismatch on connected interfaces"
-  exit 1
-fi
-echo "FAIL: OSPF neighbor not in Full state — current state: ${OSPF_STATE:-unknown}"
-exit 1
+#!/usr/bin/env bash
+# Graded networking lab - validation runs in-process through apps.vmware_sim.netlab_labs (validate_netlab_lab ->
+# netlab_labs.LABS.validate), graded on the computed state of the network model: every task true and every constraint
+# holding. This stub only satisfies the scenario file contract.
+exit 0

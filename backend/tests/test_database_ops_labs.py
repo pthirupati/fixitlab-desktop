@@ -174,17 +174,18 @@ class ScenarioFileTests(SimpleTestCase):
                 problems.append(f"{lab['slug']}: entrypoint {spec.get('entrypoint')} is not the sql file")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
-    def test_service_health_clones_of_the_database_technology_are_retired(self):
-        active = []
+    def test_former_service_health_clones_of_the_database_technology_grade_real_work(self):
+        checked = 0
         for f in (ROOT / "scenarios" / "database").glob("*/scenario.yaml"):
             d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
             name = f.parent.name
-            if name.startswith("db-") or name in authoring.SERVICE_CLONE_EXTRA:
-                self.assertIs(d.get("is_active"), False, name)
-                self.assertIn("systemctl is-active", d.get("retired_reason", ""), name)
-            elif d.get("is_active") is not False:
-                active.append(name)
-        self.assertGreaterEqual(len(active), 19, "database keeps its real labs: 10 dbx-*, redis-bind-wrong and the cross-engine labs")
+            if not (name.startswith("db-") or name in authoring.SERVICE_CLONE_EXTRA):
+                continue
+            checked += 1
+            self.assertIsNot(d.get("is_active"), False, name)
+            self.assertNotIn("systemctl is-active", f.with_name("check.sh").read_text(encoding="utf-8"), name)
+            self.assertTrue(d.get("graded_family") or (d.get("coding_spec") or {}).get("hidden_tests"), name)
+        self.assertGreater(checked, 0)
 
 
 class ProductionEndpointTests(TestCase):

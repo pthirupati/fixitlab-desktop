@@ -1,81 +1,156 @@
-title: 'NetApp ONTAP Storage: Host Mapping — Integration Lab (set 2)'
+title: The Database Host Cannot See Its LUN / The retired host old2 can still see production data
 slug: academy-netapp-020-integration-host-mapping-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Cross-Technology
-difficulty: hard
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Host Mapping: initiator groups and LUN maps. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Present an unmapped LUN to the database host''s initiator and nobody else. B: Only
+  new2 sees the LUN.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- fix
+- foundations
+- iscsi
+- lun
+- netapp
+- host-mapping
+what_you_will_learn:
+- Mapping a LUN to a specific initiator
+- Why the default value is not always right
+- Decommissioning includes removing the host's initiators
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (The Database Host Cannot See Its LUN): Ticket STG-2063: the DBA team says the new database host (initiator iqn.1998-01.com.example:dbhost01) does not see the LUN /vol/vol_db_data/lun0 that was provisioned for it. The database build is blocked until the LUN is presented. The LUN holds production-grade data and must not be exposed to hosts that do not own it. The database host's iSCSI login succeeds but its disk list shows no new device. The LUN /vol/vol_db_data/lun0 exists on the cluster.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (The retired host old2 can still see production data): old2 was decommissioned and reimaged as a test box, yet its IQN iqn.1998-01.com.example:old2 is still in the group that maps /vol/vol_hm_f/shared.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on initiator groups and LUN maps.
+  OBJECTIVE: A: The LUN is visible to the database host and to no other initiator. B: Only new2 sees the LUN.
 
+  RULES: A: Present the LUN to the database host and to nobody else. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify initiator groups and LUN maps
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at initiator groups and LUN maps.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Mapping is reduced to one initiator IQN; real ONTAP creates an igroup and a LUN map with a LUN ID. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The database host''s iSCSI login succeeds but its disk list shows no new device. The LUN /vol/vol_db_data/lun0
+  exists on the cluster. B: old2 was decommissioned and reimaged as a test box, yet its IQN iqn.1998-01.com.example:old2
+  is still in the group that maps /vol/vol_hm_f/shared.'
+objectives:
+- An initiator group contains the database host's IQN iqn.1998-01.com.example:dbhost01
+- /vol/vol_db_data/lun0 is mapped to that initiator group
+- The database host is the only initiator that can see the LUN
+- Only new2 sees the LUN
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Mapping: initiator groups and LUN maps.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    LUNs. Which one shows Unmapped? The Map dialog pre-fills an initiator. Is it the one in the ticket? Ticket B:
+    Read every initiator of the mapped group.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Hosts > SAN initiator groups. Read everything it
-    shows.'
+  content: 'What has to be true when you are done. Ticket A: Present an unmapped LUN to the database host''s initiator
+    and nobody else. (An initiator group contains the database host''s IQN iqn.1998-01.com.example:dbhost01; /vol/vol_db_data/lun0
+    is mapped to that initiator group; The database host is the only initiator that can see the LUN). Ticket B:
+    Only new2 sees the LUN. (Only new2 sees the LUN).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: Replace the pre-filled IQN with iqn.1998-01.com.example:dbhost01. CLI: lun map -path
+    /vol/vol_db_data/lun0 -initiator iqn.1998-01.com.example:dbhost01. Ticket B: Read every initiator of the mapped
+    group.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state.
-    Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Remove only the retired initiator. Ticket A: Replace the pre-filled
+    IQN with iqn.1998-01.com.example:dbhost01. CLI: lun map -path /vol/vol_db_data/lun0 -initiator iqn.1998-01.com.example:dbhost01.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Hosts > SAN initiator groups
-
-    2. In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column
-
-    3. In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state
-
-    Write down each dependency you can see.'
-cross_technology: true
+  content: 'Near-solution. Ticket A: LUNs -> Map /vol/vol_db_data/lun0 -> initiator iqn.1998-01.com.example:dbhost01.
+    If the map is refused, check the LUN''s volume is online. Ticket B: Initiator groups -> ig_new2 -> remove iqn.1998-01.com.example:old2.
+    CLI: lun igroup remove -igroup ig_new2 -initiator iqn.1998-01.com.example:old2.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: An initiator group contains the database host's IQN iqn.1998-01.com.example:dbhost01
+  description: Have an initiator group that contains the database host's initiator iqn.1998-01.com.example:dbhost01
+  background: Present an unmapped LUN to the database host's initiator and nobody else.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Map /vol/vol_db_data/lun0 to iqn.1998-01.com.example:dbhost01.
+- id: task_2
+  title: /vol/vol_db_data/lun0 is mapped to that initiator group
+  description: Map /vol/vol_db_data/lun0 to that initiator group
+  background: Present an unmapped LUN to the database host's initiator and nobody else.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Map /vol/vol_db_data/lun0 to iqn.1998-01.com.example:dbhost01.
+- id: task_3
+  title: The database host is the only initiator that can see the LUN
+  description: Make sure the database host is the ONLY initiator that can see the LUN
+  background: Present an unmapped LUN to the database host's initiator and nobody else.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Map /vol/vol_db_data/lun0 to iqn.1998-01.com.example:dbhost01.
+- id: task_4
+  title: Only new2 sees the LUN
+  description: Remove old2 to close this ticket
+  background: Decommissioning includes removing the host's initiators
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove old2 to close this ticket
 solution:
-  summary: 'Practice walkthrough for Host Mapping (not scored): look at initiator groups and LUN maps.'
+  summary: 'A: LUNs -> Map /vol/vol_db_data/lun0 -> initiator iqn.1998-01.com.example:dbhost01. B: Initiator groups
+    -> ig_new2 -> remove iqn.1998-01.com.example:old2. CLI: lun igroup remove -igroup ig_new2 -initiator iqn.1998-01.com.example:old2.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Hosts > SAN initiator groups
-  - open Storage > LUNs and read the Mapped column
-  - open Storage > LUNs and read each LUN's size and state
+  commands_run:
+  - LUNs -> Map /vol/vol_db_data/lun0 -> initiator iqn.1998-01.com.example:dbhost01.
+  - 'Initiator groups -> ig_new2 -> remove iqn.1998-01.com.example:old2. CLI: lun igroup remove -igroup ig_new2
+    -initiator iqn.1998-01.com.example:old2.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at initiator groups and LUN maps:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Mapping is reduced to one initiator IQN; real ONTAP creates an igroup and a LUN map with a LUN ID.
+solution_explanation: |-
+  Ticket A (The Database Host Cannot See Its LUN): Reference solution: LUNs -> Map /vol/vol_db_data/lun0 -> initiator iqn.1998-01.com.example:dbhost01.
 
-  1. In the NetApp ONTAP console, open Hosts > SAN initiator groups
+  Commands:
+  1. LUNs -> Map /vol/vol_db_data/lun0 -> initiator iqn.1998-01.com.example:dbhost01.
 
-  2. In the NetApp ONTAP console, open Storage > LUNs and read the Mapped column
-
-  3. In the NetApp ONTAP console, open Storage > LUNs and read each LUN''s size and state
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Host Mapping (not scored): look at initiator groups and LUN maps.'
+  Ticket B (The retired host old2 can still see production data): Remove only the retired initiator. Initiator groups -> ig_new2 -> remove iqn.1998-01.com.example:old2. CLI: lun igroup remove -igroup ig_new2 -initiator iqn.1998-01.com.example:old2.
+graded_family: practice_composite

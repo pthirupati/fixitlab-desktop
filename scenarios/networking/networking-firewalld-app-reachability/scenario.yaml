@@ -1,37 +1,46 @@
-title: 'Network ↔ Security: Firewalld Blocks the App Service Port'
+title: Router subinterface tagging the wrong VLAN, PC with the wrong default gateway and switch port in the wrong
+  VLAN
 slug: networking-firewalld-app-reachability
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-description: 'CONTEXT: Network ↔ Security: Firewalld Blocks the App Service Port. An api-edge-01 host.
-  /etc/firewalld/services/app8443.xml is malformed (incorrect port/protocol, broken XML) and not enabled
-  in any zone, so inbound 8443 is blocked.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-SUB in VLAN 90 cannot reach
+  its gateway on R1 (router-on-a-stick). (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3)
+  PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. Fix all of them without breaking
+  or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm 8443 is blocked and the custom firewalld service XML is malformed; Correct /etc/firewalld/services/app8443.xml
-  (valid port 8443/tcp definition) and bind it to the active zone; Confirm the service definition is corrected
-  so 8443 is reachable.
+  SYMPTOM: PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). PC-GW (LAN 10.1.0.0/24) cannot
+  reach the core server 10.0.0.10. PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'An api-edge-01 host. /etc/firewalld/services/app8443.xml is malformed (incorrect
+  OBJECTIVE: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. PC-GW reaches SRV1 through the real
+  router of its LAN. PC-VL reaches SRV1 with its port in VLAN 30.
 
-  port/protocol, broken XML) and not enabled in any zone, so inbound 8443 is blocked.
 
-  '
-objectives: &id001
-- Confirm 8443 is blocked and the custom firewalld service XML is malformed
-- Correct /etc/firewalld/services/app8443.xml (valid port 8443/tcp definition) and bind it to the active
-  zone
-- Confirm the service definition is corrected so 8443 is reachable
-lab_mode: simulation
-simulation_type: generic
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). PC-GW (LAN 10.1.0.0/24) cannot
+  reach the core server 10.0.0.10. PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2.
+objectives:
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+- PC-GW reaches SRV1 through the real router of its LAN.
+- PC-VL reaches SRV1 with its port in VLAN 30.
+- Leave everything that already works exactly as it was.
+simulation_type: networking
 cross_technology: true
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 jira_priority: High
@@ -39,89 +48,132 @@ dual_terminal: false
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An api-edge-01 host. /etc/firewalld/services/app8443.xml is malformed (incorrect
-    port/protocol, broken XML) and not enabled in any zone, so inbound 8443 is blocked. Look before changing
-    anything.'
+  content: 'Several separate faults are present. Start here: (1) On R1 read `show running-config` for interface
+    Gi0/9.90. (2) On PC-GW compare `ip route` with the address the router holds on that LAN. (3) On ACC-A compare
+    `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `iptables -L -n`. In the terminal, run `ss -tlnp`.
+  content: 'What shows each one: (1) router subinterface tagging the wrong VLAN: `show running-config`. (2) PC with
+    the wrong default gateway: `ip route`. (3) switch port in the wrong VLAN: `show vlan brief`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm 8443 is blocked and the custom firewalld service XML is malformed.'
+  content: 'Cause of fault 1: The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames are
+    never accepted. Still to find after that: PC with the wrong default gateway, switch port in the wrong VLAN.'
 - order: 4
   cost: 40
-  content: 'Then: Correct /etc/firewalld/services/app8443.xml (valid port 8443/tcp definition) and bind
-    it to the active zone; Confirm the service definition is corrected so 8443 is reachable.'
+  content: 'All the causes: (1) The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames
+    are never accepted. (2) PC-GW''s default route points at an address nobody answers for; the router is 10.1.0.1.
+    (3) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN 30.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `iptables -L -n`
-
-    2. In the terminal, run `ss -tlnp`
-
-    Then: Correct /etc/firewalld/services/app8443.xml (valid port 8443/tcp definition) and bind it to
-    the active zone; Confirm the service definition is corrected so 8443 is reachable.'
-summary: 'Network ↔ Security: Firewalld Blocks the App Service Port (practice, not scored): Confirm 8443
-  is blocked and the custom firewalld service XML is malformed; Correct /etc/firewalld/services/app8443.xml
-  (valid port 8443/tcp definition) and bind it to the active zone; Confirm the service definition is corrected
-  so 8443 is reachable.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. (2) On PC-GW:
+    ip route del default; ip route add default via 10.1.0.1. (3) On ACC-A: configure terminal; interface gi0/2;
+    switchport access vlan 30; end.'
+summary: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. PC-GW reaches SRV1 through the real router
+  of its LAN. PC-VL reaches SRV1 with its port in VLAN 30.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
 - networking
+- routing
+- static
+- switching
+- troubleshoot
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
+- A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
+  it.
+- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Network ↔ Security: Firewalld Blocks the App Service Port (practice, not scored): Confirm
-    8443 is blocked and the custom firewalld service XML is malformed; Correct /etc/firewalld/services/app8443.xml
-    (valid port 8443/tcp definition) and bind it to the active zone; Confirm the service definition is
-    corrected so 8443 is reachable.'
+  summary: 'On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. On PC-GW: ip route del default;
+    ip route add default via 10.1.0.1. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30;
+    end.'
   files_changed: []
   commands_run:
-  - iptables -L -n
-  - ss -tlnp
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
+  - PC-GW | ip route del default
+  - PC-GW | ip route add default via 10.1.0.1
+  - ACC-A | configure terminal
+  - ACC-A | interface gi0/2
+  - ACC-A | switchport access vlan 30
+  - ACC-A | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only reads a marker file that `echo FIXED-OK > file` satisfies;
-  no network state is checked. Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'An api-edge-01 host. /etc/firewalld/services/app8443.xml is malformed (incorrect
-  port/protocol, broken XML) and not enabled in any zone, so inbound 8443 is blocked.
+solution_explanation: '1. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q
+  number, not its name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90;
+  end.
 
+  2. PC with the wrong default gateway: A host sends everything outside its own subnet to the default gateway; a
+  gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add default via 10.1.0.1.
 
-  Walkthrough:
-
-  1. In the terminal, run `iptables -L -n`
-
-  2. In the terminal, run `ss -tlnp`
-
-
-  Goals:
-
-  1. Confirm 8443 is blocked and the custom firewalld service XML is malformed
-
-  2. Correct /etc/firewalld/services/app8443.xml (valid port 8443/tcp definition) and bind it to the active
-  zone
-
-  3. Confirm the service definition is corrected so 8443 is reachable'
+  3. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the gateway has to be in
+  the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Router subinterface tagging the wrong VLAN, PC with the wrong default gateway and switch port in the wrong
+    VLAN
+  description: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. PC-GW reaches SRV1 through the real
+    router of its LAN. PC-VL reaches SRV1 with its port in VLAN 30.
+  background: 3 problems have been reported. (1) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
+    (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3) PC-VL on switch ACC-A lost the network
+    after it was patched into port Gi0/2. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: router subinterface tagging the wrong VLAN; PC with the wrong default gateway;
+      switch port in the wrong VLAN.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: subif-tag
+    command: '# task:subif-tag'
+    next_on: task_check
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+  - step: 2
+    task: gateway
+    command: '# task:gateway'
+    next_on: task_check
+    title: PC-GW reaches SRV1 through the real router of its LAN
+    instruction: On PC-GW compare `ip route` with the address the router holds on that LAN. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: PC-GW reaches SRV1 through the real router of its LAN
+  - step: 3
+    task: access-vlan
+    command: '# task:access-vlan'
+    next_on: task_check
+    title: PC-VL reaches SRV1 with its port in VLAN 30
+    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-VL reaches SRV1 with its port in VLAN 30

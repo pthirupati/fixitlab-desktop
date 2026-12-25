@@ -1,102 +1,177 @@
-title: Sssd Identity — Observability Lab (set 2)
+title: 'Identity (sssd): directory login setting enumerate, name resolution order and login of lena-adm'
 slug: academy-rhel-linux-018-observability-sssd-2
 technology: rhel-linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Sssd Identity: identity service and its configuration. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-86 was handed over with open items: (1) Directory logins misbehave: sssd.conf has enumerate
+  = true and must have false. (2) Logins and lookups are slow: hosts are looked up in a dead LDAP server before
+  files and DNS. (3) lena-adm authenticates but the session closes immediately with ''This account is currently
+  not available''.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-86). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on identity service and its configuration.
+  SYMPTOM: Directory logins misbehave: sssd.conf has enumerate = true and must have false. Logins and lookups are
+  slow: hosts are looked up in a dead LDAP server before files and DNS. lena-adm authenticates but the session closes
+  immediately with ''This account is currently not available''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify identity service and its configuration
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at identity service and its configuration.
+  OBJECTIVE: Set enumerate=false and apply it. Correct the hosts lookup order. Restore an interactive shell for
+  lena-adm.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set enumerate=false and apply it
+- Correct the hosts lookup order
+- Restore an interactive shell for lena-adm
+initial_state: 'Directory logins misbehave: sssd.conf has enumerate = true and must have false. Logins and lookups
+  are slow: hosts are looked up in a dead LDAP server before files and DNS. lena-adm authenticates but the session
+  closes immediately with ''This account is currently not available''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sssd Identity: identity service and its configuration.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `cat /etc/sssd/sssd.conf`,
+    `systemctl status sssd`. (2) `grep hosts /etc/nsswitch.conf`. (3) `getent passwd lena-adm`, last field.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status sssd`. Read everything it shows.'
+  content: (1) sssd reads sssd.conf at start; it refuses files readable by others. (2) Each unreachable source adds
+    a timeout before the next one is tried. (3) The last passwd field is the login shell; nologin ends the session
+    at once.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u sssd -n 20`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) edit /etc/sssd/sssd.conf; systemctl restart sssd (2) edit the hosts: line
+    (3) usermod -s /bin/bash name'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent passwd`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''s|^enumerate\ =\ .*|enumerate = false|'' /etc/sssd/sssd.conf;
+    systemctl restart sssd; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status sssd`
-
-    2. In the terminal, run `journalctl -u sssd -n 20`
-
-    3. In the terminal, run `getent passwd`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|^enumerate\ =\ .*|enumerate = false|'' /etc/sssd/sssd.conf; systemctl restart
+    sssd; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; usermod -s /bin/bash lena-adm'
+summary: Set enumerate=false and apply it. Correct the hosts lookup order. Restore an interactive shell for lena-adm.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- nsswitch
+- sssd
+- users
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set enumerate=false and apply it
+- Correct the hosts lookup order
+- Restore an interactive shell for lena-adm
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-86
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Identity (sssd): directory login setting enumerate, name resolution order and login of lena-adm'
+  description: Set enumerate=false and apply it. Correct the hosts lookup order. Restore an interactive shell for
+    lena-adm.
+  background: 'Directory logins misbehave: sssd.conf has enumerate = true and must have false. Logins and lookups
+    are slow: hosts are looked up in a dead LDAP server before files and DNS. lena-adm authenticates but the session
+    closes immediately with ''This account is currently not available''.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
+  summary: '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) Each unreachable source
+    adds a timeout before the next one is tried. (3) The last passwd field is the login shell; nologin ends the
+    session at once. Commands: sed -i ''s|^enumerate\ =\ .*|enumerate = false|'' /etc/sssd/sssd.conf; systemctl
+    restart sssd; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; usermod -s /bin/bash
+    lena-adm'
   files_changed: []
   commands_run:
-  - systemctl status sssd
-  - journalctl -u sssd -n 20
-  - getent passwd
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:rsyslog but the lab is about user; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at identity service and its configuration:
-
-  1. In the terminal, run `systemctl status sssd`
-
-  2. In the terminal, run `journalctl -u sssd -n 20`
-
-  3. In the terminal, run `getent passwd`
-
-  Write down the signal and threshold you would use.'
+  - '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) Each unreachable source adds a
+    timeout before the next one is tried. (3) The last passwd field is the login shell; nologin ends the session
+    at once. Commands: sed -i ''s|^enumerate\ =\ .*|enumerate = false|'' /etc/sssd/sssd.conf; systemctl restart
+    sssd; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; usermod -s /bin/bash lena-adm'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/sssd/sssd.conf sets enumerate to false
+    instruction: /etc/sssd/sssd.conf sets enumerate to false. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/sssd/sssd.conf sets enumerate to false
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: sssd has been restarted with enumerate=false
+    instruction: sssd has been restarted with enumerate=false. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: sssd has been restarted with enumerate=false
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Host lookups try /etc/hosts first, then DNS
+    instruction: Host lookups try /etc/hosts first, then DNS. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Host lookups try /etc/hosts first, then DNS
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The dead ldap source is no longer consulted for hosts
+    instruction: The dead ldap source is no longer consulted for hosts. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The dead ldap source is no longer consulted for hosts
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: lena-adm can open a shell again (/bin/bash)
+    instruction: lena-adm can open a shell again (/bin/bash). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: lena-adm can open a shell again (/bin/bash)
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) Each unreachable
+  source adds a timeout before the next one is tried. (3) The last passwd field is the login shell; nologin ends
+  the session at once. Commands: sed -i ''s|^enumerate\ =\ .*|enumerate = false|'' /etc/sssd/sssd.conf; systemctl
+  restart sssd; sed -i ''s/^hosts:.*/hosts:      files dns myhostname/'' /etc/nsswitch.conf; usermod -s /bin/bash
+  lena-adm'

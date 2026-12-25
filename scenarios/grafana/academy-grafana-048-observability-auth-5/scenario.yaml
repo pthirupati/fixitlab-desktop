@@ -1,9 +1,10 @@
-title: Authentication — Observability Lab (set 5)
+title: 'Grafana: datasource in browser access mode, broken library panel link and request panel showing a lifetime
+  total'
 slug: academy-grafana-048-observability-auth-5
 technology: grafana
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: grafana
 time_limit: 1200
@@ -11,51 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Grafana Authentication: how users sign in and what is configured. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Grafana practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Grafana stack: Grafana over a Prometheus datasource with exporters, dashboards, alert
+  rules, contact points and a notification policy, plus a Lab workbench to edit their JSON models.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how users sign in and what is configured.
+  SYMPTOM:
+
+  1. The Storage datasource cannot resolve its host although Prometheus is up.
+
+  2. The Shared dashboard shows ''Library panel was not found''.
+
+  3. The Traffic dashboard claims the api serves millions of requests per second.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how users sign in and what is configured
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how users sign in and what is configured.
+  OBJECTIVE: Resolve every reported problem: The Storage datasource answers and its dashboard shows data; The Shared
+  dashboard uses the Targets up library panel again; The Requests per second panel shows a rate.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
+  is fixed and nothing is sent anywhere.'
+objectives:
+- Use server access mode
+- Reconnect a library panel
+- Turn counters into rates
+initial_state: '1. The Storage datasource cannot resolve its host although Prometheus is up.
+
+  2. The Shared dashboard shows ''Library panel was not found''.
+
+  3. The Traffic dashboard claims the api serves millions of requests per second.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Authentication: how users sign in and what
-    is configured.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Storage datasource
+    (2) the libraryPanel reference (3) the query of Requests per second
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `grep -v "^;" /etc/grafana/grafana.ini`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) the datasource uses browser access. (2) the dashboard points at a uid
+    that does not exist. (3) a counter is shown without rate().'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status grafana-server`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Grafana, not the browser, must call Prometheus. (2) Look up the uid
+    of the library panel. (3) Apply rate() to the counter before summing.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u grafana-server -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The Storage datasource answers and its dashboard shows data.
+    (2) The Shared dashboard uses the Targets up library panel again. (3) The Requests per second panel shows a
+    rate.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `grep -v "^;" /etc/grafana/grafana.ini`
+    Set access to proxy on the Storage datasource.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    Set libraryPanel to lib-up on the Shared dashboard.
 
-    3. In the terminal, run `journalctl -u grafana-server -n 20`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Authentication (not scored): look at how users sign in and what is
-  configured.'
+    Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
+summary: 'Resolve every reported problem: The Storage datasource answers and its dashboard shows data; The Shared
+  dashboard uses the Targets up library panel again; The Requests per second panel shows a rate.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -65,7 +85,10 @@ tags:
 - grafana
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- proxy versus direct access
+- library panels
+- $__rate_interval
 environment:
   nodes:
   - role: primary
@@ -83,24 +106,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Authentication (not scored): look at how users sign in and what is
-    configured.'
+  summary: 'Set access to proxy on the Storage datasource.
+
+    Set libraryPanel to lib-up on the Shared dashboard.
+
+    Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
   files_changed: []
   commands_run:
-  - grep -v "^;" /etc/grafana/grafana.ini
-  - systemctl status grafana-server
-  - journalctl -u grafana-server -n 20
+  - Set access to proxy on the Storage datasource.
+  - Set libraryPanel to lib-up on the Shared dashboard.
+  - Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
   reference_docs: grafana-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded graf-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how users sign in and what is configured:
+solution_explanation: '1. The Storage datasource answers and its dashboard shows data. Cause: the datasource uses
+  browser access.
 
-  1. In the terminal, run `grep -v "^;" /etc/grafana/grafana.ini`
+  Set access to proxy on the Storage datasource.
 
-  2. In the terminal, run `systemctl status grafana-server`
 
-  3. In the terminal, run `journalctl -u grafana-server -n 20`
+  2. The Shared dashboard uses the Targets up library panel again. Cause: the dashboard points at a uid that does
+  not exist.
 
-  Write down the signal and threshold you would use.'
+  Set libraryPanel to lib-up on the Shared dashboard.
+
+
+  3. The Requests per second panel shows a rate. Cause: a counter is shown without rate().
+
+  Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
+graded_family: grafana-practice
+tasks:
+- id: task_1
+  title: 'Grafana: datasource in browser access mode, broken library panel link and request panel showing a lifetime
+    total'
+  description: 'Resolve every reported problem: The Storage datasource answers and its dashboard shows data; The
+    Shared dashboard uses the Targets up library panel again; The Requests per second panel shows a rate.'
+  background: '1. The Storage datasource cannot resolve its host although Prometheus is up.
+
+    2. The Shared dashboard shows ''Library panel was not found''.
+
+    3. The Traffic dashboard claims the api serves millions of requests per second.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
+  and nothing is sent anywhere.'

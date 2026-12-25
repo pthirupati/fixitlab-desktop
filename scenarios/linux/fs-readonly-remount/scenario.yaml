@@ -1,122 +1,160 @@
 title: Filesystem Stuck Read-Only
 slug: fs-readonly-remount
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Build
 difficulty: medium
-time_limit: 900
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: true
 jira_priority: Medium
-topics_covered: Q4 readonly FS — remount rw, dmesg, fs errors
-description: 'CONTEXT: Filesystem Stuck Read-Only. Linux server where /data is mounted read-only following
-  earlier errors. Writes are blocked until it is remounted read-write.
+dual_terminal: false
+description: 'CONTEXT: srv-67 was handed over with open items: (1) Writes to /var/spool/orders fail: the filesystem
+  is mounted read-only. (2) relayd.service fails with status 203/EXEC since the package layout changed (binary is
+  under /opt/relayd/bin).
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-67). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Identify the read-only mount with mount/findmnt and check dmesg; Remount /data read-write;
-  Verify the application can write to /data.
+  SYMPTOM: Writes to /var/spool/orders fail: the filesystem is mounted read-only. relayd.service fails with status
+  203/EXEC since the package layout changed (binary is under /opt/relayd/bin).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the read-only mount with mount/findmnt and check dmesg
-- Remount /data read-write
-- Verify the application can write to /data
-initial_state: Linux server where /data is mounted read-only following earlier errors. Writes are blocked
-  until it is remounted read-write.
+  OBJECTIVE: Remount /var/spool/orders without ro, permanently. Repair and start relayd.service.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Remount /var/spool/orders without ro, permanently
+- Repair and start relayd.service
+- Verify the result on the live host before closing the ticket
+initial_state: 'Writes to /var/spool/orders fail: the filesystem is mounted read-only. relayd.service fails with
+  status 203/EXEC since the package layout changed (binary is under /opt/relayd/bin).'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /data is mounted read-only following earlier errors. Writes are
-    blocked until it is remounted read-write. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `findmnt /var/spool/orders`,
+    `grep /var/spool/orders /etc/fstab`. (2) `systemctl status relayd` and `journalctl -u relayd`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `findmnt`. In the terminal, run `mount`.
+  content: (1) Mount options come from fstab; change them there and remount. (2) 203/EXEC means the path in ExecStart
+    could not be executed; after editing a unit run daemon-reload.
 - order: 3
   cost: 25
-  content: 'First goal: Identify the read-only mount with mount/findmnt and check dmesg.'
+  content: 'Commands to work with: (1) edit fstab; umount; mount (2) edit ExecStart; systemctl daemon-reload; systemctl
+    restart unit'
 - order: 4
   cost: 40
-  content: 'Then: Remount /data read-write; Verify the application can write to /data.'
+  content: 'Exact commands for the first part: sed -i ''/orders/s/,ro//'' /etc/fstab; umount /var/spool/orders;
+    mount /var/spool/orders'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `findmnt`
-
-    2. In the terminal, run `mount`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Remount /data read-write; Verify the application can write to /data.'
-summary: 'Filesystem Stuck Read-Only (practice, not scored): Identify the read-only mount with mount/findmnt
-  and check dmesg; Remount /data read-write; Verify the application can write to /data.'
-estimated_minutes: 15
-xp_reward: 100
+  content: 'Full sequence: sed -i ''/orders/s/,ro//'' /etc/fstab; umount /var/spool/orders; mount /var/spool/orders;
+    sed -i ''s|ExecStart=/opt/relayd/relayd|ExecStart=/opt/relayd/bin/relayd|'' /etc/systemd/system/relayd.service;
+    systemctl daemon-reload; systemctl restart relayd'
+summary: Remount /var/spool/orders without ro, permanently. Repair and start relayd.service.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- fstab
+- mount
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Remount /var/spool/orders without ro, permanently
+- Repair and start relayd.service
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-67
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Filesystem Stuck Read-Only
+  description: Remount /var/spool/orders without ro, permanently. Repair and start relayd.service.
+  background: 'Writes to /var/spool/orders fail: the filesystem is mounted read-only. relayd.service fails with
+    status 203/EXEC since the package layout changed (binary is under /opt/relayd/bin).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Filesystem Stuck Read-Only (practice, not scored): Identify the read-only mount with mount/findmnt
-    and check dmesg; Remount /data read-write; Verify the application can write to /data.'
+  summary: '(1) Mount options come from fstab; change them there and remount. (2) 203/EXEC means the path in ExecStart
+    could not be executed; after editing a unit run daemon-reload. Commands: sed -i ''/orders/s/,ro//'' /etc/fstab;
+    umount /var/spool/orders; mount /var/spool/orders; sed -i ''s|ExecStart=/opt/relayd/relayd|ExecStart=/opt/relayd/bin/relayd|''
+    /etc/systemd/system/relayd.service; systemctl daemon-reload; systemctl restart relayd'
   files_changed: []
   commands_run:
-  - findmnt
-  - mount
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where /data is mounted read-only following earlier errors. Writes
-  are blocked until it is remounted read-write.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `findmnt`
-
-  2. In the terminal, run `mount`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Identify the read-only mount with mount/findmnt and check dmesg
-
-  2. Remount /data read-write
-
-  3. Verify the application can write to /data'
+  - '(1) Mount options come from fstab; change them there and remount. (2) 203/EXEC means the path in ExecStart
+    could not be executed; after editing a unit run daemon-reload. Commands: sed -i ''/orders/s/,ro//'' /etc/fstab;
+    umount /var/spool/orders; mount /var/spool/orders; sed -i ''s|ExecStart=/opt/relayd/relayd|ExecStart=/opt/relayd/bin/relayd|''
+    /etc/systemd/system/relayd.service; systemctl daemon-reload; systemctl restart relayd'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /var/spool/orders is mounted without ro
+    instruction: /var/spool/orders is mounted without ro. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: /var/spool/orders is mounted without ro
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /etc/fstab mounts /var/spool/orders without ro
+    instruction: /etc/fstab mounts /var/spool/orders without ro. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/fstab mounts /var/spool/orders without ro
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: relayd.service's ExecStart points at the installed binary
+    instruction: relayd.service's ExecStart points at the installed binary. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: relayd.service's ExecStart points at the installed binary
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: relayd.service is running with the corrected unit
+    instruction: relayd.service is running with the corrected unit. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: relayd.service is running with the corrected unit
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Mount options come from fstab; change them there and remount. (2) 203/EXEC means the
+  path in ExecStart could not be executed; after editing a unit run daemon-reload. Commands: sed -i ''/orders/s/,ro//''
+  /etc/fstab; umount /var/spool/orders; mount /var/spool/orders; sed -i ''s|ExecStart=/opt/relayd/relayd|ExecStart=/opt/relayd/bin/relayd|''
+  /etc/systemd/system/relayd.service; systemctl daemon-reload; systemctl restart relayd'

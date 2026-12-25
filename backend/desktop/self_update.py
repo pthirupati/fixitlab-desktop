@@ -55,7 +55,10 @@ def install_target() -> tuple[str, Path] | None:
             return None
         kind, target, folder = "mac", bundle, bundle.parent
     elif sys.platform == "win32":
-        return None  # the installer is opened for the user instead
+        program = Path(executable)
+        if not (program.parent / f"Uninstall {program.stem}.exe").is_file():
+            return None  # not put there by our installer: open it for the user instead
+        kind, target, folder = "nsis", program, program.parent
     else:
         image = os.environ.get("APPIMAGE", "")
         if not image:
@@ -301,6 +304,14 @@ def _start_helper(kind: str, target: Path, staged: Path, version: str) -> None:
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd="/")
 
 
+def _start_windows_installer(installer: Path) -> None:
+    """The NSIS installer replaces the app silently and starts it again (--force-run).
+    The shell must quit without killing this engine's process tree (see backend.js)."""
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([str(installer), "/S", "--updated", "--force-run"],  # noqa: S603 verified file
+                     env=_clean_env(), creationflags=flags, close_fds=True)
+
+
 def _ask_shell_to_quit() -> None:
     print(QUIT_LINE, flush=True)
 
@@ -318,11 +329,14 @@ def apply_update() -> dict | None:
         raise updater.UpdateError("The update is already being installed")
     try:
         installer, version = verified_download()
-        stage = _stage_mac if kind == "mac" else _stage_linux
-        staged = stage(installer, target, version)
         paths = _paths()
-        _copy_database(paths["db"], paths["dbcopy"])
-        _start_helper(kind, target, staged, version)
+        if kind == "nsis":
+            _copy_database(paths["db"], paths["dbcopy"])
+            _start_windows_installer(installer)
+        else:
+            staged = (_stage_mac if kind == "mac" else _stage_linux)(installer, target, version)
+            _copy_database(paths["db"], paths["dbcopy"])
+            _start_helper(kind, target, staged, version)
     except (OSError, sqlite3.Error) as exc:
         _applying.release()
         raise updater.UpdateError(f"Could not install the update ({exc.__class__.__name__})") from exc

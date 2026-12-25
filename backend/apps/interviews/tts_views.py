@@ -7,12 +7,17 @@ Add these URLs to interviews/urls.py:
 
 from __future__ import annotations
 
+import logging
+import time
+
 from django.http import JsonResponse
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
 
 from apps.interviews.services.tts_service import synthesize, tts_config_for_frontend
 from common.throttles import InterviewTTSRateThrottle, StrictAnonRateThrottle
+
+logger = logging.getLogger(__name__)
 
 
 class TTSConfigView(APIView):
@@ -65,13 +70,13 @@ class TTSSynthesizeView(APIView):
 
         # Server TTS is an optimisation: any failure must degrade to the browser voice
         # (audio_b64 null), never to a 500 that stalls the interview loop.
+        started = time.monotonic()
         try:
             result = synthesize(text, voice_code, language=language)
+            logger.info("tts: %d characters, %s, %.0f ms", len(text), language, (time.monotonic() - started) * 1000)
             provider, audio, mime = result.provider, result.audio_b64, result.mime_type
         except Exception:  # noqa: BLE001
-            import logging
-
-            logging.getLogger(__name__).warning("server TTS failed; browser fallback", exc_info=True)
+            logger.warning("server TTS failed; browser fallback", exc_info=True)
             provider, audio, mime = "browser", None, "audio/mpeg"
         return JsonResponse({
             "provider": provider,

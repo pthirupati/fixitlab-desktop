@@ -1,22 +1,32 @@
-title: Alertmanager repeat_interval too long
+title: 'Prometheus: slow SNMP exporter timing out, error ratio that is always one and payments route never matching'
 slug: prometheus-alertmanager-repeat-interval
 category: Fix
-description: 'CONTEXT: Alertmanager repeat_interval too long. repeat_interval too long; ongoing incidents
-  go quiet. The Prometheus console renders the broken state; the configuration file /etc/prometheus/alertmanager.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — repeat_interval too long; ongoing incidents go quiet; Edit /etc/prometheus/alertmanager.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The snmp target fails with ''context deadline exceeded''.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. The payments team never receives its warnings.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; CheckoutErrors fires above 5
+  percent errors and is quiet on a healthy service; team=payments alerts are delivered to payments-pager.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,50 +35,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — repeat_interval too long; ongoing incidents go quiet.
-- Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: repeat_interval too long; ongoing incidents go quiet. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected.
+objectives:
+- Size a scrape timeout
+- Compute an error ratio
+- Test routing with real labels
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. The payments team never receives its warnings.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: repeat_interval too long; ongoing incidents go quiet. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected. Look
-    before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    run both halves of the CheckoutErrors expression (3) the matchers of the payments route
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. In the
-    terminal, run `journalctl -u alertmanager -n 20`.
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) without sum() each 5xx
+    series is only divided by itself. (3) the matcher value is misspelled.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Aggregate numerator and denominator before dividing. (3) Use the routing test with team=payments.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — repeat_interval too long; ongoing incidents go quiet; Edit /etc/prometheus/alertmanager.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) CheckoutErrors fires
+    above 5 percent errors and is quiet on a healthy service. (3) team=payments alerts are delivered to payments-pager.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    2. In the terminal, run `journalctl -u alertmanager -n 20`
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-    Then: Diagnose the fault — repeat_interval too long; ongoing incidents go quiet; Edit /etc/prometheus/alertmanager.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
 technology: prometheus
-summary: 'Alertmanager repeat_interval too long (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — repeat_interval
-  too long; ongoing incidents go quiet; Edit /etc/prometheus/alertmanager.yml in the terminal to apply
-  the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; CheckoutErrors fires above 5 percent
+  errors and is quiet on a healthy service; team=payments alerts are delivered to payments-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -78,7 +82,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scrape_timeout
+- vector matching and aggregation
+- matchers
 environment:
   nodes:
   - role: primary
@@ -96,40 +103,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Alertmanager repeat_interval too long (practice, not scored): Open the Prometheus console
-    from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — repeat_interval
-    too long; ongoing incidents go quiet; Edit /etc/prometheus/alertmanager.yml in the terminal to apply
-    the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+    Correct the matcher to team="payments" and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/alerts
-  - journalctl -u alertmanager -n 20
-  - curl -s http://localhost:9090/api/v1/rules
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - Correct the matcher to team="payments" and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/alertmanager.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-alertmanager-routing` (same
-  topic).'
-solution_explanation: 'repeat_interval too long; ongoing incidents go quiet. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/alertmanager.yml must be corrected.
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
+
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  Walkthrough:
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
-
-  2. In the terminal, run `journalctl -u alertmanager -n 20`
-
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
 
-  Goals:
+  3. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Correct the matcher to team="payments" and reload Alertmanager.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: slow SNMP exporter timing out, error ratio that is always one and payments route never matching'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; CheckoutErrors fires above
+    5 percent errors and is quiet on a healthy service; team=payments alerts are delivered to payments-pager.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
 
-  2. Diagnose the fault — repeat_interval too long; ongoing incidents go quiet.
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Edit /etc/prometheus/alertmanager.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The payments team never receives its warnings.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

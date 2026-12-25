@@ -1,105 +1,506 @@
-title: Database Replication — Operate Lab (set 6)
+title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing / pg_wal holds
+  186 GB because a decommissioned server's slot still exists
 slug: academy-mysql-053-operate-replication-6
 technology: mysql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Database Replication: replica threads and lag. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The lag alert fires for a quiet replica that has applied every event, and stays silent for a replica whose SQL thread died on a duplicate key, because its lag is NULL.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (pg_wal holds 186 GB because a decommissioned server's slot still exists): pg_wal holds 186 GB because a decommissioned server's slot still exists. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector restarts every night.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on replica threads and lag.
+  OBJECTIVE: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag number, and an errored one is an incident.
+  Task: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
 
+      replica_health(channel, state, seconds_behind)
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replica threads and lag
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at replica threads and lag.
+  with these rules, evaluated in order:
+    - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+    - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+    - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+  The checks change the rows afterwards.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Identify which of three inactive/active replication slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain.
+  Task: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
+
+  After your script:
+    - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+    - WAL retained on disk fell below 20 GB;
+    - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions, multi-source channels) and Seconds_Behind_Source has further quirks. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: judge replication health from positions, not just clocks'
+- 'Learn to: tell abandoned slots from slots that are only temporarily inactive'
+initial_state: 'A: The lag alert fires for a quiet replica that has applied every event, and stays silent for a
+  replica whose SQL thread died on a duplicate key, because its lag is NULL. solution.sql contains the starting
+  point; the tests fail until you finish it. B: pg_wal has grown to 186 GB. pg_replication_slots lists three slots:
+  one streaming standby, one slot whose consumer disappeared in September, and a CDC slot that is inactive right
+  now because its connector restarts every night. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replica threads and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    the channels ''idle-caught'' and ''broken'' in replica_status. One has old timestamps but nothing left to apply;
+    the other has a dead SQL thread. What does the current view say about each? Ticket B: SELECT slot_name, slot_type,
+    active, active_pid, restart_lsn FROM pg_replication_slots; and SELECT * FROM slot_notes; Which slot''s owner
+    no longer exists? Which one is merely between connector restarts?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Classify replicas correctly: an idle caught-up replica
+    is healthy, a stopped one has no lag number, and an errored one is an incident. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    judge replication health from positions, not just clocks). Ticket B: Identify which of three inactive/active
+    replication slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: tell abandoned slots from slots that are only temporarily inactive).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW BINARY LOGS;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error'' if
+    last_error is set, otherwise ''stopped''. The alert should key on state, not on a number. Ticket B: SELECT slot_name,
+    slot_type, active, active_pid, restart_lsn FROM pg_replication_slots; and SELECT * FROM slot_notes; Which slot''s
+    owner no longer exists? Which one is merely between connector restarts?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).
+    Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error'' if last_error is set,
+    otherwise ''stopped''. The alert should key on state, not on a number.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create replica_health(channel, state, seconds_behind) with two CASE expressions that test the conditions in the same order: thread stopped, then exec_pos >= source_pos, then the time difference. Ticket B: Verify with SELECT slot_name FROM pg_replication_slots; and SELECT name, setting, unit FROM pg_settings WHERE name = 'max_slot_wal_keep_size'; Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+    CREATE VIEW replica_health AS
+    SELECT channel,
+           CASE
+             WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+             WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+             WHEN exec_pos >= source_pos THEN 'ok'
+             WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+             ELSE 'ok'
+           END AS state,
+           CASE
+             WHEN io_running = 0 OR sql_running = 0 THEN NULL
+             WHEN exec_pos >= source_pos THEN 0
+             ELSE now_ts - last_event_ts
+           END AS seconds_behind
+    FROM replica_status;
 
-    2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
 
-    3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-estimated_minutes: 20
+    -- ===== Ticket B: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+    SELECT pg_drop_replication_slot('old_reporting');
+    ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+    SELECT pg_reload_conf();
+summary: '2 tickets at once: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one
+  has no lag number, and an errored one is an incident. B: Identify which of three inactive/active replication slots
+  is abandoned, drop only that one, and cap how much WAL a slot may ever retain.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- replication
+- lag
+- monitoring
+- 'null'
+- postgresql
+- replication-slots
+- wal
+- disk
+- max_slot_wal_keep_size
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Judge replication health from positions, not just clocks
+- Treat a NULL lag as a state to alert on
+- Order CASE branches so earlier rules take precedence
+- Tell abandoned slots from slots that are only temporarily inactive
+- Drop a slot safely and know why an active slot cannot be dropped
+- Bound slot retention with max_slot_wal_keep_size and a reload
+limitations:
+- The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions,
+  multi-source channels) and Seconds_Behind_Source has further quirks.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: pg_wal holds 186 GB because a decommissioned server's slot still exists
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW REPLICA STATUS\G"
-  - mysql -e "SHOW BINARY LOGS;"
-  - mysql -e "SHOW VARIABLES LIKE 'server_id';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replica threads and lag:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
-  2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
+  Reference solution (solution.sql):
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
-  3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
+  Ticket B (pg_wal holds 186 GB because a decommissioned server's slot still exists): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
+
+  Reference solution (solution.sql):
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED SHOW REPLICA STATUS rows. Positions are bytes in the source's binary log; times are epoch seconds.
+      CREATE TABLE replica_status (
+        channel TEXT PRIMARY KEY, io_running INTEGER NOT NULL, sql_running INTEGER NOT NULL,
+        source_pos INTEGER NOT NULL, exec_pos INTEGER NOT NULL, last_event_ts INTEGER NOT NULL, now_ts INTEGER NOT NULL, last_error TEXT);
+      INSERT INTO replica_status VALUES
+       ('busy-ok',      1, 1, 9000, 8800, 1000000, 1000004, NULL),
+       ('busy-lagging', 1, 1, 9000, 4000, 1000000, 1000300, NULL),
+       ('idle-caught',  1, 1, 5000, 5000,  900000, 1000000, NULL),
+       ('sql-stopped',  1, 0, 7000, 3000,  999000, 1000000, NULL),
+       ('io-stopped',   0, 1, 7000, 7000,  999900, 1000000, NULL),
+       ('broken',       1, 0, 8000, 2000,  990000, 1000000, 'Duplicate entry 77 for key PRIMARY');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE slot_notes (slot_name TEXT PRIMARY KEY, owner TEXT, note TEXT);
+      INSERT INTO slot_notes VALUES
+        ('standby1',      'db-standby-1',    'streaming standby, in service'),
+        ('old_reporting', 'reporting-db01',  'server decommissioned 2026-09-02, nothing reads this slot any more'),
+        ('cdc_orders',    'debezium',        'CDC connector, restarts nightly at 03:00, resumes from this slot');
+      INSERT INTO pg_catalog.pg_replication_slots (slot_name, plugin, slot_type, active, active_pid, restart_lsn, wal_status, safe_wal_size) VALUES
+        ('standby1',      NULL,       'physical', 1, 5120, '0/9F000000', 'reserved', NULL),
+        ('old_reporting', NULL,       'physical', 0, NULL, '0/05000000', 'reserved', NULL),
+        ('cdc_orders',    'pgoutput', 'logical',  0, NULL, '0/9E000000', 'reserved', NULL);
+      INSERT INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sent_lsn, replay_lsn, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', '0/9F000000', '0/9F000000', 'async');
+      UPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';
+      UPDATE pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';
+      CREATE TEMP TRIGGER slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'
+      BEGIN
+        UPDATE server_state SET v = '4000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+      -- Broken: lag from the timestamps only.
+      CREATE VIEW replica_health AS SELECT channel, CASE WHEN now_ts - last_event_ts > 30 THEN 'lagging' ELSE 'ok' END AS state,
+             now_ts - last_event_ts AS seconds_behind FROM replica_status;
+
+
+      -- ===== Ticket B: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+      -- SELECT slot_name, slot_type, active, restart_lsn FROM pg_replication_slots;
+      -- SELECT * FROM slot_notes;
+    readonly: false
+  visible_tests:
+  - name: 'A: an idle replica that applied everything is ok with zero lag'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['idle-caught'] == ('ok', 0), r
+  - name: 'A: a replica with a dead SQL thread and an error is an error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'] == ('error', None), r
+  - name: 'B: the abandoned slot is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name = 'old_reporting'")[0][0] == 0
+  - name: 'B: the standby and CDC slots remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT slot_name FROM pg_replication_slots ORDER BY slot_name') == [('cdc_orders',), ('standby1',)]
+  hidden_tests:
+  - name: 'A: a replica that is really behind is lagging'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('lagging', 300), r
+  - name: 'A: small lag is ok'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-ok'] == ('ok', 4), r
+  - name: 'A: stopped threads have no lag number'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['sql-stopped'] == ('stopped', None) and r['io-stopped'] == ('stopped', None), r
+  - name: 'A: exactly 30 seconds is still ok, 31 is lagging'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO replica_status VALUES ('x30', 1, 1, 10, 5, 100, 130, NULL), ('x31', 1, 1, 10, 5, 100, 131, NULL)")
+      r = dict((x[0], x[1]) for x in rows('SELECT channel, state FROM replica_health'))
+      assert r['x30'] == 'ok' and r['x31'] == 'lagging', r
+  - name: 'A: catching up flips the state'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replica_status SET exec_pos = 9000 WHERE channel = 'busy-lagging'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('ok', 0), r
+  - name: 'A: restarting the thread without clearing the error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replica_status SET sql_running = 1 WHERE channel = 'broken'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'][0] in ('lagging',), r
+  - name: 'A: one row per channel'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM replica_health') == scalar('SELECT COUNT(*) FROM replica_status')
+  - name: 'B: WAL on disk dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 20 * 1024 ** 3
+  - name: 'B: slot retention is capped and loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'max_slot_wal_keep_size'")[0][0])
+      assert 1000 <= v <= 200000, v
+  - name: 'B: the streaming standby is still connected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_replication WHERE pid = 5120')[0][0] == 1
+  - name: 'B: the standby slot is still active'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT active FROM pg_replication_slots WHERE slot_name = 'standby1'")[0][0] == 1
+  - name: 'B: the CDC slot kept its position'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'cdc_orders'")[0][0] == '0/9E000000'
+  timeout: 30
+  dialect: postgresql
+  instructions: |
+    Ticket A: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
+
+        replica_health(channel, state, seconds_behind)
+
+    with these rules, evaluated in order:
+      - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+      - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+      - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+    The checks change the rows afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
+
+    After your script:
+      - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+      - WAL retained on disk fell below 20 GB;
+      - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

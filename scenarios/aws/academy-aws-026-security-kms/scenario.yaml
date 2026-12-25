@@ -1,4 +1,5 @@
-title: Kms — Security Lab
+title: 'Kms: a database password has not rotated, a queue is blocked by poison messages and the batch subnet has
+  no way out'
 slug: academy-aws-026-security-kms
 technology: aws
 category: Harden
@@ -6,55 +7,69 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Kms: keys, aliases and rotation. Nothing is marked pass or fail,
-  so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on keys, aliases and
-  rotation.
+  SYMPTOM: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+  of malformed messages from a bad release. Batch hosts in the private subnet cannot download anything from the
+  internet.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify keys, aliases and rotation
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at keys, aliases and rotation.
+  OBJECTIVE: Rotate the secret billing/db-password. Purge the queue invoice-mail without deleting it. Give batch-private-rtb
+  a default route through the existing NAT gateway.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Rotate the secret billing/db-password.
+- Purge the queue invoice-mail without deleting it.
+- Give batch-private-rtb a default route through the existing NAT gateway.
+initial_state: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+  of malformed messages from a bad release. Batch hosts in the private subnet cannot download anything from the
+  internet.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kms: keys, aliases and rotation.'
+  content: Where to look. (1) Secrets Manager > Secrets > billing/db-password. (2) SQS > Queues > invoice-mail.
+    (3) VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws kms list-keys`. Read everything it shows.'
+  content: What is wrong. (1) Rotation is disabled and the secret is still version 1. (2) invoice-mail holds 4182
+    messages that can never be processed. (3) batch-private-rtb has only the local route.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws kms list-aliases`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Use Rotate secret. (2) Purge the queue. (3) Add a route to batch-private-rtb.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws iam list-roles`. Put the three results together.'
+  content: Target state. (1) Rotation enabled and a new secret version. (2) 0 available messages; the queue still
+    exists. (3) Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway).
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws kms list-keys`
+    1. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.
 
-    2. In the terminal, run `aws kms list-aliases`
+    2. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.
 
-    3. In the terminal, run `aws iam list-roles`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Kms (not scored): look at keys, aliases and rotation.'
-estimated_minutes: 20
+    3. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
+    gateway nat-0a11egress0000007 (not the internet gateway).'
+summary: 'Fix 3 problems: a database password has not rotated; a queue is blocked by poison messages; the batch
+  subnet has no way out.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -64,7 +79,10 @@ tags:
 - hands-on
 - aws-track:security
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Rotation is disabled and the secret is still version 1.
+- invoice-mail holds 4182 messages that can never be processed.
+- batch-private-rtb has only the local route.
 environment:
   nodes:
   - role: primary
@@ -82,24 +100,65 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kms (not scored): look at keys, aliases and rotation.'
+  summary: 'A database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version. A
+    queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists. The batch
+    subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007
+    (not the internet gateway).'
   files_changed: []
   commands_run:
-  - aws kms list-keys
-  - aws kms list-aliases
-  - aws iam list-roles
+  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
+  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
+  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
   reference_docs: aws-fundamentals
 learning_track: security
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at keys, aliases and rotation:
+solution_explanation: '1. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled
+  and a new secret version.
 
-  1. In the terminal, run `aws kms list-keys`
+  2. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
+  still exists.
 
-  2. In the terminal, run `aws kms list-aliases`
-
-  3. In the terminal, run `aws iam list-roles`
-
-  Write down anything you would tighten.'
+  3. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination 0.0.0.0/0, target
+  the NAT gateway nat-0a11egress0000007 (not the internet gateway).'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: secret_rotate
+    command: '# task:secret_rotate'
+    next_on: task_check
+    title: Rotate the secret billing/db-password.
+    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
+    expected_output: Rotate the secret billing/db-password.
+  - step: 2
+    task: poison_queue
+    command: '# task:poison_queue'
+    next_on: task_check
+    title: Purge the queue invoice-mail without deleting it.
+    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
+    expected_output: Purge the queue invoice-mail without deleting it.
+  - step: 3
+    task: nat_route
+    command: '# task:nat_route'
+    next_on: task_check
+    title: Give batch-private-rtb a default route through the existing NAT gateway.
+    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
+tasks:
+- id: task_1
+  title: 'Kms: a database password has not rotated, a queue is blocked by poison messages and the batch subnet has
+    no way out'
+  description: 'Fix 3 problems: a database password has not rotated; a queue is blocked by poison messages; the
+    batch subnet has no way out.'
+  background: The audit found the billing database secret was never rotated. The invoice mailer loops on thousands
+    of malformed messages from a bad release. Batch hosts in the private subnet cannot download anything from the
+    internet.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

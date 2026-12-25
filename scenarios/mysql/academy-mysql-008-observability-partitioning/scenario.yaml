@@ -1,104 +1,327 @@
-title: Partitioning — Observability Lab (set 1)
 slug: academy-mysql-008-observability-partitioning
-technology: mysql
-category: Optimize
+title: 'The shipment log was split by month but the application still writes to one name / Retention for the invoice
+  partitions: drop old months without losing their totals'
+summary: '2 tickets at once: A: Present the monthly tables as one shipments_log that routes every insert to the
+  right month B: Summarise, drop and unregister the partitions older than the retention window'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Optimize
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Partitioning: how large tables are split. Nothing is marked pass
-  or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The shipment log was split by month but the application still writes to one name): Three monthly tables (shipments_log_2024_05, shipments_log_2024_06, shipments_log_2024_07) exist; the application inserts into and reads from 'shipments_log', which does not exist.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Retention for the invoice partitions: drop old months without losing their totals): Policy keeps the months 2023-10 and 2023-11 only. Older partitions of invoices still use space, and finance needs their row count and sum.
 
+  OBJECTIVE: A: Create a view shipments_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped. B: For each partition listed in invoices_parts with month before 2023-10: insert its month, row count and SUM(amount) into invoices_parts_totals, DROP the table and remove its line from invoices_parts. Newer partitions must stay untouched.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how large tables are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Present the monthly tables as one shipments_log that routes every insert to the right month
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Summarise, drop and unregister the partitions older than the retention window
+initial_state: 'A: Three monthly tables (shipments_log_2024_05, shipments_log_2024_06, shipments_log_2024_07) exist;
+  the application inserts into and reads from ''shipments_log'', which does not exist. B: Policy keeps the months
+  2023-10 and 2023-11 only. Older partitions of invoices still use space, and finance needs their row count and
+  sum.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    the CHECK constraints of shipments_log_2024_05, shipments_log_2024_06, shipments_log_2024_07: they tell you
+    each month''s half-open range. Ticket B: SELECT * FROM invoices_parts: which months are older than 2023-10?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Present the monthly tables as one shipments_log that
+    routes every insert to the right month (Present the monthly tables as one shipments_log that routes every insert
+    to the right month; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Summarise,
+    drop and unregister the partitions older than the retention window (Summarise, drop and unregister the partitions
+    older than the retention window; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: A UNION ALL view reads the partitions; a view becomes writable with one INSTEAD
+    OF INSERT trigger per range, each with a WHEN clause. Ticket B: SELECT * FROM invoices_parts: which months are
+    older than 2023-10?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Order matters: write the summary while the table still exists, then
+    drop it, then delete its registry line. Ticket A: A UNION ALL view reads the partitions; a view becomes writable
+    with one INSTEAD OF INSERT trigger per range, each with a WHEN clause.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Add a last trigger WHEN NEW.day is outside 2024-05-01 .. 2024-08-01 that does SELECT RAISE(ABORT, 'no partition for this day'). Start with CREATE VIEW shipments_log AS SELECT id, day, amount FROM shipments_log_2024_05 UNION ALL SELECT id, day, amount FROM shipments_log_2024_06 UNION ALL SELECT id, day, amount FROM shipments_log_2024_07; Ticket B: For invoices_p202308: INSERT INTO invoices_parts_totals SELECT '2023-08', COUNT(*), SUM(amount) FROM invoices_p202308; DROP TABLE invoices_p202308; DELETE FROM invoices_parts WHERE part = 'invoices_p202308';
 
-    1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The shipment log was split by month but the application still writes to one name =====
+    CREATE VIEW shipments_log AS SELECT id, day, amount FROM shipments_log_2024_05 UNION ALL SELECT id, day, amount FROM shipments_log_2024_06 UNION ALL SELECT id, day, amount FROM shipments_log_2024_07;
+    CREATE TRIGGER shipments_log_to_0 INSTEAD OF INSERT ON shipments_log WHEN NEW.day >= '2024-05-01' AND NEW.day < '2024-06-01'
+    BEGIN INSERT INTO shipments_log_2024_05(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER shipments_log_to_1 INSTEAD OF INSERT ON shipments_log WHEN NEW.day >= '2024-06-01' AND NEW.day < '2024-07-01'
+    BEGIN INSERT INTO shipments_log_2024_06(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER shipments_log_to_2 INSTEAD OF INSERT ON shipments_log WHEN NEW.day >= '2024-07-01' AND NEW.day < '2024-08-01'
+    BEGIN INSERT INTO shipments_log_2024_07(id, day, amount) VALUES (NEW.id, NEW.day, NEW.amount); END;
+    CREATE TRIGGER shipments_log_reject INSTEAD OF INSERT ON shipments_log WHEN NEW.day < '2024-05-01' OR NEW.day >= '2024-08-01'
+    BEGIN SELECT RAISE(ABORT, 'no partition for this day'); END;
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Retention for the invoice partitions: drop old months without losing their totals =====
+    INSERT INTO invoices_parts_totals SELECT '2023-08', COUNT(*), SUM(amount) FROM invoices_p202308;
+    DROP TABLE invoices_p202308;
+    DELETE FROM invoices_parts WHERE part = 'invoices_p202308';
+    INSERT INTO invoices_parts_totals SELECT '2023-09', COUNT(*), SUM(amount) FROM invoices_p202309;
+    DROP TABLE invoices_p202309;
+    DELETE FROM invoices_parts WHERE part = 'invoices_p202309';
+what_you_will_learn:
+- route rows into range partitions and refuse rows that fit none
+- apply retention to partitions by dropping whole tables after summarising them
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Present the monthly tables as one shipments_log that routes every insert to the right month B: Summarise,
+    drop and unregister the partitions older than the retention window'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The shipment log was split by month but the application still writes to one name): The view hides the split; each trigger's range mirrors the CHECK of its table and the fourth makes gaps visible.
+
+  Ticket B (Retention for the invoice partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The shipment log was split by month but the application still writes to one name
+  description: Present the monthly tables as one shipments_log that routes every insert to the right month
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Present the monthly tables as one shipments_log that routes every insert to the right month
+- id: task_2
+  title: 'Retention for the invoice partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_route_0.sql
+    content: |
+      CREATE TABLE shipments_log_2024_05 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-05-01' AND day < '2024-06-01'), amount INTEGER NOT NULL);
+      CREATE TABLE shipments_log_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);
+      CREATE TABLE shipments_log_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);
+      INSERT INTO shipments_log_2024_05 (id, day, amount) VALUES
+        (1, '2024-05-05', 31),
+        (2, '2024-05-19', 47);
+      INSERT INTO shipments_log_2024_06 (id, day, amount) VALUES
+        (3, '2024-06-02', 9);
+    readonly: true
+  - path: ticket_b_schema_part_retention_1.sql
+    content: |
+      CREATE TABLE invoices_p202308 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_p202308 (id, amount) VALUES
+        (1, 478),
+        (2, 174);
+      CREATE TABLE invoices_p202309 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_p202309 (id, amount) VALUES
+        (101, 46),
+        (102, 180),
+        (103, 204),
+        (104, 323);
+      CREATE TABLE invoices_p202310 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_p202310 (id, amount) VALUES
+        (201, 78),
+        (202, 223);
+      CREATE TABLE invoices_p202311 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_p202311 (id, amount) VALUES
+        (301, 253),
+        (302, 219),
+        (303, 82),
+        (304, 95);
+      CREATE TABLE invoices_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO invoices_parts (part, month) VALUES
+        ('invoices_p202308', '2023-08'),
+        ('invoices_p202309', '2023-09'),
+        ('invoices_p202310', '2023-10'),
+        ('invoices_p202311', '2023-11');
+      CREATE TABLE invoices_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The shipment log was split by month but the application still writes to one name =====
+      -- The shipment log was split by month but the application still writes to one name
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Retention for the invoice partitions: drop old months without losing their totals =====
+      -- Retention for the invoice partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view shows the existing rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_log_2024_05 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-05-01' AND day < '2024-06-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nINSERT INTO shipments_log_2024_05 (id, day, amount) VALUES\n  (1, '2024-05-05', 31),\n  (2, '2024-05-19', 47);\nINSERT INTO shipments_log_2024_06 (id, day, amount) VALUES\n  (3, '2024-06-02', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM shipments_log ORDER BY id') == [(1,), (2,), (3,)]
+  - name: 'B: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_p202308 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202308 (id, amount) VALUES\n  (1, 478),\n  (2, 174);\nCREATE TABLE invoices_p202309 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202309 (id, amount) VALUES\n  (101, 46),\n  (102, 180),\n  (103, 204),\n  (104, 323);\nCREATE TABLE invoices_p202310 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202310 (id, amount) VALUES\n  (201, 78),\n  (202, 223);\nCREATE TABLE invoices_p202311 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202311 (id, amount) VALUES\n  (301, 253),\n  (302, 219),\n  (303, 82),\n  (304, 95);\nCREATE TABLE invoices_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO invoices_parts (part, month) VALUES\n  ('invoices_p202308', '2023-08'),\n  ('invoices_p202309', '2023-09'),\n  ('invoices_p202310', '2023-10'),\n  ('invoices_p202311', '2023-11');\nCREATE TABLE invoices_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'invoices_p202309', 'invoices_p202308'}, tables()
+  hidden_tests:
+  - name: 'A: inserts land in the right month, including both edges'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_log_2024_05 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-05-01' AND day < '2024-06-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nINSERT INTO shipments_log_2024_05 (id, day, amount) VALUES\n  (1, '2024-05-05', 31),\n  (2, '2024-05-19', 47);\nINSERT INTO shipments_log_2024_06 (id, day, amount) VALUES\n  (3, '2024-06-02', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_log VALUES (10, '2024-05-01', 1)")
+      db.execute("INSERT INTO shipments_log VALUES (11, '2024-06-28', 2)")
+      db.execute("INSERT INTO shipments_log VALUES (12, '2024-07-01', 3)")
+      assert rows('SELECT id FROM shipments_log_2024_05 WHERE id >= 10') == [(10,)]
+      assert rows('SELECT id FROM shipments_log_2024_06 WHERE id >= 10') == [(11,)]
+      assert rows('SELECT id FROM shipments_log_2024_07 WHERE id >= 10') == [(12,)]
+  - name: 'A: a day with no partition is refused loudly'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_log_2024_05 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-05-01' AND day < '2024-06-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_log_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nINSERT INTO shipments_log_2024_05 (id, day, amount) VALUES\n  (1, '2024-05-05', 31),\n  (2, '2024-05-19', 47);\nINSERT INTO shipments_log_2024_06 (id, day, amount) VALUES\n  (3, '2024-06-02', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO shipments_log VALUES (20, '2024-08-01', 1)"), 'silently lost'
+      assert raises("INSERT INTO shipments_log VALUES (21, '2023-12-31', 1)"), 'silently lost'
+  - name: 'B: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_p202308 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202308 (id, amount) VALUES\n  (1, 478),\n  (2, 174);\nCREATE TABLE invoices_p202309 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202309 (id, amount) VALUES\n  (101, 46),\n  (102, 180),\n  (103, 204),\n  (104, 323);\nCREATE TABLE invoices_p202310 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202310 (id, amount) VALUES\n  (201, 78),\n  (202, 223);\nCREATE TABLE invoices_p202311 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202311 (id, amount) VALUES\n  (301, 253),\n  (302, 219),\n  (303, 82),\n  (304, 95);\nCREATE TABLE invoices_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO invoices_parts (part, month) VALUES\n  ('invoices_p202308', '2023-08'),\n  ('invoices_p202309', '2023-09'),\n  ('invoices_p202310', '2023-10'),\n  ('invoices_p202311', '2023-11');\nCREATE TABLE invoices_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('invoices_p202308', '2023-08'), ('invoices_p202309', '2023-09')]]
+      assert rows('SELECT month, rows_n, amount FROM invoices_parts_totals ORDER BY month') == want
+  - name: 'B: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_p202308 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202308 (id, amount) VALUES\n  (1, 478),\n  (2, 174);\nCREATE TABLE invoices_p202309 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202309 (id, amount) VALUES\n  (101, 46),\n  (102, 180),\n  (103, 204),\n  (104, 323);\nCREATE TABLE invoices_p202310 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202310 (id, amount) VALUES\n  (201, 78),\n  (202, 223);\nCREATE TABLE invoices_p202311 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202311 (id, amount) VALUES\n  (301, 253),\n  (302, 219),\n  (303, 82),\n  (304, 95);\nCREATE TABLE invoices_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO invoices_parts (part, month) VALUES\n  ('invoices_p202308', '2023-08'),\n  ('invoices_p202309', '2023-09'),\n  ('invoices_p202310', '2023-10'),\n  ('invoices_p202311', '2023-11');\nCREATE TABLE invoices_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM invoices_parts ORDER BY month') == [('2023-10',), ('2023-11',)]
+  - name: 'B: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_p202308 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202308 (id, amount) VALUES\n  (1, 478),\n  (2, 174);\nCREATE TABLE invoices_p202309 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202309 (id, amount) VALUES\n  (101, 46),\n  (102, 180),\n  (103, 204),\n  (104, 323);\nCREATE TABLE invoices_p202310 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202310 (id, amount) VALUES\n  (201, 78),\n  (202, 223);\nCREATE TABLE invoices_p202311 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_p202311 (id, amount) VALUES\n  (301, 253),\n  (302, 219),\n  (303, 82),\n  (304, 95);\nCREATE TABLE invoices_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO invoices_parts (part, month) VALUES\n  ('invoices_p202308', '2023-08'),\n  ('invoices_p202309', '2023-09'),\n  ('invoices_p202310', '2023-10'),\n  ('invoices_p202311', '2023-11');\nCREATE TABLE invoices_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['invoices_p202310', 'invoices_p202311']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  timeout: 24
+  instructions: |-
+    Ticket A: Create a view shipments_log(id, day, amount) over the three monthly tables and INSTEAD OF INSERT trigger(s) on it that store each row in the month its day belongs to. A day outside every month must be rejected with an error, not dropped.
+    Ticket B: For each partition listed in invoices_parts with month before 2023-10: insert its month, row count and SUM(amount) into invoices_parts_totals, DROP the table and remove its line from invoices_parts. Newer partitions must stay untouched.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"
-  - mysql -e "SHOW DATABASES;"
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'

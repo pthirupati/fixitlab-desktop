@@ -44,26 +44,24 @@ initial_state: 'At peak the application logs ''FATAL: sorry, too many clients al
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Add it up first: 6x20 + 4x25 + 2x30 + 4x10 = 320 potential connections against a
-    server that accepts 97 non-reserved ones.'
+  content: ORIENT - SELECT SUM(instances * pool_max) FROM app_pools and compare it with max_connections minus superuser_reserved_connections.
 - order: 2
   cost: 10
-  content: APPROACH - Budget = max_connections - superuser_reserved_connections = 97. Ten percent headroom
-    means total demand must be at most 87.
+  content: 'APPROACH - The budget is 97 and needs 10% spare, so demand may be at most 87. The fix is smaller pools,
+    not a bigger server: instances and server_settings stay.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Each instance needs at least peak_active + 2 connections. Add up instances *
-    (peak_active + 2) for all apps: that is the least you can allow, and it must still fit under the budget.
-    Pick pool_max values between that minimum and what fits.'
+  content: 'WHICH TOOL - Each app has a floor: pool_max >= peak_active + 2, and no pool below 5. Total instances
+    * floor first, then decide who gets any spare.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - 'idle in transaction' sessions hold locks and a backend for nothing. idle_in_transaction_session_timeout
-    cuts them off; use a value that is longer than your slowest legitimate transaction.
+  content: NARROW DOWN - idle_in_tx_timeout_s = 0 means a leaked transaction holds its connection for ever; give
+    every app a value from 1 to 120. pool_budget must compute from the tables, not from typed-in totals.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - CREATE VIEW pool_budget AS SELECT (SELECT value FROM server_settings WHERE
-    name='max_connections') - (SELECT value FROM server_settings WHERE name='superuser_reserved_connections')
-    AS budget, ...
+  content: NEAR-SOLUTION - In solution.sql UPDATE app_pools (for example pool_max 5 for checkout, search and workers,
+    6 for reports, timeouts 30 to 60), then CREATE VIEW pool_budget AS SELECT b AS budget, d AS demand, b - d AS
+    headroom FROM (SELECT <max - reserved> AS b, (SELECT SUM(instances * pool_max) FROM app_pools) AS d);
 summary: Resize four application pools to fit max_connections with headroom, without starving any app,
   and stop idle-in-transaction leaks.
 estimated_minutes: 25

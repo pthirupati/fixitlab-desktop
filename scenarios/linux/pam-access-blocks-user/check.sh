@@ -1,5 +1,4 @@
-#!/bin/bash
-! grep -qE '^- : opsuser :' /etc/security/access.conf 2>/dev/null && echo PASS && exit 0
-grep -qE '^\+ : opsuser :' /etc/security/access.conf 2>/dev/null && echo PASS && exit 0
-echo FAIL: remove deny rule for opsuser in /etc/security/access.conf or add explicit allow
-exit 1
+#!/usr/bin/env bash
+# pam-access-blocks-user: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

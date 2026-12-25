@@ -1,132 +1,423 @@
-is_active: false
-title: Harden sqlite logging (lab 19)
+title: The orders page sorts thousands of rows on every request / When can each task finish? A dependency graph
+  needs a recursive query, not a loop in the app
 slug: sqlite-lab-19
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite logging: journal mode and pending changes. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on journal mode and pending
-  changes.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify journal mode and pending changes
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at journal mode and pending changes.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The orders page sorts thousands of rows on every request): The orders page sorts thousands of rows on every request. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The customer orders page is slow. EXPLAIN QUERY PLAN shows the query finds the customer through idx_orders_customer and then builds a temporary b-tree to sort what it found.
+
+  TICKET B (When can each task finish? A dependency graph needs a recursive query, not a loop in the app): When can each task finish? A dependency graph needs a recursive query, not a loop in the app. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The release planner computes finish dates in application code with N+1 queries and gets 'integration' wrong when two predecessors finish on different days. The graph is stored as tasks (with a duration in days) and depends_on (task needs another task finished first).
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Make the 'open orders for a customer, newest first' query use an index for both filtering and ordering.
+  Task: The page runs exactly this query (customer 42 here, any customer in production):
+
+    SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+
+  Today it uses idx_orders_customer and then 'USE TEMP B-TREE FOR ORDER BY'. Run it with EXPLAIN QUERY PLAN in the editor to see that.
+
+  Add the index (or indexes) so the same query is answered by walking an index in order: no temporary sort, and the plan must search on BOTH customer_id and status. Do not change the data or the query, and do not index every column - every index slows down inserts.
+
+  schema.sql is the read-only fixture (40,000 orders). Write your statements in solution.sql.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Compute every task's earliest finish day over a dependency graph with a recursive CTE (longest path), and the project length.
+  Task: Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second view project_length(days) with one row: the day the last task finishes.
+
+  Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project length 16).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same. Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read EXPLAIN QUERY PLAN and recognise a temporary sort'
+- 'Learn to: write a recursive CTE over a dependency graph'
+initial_state: 'A: The customer orders page is slow. EXPLAIN QUERY PLAN shows the query finds the customer through
+  idx_orders_customer and then builds a temporary b-tree to sort what it found. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The release planner computes finish dates in application code with
+  N+1 queries and gets ''integration'' wrong when two predecessors finish on different days. The graph is stored
+  as tasks (with a duration in days) and depends_on (task needs another task finished first). solution.sql contains
+  the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: journal mode and pending changes.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN the page query on orders. One line shows how idx_orders_customer finds rows, another shows ''USE
+    TEMP B-TREE FOR ORDER BY''. Why does that index not help with the order? Ticket B: A task''s finish depends
+    on the finish of its prerequisites, which depend on theirs: that is a recursion over depends_on. Start from
+    tasks with no prerequisite.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make the ''open orders for a customer, newest first''
+    query use an index for both filtering and ordering. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: read EXPLAIN QUERY PLAN and recognise
+    a temporary sort). Ticket B: Compute every task''s earliest finish day over a dependency graph with a recursive
+    CTE (longest path), and the project length. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: write a recursive CTE over a dependency
+    graph).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "PRAGMA synchronous;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: The columns compared with = (customer_id, status) must come first so they pin down
+    one contiguous slice; the ORDER BY column comes right after them. Ticket B: A task''s finish depends on the
+    finish of its prerequisites, which depend on theirs: that is a recursion over depends_on. Start from tasks with
+    no prerequisite.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: That produces one row per PATH to a task (integration has several).
+    The earliest finish of a task is the LONGEST path to it: GROUP BY task_id with MAX(finish_day). Ticket A: The
+    columns compared with = (customer_id, status) must come first so they pin down one contiguous slice; the ORDER
+    BY column comes right after them.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at); then re-run the plan and check it searches on customer_id=? AND status=?. Ticket B: project_length: SELECT MAX(finish_day) AS days FROM earliest_finish; (a view over the first view). Check design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The orders page sorts thousands of rows on every request =====
+    CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
 
-    2. In the terminal, run `sqlite3 app.db "PRAGMA synchronous;"`
 
-    3. In the terminal, run `journalctl -n 20`
+    -- ===== Ticket B: When can each task finish? A dependency graph needs a recursive query, not a loop in the app =====
+    CREATE VIEW earliest_finish AS
+    WITH RECURSIVE path(task_id, finish_day) AS (
+      SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+      UNION ALL
+      SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+    )
+    SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: harden logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at journal mode and pending changes.'
-estimated_minutes: 20
+    CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+summary: '2 tickets at once: A: Make the ''open orders for a customer, newest first'' query use an index for both
+  filtering and ordering. B: Compute every task''s earliest finish day over a dependency graph with a recursive
+  CTE (longest path), and the project length.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read EXPLAIN QUERY PLAN and recognise a temporary sort
+- 'Order composite index columns: equality columns first, ordering column last'
+- Prove an optimisation did not change results or data
+- Write a recursive CTE over a dependency graph
+- Reduce many paths to the longest one with GROUP BY and MAX
+- Build views that follow the data instead of hard-coding results
+limitations:
+- SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same.
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Harden sqlite logging (lab 19)
-  description: Restore healthy behavior for Harden sqlite logging (lab 19) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: The orders page sorts thousands of rows on every request
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: When can each task finish? A dependency graph needs a recursive query, not a loop in the app
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at journal mode and pending changes.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "PRAGMA journal_mode;"
-  - sqlite3 app.db "PRAGMA synchronous;"
-  - journalctl -n 20
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at journal mode and pending changes:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The orders page sorts thousands of rows on every request): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+  CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
 
-  2. In the terminal, run `sqlite3 app.db "PRAGMA synchronous;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);
 
-  3. In the terminal, run `journalctl -n 20`
+  Ticket B (When can each task finish? A dependency graph needs a recursive query, not a loop in the app): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down anything you would tighten.'
+  CREATE VIEW earliest_finish AS
+  WITH RECURSIVE path(task_id, finish_day) AS (
+    SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+    UNION ALL
+    SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+  )
+  SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
+
+  CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+
+  Reference solution (solution.sql):
+  CREATE VIEW earliest_finish AS
+  WITH RECURSIVE path(task_id, finish_day) AS (
+    SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+    UNION ALL
+    SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+  )
+  SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
+
+  CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        total_cents INTEGER NOT NULL
+      );
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 40000)
+      SELECT n, 1 + (n * 7919 + n / 7) % 500,
+             CASE (n * 13 + n / 11) % 5 WHEN 0 THEN 'open' WHEN 1 THEN 'paid' ELSE 'shipped' END,
+             datetime('2026-01-01', '+' || n || ' minutes'),
+             1000 + (n * 31) % 9000
+      FROM seq;
+      CREATE INDEX idx_orders_customer ON orders(customer_id);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE tasks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, days INTEGER NOT NULL);
+      CREATE TABLE depends_on (task_id INTEGER NOT NULL, needs_id INTEGER NOT NULL, PRIMARY KEY (task_id, needs_id));
+      INSERT INTO tasks VALUES (1,'design',3),(2,'schema',2),(3,'api',5),(4,'ui',4),(5,'integration',3),(6,'load test',2),(7,'release',1);
+      INSERT INTO depends_on VALUES (2,1),(3,1),(3,2),(4,1),(5,3),(5,4),(6,5),(7,6),(7,5);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The orders page sorts thousands of rows on every request =====
+      -- schema.sql has already created and filled `orders`.
+      -- Try:  EXPLAIN QUERY PLAN SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+      -- then add the missing index below.
+
+
+      -- ===== Ticket B: When can each task finish? A dependency graph needs a recursive query, not a loop in the app =====
+      -- CREATE VIEW earliest_finish AS WITH RECURSIVE ...
+      -- CREATE VIEW project_length AS SELECT ...
+    readonly: false
+  visible_tests:
+  - name: 'A: the query no longer sorts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'TEMP B-TREE' not in plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10"), plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+  - name: 'A: the plan searches on customer_id and status'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert 'customer_id=? AND status=?' in p, p
+  - name: 'B: each task appears once with its earliest finish'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT task_id, finish_day FROM earliest_finish ORDER BY task_id') == [(1,3),(2,5),(3,10),(4,7),(5,13),(6,15),(7,16)]
+  - name: 'B: the project length'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT days FROM project_length') == [(16,)]
+  hidden_tests:
+  - name: 'A: same rows as a full scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      want = rows("SELECT id, created_at, total_cents FROM orders NOT INDEXED WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert len(got) == 10 and got == want, (got[:2], want[:2])
+  - name: 'A: another customer and status behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 7 AND status = 'paid' ORDER BY created_at DESC LIMIT 10")
+      assert 'TEMP B-TREE' not in p and 'USING INDEX' in p, p
+  - name: 'A: no data was changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 40000
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 219752000
+  - name: 'A: new rows are still found through the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders(customer_id, status, created_at, total_cents) VALUES (42, 'open', '2099-01-01 00:00:00', 1)")
+      r = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert r[0][1] == '2099-01-01 00:00:00', r[:1]
+  - name: 'A: it did not index every column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('orders')) <= 3, indexes('orders')
+  - name: 'B: a task with two paths takes the slowest one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5') == [(13,)]
+  - name: 'B: the views follow the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE tasks SET days = 9 WHERE id = 4')
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5')[0][0] == 15
+      assert rows('SELECT days FROM project_length')[0][0] == 18
+  - name: 'B: a new independent task is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO tasks VALUES (8, 'docs', 20)")
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 8') == [(20,)]
+      assert rows('SELECT days FROM project_length') == [(20,)]
+  - name: 'B: no duplicate rows per task'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM earliest_finish') == scalar('SELECT COUNT(DISTINCT task_id) FROM earliest_finish') == 7
+  - name: 'B: base tables untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM depends_on') == 9 and scalar('SELECT COUNT(*) FROM tasks') == 7
+  timeout: 30
+  instructions: |
+    Ticket A: The page runs exactly this query (customer 42 here, any customer in production):
+
+      SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+
+    Today it uses idx_orders_customer and then 'USE TEMP B-TREE FOR ORDER BY'. Run it with EXPLAIN QUERY PLAN in the editor to see that.
+
+    Add the index (or indexes) so the same query is answered by walking an index in order: no temporary sort, and the plan must search on BOTH customer_id and status. Do not change the data or the query, and do not index every column - every index slows down inserts.
+
+    schema.sql is the read-only fixture (40,000 orders). Write your statements in solution.sql.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second view project_length(days) with one row: the day the last task finishes.
+
+    Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project length 16).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

@@ -1,3 +1,4 @@
-#!/bin/bash
-grep -q FIXED-OK /etc/systemd/system/backup.timer
+#!/usr/bin/env bash
+# linux-systemd-timer-not-firing: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
 exit 0

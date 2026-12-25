@@ -12,10 +12,11 @@ from apps.vmware_sim import otel_engine as E
 from apps.vmware_sim import otel_labs as ol
 from apps.vmware_sim import otel_ottl as ottl
 from apps.vmware_sim import otel_sim as S
+from apps.vmware_sim import practice_opentelemetry
 from apps.vmware_sim.otel_labs import FIXES, LABS
 
 LABS._load()
-SLUGS = sorted(LABS.labs)
+SLUGS = sorted(set(LABS.labs) - set(practice_opentelemetry.PLAN))  # academy labs: test_practice_containers
 
 
 def fresh(slug):

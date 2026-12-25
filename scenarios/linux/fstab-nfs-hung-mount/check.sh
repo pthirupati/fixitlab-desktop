@@ -1,5 +1,4 @@
-#!/bin/bash
-grep '/mnt/nfs' /etc/fstab | grep -qE 'nobootwait|nofail' && echo PASS && exit 0
-! grep -q '192.0.2.99' /etc/fstab && echo PASS && exit 0
-echo FAIL: comment out bad NFS line or add nfs nobootwait,nofail,soft,timeo=5
-exit 1
+#!/usr/bin/env bash
+# fstab-nfs-hung-mount: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

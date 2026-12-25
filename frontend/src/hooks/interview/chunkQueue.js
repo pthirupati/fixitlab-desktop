@@ -31,10 +31,12 @@ const wait = (ms, timers) => new Promise((resolve) => {
  * @param {number} [o.lookahead] how many chunks ahead of the one playing may be synthesised (sequentially, one request at a time)
  * @param {number} [o.maxMicWaitMs] how long to wait for the mic to close before giving up
  * @param {(e:{type:string, index?:number}) => void} [o.onEvent]
+ * @param {boolean} [o.stopOnFailure] a sentence that will not play is tried once more, then playback stops there
+ *        (status 'partial', or 'failed' for the first) so that resume() starts from it: nothing is skipped in silence
  */
 export function createChunkPlayer({
   speakChunk, isMicBusy = () => false, prepare = null, gapAfter = defaultGapAfter,
-  maxMicWaitMs = 1500, onEvent = () => {}, lookahead = 2,
+  maxMicWaitMs = 1500, onEvent = () => {}, lookahead = 2, stopOnFailure = false,
 }) {
   let token = 0
   let plan = []
@@ -102,6 +104,11 @@ export function createChunkPlayer({
       let played = false
       try { played = await speakChunk(text, { index: i, prepared: pre }) } catch { played = false }
       if (!alive()) { interruptedIndex = i; return result('cancelled') }
+      if (!played && stopOnFailure && i > startIndex) {   // a first sentence that fails is handled below
+        try { played = await speakChunk(text, { index: i, prepared: null }) } catch { played = false }
+        if (!alive()) { interruptedIndex = i; return result('cancelled') }
+        if (!played) { interruptedIndex = i; return result('partial') }
+      }
       onEvent({ type: 'chunk_end', index: i })
       if (played) spoken += 1
       else if (spoken === 0 && i === startIndex) return result('failed')

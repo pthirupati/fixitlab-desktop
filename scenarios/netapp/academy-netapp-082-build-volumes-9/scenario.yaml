@@ -1,79 +1,152 @@
-title: 'NetApp ONTAP Storage: Docker Volumes — Build From Scratch (set 9)'
+title: bob's Home Directory Is Full / Volume vol_erp_logs is offline
 slug: academy-netapp-082-build-volumes-9
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Build Lab
-difficulty: easy
-scenario_type: do
+difficulty: medium
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 900
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on NetApp ONTAP Docker Volumes: volumes offered to containers. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Add an explicit per-user quota while the default stays unchanged, and prove it with
+  a write. B: vol_erp_logs is online with its data intact.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity-efficiency
+- fix
+- netapp
+- quota
+- user-quota
+- volumes
+what_you_will_learn:
+- Default vs explicit user quotas
+- Overrides apply per user
+- Verifying quota changes with a write
+- Taking a volume offline removes it from every protocol without deleting data
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (bob's Home Directory Is Full): Ticket STG-2131: bob cannot save files to his home directory on vol_home. Every user has a 5 GB default quota; bob holds 4.8 GB and needs to save 3 GB more. bob's project work is blocked, but the other users' limits are a policy decision. bob gets 'disk quota exceeded' when saving to vol_home. The volume itself has plenty of space and other users are fine.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (Volume vol_erp_logs is offline): The application using vol_erp_logs stopped with I/O errors after a storage change window. The aggregate is healthy.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. An extra volume vol_home (500 GB) holds user home directories with a 5 GB default user quota. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on volumes offered to containers.
+  OBJECTIVE: A: bob can save his 3 GB while every other user keeps the 5 GB default. B: vol_erp_logs is online with its data intact.
 
+  RULES: A: Do not change the 5 GB default and keep quotas on. Only bob's limit may change. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes offered to containers
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at volumes offered to containers.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. User quotas are keyed by a user name you type into the write lab; there is no real UID/SID mapping. Only disk-limit hard limits (no soft limits, file counts or thresholds). A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: bob gets ''disk quota exceeded'' when saving to vol_home. The volume itself has plenty of space
+  and other users are fine. B: The application using vol_erp_logs stopped with I/O errors after a storage change
+  window. The aggregate is healthy.'
+objectives:
+- bob has an explicit quota of at least 8 GB while the 5 GB default and quotas stay in place
+- A 3 GB write as bob succeeds
+- vol_erp_logs is online
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes offered to containers.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Volumes
+    > vol_home > Write data as user bob, 3 GB. The error says it is the default user quota that blocked him. Ticket
+    B: Filter Volumes by state.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Add an explicit per-user quota while the default stays
+    unchanged, and prove it with a write. (bob has an explicit quota of at least 8 GB while the 5 GB default and
+    quotas stay in place; A 3 GB write as bob succeeds). Ticket B: vol_erp_logs is online with its data intact.
+    (vol_erp_logs is online).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Volumes and compare used with available
-    space. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: An explicit rule for one user overrides the default rule for that user only. Qtrees
+    & quotas > Add rule > type user, target bob, 10 GB. CLI: volume quota policy rule create -volume vol_home -type
+    user -target bob -disk-limit 10GB. Ticket B: Filter Volumes by state.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Storage VMs. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: An offline volume serves nothing; bring vol_erp_logs back, do not
+    recreate it. Ticket A: An explicit rule for one user overrides the default rule for that user only. Qtrees &
+    quotas > Add rule > type user, target bob, 10 GB. CLI: volume quota policy rule create -volume vol_home -type
+    user -target bob -disk-limit 10GB.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-    3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-    Write down the pieces you would add.'
+  content: 'Near-solution. Ticket A: Add a user quota rule for bob (>= 8 GB) and rerun the write. Raising the default
+    to help bob raises it for everybody — the grader rejects that. Ticket B: Volumes -> vol_erp_logs -> Bring online.
+    CLI: volume online -volume vol_erp_logs.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: bob has an explicit quota of at least 8 GB while the 5 GB default and quotas stay in place
+  description: Give bob an explicit quota of at least 8 GB (leave the 5 GB default and keep quotas on)
+  background: Add an explicit per-user quota while the default stays unchanged, and prove it with a write.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add an explicit quota for bob (>= 8 GB) without changing the 5 GB default, then run the write
+      as bob.
+- id: task_2
+  title: A 3 GB write as bob succeeds
+  description: Run a 3 GB write as bob and see it succeed
+  background: Add an explicit per-user quota while the default stays unchanged, and prove it with a write.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add an explicit quota for bob (>= 8 GB) without changing the 5 GB default, then run the write
+      as bob.
+- id: task_3
+  title: vol_erp_logs is online
+  description: Bring vol_erp_logs online
+  background: Taking a volume offline removes it from every protocol without deleting data
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Bring vol_erp_logs online
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  summary: 'A: Add a user quota rule for bob (>= 8 GB) and rerun the write. B: Volumes -> vol_erp_logs -> Bring
+    online. CLI: volume online -volume vol_erp_logs.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Volumes and read state, size and used space
-  - open Storage > Volumes and compare used with available space
-  - open Storage > Storage VMs
+  commands_run:
+  - Add a user quota rule for bob (>= 8 GB) and rerun the write.
+  - 'Volumes -> vol_erp_logs -> Bring online. CLI: volume online -volume vol_erp_logs.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at volumes offered to containers:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- User quotas are keyed by a user name you type into the write simulator; there is no real UID/SID mapping. Only
+  disk-limit hard limits (no soft limits, file counts or thresholds).
+solution_explanation: |-
+  Ticket A (bob's Home Directory Is Full): Reference solution: Add a user quota rule for bob (>= 8 GB) and rerun the write.
 
-  1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
+  Commands:
+  1. Add a user quota rule for bob (>= 8 GB) and rerun the write.
 
-  2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-  3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  Ticket B (Volume vol_erp_logs is offline): An offline volume serves nothing; bring vol_erp_logs back, do not recreate it. Volumes -> vol_erp_logs -> Bring online. CLI: volume online -volume vol_erp_logs.
+graded_family: practice_composite

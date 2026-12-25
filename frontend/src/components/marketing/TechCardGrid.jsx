@@ -3,7 +3,7 @@ import { ArrowRight } from '../../ui/eagerIcons'
 import TechIcon from './TechIcon'
 import { sortTechnologies } from '../../constants/techCatalog'
 
-function TechCard({ tech, index, linkTo }) {
+function TechCard({ tech, index, linkTo, heading: Heading = 'h3', chosen = false }) {
   const color = tech.color || '#6d78ff'
   const href = linkTo(tech)
   const soon = Boolean(tech.coming_soon)
@@ -25,9 +25,9 @@ function TechCard({ tech, index, linkTo }) {
       >
         <TechIcon slug={tech.slug} name={tech.name} />
       </div>
-      <h3 className="fx-tech-name" style={{ color: soon ? 'rgba(255,255,255,.6)' : '#fff' }}>
+      <Heading className="fx-tech-name" style={{ color: soon ? 'rgba(255,255,255,.6)' : '#fff' }}>
         {tech.name}
-      </h3>
+      </Heading>
       {soon ? (
         <span className="fx-tech-soon">
           <span className="fx-tech-soon-dot" />
@@ -41,6 +41,7 @@ function TechCard({ tech, index, linkTo }) {
               : (tech.tag || 'Hands-on labs')}
             {tech.practice_count > 0 && ` · ${tech.practice_count} practice`}
           </p>
+          {chosen && <p className="text-[11px] font-semibold text-accent-amber m-0">Your interest</p>}
           <ArrowRight size={15} className="fx-tech-arrow" style={{ color }} />
         </>
       )}
@@ -87,15 +88,18 @@ function TechCard({ tech, index, linkTo }) {
 
 export default function TechCardGrid({
   technologies,
+  heading,
   linkTo = (t) => `/technologies/${t.slug}`,
   className = '',
+  isChosen = () => false,
 }) {
-  const sorted = sortTechnologies(technologies)
+  const ordered = sortTechnologies(technologies)
+  const sorted = [...ordered.filter((t) => isChosen(t)), ...ordered.filter((t) => !isChosen(t))]
 
   return (
     <div className={`fx-tech-grid ${className}`}>
       {sorted.map((tech, i) => (
-        <TechCard key={tech.id || tech.slug} tech={tech} index={i} linkTo={linkTo} />
+        <TechCard key={tech.id || tech.slug} tech={tech} index={i} linkTo={linkTo} heading={heading} chosen={isChosen(tech)} />
       ))}
     </div>
   )

@@ -1,79 +1,154 @@
-title: 'NetApp ONTAP Storage: Aggregates — Observability Practice (set 8)'
+title: aggr2 Is Promised Three Times the Space It Has / aggr_sas_d is 95% full
 slug: academy-netapp-078-observability-aggregates-8
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2100
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Aggregates: aggregate state and free space. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Bring an over-committed aggregate back to a safe commitment by shrinking oversized
+  thin volumes without data loss. B: aggr_sas_d has more raw capacity.'
+estimated_minutes: 35
+xp_reward: 150
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity
+- capacity-efficiency
+- fix
+- netapp
+- shrink
+- thin-provisioning
+- aggregates
+what_you_will_learn:
+- Over-commitment ratio
+- Shrinking vs converting vs deleting
+- Safe sizing margins
+- An aggregate grows only with spares owned by its node
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (aggr2 Is Promised Three Times the Space It Has): Ticket STG-2155: the capacity report shows aggr2 heavily over-committed: three thin volumes are provisioned at 4000 GB each (100 GB used each) on a 5000 GB aggregate. When real data arrives the aggregate runs out of space and every volume on it fails together. The capacity report flags aggr2 as heavily over-committed, although the volumes on it look nearly empty.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (aggr_sas_d is 95% full): aggr_sas_d on node-02 is out of space and new volumes are refused. Spare disks on node-02 are available for it.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on aggregate state and free space.
+  OBJECTIVE: A: aggr2 is at most 120% committed with all thin volumes intact. B: aggr_sas_d has more raw capacity.
 
+  RULES: A: Keep the volumes thin, lose no data, and leave each at least twice its used space. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify aggregate state and free space
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at aggregate state and free space.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Commitment is the sum of provisioned volume sizes over physical aggregate size. Shrinking is instantaneous and only checks used data; real ONTAP also considers snapshot reserve and may refuse to shrink below the allocated footprint. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The capacity report flags aggr2 as heavily over-committed, although the volumes on it look nearly
+  empty. B: aggr_sas_d on node-02 is out of space and new volumes are refused. Spare disks on node-02 are available
+  for it.'
+objectives:
+- tv_sales, tv_hr and tv_eng are each smaller than 4000 GB
+- aggr2 is at most 120% committed
+- aggr_sas_d is larger than 2500 GB
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Aggregates: aggregate state and free space.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Tiers
+    (aggregates) now shows provisioned vs physical size. Converting a volume to thick does not reduce what is promised,
+    and deleting loses data. Ticket B: Check the used percentage of aggr_sas_d and the spare disks on node-02.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Bring an over-committed aggregate back to a safe commitment
+    by shrinking oversized thin volumes without data loss. (tv_sales, tv_hr and tv_eng are each smaller than 4000
+    GB; aggr2 is at most 120% committed). Ticket B: aggr_sas_d has more raw capacity. (aggr_sas_d is larger than
+    2500 GB).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A volume can be shrunk down to (but not below) its used data. Volumes > Resize with
+    a smaller size. CLI: volume size -volume tv_sales -new-size 1000GB. Ticket B: Check the used percentage of aggr_sas_d
+    and the spare disks on node-02.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Expand the aggregate with spare disks of the same node. Ticket A:
+    A volume can be shrunk down to (but not below) its used data. Volumes > Resize with a smaller size. CLI: volume
+    size -volume tv_sales -new-size 1000GB.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
-
-    2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
+  content: 'Near-solution. Ticket A: Shrink each thin volume to about 1000 GB. Each volume must stay at least 200
+    GB (twice its used space); 1000 GB each leaves aggr2 at 62%. Ticket B: Tiers -> aggr_sas_d -> Add disks (at
+    least 2 spares). CLI: storage aggregate add-disks -aggregate aggr_sas_d -diskcount 2.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: tv_sales, tv_hr and tv_eng are each smaller than 4000 GB
+  description: Shrink tv_sales, tv_hr and tv_eng below their provisioned 4000 GB
+  background: Bring an over-committed aggregate back to a safe commitment by shrinking oversized thin volumes without
+    data loss.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Shrink the thin volumes so aggr2 is at most 120% committed without deleting, converting or over-shrinking.
+- id: task_2
+  title: aggr2 is at most 120% committed
+  description: Bring aggr2's commitment to 120% or lower
+  background: Bring an over-committed aggregate back to a safe commitment by shrinking oversized thin volumes without
+    data loss.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Shrink the thin volumes so aggr2 is at most 120% committed without deleting, converting or over-shrinking.
+- id: task_3
+  title: aggr_sas_d is larger than 2500 GB
+  description: Add disks to aggr_sas_d
+  background: An aggregate grows only with spares owned by its node
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add disks to aggr_sas_d
 solution:
-  summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  summary: 'A: Shrink each thin volume to about 1000 GB. B: Tiers -> aggr_sas_d -> Add disks (at least 2 spares).
+    CLI: storage aggregate add-disks -aggregate aggr_sas_d -diskcount 2.'
   files_changed: []
   commands_run:
-  - df -h
-  console_steps:
-  - open Storage > Tiers (aggregates) and read free space
-  - open Cluster > Nodes & disks and read the disk states
+  - Shrink each thin volume to about 1000 GB.
+  - 'Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate add-disks -aggregate aggr_sas_d
+    -diskcount 2.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at aggregate state and free space:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Commitment is the sum of provisioned volume sizes over physical aggregate size. Shrinking is instantaneous and
+  only checks used data; real ONTAP also considers snapshot reserve and may refuse to shrink below the allocated
+  footprint.
+solution_explanation: |-
+  Ticket A (aggr2 Is Promised Three Times the Space It Has): Reference solution: Shrink each thin volume to about 1000 GB.
 
-  1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
+  Commands:
+  1. Shrink each thin volume to about 1000 GB.
 
-  2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  Ticket B (aggr_sas_d is 95% full): Expand the aggregate with spare disks of the same node. Tiers -> aggr_sas_d -> Add disks (at least 2 spares). CLI: storage aggregate add-disks -aggregate aggr_sas_d -diskcount 2.
+graded_family: practice_composite

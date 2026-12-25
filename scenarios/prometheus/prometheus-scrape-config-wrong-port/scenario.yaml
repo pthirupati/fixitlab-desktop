@@ -1,22 +1,34 @@
-title: Scrape config wrong port
+title: 'Prometheus: recording rule losing the instance, JVM targets dropped by relabeling and disk threshold in
+  the wrong unit'
 slug: prometheus-scrape-config-wrong-port
 category: Fix
-description: 'CONTEXT: Scrape config wrong port. The job scrapes :9090 instead of :9100 for node_exporter.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — The job scrapes :9090 instead of :9100 for node_exporter; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  jmx-1 is kept by relabeling and scraped; DiskAlmostFull fires below 10 percent free and stays quiet on a half
+  empty disk.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +37,46 @@ time_limit: 1200
 max_score: 100
 is_free: true
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — The job scrapes :9090 instead of :9100 for node_exporter.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: The job scrapes :9090 instead of :9100 for node_exporter. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Aggregate without losing labels
+- Debug dropped targets
+- Choose thresholds in the right unit
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The job scrapes :9090 instead of :9100 for node_exporter. The Prometheus console
-    renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) Service Discovery: dropped targets of job jmx (3) the threshold of DiskAlmostFull'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) a keep rule matches
+    a host prefix that does not exist. (3) the threshold is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the keep regex
+    with the target address; see Status > Service Discovery. (3) The expression is a ratio between 0 and 1.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — The job scrapes :9090 instead of :9100 for node_exporter; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) jmx-1 is kept by relabeling and scraped. (3) DiskAlmostFull fires below 10 percent free and stays quiet
+    on a half empty disk.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Then: Diagnose the fault — The job scrapes :9090 instead of :9100 for node_exporter; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
 technology: prometheus
-summary: 'Scrape config wrong port (practice, not scored): Open the Prometheus console from the lab toolbar
-  and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — The job scrapes :9090 instead
-  of :9100 for node_exporter; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; jmx-1
+  is kept by relabeling and scraped; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
+  disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- by ()
+- relabel_configs keep
+- ratios versus percentages
 environment:
   nodes:
   - role: primary
@@ -94,37 +107,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Scrape config wrong port (practice, not scored): Open the Prometheus console from the lab
-    toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — The job scrapes :9090
-    instead of :9100 for node_exporter; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-scrape-port-down` (same
-  topic).'
-solution_explanation: 'The job scrapes :9090 instead of :9100 for node_exporter. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
+
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  Walkthrough:
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  Goals:
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: recording rule losing the instance, JVM targets dropped by relabeling and disk threshold in
+    the wrong unit'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    jmx-1 is kept by relabeling and scraped; DiskAlmostFull fires below 10 percent free and stays quiet on a half
+    empty disk.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. Diagnose the fault — The job scrapes :9090 instead of :9100 for node_exporter.
+    2. The jmx job shows zero targets although one is configured.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. disk-1 has 3 percent free and no disk alert fired.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

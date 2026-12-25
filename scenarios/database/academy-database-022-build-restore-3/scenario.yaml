@@ -1,106 +1,297 @@
-title: State Restore — Build Lab (set 3)
 slug: academy-database-022-build-restore-3
-technology: database
+title: 'The shipment replica stopped applying changes at position 101 / The invoice restore stops early: WAL segments
+  are missing from the archive'
+summary: '2 tickets at once: A: Apply the pending changes to shipments_replica in order and record the new position
+  B: Find the missing segments and the last segment recovery can reach'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Database State Restore: backup files and the steps to restore them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The shipment replica stopped applying changes at position 101): shipments_replica is behind: shipments_changes holds changes up to position 106 but shipments_replica_state says 101 is the last one applied.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The invoice restore stops early: WAL segments are missing from the archive): invoices_segments lists archived segment numbers. Recovery halts at the first hole, long before the target time.
 
+  OBJECTIVE: A: Apply every change of shipments_changes with pos greater than shipments_replica_state.applied_pos to shipments_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data. B: Create view v_missing_invoices_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_invoices_segments(seg) with the last segment of the unbroken run starting at the first one.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on backup files and the
-  steps to restore them.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and the steps to restore them
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at backup files and the steps to restore them.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Apply the pending changes to shipments_replica in order and record the new position
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Find the missing segments and the last segment recovery can reach
+initial_state: 'A: shipments_replica is behind: shipments_changes holds changes up to position 106 but shipments_replica_state
+  says 101 is the last one applied. B: invoices_segments lists archived segment numbers. Recovery halts at the first
+  hole, long before the target time.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and the steps
-    to restore them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    shipments_replica_state.applied_pos with MAX(pos) in shipments_changes; change 101 is already in the table.
+    Ticket B: Generate the full range from MIN to MAX and subtract what you have.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Apply the pending changes to shipments_replica in order
+    and record the new position (Apply the pending changes to shipments_replica in order and record the new position;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Find the missing segments
+    and the last segment recovery can reach (Find the missing segments and the last segment recovery can reach;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Work through positions 102..106 one statement at a time; row 7 is inserted and then
+    updated, so order matters. Ticket B: Generate the full range from MIN to MAX and subtract what you have.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\l"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A recursive CTE builds the number series; the reachable segment
+    is just before the first gap. Ticket A: Work through positions 102..106 one statement at a time; row 7 is inserted
+    and then updated, so order matters.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Start with DELETE FROM shipments_replica WHERE id = 4; (pos 102) and finish with UPDATE shipments_replica_state SET applied_pos = 106; Ticket B: v_reach_invoices_segments: COALESCE((SELECT MIN(seg) - 1 FROM v_missing_invoices_segments), (SELECT MAX(seg) FROM invoices_segments)).
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The shipment replica stopped applying changes at position 101 =====
+    DELETE FROM shipments_replica WHERE id = 4;
+    INSERT INTO shipments_replica VALUES (7, 'east', 13);
+    UPDATE shipments_replica SET amount = 184 WHERE id = 7;
+    INSERT INTO shipments_replica VALUES (8, 'west', 18);
+    DELETE FROM shipments_replica WHERE id = 1;
+    UPDATE shipments_replica_state SET applied_pos = 106;
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `psql -c "\l"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to restore
-  them.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: The invoice restore stops early: WAL segments are missing from the archive =====
+    CREATE VIEW v_missing_invoices_segments AS WITH RECURSIVE s(seg) AS (SELECT MIN(seg) FROM invoices_segments UNION ALL SELECT seg + 1 FROM s WHERE seg < (SELECT MAX(seg) FROM invoices_segments))
+    SELECT seg FROM s WHERE seg NOT IN (SELECT seg FROM invoices_segments);
+    CREATE VIEW v_reach_invoices_segments AS SELECT COALESCE((SELECT MIN(seg) - 1 FROM v_missing_invoices_segments), (SELECT MAX(seg) FROM invoices_segments)) AS seg;
+what_you_will_learn:
+- apply a change stream in order from the last applied position
+- detect gaps in a WAL archive
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Apply the pending changes to shipments_replica in order and record the new position B: Find the missing
+    segments and the last segment recovery can reach'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The shipment replica stopped applying changes at position 101): Replication is replaying the log after the stored position; replaying earlier or out of order diverges.
+
+  Ticket B (The invoice restore stops early: WAL segments are missing from the archive): Replay is strictly sequential, so one missing segment ends recovery.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The shipment replica stopped applying changes at position 101
+  description: Apply the pending changes to shipments_replica in order and record the new position
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Apply the pending changes to shipments_replica in order and record the new position
+- id: task_2
+  title: 'The invoice restore stops early: WAL segments are missing from the archive'
+  description: Find the missing segments and the last segment recovery can reach
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Find the missing segments and the last segment recovery can reach
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_repl_apply_0.sql
+    content: |
+      CREATE TABLE shipments_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_replica (id, area, amount) VALUES
+        (1, 'north', 149),
+        (2, 'east', 640),
+        (3, 'east', 153),
+        (4, 'east', 146),
+        (5, 'east', 274),
+        (6, 'north', 357);
+      CREATE TABLE shipments_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);
+      INSERT INTO shipments_changes (pos, op, id, area, amount) VALUES
+        (101, 'update', 2, NULL, 640),
+        (102, 'delete', 4, NULL, NULL),
+        (103, 'insert', 7, 'east', 13),
+        (104, 'update', 7, NULL, 184),
+        (105, 'insert', 8, 'west', 18),
+        (106, 'delete', 1, NULL, NULL);
+      CREATE TABLE shipments_replica_state (applied_pos INTEGER NOT NULL);
+      INSERT INTO shipments_replica_state VALUES (101);
+    readonly: true
+  - path: ticket_b_schema_wal_gap_1.sql
+    content: |
+      CREATE TABLE invoices_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);
+      INSERT INTO invoices_segments (seg, mb) VALUES
+        (137, 16),
+        (138, 16),
+        (139, 16),
+        (140, 16),
+        (141, 16),
+        (142, 16),
+        (143, 16),
+        (144, 16),
+        (145, 16),
+        (146, 16),
+        (147, 16),
+        (148, 16),
+        (151, 16),
+        (153, 16),
+        (154, 16),
+        (155, 16),
+        (156, 16);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The shipment replica stopped applying changes at position 101 =====
+      -- The shipment replica stopped applying changes at position 101
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The invoice restore stops early: WAL segments are missing from the archive =====
+      -- The invoice restore stops early: WAL segments are missing from the archive
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the applied position caught up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_replica (id, area, amount) VALUES\n  (1, 'north', 149),\n  (2, 'east', 640),\n  (3, 'east', 153),\n  (4, 'east', 146),\n  (5, 'east', 274),\n  (6, 'north', 357);\nCREATE TABLE shipments_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO shipments_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 640),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'east', 13),\n  (104, 'update', 7, NULL, 184),\n  (105, 'insert', 8, 'west', 18),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE shipments_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO shipments_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT applied_pos FROM shipments_replica_state') == 106
+  - name: 'B: the holes are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO invoices_segments (seg, mb) VALUES\n  (137, 16),\n  (138, 16),\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (142, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (151, 16),\n  (153, 16),\n  (154, 16),\n  (155, 16),\n  (156, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT seg FROM v_missing_invoices_segments')) == [(149,), (150,), (152,)]
+  hidden_tests:
+  - name: 'A: the replica matches the primary after the whole stream'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_replica (id, area, amount) VALUES\n  (1, 'north', 149),\n  (2, 'east', 640),\n  (3, 'east', 153),\n  (4, 'east', 146),\n  (5, 'east', 274),\n  (6, 'north', 357);\nCREATE TABLE shipments_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO shipments_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 640),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'east', 13),\n  (104, 'update', 7, NULL, 184),\n  (105, 'insert', 8, 'west', 18),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE shipments_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO shipments_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, area, amount FROM shipments_replica ORDER BY id') == [(2, 'east', 640), (3, 'east', 153), (5, 'east', 274), (6, 'north', 357), (7, 'east', 184), (8, 'west', 18)]
+  - name: 'A: the change log was left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_replica (id, area, amount) VALUES\n  (1, 'north', 149),\n  (2, 'east', 640),\n  (3, 'east', 153),\n  (4, 'east', 146),\n  (5, 'east', 274),\n  (6, 'north', 357);\nCREATE TABLE shipments_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO shipments_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 640),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'east', 13),\n  (104, 'update', 7, NULL, 184),\n  (105, 'insert', 8, 'west', 18),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE shipments_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO shipments_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM shipments_changes') == 6
+  - name: 'B: recovery reaches the segment before the first hole'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO invoices_segments (seg, mb) VALUES\n  (137, 16),\n  (138, 16),\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (142, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (151, 16),\n  (153, 16),\n  (154, 16),\n  (155, 16),\n  (156, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT seg FROM v_reach_invoices_segments') == 148
+  - name: 'B: with no holes recovery reaches the end'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO invoices_segments (seg, mb) VALUES\n  (137, 16),\n  (138, 16),\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (142, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (151, 16),\n  (153, 16),\n  (154, 16),\n  (155, 16),\n  (156, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.executemany('INSERT INTO invoices_segments VALUES (?, 16)', [(x,) for x in [149, 150, 152]])
+      assert rows('SELECT * FROM v_missing_invoices_segments') == []
+      assert scalar('SELECT seg FROM v_reach_invoices_segments') == 156
+  timeout: 24
+  instructions: |-
+    Ticket A: Apply every change of shipments_changes with pos greater than shipments_replica_state.applied_pos to shipments_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data.
+    Ticket B: Create view v_missing_invoices_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_invoices_segments(seg) with the last segment of the unbroken run starting at the first one.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to
-    restore them.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - psql -c "\l"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and the steps to restore them:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `psql --version`
-
-  3. In the terminal, run `psql -c "\l"`
-
-  Write down the pieces you would add.'

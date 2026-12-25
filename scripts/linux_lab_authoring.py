@@ -86,7 +86,21 @@ def build(lab) -> dict:
         "guided_mode": {"authored": True, "enabled": True, "steps": guided_steps(lab.tasks)},
         "limitations": [clean(x) for x in lab.limits],
     }
+    if lab.slug.startswith("lx-virt-"):
+        add_walkthrough(d, lab)
     return d
+
+
+def add_walkthrough(d: dict, lab) -> None:
+    """KVM labs: the real commands of the documented fix and the output they leave behind."""
+    from apps.labs.provisioner.simulation.kvm_labs import transcript
+    seen = transcript(lab.slug)
+    d["solution"]["commands_run"] = list(lab.fix)
+    d["solution"]["expected_output"] = seen
+    d["solution_explanation"] = "\n".join([lab.solution, "", "Commands:", *lab.fix, "", "Expected output afterwards:", seen])
+    d["guided_mode"]["steps"][-1]["expected_output"] = f"{lab.tasks[-1].text}\n{seen}"
+    d["environment"]["pre_installed"] = ["virsh", "qemu-img", "cloud-localds", "nmcli", "ip", "systemctl"]
+    d["linked_tutorial"] = d["solution"]["reference_docs"] = "linux-zero-hero"
 
 
 def stub(lab) -> str:

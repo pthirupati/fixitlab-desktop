@@ -10,6 +10,7 @@ import yaml
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
+from tests.composite_labs import composites
 from apps.vmware_sim import gpu_engine as E
 from apps.vmware_sim import gpu_shell as sh
 from apps.vmware_sim import gpu_world as W
@@ -52,10 +53,11 @@ def verdict(S, slug):
 class RegistryTests(SimpleTestCase):
     def test_there_are_22_labs_with_three_or_more_tasks_and_honest_limitations(self):
         LABS._load()
-        self.assertEqual(sorted(LABS.labs), SLUGS)
+        practice = [s for s in LABS.labs if not s.startswith(("gn-", "inf-"))]
+        self.assertEqual(sorted(set(LABS.labs) - composites("gpu") - set(practice)), SLUGS)
         self.assertEqual(len([s for s in SLUGS if s.startswith("gn-")]), 12)
         self.assertEqual(len([s for s in SLUGS if s.startswith("inf-")]), 10)
-        for slug, lab in LABS.labs.items():
+        for slug, lab in ((s, LABS.labs[s]) for s in SLUGS):
             self.assertGreaterEqual(len(lab["tasks"]), 3, slug)
             self.assertGreaterEqual(len(lab["constraints"]), 2, slug)
             self.assertEqual(lab["limitations"][0], HONESTY, slug)
@@ -392,14 +394,14 @@ class RetiredCloneTests(SimpleTestCase):
                     n += 1
                     self.assertTrue(y.get("retired_reason"), f)
                     self.assertTrue(y.get("description") and y.get("hints"), f"{f}: content must be kept")
-        self.assertGreaterEqual(n, 300)
+        self.assertEqual(n, 0)
+        self.assertGreaterEqual(len(composites("gpu") | composites("code")), 200)
 
     def test_no_active_generic_shell_gpu_lab_is_marker_gameable(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import gpu_lab_audit as audit
         rows = [(t, s, d, c) for t, s, d, a, c in audit.load(("gpu", "ai-infra"), include_retired=False)
-                if (d.get("simulation_type") or "generic") in ("gpu", "generic")]
-        self.assertGreaterEqual(len(rows), 3)
+                if (d.get("simulation_type") or "generic") in ("gpu", "generic") and not LABS.has_lab(s)]
         for tech, slug, data, check in rows:
             with self.subTest(slug=slug):
                 res = audit._gpu_probe((slug, check))

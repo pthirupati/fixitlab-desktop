@@ -1,136 +1,590 @@
-is_active: false
-title: Configure sqlite networking (lab 34)
+title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? / The reporting
+  app can read Social Security numbers'
 slug: sqlite-lab-34
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite networking: why the file should not sit on a network share.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on why the file should
-  not sit on a network share.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify why the file should not sit on a network share
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at why the file should not sit on a network
-  share.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days, including the month-end ones.
+
+  TICKET B (The reporting app can read Social Security numbers): The reporting app can read Social Security numbers. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The reporting dashboard connects with a login that can read the whole patients table, including ssn, dob and diagnosis. A security review rejects that.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Compute a grandfather-father-son retention set with window functions and delete exactly the backups outside it.
+  Task: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+    - daily: the newest `daily` backups;
+    - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+    - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+  Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Give the reporting role exactly two views and nothing else, so PII cannot be read even by mistake.
+  Task: The reporting application may only read two views that you create in solution.sql:
+
+    v_ward_census(ward, patients)      the number of patients per ward, but ONLY wards with 5 or more patients (small groups could identify people).
+    v_patient_directory(id, name, ward) exactly these three columns.
+
+  The checks run queries as the reporting role: SQLite's authorizer allows SELECT on those two views only and denies every other read, every write and every schema change. Reading patients directly must therefore fail, and the views must work. The base table keeps all its columns: the clinical team still needs them.
+
+  (In MySQL and PostgreSQL you would GRANT SELECT on the views to the role; here the engine's authorizer plays the role of the grants.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL privilege model (roles, GRANT SELECT ON view) is not executed.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: express a grandfather-father-son retention policy in SQL'
+- 'Learn to: apply least privilege with views that select explicit columns and rows'
+initial_state: 'A: Backup storage holds 120 daily backups, about 5 TB. The policy says: keep the newest 7 daily
+  backups, the newest backup of each of the last 4 weeks (Monday to Sunday), and the newest backup of each of the
+  last 6 calendar months. Nobody has implemented it, and an earlier purge deleted every backup older than 30 days,
+  including the month-end ones. solution.sql contains the starting point; the tests fail until you finish it. B:
+  The reporting dashboard connects with a login that can read the whole patients table, including ssn, dob and diagnosis.
+  A security review rejects that. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about networking: why the file should not sit on
-    a network share.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Three
+    independent rules, then a union. Start with daily: SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT
+    v FROM retention_policy WHERE k = ''daily''); the limit can be a scalar subquery. To UNION it with the other
+    rules wrap it in a subquery: SELECT id FROM (SELECT id ... LIMIT ...). Ticket B: The dashboard needs a head-count
+    per ward and a name directory. Which columns of patients does neither of those need?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `df -hT`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a grandfather-father-son retention set with
+    window functions and delete exactly the backups outside it. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: express a grandfather-father-son
+    retention policy in SQL). Ticket B: Give the reporting role exactly two views and nothing else, so PII cannot
+    be read even by mistake. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests
+    run your SQL against data you have not seen; Learn to: apply least privilege with views that select explicit
+    columns and rows).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mount`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Monthly is the same with substr(taken_on, 1, 7) as the partition; keep the latest
+    backup of each of the newest 6 months. Ticket B: The dashboard needs a head-count per ward and a name directory.
+    Which columns of patients does neither of those need?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: v_patient_directory must list id, name, ward by name: SELECT * would
+    publish ssn, dob and diagnosis, and any column added later. Ticket A: Monthly is the same with substr(taken_on,
+    1, 7) as the partition; keep the latest backup of each of the newest 6 months.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set); Because keep_set is a view over backups, compute the set before deleting (materialise it into a temp table or delete using the view in a single statement): check the three month ends survive. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE VIEW v_ward_census AS SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5; CREATE VIEW v_patient_directory AS SELECT id, name, ward FROM patients;
 
-    1. In the terminal, run `df -hT`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+    CREATE VIEW keep_set AS
+    WITH w AS (
+      SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+    ),
+    wk AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+    ),
+    mo AS (
+      SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+    )
+    SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+    UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+    UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-    2. In the terminal, run `mount`
+    CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+    DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
 
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: configure networking on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a network
-  share.'
-estimated_minutes: 20
+    -- ===== Ticket B: The reporting app can read Social Security numbers =====
+    CREATE VIEW v_ward_census AS
+    SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+    CREATE VIEW v_patient_directory AS
+    SELECT id, name, ward FROM patients;
+summary: '2 tickets at once: A: Compute a grandfather-father-son retention set with window functions and delete
+  exactly the backups outside it. B: Give the reporting role exactly two views and nothing else, so PII cannot be
+  read even by mistake.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Express a grandfather-father-son retention policy in SQL
+- Rank weeks and months with DENSE_RANK and pick the latest backup in each
+- Materialise a keep-set before deleting from the table it is derived from
+- Apply least privilege with views that select explicit columns and rows
+- Suppress small groups in the data layer
+- Prove access control by running queries as the restricted role
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL
+  privilege model (roles, GRANT SELECT ON view) is not executed.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Configure sqlite networking (lab 34)
-  description: Restore healthy behavior for Configure sqlite networking (lab 34) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The reporting app can read Social Security numbers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a
-    network share.'
-  files_changed: []
-  commands_run:
-  - df -hT
-  - mount
-  - sqlite3 app.db "PRAGMA journal_mode;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at why the file should not sit on a network share:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `df -hT`
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  2. In the terminal, run `mount`
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+  Reference solution (solution.sql):
+  CREATE VIEW keep_set AS
+  WITH w AS (
+    SELECT id, taken_on, date(taken_on, '-' || ((CAST(strftime('%w', taken_on) AS INTEGER) + 6) % 7) || ' days') AS week FROM backups
+  ),
+  wk AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY week DESC) AS week_rank, ROW_NUMBER() OVER (PARTITION BY week ORDER BY taken_on DESC) AS rn FROM w
+  ),
+  mo AS (
+    SELECT id, DENSE_RANK() OVER (ORDER BY substr(taken_on, 1, 7) DESC) AS month_rank, ROW_NUMBER() OVER (PARTITION BY substr(taken_on, 1, 7) ORDER BY taken_on DESC) AS rn FROM backups
+  )
+  SELECT id AS backup_id FROM (SELECT id FROM backups ORDER BY taken_on DESC LIMIT (SELECT v FROM retention_policy WHERE k = 'daily'))
+  UNION SELECT id FROM wk WHERE rn = 1 AND week_rank <= (SELECT v FROM retention_policy WHERE k = 'weekly')
+  UNION SELECT id FROM mo WHERE rn = 1 AND month_rank <= (SELECT v FROM retention_policy WHERE k = 'monthly');
 
-  Write down the pieces you would add.'
+  CREATE TEMP TABLE doomed AS SELECT id FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+  DELETE FROM backups WHERE id IN (SELECT id FROM doomed);
+
+  Ticket B (The reporting app can read Social Security numbers): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW v_ward_census AS
+  SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+  CREATE VIEW v_patient_directory AS
+  SELECT id, name, ward FROM patients;
+
+  Reference solution (solution.sql):
+  CREATE VIEW v_ward_census AS
+  SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+  CREATE VIEW v_patient_directory AS
+  SELECT id, name, ward FROM patients;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT NOT NULL UNIQUE, size_gb INTEGER NOT NULL);
+      INSERT INTO backups (taken_on, size_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120) SELECT date('2026-06-28', '+' || n || ' days'), 40 + n % 7 FROM seq;
+      CREATE TABLE retention_policy (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+      INSERT INTO retention_policy VALUES ('daily', 7), ('weekly', 4), ('monthly', 6);
+      CREATE TABLE today (d TEXT NOT NULL);
+      INSERT INTO today VALUES ('2026-10-26');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE patients (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, ssn TEXT NOT NULL, dob TEXT NOT NULL, ward TEXT NOT NULL, diagnosis TEXT NOT NULL);
+      INSERT INTO patients WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 60)
+      SELECT n, 'Patient ' || n, printf('%03d-%02d-%04d', n, n % 100, n * 7),
+             date('1950-01-01', '+' || (n * 97) || ' days'),
+             CASE WHEN n <= 12 THEN 'A' WHEN n <= 21 THEN 'B' WHEN n <= 25 THEN 'C' WHEN n <= 30 THEN 'D' WHEN n <= 33 THEN 'E' ELSE 'F' END,
+             CASE n % 3 WHEN 0 THEN 'fracture' WHEN 1 THEN 'asthma' ELSE 'diabetes' END FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Nightly backups since June: which ones can be deleted under 7 daily, 4 weekly and 6 monthly? =====
+      -- CREATE VIEW keep_set AS ...   (window functions: ROW_NUMBER OVER (PARTITION BY week / month ORDER BY taken_on DESC))
+      -- DELETE FROM backups WHERE id NOT IN (SELECT backup_id FROM keep_set);
+
+
+      -- ===== Ticket B: The reporting app can read Social Security numbers =====
+      -- patients exists (see schema.sql). Create the two views.
+    readonly: false
+  visible_tests:
+  - name: 'A: the newest 7 backups are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ids = {r[0] for r in rows('SELECT id FROM backups ORDER BY taken_on DESC LIMIT 7')}
+      assert ids <= {r[0] for r in rows('SELECT id FROM backups')} and len(ids) == 7
+  - name: 'A: old, non-boundary backups are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') < 30
+  - name: 'B: the census view hides small wards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT ward, patients FROM v_ward_census ORDER BY ward')
+      assert r == [('A', 12), ('B', 9), ('D', 5), ('F', 27)], r
+  - name: 'B: the directory exposes only id, name and ward'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('v_patient_directory') == ['id', 'name', 'ward'], columns('v_patient_directory')
+  hidden_tests:
+  - name: 'A: the remaining set is exactly the policy'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript('CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_on TEXT);')
+      for n in range(1, 121):
+          c.execute("INSERT INTO backups (taken_on) VALUES (date('2026-06-28', ?))", ('+' + str(n) + ' days',))
+      days = [r[0] for r in c.execute('SELECT taken_on FROM backups ORDER BY taken_on')]
+      import datetime
+      keep = set(days[-7:])
+      weeks = {}
+      for d in days:
+          dt = datetime.date.fromisoformat(d)
+          weeks[dt - datetime.timedelta(days=dt.weekday())] = d
+      keep |= {weeks[k] for k in sorted(weeks)[-4:]}
+      months = {}
+      for d in days:
+          months[d[:7]] = d
+      keep |= {months[k] for k in sorted(months)[-6:]}
+      assert sorted(r[0] for r in rows('SELECT taken_on FROM backups')) == sorted(keep)
+  - name: 'A: month ends survive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM backups WHERE taken_on IN ('2026-07-31', '2026-08-31', '2026-09-30')")[0][0] == 3
+  - name: 'A: keep_set matches the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(r[0] for r in rows('SELECT backup_id FROM keep_set')) == sorted(r[0] for r in rows('SELECT id FROM backups'))
+  - name: 'A: keep_set follows the policy table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE retention_policy SET v = 14 WHERE k = 'daily'")
+      assert rows('SELECT COUNT(*) FROM keep_set')[0][0] > rows('SELECT COUNT(*) FROM backups')[0][0] - 1
+  - name: 'A: each backup is listed once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM keep_set') == scalar('SELECT COUNT(DISTINCT backup_id) FROM keep_set')
+  - name: 'B: the reporting role cannot read the base table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied('SELECT ssn FROM patients')
+      assert denied('SELECT * FROM patients')
+      assert denied('SELECT diagnosis FROM patients')
+  - name: 'B: the role cannot write or change the schema'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied("INSERT INTO patients VALUES (999,'x','x','x','A','x')")
+      assert denied('DROP VIEW v_ward_census')
+      assert denied('CREATE VIEW sneaky AS SELECT ssn FROM patients')
+  - name: 'B: the directory lists every patient'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT id, name, ward FROM v_patient_directory ORDER BY id')
+      assert len(r) == 60 and r[0] == (1, 'Patient 1', 'A'), r[:2]
+  - name: 'B: a small ward appears once it reaches 5 patients'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      db.execute("INSERT INTO patients(name, ssn, dob, ward, diagnosis) VALUES ('n1','1','1','E','x'), ('n2','2','2','E','x')")
+      r = as_reporting("SELECT patients FROM v_ward_census WHERE ward = 'E'")
+      assert r == [(5,)], r
+  - name: 'B: sensitive columns are not reachable through the views'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for v in ('v_ward_census', 'v_patient_directory'):
+          assert not ({'ssn', 'dob', 'diagnosis'} & set(columns(v))), (v, columns(v))
+  - name: 'B: the clinical table is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('patients') == ['id', 'name', 'ssn', 'dob', 'ward', 'diagnosis']
+      assert scalar('SELECT COUNT(*) FROM patients') == 60
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view keep_set(backup_id) with every backup that the policy keeps (the union of the three rules, each backup once; counts come from retention_policy, 'today' is the today table):
+      - daily: the newest `daily` backups;
+      - weekly: for each of the newest `weekly` ISO weeks that have a backup (week = Monday start), the latest backup of that week;
+      - monthly: for each of the newest `monthly` calendar months that have a backup, the latest backup of that month.
+    Then delete the other backups from backups. After your script only the kept backups remain; keep_set must follow the data (do not hard-code ids).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: The reporting application may only read two views that you create in solution.sql:
+
+      v_ward_census(ward, patients)      the number of patients per ward, but ONLY wards with 5 or more patients (small groups could identify people).
+      v_patient_directory(id, name, ward) exactly these three columns.
+
+    The checks run queries as the reporting role: SQLite's authorizer allows SELECT on those two views only and denies every other read, every write and every schema change. Reading patients directly must therefore fail, and the views must work. The base table keeps all its columns: the clinical team still needs them.
+
+    (In MySQL and PostgreSQL you would GRANT SELECT on the views to the role; here the engine's authorizer plays the role of the grants.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

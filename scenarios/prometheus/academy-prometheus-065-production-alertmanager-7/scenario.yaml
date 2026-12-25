@@ -1,4 +1,5 @@
-title: Alertmanager — Production Lab (set 7)
+title: 'Prometheus: alert summary without a host, latency percentile without buckets and network alerts merged into
+  one page'
 slug: academy-prometheus-065-production-alertmanager-7
 technology: prometheus
 category: Project
@@ -11,49 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alertmanager: routes, receivers and silences. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on routes, receivers and silences.
+  SYMPTOM:
+
+  1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  2. The recorded p95 latency of catalog returns nothing.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify routes, receivers and silences
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at routes, receivers and silences.
+  OBJECTIVE: Resolve every reported problem: The BrokerBusy summary names the broken instance; job:request_seconds:p95
+  returns a real percentile; The net route groups notifications by alertname and instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Write useful alert annotations
+- Query percentiles from histograms
+- Group notifications sensibly
+initial_state: '1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  2. The recorded p95 latency of catalog returns nothing.
+
+  3. Unrelated network problems on different devices arrive as one unreadable notification.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alertmanager: routes, receivers and silences.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the annotations of BrokerBusy
+    (2) the job:request_seconds:p95 rule (3) group_by of the team="net" route
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status alertmanager`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) the template refers to a label that does not exist. (2) the aggregation
+    drops le. (3) everything with the same env is grouped together.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Template with a label the series really has. (2) histogram_quantile
+    needs the le label. (3) group_by decides which alerts share a notification.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u alertmanager -n 20`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The BrokerBusy summary names the broken instance. (2) job:request_seconds:p95
+    returns a real percentile. (3) The net route groups notifications by alertname and instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status alertmanager`
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    3. In the terminal, run `journalctl -u alertmanager -n 20`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: The BrokerBusy summary names the broken instance; job:request_seconds:p95
+  returns a real percentile; The net route groups notifications by alertname and instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- templating $labels
+- histogram_quantile and le
+- group_by
 environment:
   nodes:
   - role: primary
@@ -81,23 +105,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alertmanager (not scored): look at routes, receivers and silences.'
+  summary: 'Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - systemctl status alertmanager
-  - curl -s http://localhost:9090/api/v1/alerts
-  - journalctl -u alertmanager -n 20
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at routes, receivers and silences:
+solution_explanation: '1. The BrokerBusy summary names the broken instance. Cause: the template refers to a label
+  that does not exist.
 
-  1. In the terminal, run `systemctl status alertmanager`
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `journalctl -u alertmanager -n 20`
+  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Write down what is missing before you would sign off.'
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+
+  3. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
+
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: alert summary without a host, latency percentile without buckets and network alerts merged
+    into one page'
+  description: 'Resolve every reported problem: The BrokerBusy summary names the broken instance; job:request_seconds:p95
+    returns a real percentile; The net route groups notifications by alertname and instance.'
+  background: '1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+    2. The recorded p95 latency of catalog returns nothing.
+
+    3. Unrelated network problems on different devices arrive as one unreadable notification.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

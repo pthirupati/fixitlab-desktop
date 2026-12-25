@@ -1,0 +1,166 @@
+title: CUDA Newer Than the Driver, Plus a Pod That Never Schedules
+slug: xt-nvidia-cuda-mismatch-pod
+technology: gpu
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+summary: 'CUDA Newer Than the Driver, Plus a Pod That Never Schedules: ranker runs on gpu-nvidia-01; ranker requests
+  one nvidia.com/gpu; /opt/ml/run-infer.sh uses an image the driver supports; Container infer runs with the GPUs.'
+what_you_will_learn:
+- Change the image tag in the script to the 12.4 build and start the container.
+- Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node's taint in place.
+description: 'TICKET: The new model build fails on the node and its Kubernetes copy does not start either. The inference
+  container started by /opt/ml/run-infer.sh fails with a CUDA requirement error. The driver must not be changed
+  today: run a matching image as the container `infer` and fix the script. The GPU workload ranker in namespace
+  inference stays Pending. It must run one replica on gpu-nvidia-01 and request one nvidia.com/gpu.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: '(1) The inference container started by /opt/ml/run-infer.sh fails with a CUDA requirement error.
+  The driver must not be changed today: run a matching image as the container `infer` and fix the script. (2) The
+  GPU workload ranker in namespace inference stays Pending. It must run one replica on gpu-nvidia-01 and request
+  one nvidia.com/gpu.'
+objectives:
+- ranker runs on gpu-nvidia-01
+- ranker requests one nvidia.com/gpu
+- /opt/ml/run-infer.sh uses an image the driver supports
+- Container infer runs with the GPUs
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    lab terminal (the server named in the ticket). Look before changing anything. (1) `nvidia-smi` (CUDA Version)
+    and /opt/ml/run-infer.sh. (2) `kubectl describe pod` in inference, `kubectl get node gpu-nvidia-01 --show-labels`
+    and its taints.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The script starts a CUDA 12.6 image on a driver that supports up to CUDA 12.4.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The nodeSelector asks for accelerator=amd, the gpu-nvidia-01 taint nvidia.com/gpu=present:NoSchedule
+    is not tolerated and no GPU is requested.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Change the image tag in the script to the 12.4 build and start the container.
+    (2) Fix the selector, add a toleration for the GPU taint and a resource limit; leave the node''s taint in place.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (2) kubectl patch deployment ranker -n inference -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "ranker", "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+    Expected afterwards:
+
+    (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+    (2) kubectl get pods -n inference -o wide -> the ranker pod Running on gpu-nvidia-01'
+consoles:
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b2-placed
+    command: '# task:k8s:b2-placed'
+    next_on: task_check
+    title: ranker runs on gpu-nvidia-01
+    instruction: nodeSelector and toleration. Press Check this task when you are done.
+    expected_output: kubectl get pods -n inference -o wide -> the ranker pod Running on gpu-nvidia-01
+  - step: 2
+    task: k8s:b2-limit
+    command: '# task:k8s:b2-limit'
+    next_on: task_check
+    title: ranker requests one nvidia.com/gpu
+    instruction: resources.limits. Press Check this task when you are done.
+    expected_output: kubectl get pods -n inference -o wide -> the ranker pod Running on gpu-nvidia-01
+  - step: 3
+    task: linux:b1-script
+    command: '# task:linux:b1-script'
+    next_on: task_check
+    title: /opt/ml/run-infer.sh uses an image the driver supports
+    instruction: Edit the tag. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+  - step: 4
+    task: linux:b1-run
+    command: '# task:linux:b1-run'
+    next_on: task_check
+    title: Container infer runs with the GPUs
+    instruction: docker run -d --name infer --gpus all. Press Check this task when you are done.
+    expected_output: docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+tasks:
+- id: task_1
+  title: CUDA Newer Than the Driver, Plus a Pod That Never Schedules
+  description: 'CUDA Newer Than the Driver, Plus a Pod That Never Schedules: ranker runs on gpu-nvidia-01; ranker
+    requests one nvidia.com/gpu; /opt/ml/run-infer.sh uses an image the driver supports; Container infer runs with
+    the GPUs.'
+  background: 'The new model build fails on the node and its Kubernetes copy does not start either. The inference
+    container started by /opt/ml/run-infer.sh fails with a CUDA requirement error. The driver must not be changed
+    today: run a matching image as the container `infer` and fix the script. The GPU workload ranker in namespace
+    inference stays Pending. It must run one replica on gpu-nvidia-01 and request one nvidia.com/gpu.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+    (2) kubectl patch deployment ranker -n inference -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+    "ranker", "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  files_changed: []
+  commands_run:
+  - sed -i 's/cuda12.6/cuda12.4/' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+  - 'kubectl patch deployment ranker -n inference -p ''{"spec": {"template": {"spec": {"containers": [{"name": "ranker",
+    "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+    [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}'''
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The script starts a CUDA 12.6 image on a driver that supports up to CUDA 12.4. (2) The nodeSelector asks for
+  accelerator=amd, the gpu-nvidia-01 taint nvidia.com/gpu=present:NoSchedule is not tolerated and no GPU is requested.
+
+
+  Fix:
+
+  (1) sed -i ''s/cuda12.6/cuda12.4/'' /opt/ml/run-infer.sh; docker run -d --name infer --gpus all registry.fixitlab.local/ml/infer:cuda12.4
+
+  (2) kubectl patch deployment ranker -n inference -p ''{"spec": {"template": {"spec": {"containers": [{"name":
+  "ranker", "resources": {"limits": {"nvidia.com/gpu": "1"}}}], "nodeSelector": {"accelerator": "nvidia"}, "tolerations":
+  [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}}}}''
+
+
+  Expected output:
+
+  (1) docker ps -> `infer  registry.fixitlab.local/ml/infer:cuda12.4  running`
+
+  (2) kubectl get pods -n inference -o wide -> the ranker pod Running on gpu-nvidia-01'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

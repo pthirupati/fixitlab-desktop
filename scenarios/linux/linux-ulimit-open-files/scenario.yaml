@@ -1,0 +1,180 @@
+title: Application Fails with Too Many Open Files (EMFILE)
+slug: linux-ulimit-open-files
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-80 was handed over with open items: (1) beacon-ingest logs ''Too many open files''; services
+  need 32768 descriptors and limits.conf does not apply to units. (2) Login sessions of prismrun stop at 1024 open
+  files; both limits must be 32768. (3) Nothing schedules /usr/local/bin/harvest-backup.sh; it must run daily at
+  05:00.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-80). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
+
+
+  SYMPTOM: beacon-ingest logs ''Too many open files''; services need 32768 descriptors and limits.conf does not
+  apply to units. Login sessions of prismrun stop at 1024 open files; both limits must be 32768. Nothing schedules
+  /usr/local/bin/harvest-backup.sh; it must run daily at 05:00.
+
+
+  OBJECTIVE: Raise the descriptor limit of beacon-ingest to 32768. Set the PAM limits of prismrun to 32768. Add
+  a daily cron job for /usr/local/bin/harvest-backup.sh.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Raise the descriptor limit of beacon-ingest to 32768
+- Set the PAM limits of prismrun to 32768
+- Add a daily cron job for /usr/local/bin/harvest-backup.sh
+initial_state: beacon-ingest logs 'Too many open files'; services need 32768 descriptors and limits.conf does not
+  apply to units. Login sessions of prismrun stop at 1024 open files; both limits must be 32768. Nothing schedules
+  /usr/local/bin/harvest-backup.sh; it must run daily at 05:00.
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl cat beacon-ingest`.
+    (2) `cat /etc/security/limits.d/90-prismrun.conf`. (3) `ls /etc/cron.d`, `crontab -l`.
+- order: 2
+  cost: 10
+  content: (1) systemd units take limits from LimitNOFILE=, not from /etc/security/limits.conf. (2) pam_limits reads
+    limits.conf and then limits.d; later files win. (3) /etc/cron.d lines have five time fields, then the user,
+    then the command.
+- order: 3
+  cost: 25
+  content: 'Commands to work with: (1) edit LimitNOFILE=; daemon-reload; restart (2) edit the soft and hard lines
+    (3) echo ''M H * * * user command'' > /etc/cron.d/name'
+- order: 4
+  cost: 40
+  content: 'Exact commands for the first part: sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/beacon-ingest.service;
+    systemctl daemon-reload; systemctl restart beacon-ingest; sed -i ''s/nofile .*/nofile 32768/'' /etc/security/limits.d/90-prismrun.conf'
+- order: 5
+  cost: 60
+  content: 'Full sequence: sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/beacon-ingest.service;
+    systemctl daemon-reload; systemctl restart beacon-ingest; sed -i ''s/nofile .*/nofile 32768/'' /etc/security/limits.d/90-prismrun.conf;
+    echo ''0 5 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
+summary: Raise the descriptor limit of beacon-ingest to 32768. Set the PAM limits of prismrun to 32768. Add a daily
+  cron job for /usr/local/bin/harvest-backup.sh.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- cron
+- limits
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Raise the descriptor limit of beacon-ingest to 32768
+- Set the PAM limits of prismrun to 32768
+- Add a daily cron job for /usr/local/bin/harvest-backup.sh
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: srv-80
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Application Fails with Too Many Open Files (EMFILE)
+  description: Raise the descriptor limit of beacon-ingest to 32768. Set the PAM limits of prismrun to 32768. Add
+    a daily cron job for /usr/local/bin/harvest-backup.sh.
+  background: beacon-ingest logs 'Too many open files'; services need 32768 descriptors and limits.conf does not
+    apply to units. Login sessions of prismrun stop at 1024 open files; both limits must be 32768. Nothing schedules
+    /usr/local/bin/harvest-backup.sh; it must run daily at 05:00.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: '(1) systemd units take limits from LimitNOFILE=, not from /etc/security/limits.conf. (2) pam_limits
+    reads limits.conf and then limits.d; later files win. (3) /etc/cron.d lines have five time fields, then the
+    user, then the command. Commands: sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/beacon-ingest.service;
+    systemctl daemon-reload; systemctl restart beacon-ingest; sed -i ''s/nofile .*/nofile 32768/'' /etc/security/limits.d/90-prismrun.conf;
+    echo ''0 5 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
+  files_changed: []
+  commands_run:
+  - '(1) systemd units take limits from LimitNOFILE=, not from /etc/security/limits.conf. (2) pam_limits reads limits.conf
+    and then limits.d; later files win. (3) /etc/cron.d lines have five time fields, then the user, then the command.
+    Commands: sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/beacon-ingest.service; systemctl
+    daemon-reload; systemctl restart beacon-ingest; sed -i ''s/nofile .*/nofile 32768/'' /etc/security/limits.d/90-prismrun.conf;
+    echo ''0 5 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: beacon-ingest.service is loaded with LimitNOFILE=32768
+    instruction: beacon-ingest.service is loaded with LimitNOFILE=32768. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: beacon-ingest.service is loaded with LimitNOFILE=32768
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: beacon-ingest.service was restarted with that limit and is active
+    instruction: beacon-ingest.service was restarted with that limit and is active. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: beacon-ingest.service was restarted with that limit and is active
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: prismrun has a soft nofile limit of 32768
+    instruction: prismrun has a soft nofile limit of 32768. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: prismrun has a soft nofile limit of 32768
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: prismrun has a hard nofile limit of 32768
+    instruction: prismrun has a hard nofile limit of 32768. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: prismrun has a hard nofile limit of 32768
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /usr/local/bin/harvest-backup.sh runs every day at 05:00
+    instruction: /usr/local/bin/harvest-backup.sh runs every day at 05:00. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/harvest-backup.sh runs every day at 05:00
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) systemd units take limits from LimitNOFILE=, not from /etc/security/limits.conf. (2)
+  pam_limits reads limits.conf and then limits.d; later files win. (3) /etc/cron.d lines have five time fields,
+  then the user, then the command. Commands: sed -i ''s/^LimitNOFILE=.*/LimitNOFILE=32768/'' /etc/systemd/system/beacon-ingest.service;
+  systemctl daemon-reload; systemctl restart beacon-ingest; sed -i ''s/nofile .*/nofile 32768/'' /etc/security/limits.d/90-prismrun.conf;
+  echo ''0 5 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'

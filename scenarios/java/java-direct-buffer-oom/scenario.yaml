@@ -6,64 +6,69 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak). JVM flags at /app/jvm.options
-  leave direct memory unbounded; an NIO path leaks direct buffers until ''OutOfMemoryError: Direct buffer
-  memory''.
+description: 'CONTEXT: OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak).
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Confirm the OOM is ''Direct buffer memory'', not heap; Set -XX:MaxDirectMemorySize so off-heap
-  usage is bounded; Ensure direct buffers are released/pooled correctly; Verify off-heap memory stabilizes
-  under load.
+  TICKET: The file service dies with ''OutOfMemoryError: Direct buffer memory''. The container can spare at most
+  1 GB for direct buffers. Cap direct memory between 256 MB and 1 GB, let the JVM reclaim unused buffers, and stop
+  allocating one per chunk.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the OOM is 'Direct buffer memory', not heap
-- Set -XX:MaxDirectMemorySize so off-heap usage is bounded
-- Ensure direct buffers are released/pooled correctly
-- Verify off-heap memory stabilizes under load
-initial_state: 'JVM flags at /app/jvm.options leave direct memory unbounded; an NIO path leaks direct
-  buffers until ''OutOfMemoryError: Direct buffer memory''.
+  OBJECTIVE: Direct memory is capped between 256 MB and 1 GB; Explicit GC, which NIO uses to reclaim direct buffers,
+  is not disabled; One buffer is allocated once and reused for every chunk.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Direct memory is capped between 256 MB and 1 GB
+- Explicit GC, which NIO uses to reclaim direct buffers, is not disabled
+- One buffer is allocated once and reused for every chunk
+initial_state: 'The file service dies with ''OutOfMemoryError: Direct buffer memory''. The container can spare at
+  most 1 GB for direct buffers. Cap direct memory between 256 MB and 1 GB, let the JVM reclaim unused buffers, and
+  stop allocating one per chunk.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: JVM flags at /app/jvm.options leave direct memory unbounded; an NIO path leaks direct
-    buffers until ''OutOfMemoryError: Direct buffer memory''. Look before changing anything.'
+  content: 'OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak): 3 requirements, listed in README.md; the first
+    is "Direct memory is capped between 256 MB and 1 GB". The evidence in logs/app.log includes: java.lang.OutOfMemoryError:
+    Cannot reserve 1048576 bytes of direct buffer memory (allocated: 1073741824, limit: 1073741824) Run `review`
+    in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: Where to look. In jvm.options, check the direct-memory limit option, which is missing. In jvm.options,
+    check a flag that stops System.gc() from doing anything. In src/main/java/com/example/io/ChunkReader.java, check
+    where allocateDirect is called relative to the loop.
 - order: 3
-  cost: 25
-  content: 'First goal: Confirm the OOM is ''Direct buffer memory'', not heap.'
+  cost: 20
+  content: Background. Direct buffers are freed only when their small heap objects are collected. Allocating in
+    a loop, with explicit GC disabled, exhausts native memory.
 - order: 4
-  cost: 40
-  content: 'Then: Set -XX:MaxDirectMemorySize so off-heap usage is bounded; Ensure direct buffers are
-    released/pooled correctly; Verify off-heap memory stabilizes under load.'
+  cost: 35
+  content: 'Start with jvm.options: add -XX:MaxDirectMemorySize=512m. Then apply the same care to: Explicit GC,
+    which NIO uses to reclaim direct buffers, is not disabled; One buffer is allocated once and reused for every
+    chunk.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Set -XX:MaxDirectMemorySize so off-heap usage is bounded; Ensure direct buffers are released/pooled
-    correctly; Verify off-heap memory stabilizes under load.'
-summary: 'OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak) (practice, not scored): Confirm the OOM
-  is ''Direct buffer memory'', not heap; Set -XX:MaxDirectMemorySize so off-heap usage is bounded; Ensure
-  direct buffers are released/pooled correctly; Verify off-heap memory stabilizes under load.'
+  cost: 50
+  content: "Full solution. (1) jvm.options: add -XX:MaxDirectMemorySize=512m. (2) jvm.options: remove -XX:+DisableExplicitGC.
+    (3) src/main/java/com/example/io/ChunkReader.java: move ByteBuffer.allocateDirect(CHUNK) above the while loop
+    and call buffer.clear() at the start of each pass.\n\nComplete corrected jvm.options:\n-Xmx2g\n-XX:+UseG1GC\n-XX:MaxDirectMemorySize=512m\n\nComplete
+    corrected src/main/java/com/example/io/ChunkReader.java:\npackage com.example.io;\n\nimport java.io.IOException;\nimport
+    java.nio.ByteBuffer;\nimport java.nio.channels.FileChannel;\n\npublic class ChunkReader {\n    private static
+    final int CHUNK = 1024 * 1024;\n\n    public long read(FileChannel channel) throws IOException {\n        long
+    total = 0;\n        ByteBuffer buffer = ByteBuffer.allocateDirect(CHUNK);\n        while (true) {\n            buffer.clear();\n
+    \           int n = channel.read(buffer);\n            if (n < 0) {\n                return total;\n            }\n
+    \           total += n;\n        }\n    }\n}\n\nRun `review` until every line passes, then press Check."
+summary: Direct memory is capped between 256 MB and 1 GB; Explicit GC, which NIO uses to reclaim direct buffers,
+  is not disabled; One buffer is allocated once and reused for every chunk.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,57 +78,82 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Direct buffers are freed only when their small heap objects are collected. Allocating in a loop, with explicit
+  GC disabled, exhausts native memory.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak) (practice, not scored): Confirm the
-    OOM is ''Direct buffer memory'', not heap; Set -XX:MaxDirectMemorySize so off-heap usage is bounded;
-    Ensure direct buffers are released/pooled correctly; Verify off-heap memory stabilizes under load.'
-  files_changed: []
+  summary: 'jvm.options: add -XX:MaxDirectMemorySize=512m. jvm.options: remove -XX:+DisableExplicitGC. src/main/java/com/example/io/ChunkReader.java:
+    move ByteBuffer.allocateDirect(CHUNK) above the while loop and call buffer.clear() at the start of each pass.'
+  files_changed:
+  - jvm.options
+  - src/main/java/com/example/io/ChunkReader.java
   commands_run:
-  - ps aux
-  - free -h
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'JVM flags at /app/jvm.options leave direct memory unbounded; an NIO path leaks
-  direct buffers until ''OutOfMemoryError: Direct buffer memory''.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. jvm.options: add -XX:MaxDirectMemorySize=512m.
+
+  2. jvm.options: remove -XX:+DisableExplicitGC.
+
+  3. src/main/java/com/example/io/ChunkReader.java: move ByteBuffer.allocateDirect(CHUNK) above the while loop and
+  call buffer.clear() at the start of each pass.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm the OOM is ''Direct buffer memory'', not heap
-
-  2. Set -XX:MaxDirectMemorySize so off-heap usage is bounded
-
-  3. Ensure direct buffers are released/pooled correctly
-
-  4. Verify off-heap memory stabilizes under load'
+  Why: Direct buffers are freed only when their small heap objects are collected. Allocating in a loop, with explicit
+  GC disabled, exhausts native memory.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Direct memory is capped between 256 MB and 1 GB
+    instruction: 'Edit jvm.options: the direct-memory limit option, which is missing. Press Check this task when
+      you are done.'
+    expected_output: Direct memory is capped between 256 MB and 1 GB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Explicit GC, which NIO uses to reclaim direct buffers, is not disabled
+    instruction: 'Edit jvm.options: a flag that stops System.gc() from doing anything. Press Check this task when
+      you are done.'
+    expected_output: Explicit GC, which NIO uses to reclaim direct buffers, is not disabled
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: One buffer is allocated once and reused for every chunk
+    instruction: 'Edit src/main/java/com/example/io/ChunkReader.java: where allocateDirect is called relative to
+      the loop. Press Check this task when you are done.'
+    expected_output: One buffer is allocated once and reused for every chunk
+tasks:
+- id: task_1
+  title: 'OutOfMemoryError: Direct Buffer Memory (Off-Heap Leak)'
+  description: Direct memory is capped between 256 MB and 1 GB; Explicit GC, which NIO uses to reclaim direct buffers,
+    is not disabled; One buffer is allocated once and reused for every chunk.
+  background: 'The file service dies with ''OutOfMemoryError: Direct buffer memory''. The container can spare at
+    most 1 GB for direct buffers. Cap direct memory between 256 MB and 1 GB, let the JVM reclaim unused buffers,
+    and stop allocating one per chunk.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

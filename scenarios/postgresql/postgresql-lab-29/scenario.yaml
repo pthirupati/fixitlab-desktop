@@ -1,130 +1,518 @@
-is_active: false
-title: Scale postgresql permissions (lab 29)
+title: 'Five slow queries, and a rule: no more than two new indexes / Autovacuum is not keeping up, but which tables
+  are actually overdue?'
 slug: postgresql-lab-29
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL permissions: roles and table privileges. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on roles and table privileges.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify roles and table privileges
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at roles and table privileges.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Five slow queries, and a rule: no more than two new indexes): Five slow queries, and a rule: no more than two new indexes. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes); the writes team refuses: every extra index slows down ticket creation.
+
+  TICKET B (Autovacuum is not keeping up, but which tables are actually overdue?): Autovacuum is not keeping up, but which tables are actually overdue?. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Queries on 'sessions' keep getting slower while 'events' (20 million rows) seems fine. The DBA wants a report of which tables autovacuum owes work to, using the real trigger formulas, including per-table overrides.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Choose the smallest set of composite indexes that serves a whole workload, proving each query by its plan.
+  Task: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+  Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Compute, from statistics and per-table overrides, which tables have crossed the autovacuum vacuum and analyze triggers.
+  Task: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+      dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+  and auto-analyzes it when
+
+      rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+  A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+  Create in solution.sql:
+    vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+    analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+  The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same on all of them. The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: design composite indexes for several queries at once'
+- 'Learn to: use the autovacuum trigger formulas (threshold + scale factor * live rows)'
+initial_state: 'A: Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes);
+  the writes team refuses: every extra index slows down ticket creation. solution.sql contains the starting point;
+  the tests fail until you finish it. B: Queries on ''sessions'' keep getting slower while ''events'' (20 million
+  rows) seems fine. The DBA wants a report of which tables autovacuum owes work to, using the real trigger formulas,
+  including per-table overrides. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: roles and table privileges.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    the workload first: SELECT id, label, sql FROM workload. For each of the five queries note which tickets columns
+    are compared with =, which with a range, and which appear in ORDER BY. Ticket B: Work ''sessions'' by hand from
+    table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its vacuum
+    trigger, and has it been crossed?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\du"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Choose the smallest set of composite indexes that serves
+    a whole workload, proving each query by its plan. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: design composite indexes for several
+    queries at once). Ticket B: Compute, from statistics and per-table overrides, which tables have crossed the
+    autovacuum vacuum and analyze triggers. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: use the autovacuum trigger formulas (threshold
+    + scale factor * live rows)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dp"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at
+    and query 5 ranges over it. Which single column order suits all three? Ticket B: Work ''sessions'' by hand from
+    table_stats and table_reloptions: 80,000 live, 17,500 dead, threshold overridden to 1,000. What is its vacuum
+    trigger, and has it been crossed?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib/pgsql/data`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: LEFT JOIN table_reloptions so tables without overrides remain, and
+    use COALESCE(r.autovacuum_vacuum_threshold, value read from settings by name); same for the scale factor. Ticket
+    A: Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at and query 5 ranges over
+    it. Which single column order suits all three?'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX ... ON tickets(project_id, status, created_at); CREATE INDEX ... ON tickets(assignee_id, status); then run EXPLAIN QUERY PLAN on each workload query and check for SEARCH with no TEMP B-TREE. Ticket B: In solution.sql: vacuum_due(relname, dead, trigger_at) compares n_dead_tup with the COALESCE(...) + COALESCE(...) * n_live_tup limit; analyze_due(relname, modified, trigger_at) compares n_mod_since_analyze with the two global analyze settings.
 
-    1. In the terminal, run `psql -c "\du"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+    CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+    CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-    2. In the terminal, run `psql -c "\dp"`
 
-    3. In the terminal, run `ls -ld /var/lib/pgsql/data`
+    -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+    CREATE VIEW vacuum_due AS
+    SELECT s.relname,
+           s.n_dead_tup AS dead,
+           COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+             + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+             AS trigger_at
+    FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+    WHERE s.n_dead_tup > trigger_at;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: scale permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-estimated_minutes: 20
+    CREATE VIEW analyze_due AS
+    SELECT s.relname, s.n_mod_since_analyze AS modified,
+           (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+             + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+    FROM table_stats s
+    WHERE s.n_mod_since_analyze > trigger_at;
+summary: '2 tickets at once: A: Choose the smallest set of composite indexes that serves a whole workload, proving
+  each query by its plan. B: Compute, from statistics and per-table overrides, which tables have crossed the autovacuum
+  vacuum and analyze triggers.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Design composite indexes for several queries at once
+- Use left-prefix reasoning to reuse an index
+- Prove coverage by checking every query's plan
+- Use the autovacuum trigger formulas (threshold + scale factor * live rows)
+- Apply per-table reloptions over global settings
+- Write the report so it stays correct when statistics change
+limitations:
+- SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same
+  on all of them.
+- The formulas are PostgreSQL's documented autovacuum rules; the statistics are a written snapshot, not read from
+  a server. PostgreSQL also has insert-based vacuum triggers (13+) which are not modelled.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Scale postgresql permissions (lab 29)
-  description: Restore healthy behavior for Scale postgresql permissions (lab 29) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Five slow queries, and a rule: no more than two new indexes'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Autovacuum is not keeping up, but which tables are actually overdue?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-  files_changed: []
-  commands_run:
-  - psql -c "\du"
-  - psql -c "\dp"
-  - ls -ld /var/lib/pgsql/data
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at roles and table privileges:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Five slow queries, and a rule: no more than two new indexes): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\du"`
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  2. In the terminal, run `psql -c "\dp"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  3. In the terminal, run `ls -ld /var/lib/pgsql/data`
+  Ticket B (Autovacuum is not keeping up, but which tables are actually overdue?): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+
+  Reference solution (solution.sql):
+  CREATE VIEW vacuum_due AS
+  SELECT s.relname,
+         s.n_dead_tup AS dead,
+         COALESCE(r.autovacuum_vacuum_threshold, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_threshold'))
+           + COALESCE(r.autovacuum_vacuum_scale_factor, (SELECT setting FROM settings WHERE name = 'autovacuum_vacuum_scale_factor')) * s.n_live_tup
+           AS trigger_at
+  FROM table_stats s LEFT JOIN table_reloptions r ON r.relname = s.relname
+  WHERE s.n_dead_tup > trigger_at;
+
+  CREATE VIEW analyze_due AS
+  SELECT s.relname, s.n_mod_since_analyze AS modified,
+         (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_threshold')
+           + (SELECT setting FROM settings WHERE name = 'autovacuum_analyze_scale_factor') * s.n_live_tup AS trigger_at
+  FROM table_stats s
+  WHERE s.n_mod_since_analyze > trigger_at;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);
+      INSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,
+             CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,
+             n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;
+      CREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);
+      INSERT INTO workload VALUES
+       (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),
+       (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),
+       (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),
+       (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),
+       (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED snapshot in the shape of pg_stat_user_tables, pg_settings and per-table reloptions.
+      CREATE TABLE table_stats (relname TEXT PRIMARY KEY, n_live_tup INTEGER NOT NULL, n_dead_tup INTEGER NOT NULL, n_mod_since_analyze INTEGER NOT NULL);
+      CREATE TABLE table_reloptions (relname TEXT PRIMARY KEY, autovacuum_vacuum_scale_factor REAL, autovacuum_vacuum_threshold INTEGER);
+      CREATE TABLE settings (name TEXT PRIMARY KEY, setting REAL NOT NULL);
+      INSERT INTO settings VALUES ('autovacuum_vacuum_threshold', 50), ('autovacuum_vacuum_scale_factor', 0.2),
+                                  ('autovacuum_analyze_threshold', 50), ('autovacuum_analyze_scale_factor', 0.1);
+      INSERT INTO table_stats VALUES
+       ('orders',      1000000, 150000, 120000),
+       ('customers',      5000,    900,   400),
+       ('events',     20000000, 900000, 3000000),
+       ('lookup',          100,     49,    10),
+       ('sessions',      80000,  17500,  5000),
+       ('audit_log',   5000000,  60000, 400000);
+      INSERT INTO table_reloptions VALUES ('events', 0.01, NULL), ('sessions', NULL, 1000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+      -- tickets and workload exist (see schema.sql). At most two new indexes on tickets.
+
+
+      -- ===== Ticket B: Autovacuum is not keeping up, but which tables are actually overdue? =====
+      -- Broken: a flat 20% rule that ignores the threshold and the per-table overrides.
+      CREATE VIEW vacuum_due AS SELECT relname, n_dead_tup AS dead, 0.2 * n_live_tup AS trigger_at FROM table_stats WHERE n_dead_tup > 0.2 * n_live_tup;
+      CREATE VIEW analyze_due AS SELECT relname, n_mod_since_analyze AS modified, 0.1 * n_live_tup AS trigger_at FROM table_stats WHERE n_mod_since_analyze > 0.1 * n_live_tup;
+    readonly: false
+  visible_tests:
+  - name: 'A: the board query is searched and not sorted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan(scalar('SELECT sql FROM workload WHERE id = 1'))
+      assert 'SEARCH' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two new indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('tickets')) <= 2, indexes('tickets')
+  - name: 'B: tables due for vacuum'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')]
+      assert r == ['events', 'sessions'], r
+  - name: 'B: tables due for analyze'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT relname FROM analyze_due ORDER BY relname')]
+      assert r == ['events', 'orders'], r
+  hidden_tests:
+  - name: 'A: every query in the workload is served by an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      bad = []
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          p = plan(sql)
+          if 'SEARCH' not in p or 'SCAN' in p or 'TEMP B-TREE' in p:
+              bad.append((wid, p))
+      assert not bad, bad
+  - name: 'A: results are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          assert sorted(rows(sql)) == sorted(o.execute(sql).fetchall()), wid
+  - name: 'A: the workload list itself was not edited to get a pass'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, label, sql FROM workload ORDER BY id') == o.execute('SELECT id, label, sql FROM workload ORDER BY id').fetchall()
+  - name: 'A: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM tickets') == 30000
+  - name: 'A: a different project and assignee behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for sql in ('SELECT id, title FROM tickets WHERE project_id = 3 AND status = \'open\' ORDER BY created_at DESC LIMIT 20',
+                  'SELECT id, title FROM tickets WHERE assignee_id = 5 AND status = \'open\''):
+          p = plan(sql)
+          assert 'SEARCH' in p and 'SCAN' not in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: the computed limit is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT relname, trigger_at FROM vacuum_due'))
+      assert abs(r['events'] - 200050.0) < 1e-6 or abs(r['events'] - 200000.0) < 1e-6, r
+      assert abs(r['sessions'] - 1000 - 0.2 * 80000) < 1e-6, r
+  - name: 'B: a table exactly at the limit is not due'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('edge', 1000, 250, 0)")   # 50 + 0.2*1000 = 250
+      assert 'edge' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("UPDATE table_stats SET n_dead_tup = 251 WHERE relname = 'edge'")
+      assert 'edge' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: a NULL reloption falls back to the global value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('mix', 10000, 2100, 0)")
+      db.execute("INSERT INTO table_reloptions VALUES ('mix', NULL, NULL)")
+      assert 'mix' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]   # 50 + 0.2*10000 = 2050 < 2100
+  - name: 'B: an override can make a table due that the global rule would skip'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_stats VALUES ('hot', 1000000, 20000, 0)")
+      assert 'hot' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+      db.execute("INSERT INTO table_reloptions VALUES ('hot', 0.01, NULL)")   # 50 + 0.01*1e6 = 10050
+      assert 'hot' in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: changing a global setting changes the answer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE settings SET setting = 0.5 WHERE name = 'autovacuum_vacuum_scale_factor'")
+      assert [x[0] for x in rows('SELECT relname FROM vacuum_due ORDER BY relname')] == ['events']
+  - name: 'B: tables without a statistics row never appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO table_reloptions VALUES ('ghost', 0.0, 0)")
+      assert 'ghost' not in [x[0] for x in rows('SELECT relname FROM vacuum_due')]
+  - name: 'B: the snapshot itself is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM table_stats') == 6
+  timeout: 30
+  instructions: |
+    Ticket A: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+    Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: table_stats, table_reloptions and settings are a MODELLED snapshot of PostgreSQL's statistics and configuration. PostgreSQL autovacuums a table when
+
+        dead tuples > vacuum threshold + vacuum scale factor * live tuples
+
+    and auto-analyzes it when
+
+        rows modified since the last analyze > analyze threshold + analyze scale factor * live tuples.
+
+    A table's own reloptions (table_reloptions) override the global value of the same name; a NULL reloption means 'use the global'. The comparison is strictly greater-than.
+
+    Create in solution.sql:
+      vacuum_due(relname, dead, trigger_at)      tables that have crossed the vacuum trigger (trigger_at is the computed limit)
+      analyze_due(relname, modified, trigger_at)  tables that have crossed the analyze trigger (global analyze settings only)
+
+    The checks change the statistics and overrides afterwards: do not hard-code table names.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

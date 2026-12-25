@@ -1,4 +1,4 @@
-title: Guardduty — Operate Lab
+title: 'Guardduty: jump host SSH is open to the world, a new checkout server takes no traffic and a KMS key is disabled'
 slug: academy-aws-023-operate-guardduty
 technology: aws
 category: Build
@@ -6,55 +6,69 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AWS Guardduty: detectors and findings. Nothing is marked pass or fail,
-  so explore freely.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on detectors and findings.
+  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the sale
+  but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify detectors and findings
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at detectors and findings.
+  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Register checkout-02 in checkout-tg on port 8080.
+  Enable the KMS key payments-data-key.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Restrict SSH on jumphost-sg to the office range only.
+- Register checkout-02 in checkout-tg on port 8080.
+- Enable the KMS key payments-data-key.
+initial_state: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the
+  sale but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Guardduty: detectors and findings.'
+  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) EC2 > Target Groups > checkout-tg,
+    Targets. (3) KMS > Customer managed keys, Status column.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `aws guardduty list-detectors`. Read everything it shows.'
+  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) checkout-02 (i-0a11checkout00022) is
+    not registered in checkout-tg. (3) The key payments-data-key is Disabled.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `aws cloudtrail describe-trails`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Register
+    targets on checkout-tg. (3) Open payments-data-key and use Enable.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `aws iam list-users`. Put the three results together.'
+  content: Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) checkout-02 registered
+    on port 8080 next to checkout-01. (3) payments-data-key shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws guardduty list-detectors`
+    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.
 
-    2. In the terminal, run `aws cloudtrail describe-trails`
+    2. a new checkout server takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080
+    next to checkout-01.
 
-    3. In the terminal, run `aws iam list-users`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Guardduty (not scored): look at detectors and findings.'
-estimated_minutes: 20
+    3. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
+summary: 'Fix 3 problems: jump host SSH is open to the world; a new checkout server takes no traffic; a KMS key
+  is disabled.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -63,7 +77,10 @@ tags:
 - do
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- jumphost-sg allows TCP 22 from 0.0.0.0/0.
+- checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.
+- The key payments-data-key is Disabled.
 environment:
   nodes:
   - role: primary
@@ -81,23 +98,68 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Guardduty (not scored): look at detectors and findings.'
+  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+    is allowed from 198.51.100.0/24 and from nowhere wider. A new checkout server takes no traffic: Register targets
+    on checkout-tg. checkout-02 registered on port 8080 next to checkout-01. A KMS key is disabled: Open payments-data-key
+    and use Enable. payments-data-key shows the status Active.'
   files_changed: []
   commands_run:
-  - aws guardduty list-detectors
-  - aws cloudtrail describe-trails
-  - aws iam list-users
+  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
+  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
+    to_port=22, source='198.51.100.0/24')
+  - register_target(target_group_id='tg-0a11checkout', instance_id='i-0a11checkout00022', port=8080)
+  - 'update_generic_resource(service=''kms'', resource=''keys'', id=''kms-payments-data-key'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its title (196 of 420
-  had no validation script, 32 required starting app-server-01 and 26 required creating the RDS database
-  reporting-db regardless of the lab); replaced by the graded aws-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at detectors and findings:
+solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
+  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
 
-  1. In the terminal, run `aws guardduty list-detectors`
+  2. checkout-02 (i-0a11checkout00022) is not registered in checkout-tg. Register targets on checkout-tg. checkout-02
+  registered on port 8080 next to checkout-01.
 
-  2. In the terminal, run `aws cloudtrail describe-trails`
-
-  3. In the terminal, run `aws iam list-users`
-
-  Write down which values you would watch.'
+  3. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key shows the status
+  Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ssh_open
+    command: '# task:ssh_open'
+    next_on: task_check
+    title: Restrict SSH on jumphost-sg to the office range only.
+    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Restrict SSH on jumphost-sg to the office range only.
+  - step: 2
+    task: tg_register
+    command: '# task:tg_register'
+    next_on: task_check
+    title: Register checkout-02 in checkout-tg on port 8080.
+    instruction: Register targets on checkout-tg. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Register checkout-02 in checkout-tg on port 8080.
+  - step: 3
+    task: kms_off
+    command: '# task:kms_off'
+    next_on: task_check
+    title: Enable the KMS key payments-data-key.
+    instruction: Open payments-data-key and use Enable. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the KMS key payments-data-key.
+tasks:
+- id: task_1
+  title: 'Guardduty: jump host SSH is open to the world, a new checkout server takes no traffic and a KMS key is
+    disabled'
+  description: 'Fix 3 problems: jump host SSH is open to the world; a new checkout server takes no traffic; a KMS
+    key is disabled.'
+  background: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the sale
+    but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

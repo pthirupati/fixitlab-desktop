@@ -1,79 +1,191 @@
-is_active: false
-title: Validate ai-ml scheduling (lab 36)
+title: K-Nearest-Neighbours Classifier / TF-IDF Term Scoring
 slug: ai-ml-lab-36
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning scheduling: retraining and batch scoring jobs.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (K-Nearest-Neighbours Classifier): Ticket: K-Nearest-Neighbours Classifier.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (TF-IDF Term Scoring): Ticket: TF-IDF Term Scoring.
 
+  OBJECTIVE: A: Complete the k-nearest-neighbours classifier ai ml lab and verify success with the checker B: Complete the tf-idf term scoring ai ml lab and verify success with the checker
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on retraining and batch scoring jobs.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
-scenario_type: fix
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+difficulty: medium
+scenario_type: do
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
 jira_priority: Medium
-time_limit: 1200
+time_limit: 3300
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify retraining and batch scoring jobs
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at retraining and batch scoring jobs.
+objectives:
+- Compute Euclidean distance between feature vectors
+- Select the k nearest training points with a deterministic distance tie-break
+- Take a majority vote of their labels with a deterministic label tie-break
+- Compute term frequency (TF) within a single document
+- Compute inverse document frequency (IDF) across the corpus with smoothing
+- Combine them into a per-term TF-IDF score for one document
+initial_state: 'A: k-NN is the simplest classifier there is — to label a new point you find the k closest labelled
+  points and let them vote. The catch is determinism: distance ties and vote ties must break the same way every
+  run. Implement Euclidean k-NN with explicit, repeatable tie-breaking so the same query always returns the same
+  label. B: Bag-of-words counts treat every word equally, so common words like "the" drown out the ones that actually
+  distinguish a document. TF-IDF fixes that by weighting each term''s frequency in a document against how rare it
+  is across the whole corpus. Implement it from scratch with stdlib math so common terms get pushed toward zero
+  and distinctive terms float to the top.'
+solution_explanation: |-
+  Ticket A (K-Nearest-Neighbours Classifier): euclidean_distance is sqrt(sum((ai-bi)^2)). classify computes the distance from the query to every
+  training point, then sorts by (distance, original_index) so equal distances break toward the
+  lower index — fully deterministic, no reliance on input order surviving an unstable sort. It takes
+  the first k labels and tallies them with a Counter. When two labels tie on count, it breaks the tie
+  by picking the smallest label (sorted order), so the winner never depends on dict/iteration order.
+
+  Reference solution (solution.py):
+
+  import math
+  import collections
+
+  def euclidean_distance(a, b):
+      return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+  def classify(train, query, k):
+      nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+      votes = collections.Counter(train[i][1] for i in nearest)
+      best = max(votes.values())
+      return sorted(label for label, c in votes.items() if c == best)[0]
+
+  Ticket B (TF-IDF Term Scoring): TF is the count of a term in the document divided by the document's total token count. IDF uses the
+  smoothed form log((1 + N) / (1 + df)) + 1, where N is the number of documents and df is how many
+  documents contain the term — the +1 smoothing avoids division by zero and a log of zero, and the
+  trailing +1 keeps even ubiquitous terms slightly positive. tfidf multiplies TF by IDF for each term
+  in the chosen document. A term that appears in every document gets the smallest IDF, so common
+  words are down-weighted while rare, distinctive words score highest.
+
+  Reference solution (solution.py):
+
+  import math
+
+  def term_frequency(doc):
+      return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
+
+  def inverse_document_frequency(corpus):
+      n = len(corpus)
+      terms = {t for d in corpus for t in d}
+      return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
+
+  def tfidf(doc, corpus):
+      tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+      return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf}
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: retraining and batch scoring
-    jobs.'
+  content: |-
+    2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read the task closely:
+    Implement two functions (import math, collections allowed):
+      euclidean_distance(a, b) -> float: the straight-line distance sqrt(sum((ai-bi)^2)).
+      classify(train, query, k) -> label: train is a list of (features, label) pairs. Find the k
+        training points nearest to query and return the majority label.
+        DETERMINISTIC TIE-BREAKS (required):
+          * distance ties: prefer the point with the ... Ticket B: Read the task closely:
+    Each document is a list of tokens. Implement three functions (import math allowed):
+      term_frequency(doc) -> dict[str, float]: count(term) / len(doc) for each term. Empty doc -> {}.
+      inverse_document_frequency(corpus) -> dict[str, float]: for every term anywhere in the corpus,
+        idf = log((1 + N) / (1 + df)) + 1, where N = number of documents and df = number of documents
+        containing the ...
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Complete the k-nearest-neighbours classifier ai ml
+    lab and verify success with the checker (Compute Euclidean distance between feature vectors; Select the k nearest
+    training points with a deterministic distance tie-break; Take a majority vote of their labels with a deterministic
+    label tie-break). Ticket B: Complete the tf-idf term scoring ai ml lab and verify success with the checker (Compute
+    term frequency (TF) within a single document; Compute inverse document frequency (IDF) across the corpus with
+    smoothing; Combine them into a per-term TF-IDF score for one document).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: |-
+    Approach. Ticket A: `euclidean_distance` is a stub: write the body so the visible example gives what it expects. One rule that is easy to miss: * vote ties: prefer the smaller label (as given by sorted()). Hidden checks also cover: majority vote among k neighbours, distance tie breaks toward lower index, vote tie breaks toward smaller label. Ticket B: Read the task closely:
+    Each document is a list of tokens. Implement three functions (import math allowed):
+      term_frequency(doc) -> dict[str, float]: count(term) / len(doc) for each term. Empty doc -> {}.
+      inverse_document_frequency(corpus) -> dict[str, float]: for every term anywhere in the corpus,
+        idf = log((1 + N) / (1 + df)) + 1, where N = number of documents and df = number of documents
+        containing the ...
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ps aux`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: `term_frequency` is a stub: write the body so the visible example
+    gives what it expects. One rule that is easy to miss: tfidf(doc, corpus) -> dict[str, float]: tf(term) * idf(term)
+    for each term in doc, where idf is taken from inverse_document_frequency(corpus). Hidden checks also cover:
+    empty document has no term frequencies, idf exact smoothed value, tfidf combines tf and idf. Ticket A: `euclidean_distance`
+    is a stub: write the body so the visible example gives what it expects. One rule that is easy to miss: * vote
+    ties: prefer the smaller label (as given by sorted()). Hidden checks also cover: majority vote among k neighbours,
+    distance tie breaks toward lower index, vote tie breaks toward smaller label.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Reference solution (solution.py):
 
-    1. In the terminal, run `crontab -l`
+    import math
+    import collections
 
-    2. In the terminal, run `systemctl list-timers --all`
+    def euclidean_distance(a, b):
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
-    3. In the terminal, run `ps aux`
+    def classify(train, query, k):
+        nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+        votes = collections.Counter(train[i][1] for i in nearest)
+        best = max(votes.values())
+        return sorted(label for label, c in votes.items() if c == best)[0] Ticket B: Reference solution (solution.py):
 
-    Write down what is missing before you would sign off.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: validate scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at retraining and batch scoring jobs.'
-estimated_minutes: 20
+    import math
+
+    def term_frequency(doc):
+        return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
+
+    def inverse_document_frequency(corpus):
+        n = len(corpus)
+        terms = {t for d in corpus for t in d}
+        return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
+
+    def tfidf(doc, corpus):
+        tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+        return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf}
+
+    Reference solution (solution.py):
+    # ===== Ticket A: K-Nearest-Neighbours Classifier =====
+
+    import math
+    import collections
+
+    def euclidean_distance(a, b):
+        return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+
+    def classify(train, query, k):
+        nearest = sorted(range(len(train)), key=lambda i: (euclidean_distance(train[i][0], query), i))[:k]
+        votes = collections.Counter(train[i][1] for i in nearest)
+        best = max(votes.values())
+        return sorted(label for label, c in votes.items() if c == best)[0]
+
+
+    # ===== Ticket B: TF-IDF Term Scoring =====
+
+    import math
+
+    def term_frequency(doc):
+        return {t: doc.count(t) / len(doc) for t in set(doc)} if doc else {}
+
+    def inverse_document_frequency(corpus):
+        n = len(corpus)
+        terms = {t for d in corpus for t in d}
+        return {t: math.log((1 + n) / (1 + sum(1 for d in corpus if t in d))) + 1 for t in terms}
+
+    def tfidf(doc, corpus):
+        tf, idf = term_frequency(doc), inverse_document_frequency(corpus)
+        return {t: tf[t] * idf.get(t, math.log((1 + len(corpus)) / 1) + 1) for t in tf}
+summary: '2 tickets at once: A: Complete the k-nearest-neighbours classifier ai ml lab and verify success with the
+  checker B: Complete the tf-idf term scoring ai ml lab and verify success with the checker'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
 - Basic ai ml literacy
@@ -82,7 +194,13 @@ tags:
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute Euclidean distance between feature vectors
+- Select the k nearest training points with a deterministic distance tie-break
+- Take a majority vote of their labels with a deterministic label tie-break
+- Compute term frequency (TF) within a single document
+- Compute inverse document frequency (IDF) across the corpus with smoothing
+- Combine them into a per-term TF-IDF score for one document
 environment:
   nodes:
   - role: primary
@@ -101,31 +219,171 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Validate ai-ml scheduling (lab 36)
-  description: Restore healthy behavior for Validate ai-ml scheduling (lab 36) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
+  title: K-Nearest-Neighbours Classifier
+  description: Restore healthy behavior for K-Nearest-Neighbours Classifier by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
   background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
+- id: task_2
+  title: TF-IDF Term Scoring
+  description: Restore healthy behavior for TF-IDF Term Scoring by investigating the failure, applying the smallest
+    safe fix, and validating the outcome.
+  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and submit again.
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at retraining and batch scoring jobs.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - ps aux
+  summary: 'A: Edit solution.py so that every visible and hidden check passes. B: Edit solution.py so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.py
+  commands_run: []
   reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at retraining and batch scoring jobs:
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: K-Nearest-Neighbours Classifier =====
+      import math
+      import collections
 
-  1. In the terminal, run `crontab -l`
+      def euclidean_distance(a, b):
+          # TODO: sqrt of the sum of squared differences.
+          pass
 
-  2. In the terminal, run `systemctl list-timers --all`
+      def classify(train, query, k):
+          # TODO: k nearest by (distance, index); majority vote with smaller-label tie-break.
+          pass
 
-  3. In the terminal, run `ps aux`
 
-  Write down what is missing before you would sign off.'
+      # ===== Ticket B: TF-IDF Term Scoring =====
+      import math
+
+      def term_frequency(doc):
+          # TODO: count(term) / len(doc) for each distinct term.
+          pass
+
+      def inverse_document_frequency(corpus):
+          # TODO: log((1 + N) / (1 + df)) + 1 for each term seen in the corpus.
+          pass
+
+      def tfidf(doc, corpus):
+          # TODO: tf(term) * idf(term) for each term in doc.
+          pass
+    readonly: false
+  visible_tests:
+  - name: 'A: euclidean distance of a 3-4-5 triangle'
+    code: |
+      import math
+      assert math.isclose(euclidean_distance([0, 0], [3, 4]), 5.0, rel_tol=1e-9), euclidean_distance([0, 0], [3, 4])
+  - name: 'A: classifies to the obvious nearest cluster'
+    code: |
+      train = [([0, 0], "a"), ([0, 1], "a"), ([10, 10], "b"), ([10, 11], "b")]
+      assert classify(train, [0, 2], 1) == "a", classify(train, [0, 2], 1)
+      assert classify(train, [9, 9], 1) == "b", classify(train, [9, 9], 1)
+  - name: 'B: term frequency normalizes by length'
+    code: |
+      import math
+      tf = term_frequency(["a", "a", "b", "c"])
+      assert math.isclose(tf["a"], 0.5, rel_tol=1e-9), tf
+      assert math.isclose(tf["b"], 0.25, rel_tol=1e-9), tf
+      assert math.isclose(tf["c"], 0.25, rel_tol=1e-9), tf
+  - name: 'B: common term has lower idf than rare term'
+    code: |
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      idf = inverse_document_frequency(corpus)
+      # 'a' is in every doc, 'b' in only one -> idf(a) < idf(b)
+      assert idf["a"] < idf["b"], idf
+  hidden_tests:
+  - name: 'A: majority vote among k neighbours'
+    code: |
+      train = [([0], "a"), ([1], "a"), ([2], "b"), ([10], "b")]
+      # query 1.0: nearest 3 are idx1(d0,a), idx0(d1,a), idx2(d1,b) -> a wins 2-1
+      assert classify(train, [1], 3) == "a", classify(train, [1], 3)
+  - name: 'A: distance tie breaks toward lower index'
+    code: |
+      # query [0,0] is equidistant (d=1) from both points; k=1 must pick the lower index -> 'first'
+      train = [([1, 0], "first"), ([0, 1], "second")]
+      assert classify(train, [0, 0], 1) == "first", classify(train, [0, 0], 1)
+  - name: 'A: vote tie breaks toward smaller label'
+    code: |
+      # k=2 with one 'x' and one 'z' equally close -> tie, smaller label 'x' wins
+      train = [([0], "z"), ([2], "x")]
+      assert classify(train, [1], 2) == "x", classify(train, [1], 2)
+  - name: 'A: k larger than dataset uses all points'
+    code: |
+      train = [([0], "a"), ([1], "a"), ([5], "b")]
+      assert classify(train, [3], 99) == "a", classify(train, [3], 99)
+  - name: 'A: multi-dimensional features'
+    code: |
+      train = [([1, 1, 1], "near"), ([9, 9, 9], "far")]
+      assert classify(train, [2, 2, 2], 1) == "near", classify(train, [2, 2, 2], 1)
+  - name: 'A: deterministic across repeated calls'
+    code: |
+      train = [([0], "z"), ([2], "x"), ([0], "x"), ([2], "z")]
+      first = classify(train, [1], 4)
+      assert all(classify(train, [1], 4) == first for _ in range(5)), first
+  - name: 'B: empty document has no term frequencies'
+    code: |
+      assert term_frequency([]) == {}, term_frequency([])
+  - name: 'B: idf exact smoothed value'
+    code: |
+      import math
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      idf = inverse_document_frequency(corpus)
+      # N=3. 'a' df=3 -> log(4/4)+1 = 1.0 ; 'b' df=1 -> log(4/2)+1
+      assert math.isclose(idf["a"], 1.0, rel_tol=1e-9), idf
+      assert math.isclose(idf["b"], math.log(4 / 2) + 1, rel_tol=1e-9), idf
+  - name: 'B: tfidf combines tf and idf'
+    code: |
+      import math
+      corpus = [["a", "b"], ["a", "c"], ["a", "d"]]
+      doc = ["a", "b"]
+      scores = tfidf(doc, corpus)
+      idf = inverse_document_frequency(corpus)
+      assert math.isclose(scores["a"], 0.5 * idf["a"], rel_tol=1e-9), scores
+      assert math.isclose(scores["b"], 0.5 * idf["b"], rel_tol=1e-9), scores
+  - name: 'B: distinctive term outranks common term in same doc'
+    code: |
+      corpus = [["the", "cat"], ["the", "dog"], ["the", "fish"]]
+      scores = tfidf(["the", "cat"], corpus)
+      assert scores["cat"] > scores["the"], scores
+  - name: 'B: idf covers every corpus term'
+    code: |
+      corpus = [["x"], ["y"], ["z"]]
+      idf = inverse_document_frequency(corpus)
+      assert set(idf.keys()) == {"x", "y", "z"}, idf
+  - name: 'B: repeated term in doc counts once per document for df'
+    code: |
+      import math
+      # 'a' appears twice in doc 0 but df should still be 1 (one document)
+      corpus = [["a", "a"], ["b"]]
+      idf = inverse_document_frequency(corpus)
+      assert math.isclose(idf["a"], math.log((1 + 2) / (1 + 1)) + 1, rel_tol=1e-9), idf
+  timeout: 16
+  instructions: |
+    Ticket A: Implement two functions (import math, collections allowed):
+      euclidean_distance(a, b) -> float: the straight-line distance sqrt(sum((ai-bi)^2)).
+      classify(train, query, k) -> label: train is a list of (features, label) pairs. Find the k
+        training points nearest to query and return the majority label.
+        DETERMINISTIC TIE-BREAKS (required):
+          * distance ties: prefer the point with the smaller index in train.
+          * vote ties: prefer the smaller label (as given by sorted()).
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    Ticket B: Each document is a list of tokens. Implement three functions (import math allowed):
+      term_frequency(doc) -> dict[str, float]: count(term) / len(doc) for each term. Empty doc -> {}.
+      inverse_document_frequency(corpus) -> dict[str, float]: for every term anywhere in the corpus,
+        idf = log((1 + N) / (1 + df)) + 1, where N = number of documents and df = number of documents
+        containing the term. Use math.log (natural log).
+      tfidf(doc, corpus) -> dict[str, float]: tf(term) * idf(term) for each term in doc, where idf is
+        taken from inverse_document_frequency(corpus).
+    Click Run to try it, then Check Solution to grade against all tests.

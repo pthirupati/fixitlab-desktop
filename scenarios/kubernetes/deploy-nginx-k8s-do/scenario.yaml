@@ -1,64 +1,83 @@
-title: Deploy Nginx on Kubernetes
+title: 'Kubernetes: the basket Service forwards to the wrong port, exporter crash loops on a bad command and the
+  journal volume claim stays Pending'
 slug: deploy-nginx-k8s-do
 technology: kubernetes
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 time_limit: 900
 max_score: 100
 infrastructure_type: docker
-lab_mode: docker
+lab_mode: simulation
 simulation_type: kubernetes
 jira_priority: Low
 is_free: false
-description: 'CONTEXT: Deploy Nginx on Kubernetes. Kubernetes cluster with kubectl configured against
-  the default namespace. No nginx Deployment or Service exists yet.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Create an nginx Deployment with at least one replica; Expose the Deployment with a Service
-  on port 80; Verify the pods are Running/Ready and the Service has endpoints.
+  SYMPTOM:
+
+  1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. The claim `journal` in namespace `books` has been Pending since it was created.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Create an nginx Deployment with at least one replica
-- Expose the Deployment with a Service on port 80
-- Verify the pods are Running/Ready and the Service has endpoints
-initial_state: Kubernetes cluster with kubectl configured against the default namespace. No nginx Deployment
-  or Service exists yet.
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
+  exporter in namespace reports is running (2 ready replicas); PersistentVolumeClaim journal (5Gi) in namespace
+  books is Bound.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Correct a Service target port
+- Fix a container command
+- Bind a volume claim
+initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+  3. The claim `journal` in namespace `books` has been Pending since it was created.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Kubernetes cluster with kubectl configured against the default namespace. No nginx
-    Deployment or Service exists yet. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
+    -n cart (2) kubectl describe pod -n reports (3) kubectl describe pvc journal -n books; kubectl get storageclass
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get svc -A`. In the terminal, run `kubectl get
-    endpoints -A`.
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The command
+    override points at /app/serv, which is not in the image. (3) It asks for StorageClass gold, which does not exist.'
 - order: 3
   cost: 25
-  content: 'First goal: Create an nginx Deployment with at least one replica.'
+  content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
+    (2) The image already has the right entrypoint: remove the command override from the Deployment. (3) The class
+    of a claim cannot be edited: delete it and create it again with an existing StorageClass such as fast-ssd.'
 - order: 4
   cost: 40
-  content: 'Then: Expose the Deployment with a Service on port 80; Verify the pods are Running/Ready and
-    the Service has endpoints.'
+  content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
+    Deployment exporter in namespace reports is running (2 ready replicas). (3) PersistentVolumeClaim journal (5Gi)
+    in namespace books is Bound.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get svc -A`
-
-    2. In the terminal, run `kubectl get endpoints -A`
-
-    Then: Expose the Deployment with a Service on port 80; Verify the pods are Running/Ready and the Service
-    has endpoints.'
-summary: 'Deploy Nginx on Kubernetes (practice, not scored): Create an nginx Deployment with at least
-  one replica; Expose the Deployment with a Service on port 80; Verify the pods are Running/Ready and
-  the Service has endpoints.'
+  content: "Full solution:\nkubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\": [{\"name\"\
+    : \"http\", \"port\": 8080, \"targetPort\": 8080}]}}'\nkubectl patch deployment exporter -n reports --type=json\
+    \ -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/containers/0/command\"}]'\nkubectl delete pvc journal\
+    \ -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n\
+    \  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n\
+    \    requests:\n      storage: 5Gi\nEOF"
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment exporter
+  in namespace reports is running (2 ready replicas); PersistentVolumeClaim journal (5Gi) in namespace books is
+  Bound.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -68,7 +87,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- port versus targetPort
+- command versus the image entrypoint
+- StorageClasses
 environment:
   nodes:
   - role: primary
@@ -87,70 +109,47 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Deploy Nginx on Kubernetes
-  description: Restore healthy behavior for Deploy Nginx on Kubernetes by investigating the failure, applying
-    the smallest safe fix, and validating the outcome.
-  background: 'This kubernetes lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Kubernetes: the basket Service forwards to the wrong port, exporter crash loops on a bad command and the
+    journal volume claim stays Pending'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
+    exporter in namespace reports is running (2 ready replicas); PersistentVolumeClaim journal (5Gi) in namespace
+    books is Bound.'
+  background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+
+    3. The claim `journal` in namespace `books` has been Pending since it was created.'
   validation:
-    type: k8s_resource_state
-    resource_kind: Pod
-    resource_name: all
-    namespace: default
-    expected_state: Running
-    error_message: One or more pods are not Running. Use kubectl describe pod and kubectl logs.
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
 solution:
-  summary: 'Deploy Nginx on Kubernetes (practice, not scored): Create an nginx Deployment with at least
-    one replica; Expose the Deployment with a Service on port 80; Verify the pods are Running/Ready and
-    the Service has endpoints.'
+  summary: "kubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\": [{\"name\": \"http\", \"\
+    port\": 8080, \"targetPort\": 8080}]}}'\nkubectl patch deployment exporter -n reports --type=json -p='[{\"op\"\
+    : \"remove\", \"path\": \"/spec/template/spec/containers/0/command\"}]'\nkubectl delete pvc journal -n books\n\
+    kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: kubernetes-fundamentals
-guided_mode:
-  enabled: true
-  steps:
-  - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: check.sh
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
-  - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
-  - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: check.sh
-    expected_output: '`kubectl get pods` shows every pod Running'
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'Kubernetes cluster with kubectl configured against the default namespace. No nginx
-  Deployment or Service exists yet.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get svc -A`
-
-  2. In the terminal, run `kubectl get endpoints -A`
-
-
-  Goals:
-
-  1. Create an nginx Deployment with at least one replica
-
-  2. Expose the Deployment with a Service on port 80
-
-  3. Verify the pods are Running/Ready and the Service has endpoints'
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while\
+  \ the application listens on 8080.\nkubectl patch service basket -n cart --type=merge -p '{\"spec\": {\"ports\"\
+  : [{\"name\": \"http\", \"port\": 8080, \"targetPort\": 8080}]}}'\n\n2. Deployment exporter in namespace reports\
+  \ is running (2 ready replicas). Cause: The command override points at /app/serv, which is not in the image.\n\
+  kubectl patch deployment exporter -n reports --type=json -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/containers/0/command\"\
+  }]'\n\n3. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass gold,\
+  \ which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+  \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF"
+graded_family: kubernetes-practice
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

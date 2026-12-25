@@ -1,4 +1,4 @@
-title: Fix timestamps in the transactions feed
+title: Fix value dates in the transactions feed
 slug: academy-data-science-074-troubleshoot-datetime-8
 technology: data-science
 category: Fix
@@ -11,45 +11,54 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Fix timestamps in the transactions feed. A data team relies on this code in production
-  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: Events near
-  midnight land on the wrong day and some rows crash the importer.\n\nOBJECTIVE: The transactions feed
-  mixes timestamp styles and per-day counts are wrong around midnight.\nImplement two functions:\n\n  to_utc_iso(value)
-  -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601 with an offset (+05:30, -05:00) or Z: convert
-  to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS' with no zone: assume UTC\n     - epoch
-  seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n     - anything else, or an impossible
-  date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD': count} by UTC date, keys sorted,
-  skipping unparseable values\n\nVERIFY: Check Solution passes every visible and hidden test. Any correct
-  implementation passes — the grader checks behaviour, not wording."
+description: 'CONTEXT: Fix value dates in the transactions feed. A data team relies on this code in production
+  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Card payments made on Friday evening are booked to Friday, so the ledger never
+  matches the bank.
+
+
+  OBJECTIVE: The transactions feed is stamped in UTC; the bank books in its own zone, `offset_minutes`
+  ahead of UTC.
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: Events near midnight land on the wrong day and some rows crash the importer. solution.py
-  contains stubs; the tests fail until you implement them.
+initial_state: Card payments made on Friday evening are booked to Friday, so the ledger never matches
+  the bank. solution.py contains stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — Reproduce with a timestamp near midnight and a non-UTC offset: which day does it
-    belong to in UTC?'
+  content: 'ORIENT — Friday 17:30 in the bank''s city is, for the ledger, Monday''s money. Three rules
+    apply in order: local time, cutoff, weekend.'
 - order: 2
   cost: 10
-  content: APPROACH — datetime.fromisoformat handles offsets; astimezone(timezone.utc) converts.
+  content: APPROACH — Convert to the bank's zone before reading the date or the time; a UTC date can be
+    a different day.
 - order: 3
   cost: 25
-  content: WHICH TOOL — Naive datetimes have no tzinfo — decide on UTC explicitly with .replace(tzinfo=timezone.utc).
+  content: WHICH TOOL — timezone(timedelta(minutes=offset_minutes)) builds the bank zone; zero-padded
+    'HH:MM' strings compare correctly; date.weekday() >= 5 is a weekend.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — Epoch seconds: datetime.fromtimestamp(x, tz=timezone.utc). Day-first needs strptime(''%d/%m/%Y
-    %H:%M'').'
+  content: NARROW DOWN — day = local.date(); if local time >= cutoff add one day; then while day.weekday()
+    >= 5 add one day. Sum amounts in a dict and round at the end.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Wrap parsing in try/except ValueError and return None; bool is an int in Python,
-    so exclude it.
-summary: Complete the datetime handling — troubleshoot lab data science lab and verify success with the
-  checker
+  content: 'NEAR-SOLUTION — In solution.py: local = dt.astimezone(timezone(timedelta(minutes=offset_minutes)));
+    if local.strftime(''%H:%M'') >= cutoff: day += timedelta(days=1).'
+summary: 'Fix value dates in the transactions feed: implement value_date, totals_by_value_date in solution.py'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -77,7 +86,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Fix timestamps in the transactions feed
+  title: Fix value dates in the transactions feed
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -95,71 +104,58 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "The transactions feed mixes timestamp styles and per-day counts are wrong around midnight.\nImplement
-    two functions:\n\n  to_utc_iso(value) -> 'YYYY-MM-DDTHH:MM:SSZ' (UTC), accepting\n     - ISO-8601
-    with an offset (+05:30, -05:00) or Z: convert to UTC\n     - ISO 'YYYY-MM-DD HH:MM:SS' / 'YYYY-MM-DDTHH:MM:SS'
-    with no zone: assume UTC\n     - epoch seconds (int or float)\n     - 'DD/MM/YYYY HH:MM' (DAY first)\n
-    \    - anything else, or an impossible date, -> None (never raise)\n\n  daily_counts(values) -> {'YYYY-MM-DD':
-    count} by UTC date, keys sorted, skipping unparseable values\n\nClick Run to try it, then Check Solution
-    to grade.\n"
+  instructions: "The transactions feed is stamped in UTC; the bank books in its own zone, `offset_minutes`\
+    \ ahead of UTC.\n\n  value_date(posted_on, offset_minutes, cutoff='17:00') -> 'YYYY-MM-DD'\n     -\
+    \ posted_on is ISO-8601 with an offset or Z (no offset = UTC); convert to bank local time first\n\
+    \     - at or after the cutoff the transaction belongs to the next day\n     - a value date on Saturday\
+    \ or Sunday moves to the following Monday\n\n  totals_by_value_date(txns, offset_minutes) -> {date:\
+    \ total}\n     - txns are {'posted_on', 'amount'}; totals rounded to 2 decimals; keys sorted\n\nClick\
+    \ Run to try it, then Check Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def to_utc_iso(value):\n    \"\"\"Normalise one timestamp to UTC ISO-8601.\"\"\"\n    raise
-      NotImplementedError('implement to_utc_iso')\n\ndef daily_counts(values):\n    \"\"\"Count timestamps
-      per UTC calendar day.\"\"\"\n    raise NotImplementedError('implement daily_counts')\n"
+    content: "def value_date(posted_on, offset_minutes, cutoff='17:00'):\n    \"\"\"The banking day a\
+      \ transaction settles.\"\"\"\n    raise NotImplementedError('implement value_date')\n\n\ndef totals_by_value_date(txns,\
+      \ offset_minutes):\n    \"\"\"Sum of amounts per value date.\"\"\"\n    raise NotImplementedError('implement\
+      \ totals_by_value_date')\n"
     readonly: false
   visible_tests:
-  - name: offsets are converted to UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00+05:30') == '2024-03-10T03:00:00Z'
-  - name: naive timestamps are treated as UTC
-    code: assert to_utc_iso('2024-03-10 08:30:00') == '2024-03-10T08:30:00Z'
+  - name: after cutoff on Friday settles Monday
+    code: assert value_date('2024-03-08T12:00:00Z', 330) == '2024-03-11'
+  - name: before cutoff settles the same day
+    code: assert value_date('2024-03-07T11:00:00Z', 330) == '2024-03-07'
   hidden_tests:
-  - name: a negative offset can roll the UTC date forward
-    code: assert to_utc_iso('2024-03-10T23:30:00-05:00') == '2024-03-11T04:30:00Z'
-  - name: a positive offset can roll the UTC date back
-    code: assert to_utc_iso('2024-03-10T01:00:00+05:30') == '2024-03-09T19:30:00Z'
-  - name: Z suffix means UTC
-    code: assert to_utc_iso('2024-03-10T08:30:00Z') == '2024-03-10T08:30:00Z'
-  - name: epoch seconds (int and float)
-    code: 'assert to_utc_iso(0) == ''1970-01-01T00:00:00Z''
+  - name: the cutoff minute is already late
+    code: assert value_date('2024-03-07T11:30:00Z', 330) == '2024-03-08'
+  - name: a custom cutoff
+    code: assert value_date('2024-03-07T11:00:00Z', 0, cutoff='11:00') == '2024-03-08' and value_date('2024-03-07T10:59:00Z',
+      0, cutoff='11:00') == '2024-03-07'
+  - name: weekend mornings move to Monday
+    code: assert value_date('2024-03-09T01:00:00Z', 0) == '2024-03-11' and value_date('2024-03-10T01:00:00Z',
+      0) == '2024-03-11'
+  - name: the zone decides the local day
+    code: assert value_date('2024-03-05T02:00:00Z', -300) == '2024-03-05' and value_date('2024-03-05T20:00:00Z',
+      600) == '2024-03-06'
+  - name: totals per value date, sorted
+    code: 't = [{''posted_on'': ''2024-03-09T09:00:00Z'', ''amount'': 0.2}, {''posted_on'': ''2024-03-07T09:00:00Z'',
+      ''amount'': 5}, {''posted_on'': ''2024-03-11T09:00:00Z'', ''amount'': 0.1}]
 
-      assert to_utc_iso(1710000000) == ''2024-03-09T16:00:00Z''
+      r = totals_by_value_date(t, 0)
 
-      assert to_utc_iso(1710000000.9) == ''2024-03-09T16:00:00Z'''
-  - name: day-first dates (DD/MM/YYYY HH:MM) are parsed day-first
-    code: assert to_utc_iso('03/04/2024 09:15') == '2024-04-03T09:15:00Z'
-  - name: garbage and impossible dates return None
-    code: "for bad in (None, '', 'yesterday', '2024-02-30 10:00:00', '31/02/2024 10:00', True):\n    assert
-      to_utc_iso(bad) is None, bad"
-  - name: daily_counts buckets by the UTC date, sorted
-    code: 'r = daily_counts([''2024-03-10T23:30:00-05:00'', ''2024-03-11 01:00:00'', ''2024-03-10 12:00:00'',
-      ''junk''])
-
-      assert r == {''2024-03-10'': 1, ''2024-03-11'': 2}, r
-
-      assert list(r) == sorted(r)'
-  - name: daily_counts of nothing is empty
-    code: assert daily_counts([]) == {} and daily_counts([None, 'x']) == {}
+      assert r == {''2024-03-07'': 5, ''2024-03-11'': 0.3} and list(r) == sorted(r), r'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime
-  import datetime, timezone\n\n\ndef to_utc_iso(value):\n    try:\n        if isinstance(value, bool)
-  or value is None:\n            return None\n        if isinstance(value, (int, float)):\n            dt
-  = datetime.fromtimestamp(value, tz=timezone.utc)\n        else:\n            s = str(value).strip()\n
-  \           if \"/\" in s:\n                dt = datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n
-  \           else:\n                if s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s
-  = s[:-1] + \"+00:00\"\n                dt = datetime.fromisoformat(s)\n                if dt.tzinfo
-  is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n        return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n
-  \   except (ValueError, OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n
-  \   counts = {}\n    for v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n
-  \       day = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k
-  in sorted(counts)}\n\nReference solution (solution.py):\nfrom datetime import datetime, timezone\n\n\ndef
-  to_utc_iso(value):\n    try:\n        if isinstance(value, bool) or value is None:\n            return
-  None\n        if isinstance(value, (int, float)):\n            dt = datetime.fromtimestamp(value, tz=timezone.utc)\n
-  \       else:\n            s = str(value).strip()\n            if \"/\" in s:\n                dt =
-  datetime.strptime(s, \"%d/%m/%Y %H:%M\").replace(tzinfo=timezone.utc)\n            else:\n                if
-  s.endswith(\"Z\") or s.endswith(\"z\"):\n                    s = s[:-1] + \"+00:00\"\n                dt
-  = datetime.fromisoformat(s)\n                if dt.tzinfo is None:\n                    dt = dt.replace(tzinfo=timezone.utc)\n
-  \       return dt.astimezone(timezone.utc).strftime(\"%Y-%m-%dT%H:%M:%SZ\")\n    except (ValueError,
-  OverflowError, OSError):\n        return None\n\n\ndef daily_counts(values):\n    counts = {}\n    for
-  v in values:\n        iso = to_utc_iso(v)\n        if iso is None:\n            continue\n        day
-  = iso[:10]\n        counts[day] = counts.get(day, 0) + 1\n    return {k: counts[k] for k in sorted(counts)}"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nfrom datetime\
+  \ import datetime, timedelta, timezone\n\n\ndef value_date(posted_on, offset_minutes, cutoff=\"17:00\"\
+  ):\n    dt = datetime.fromisoformat(posted_on.replace(\"Z\", \"+00:00\"))\n    if dt.tzinfo is None:\n\
+  \        dt = dt.replace(tzinfo=timezone.utc)\n    local = dt.astimezone(timezone(timedelta(minutes=offset_minutes)))\n\
+  \    day = local.date()\n    if local.strftime(\"%H:%M\") >= cutoff:\n        day += timedelta(days=1)\n\
+  \    while day.weekday() >= 5:\n        day += timedelta(days=1)\n    return day.isoformat()\n\n\ndef\
+  \ totals_by_value_date(txns, offset_minutes):\n    out = {}\n    for t in txns:\n        day = value_date(t[\"\
+  posted_on\"], offset_minutes)\n        out[day] = out.get(day, 0) + t[\"amount\"]\n    return {d: round(out[d],\
+  \ 2) for d in sorted(out)}\n\nReference solution (solution.py):\nfrom datetime import datetime, timedelta,\
+  \ timezone\n\n\ndef value_date(posted_on, offset_minutes, cutoff=\"17:00\"):\n    dt = datetime.fromisoformat(posted_on.replace(\"\
+  Z\", \"+00:00\"))\n    if dt.tzinfo is None:\n        dt = dt.replace(tzinfo=timezone.utc)\n    local\
+  \ = dt.astimezone(timezone(timedelta(minutes=offset_minutes)))\n    day = local.date()\n    if local.strftime(\"\
+  %H:%M\") >= cutoff:\n        day += timedelta(days=1)\n    while day.weekday() >= 5:\n        day +=\
+  \ timedelta(days=1)\n    return day.isoformat()\n\n\ndef totals_by_value_date(txns, offset_minutes):\n\
+  \    out = {}\n    for t in txns:\n        day = value_date(t[\"posted_on\"], offset_minutes)\n    \
+  \    out[day] = out.get(day, 0) + t[\"amount\"]\n    return {d: round(out[d], 2) for d in sorted(out)}"

@@ -44,25 +44,25 @@ initial_state: The database log shows 'deadlock detected' storms and long lock w
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Draw it: an arrow from each waiter to its holder. A deadlock is a loop of arrows.
-    Which sessions only hang off a loop?'
+  content: ORIENT - Draw an arrow waiter -> holder for every lock_waits row. Which sessions lie on a loop, and which
+    (look at 401, 301, 302) only queue behind one?
 - order: 2
   cost: 10
-  content: APPROACH - 'Can this transaction reach itself by following waits?' is a reachability question.
-    A recursive CTE walks the arrows, one hop per round.
+  content: 'APPROACH - Deadlocked means: following your own waits brings you back to yourself. That is graph reachability,
+    which a recursive CTE computes.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - WITH RECURSIVE reach(src, cur) AS (SELECT waiter, holder FROM lock_waits UNION
-    SELECT r.src, w.holder FROM reach r JOIN lock_waits w ON w.waiter = r.cur) ... UNION (not UNION ALL)
-    stops the recursion once no new pair appears, even on a cycle.
+  content: WHICH TOOL - reach(src, cur) starts from lock_waits (waiter, holder) and extends cur to that transaction's
+    holder; UNION stops repeats. deadlocked is every src with a row where cur = src.
 - order: 4
   cost: 40
-  content: NARROW DOWN - A transaction is deadlocked when (src, src) is in reach. Two deadlocked transactions
-    are in the same deadlock when each reaches the other.
+  content: NARROW DOWN - Two cycle members belong to the same deadlock when each reaches the other. Label a group
+    with its smallest txn and order its members by txns.rows_changed, then txn, for the victim.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - For the victim, group the cycle members, order them by rows_changed then txn,
-    and take the first. The group id is the lowest txn id in the group.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE VIEW deadlocked over the recursive reach; then deadlock_victims(deadlock_id,
+    victim) repeating the CTE, grouping mutually reachable members, MIN as deadlock_id, and a LIMIT 1 subquery on
+    txns ORDER BY rows_changed, txn.'
 summary: From a snapshot of who-waits-for-whom, find the transactions inside a deadlock cycle and choose
   the cheapest victim of each.
 estimated_minutes: 35

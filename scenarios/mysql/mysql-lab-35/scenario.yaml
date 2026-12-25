@@ -1,134 +1,544 @@
-is_active: false
-title: Harden mysql storage (lab 35)
+title: The restore 'succeeded' and 5 customers are gone / How big does the reading pool really need to be?
 slug: mysql-lab-35
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL storage: schema size and free disk. Nothing is marked pass or
-  fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on schema size and free
-  disk.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 2700
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify schema size and free disk
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at schema size and free disk.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The restore 'succeeded' and 5 customers are gone): The restore 'succeeded' and 5 customers are gone. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The restore finished without a single error. A week later support cannot find 5 customers who exist in the backup. The restore checklist item 'row counts match' was ticked from a view that always says yes.
+
+  TICKET B (How big does the reading pool really need to be?): readings_requests logs when each request held a connection (start_s inclusive, end_s exclusive). The pool is 3 and requests time out waiting.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  OBJECTIVE: A: Find why INSERT OR IGNORE dropped rows during a restore, restore every row, and write a verification view that would have caught it.
+  Task: solution.sql is the restore script: the dump, then a view restore_check. Two things are wrong:
+
+    1. The restore must load EVERY row of the dump (12 customers, 20 orders) into a schema equivalent to production's. The dump was taken from a database where email is UNIQUE but compared case-sensitively ('ann@shop.test' and 'Ann@Shop.test' were two customers). Find out which rows disappear and why, and correct the restore without deleting or editing any customer. A restore script must fail loudly when a row does not load, so it must not use INSERT OR IGNORE.
+    2. restore_check(table_name, expected_rows, actual_rows, expected_id_sum, actual_id_sum, ok) must compare backup_manifest with the tables AS THEY ARE NOW (live counts and sums of id), ok = 1 only when both match. It must go to ok = 0 when a row goes missing later.
+
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_peak_readings_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set readings_requests_pool.size to that number.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A SQL-text dump; mysqldump output differs in syntax (backticks, ENGINE=, LOCK TABLES) but INSERT IGNORE hiding duplicate-key rows works the same way. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: treat ''no error'' as unproven: reconcile counts and checksums'
+- Compute the peak concurrency and set the pool to it
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The restore finished without a single error. A week later support cannot find 5 customers who
+  exist in the backup. The restore checklist item ''row counts match'' was ticked from a view that always says yes.
+  solution.sql contains the starting point; the tests fail until you finish it. B: readings_requests logs when each
+  request held a connection (start_s inclusive, end_s exclusive). The pool is 3 and requests time out waiting.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: schema size and free disk.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the script and count customers against the 12 rows in the dump. Which ids are missing, and what do their email
+    values have in common with rows that did load? Ticket B: Concurrency only rises when a request starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT TABLE_SCHEMA, SUM(DATA_LENGTH) FROM information_schema.TABLES
-    GROUP BY TABLE_SCHEMA;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find why INSERT OR IGNORE dropped rows during a restore,
+    restore every row, and write a verification view that would have caught it. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: treat ''no
+    error'' as unproven: reconcile counts and checksums). Ticket B: Compute the peak concurrency and set the pool
+    to it (Compute the peak concurrency and set the pool to it; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `df -h`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Restore production''s schema, UNIQUE with the default case-sensitive comparison,
+    and use plain INSERT for customers and orders so a future conflict stops the restore. Ticket B: Concurrency
+    only rises when a request starts.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `du -sh /var/lib/mysql`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For each start time count the requests with start_s <= that time
+    and end_s > that time; take the maximum. Ticket A: Restore production''s schema, UNIQUE with the default case-sensitive
+    comparison, and use plain INSERT for customers and orders so a future conflict stops the restore.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql remove COLLATE NOCASE and both OR IGNOREs, then CREATE VIEW restore_check joining backup_manifest to (SELECT 'customers' AS t, COUNT(*), SUM(id) FROM customers UNION ALL the same for orders) with ok = 1 only when both count and sum match. Ticket B: SELECT MAX(n) FROM (SELECT (SELECT COUNT(*) FROM readings_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM readings_requests a);
 
-    1. In the terminal, run `mysql -e "SELECT TABLE_SCHEMA, SUM(DATA_LENGTH) FROM information_schema.TABLES
-    GROUP BY TABLE_SCHEMA;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The restore 'succeeded' and 5 customers are gone =====
+    -- mysqldump-style logical backup (schema as it was in production)
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
+    CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+    CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
 
-    2. In the terminal, run `df -h`
+    INSERT INTO customers (id, email) VALUES
+      (1, 'ann@shop.test'),
+      (2, 'Ann@Shop.test'),
+      (3, 'bob@shop.test'),
+      (4, 'BOB@shop.test'),
+      (5, 'cy@shop.test'),
+      (6, 'dee@shop.test'),
+      (7, 'Dee@shop.test'),
+      (8, 'eli@shop.test'),
+      (9, 'fay@shop.test'),
+      (10, 'FAY@shop.test'),
+      (11, 'gus@shop.test'),
+      (12, 'GUS@shop.test');
 
-    3. In the terminal, run `du -sh /var/lib/mysql`
+    INSERT INTO orders (id, customer_id, total_cents) VALUES
+      (1, 6, 1111),
+      (2, 11, 1222),
+      (3, 4, 1333),
+      (4, 9, 1444),
+      (5, 2, 1555),
+      (6, 7, 1666),
+      (7, 12, 1777),
+      (8, 5, 1888),
+      (9, 10, 1999),
+      (10, 3, 2110),
+      (11, 8, 2221),
+      (12, 1, 2332),
+      (13, 6, 2443),
+      (14, 11, 2554),
+      (15, 4, 2665),
+      (16, 9, 2776),
+      (17, 2, 2887),
+      (18, 7, 2998),
+      (19, 12, 3109),
+      (20, 5, 3220);
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: harden storage on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for storage (not scored): look at schema size and free disk.'
-estimated_minutes: 20
+    INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+    CREATE VIEW restore_check AS
+    SELECT m.table_name, m.row_count AS expected_rows, a.n AS actual_rows, m.id_sum AS expected_id_sum, a.s AS actual_id_sum,
+           CASE WHEN m.row_count = a.n AND m.id_sum = a.s THEN 1 ELSE 0 END AS ok
+    FROM backup_manifest m
+    JOIN (SELECT 'customers' AS t, COUNT(*) AS n, COALESCE(SUM(id), 0) AS s FROM customers
+          UNION ALL SELECT 'orders', COUNT(*), COALESCE(SUM(id), 0) FROM orders) a ON a.t = m.table_name;
+
+
+    -- ===== Ticket B: How big does the reading pool really need to be? =====
+    CREATE VIEW v_peak_readings_requests AS SELECT MAX(n) AS peak FROM (SELECT (SELECT COUNT(*) FROM readings_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM readings_requests a);
+    UPDATE readings_requests_pool SET size = (SELECT peak FROM v_peak_readings_requests);
+summary: '2 tickets at once: A: Find why INSERT OR IGNORE dropped rows during a restore, restore every row, and
+  write a verification view that would have caught it. B: Compute the peak concurrency and set the pool to it'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- backup
+- restore
+- verification
+- collation
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Treat ''no error'' as unproven: reconcile counts and checksums'
+- Understand how INSERT OR IGNORE / INSERT IGNORE hides data loss
+- Restore into the schema the backup came from
+- size a pool from measured concurrency
+limitations:
+- A SQL-text dump; mysqldump output differs in syntax (backticks, ENGINE=, LOCK TABLES) but INSERT IGNORE hiding
+  duplicate-key rows works the same way.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Harden mysql storage (lab 35)
-  description: Restore healthy behavior for Harden mysql storage (lab 35) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: The restore 'succeeded' and 5 customers are gone
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: How big does the reading pool really need to be?
+  description: Compute the peak concurrency and set the pool to it
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute the peak concurrency and set the pool to it
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at schema size and free disk.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT TABLE_SCHEMA, SUM(DATA_LENGTH) FROM information_schema.TABLES GROUP BY TABLE_SCHEMA;"
-  - df -h
-  - du -sh /var/lib/mysql
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at schema size and free disk:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Compute the peak concurrency
+    and set the pool to it'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The restore 'succeeded' and 5 customers are gone): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SELECT TABLE_SCHEMA, SUM(DATA_LENGTH) FROM information_schema.TABLES
-  GROUP BY TABLE_SCHEMA;"`
+  -- mysqldump-style logical backup (schema as it was in production)
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+  CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
 
-  2. In the terminal, run `df -h`
+  INSERT INTO customers (id, email) VALUES
+    (1, 'ann@shop.test'),
+    (2, 'Ann@Shop.test'),
+    (3, 'bob@shop.test'),
+    (4, 'BOB@shop.test'),
+    (5, 'cy@shop.test'),
+    (6, 'dee@shop.test'),
+    (7, 'Dee@shop.test'),
+    (8, 'eli@shop.test'),
+    (9, 'fay@shop.test'),
+    (10, 'FAY@shop.test'),
+    (11, 'gus@shop.test'),
+    (12, 'GUS@shop.test');
 
-  3. In the terminal, run `du -sh /var/lib/mysql`
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (1, 6, 1111),
+    (2, 11, 1222),
+    (3, 4, 1333),
+    (4, 9, 1444),
+    (5, 2, 1555),
+    (6, 7, 1666),
+    (7, 12, 1777),
+    (8, 5, 1888),
+    (9, 10, 1999),
+    (10, 3, 2110),
+    (11, 8, 2221),
+    (12, 1, 2332),
+    (13, 6, 2443),
+    (14, 11, 2554),
+    (15, 4, 2665),
+    (16, 9, 2776),
+    (17, 2, 2887),
+    (18, 7, 2998),
+    (19, 12, 3109),
+    (20, 5, 3220);
 
-  Write down anything you would tighten.'
+  INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+  CREATE VIEW restore_check AS
+  SELECT m.table_name, m.row_count AS expected_rows, a.n AS actual_rows, m.id_sum AS expected_id_sum, a.s AS actual_id_sum,
+         CASE WHEN m.row_count = a.n AND m.id_sum = a.s THEN 1 ELSE 0 END AS ok
+  FROM backup_manifest m
+  JOIN (SELECT 'customers' AS t, COUNT(*) AS n, COALESCE(SUM(id), 0) AS s FROM customers
+        UNION ALL SELECT 'orders', COUNT(*), COALESCE(SUM(id), 0) FROM orders) a ON a.t = m.table_name;
+
+  Reference solution (solution.sql):
+  -- mysqldump-style logical backup (schema as it was in production)
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+  CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
+
+  INSERT INTO customers (id, email) VALUES
+    (1, 'ann@shop.test'),
+    (2, 'Ann@Shop.test'),
+    (3, 'bob@shop.test'),
+    (4, 'BOB@shop.test'),
+    (5, 'cy@shop.test'),
+    (6, 'dee@shop.test'),
+    (7, 'Dee@shop.test'),
+    (8, 'eli@shop.test'),
+    (9, 'fay@shop.test'),
+    (10, 'FAY@shop.test'),
+    (11, 'gus@shop.test'),
+    (12, 'GUS@shop.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (1, 6, 1111),
+    (2, 11, 1222),
+    (3, 4, 1333),
+    (4, 9, 1444),
+    (5, 2, 1555),
+    (6, 7, 1666),
+    (7, 12, 1777),
+    (8, 5, 1888),
+    (9, 10, 1999),
+    (10, 3, 2110),
+    (11, 8, 2221),
+    (12, 1, 2332),
+    (13, 6, 2443),
+    (14, 11, 2554),
+    (15, 4, 2665),
+    (16, 9, 2776),
+    (17, 2, 2887),
+    (18, 7, 2998),
+    (19, 12, 3109),
+    (20, 5, 3220);
+
+  INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+  CREATE VIEW restore_check AS
+  SELECT m.table_name, m.row_count AS expected_rows, a.n AS actual_rows, m.id_sum AS expected_id_sum, a.s AS actual_id_sum,
+         CASE WHEN m.row_count = a.n AND m.id_sum = a.s THEN 1 ELSE 0 END AS ok
+  FROM backup_manifest m
+  JOIN (SELECT 'customers' AS t, COUNT(*) AS n, COALESCE(SUM(id), 0) AS s FROM customers
+        UNION ALL SELECT 'orders', COUNT(*), COALESCE(SUM(id), 0) FROM orders) a ON a.t = m.table_name;
+
+  Ticket B (How big does the reading pool really need to be?): The pool must cover the peak number of simultaneous holders, which is measured at request starts.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_b_schema_pool_queue_4.sql
+    content: |
+      CREATE TABLE readings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);
+      INSERT INTO readings_requests (id, start_s, end_s) VALUES
+        (1, 3, 12),
+        (2, 5, 13),
+        (3, 8, 13),
+        (4, 8, 15),
+        (5, 9, 14),
+        (6, 9, 22),
+        (7, 9, 16),
+        (8, 9, 16),
+        (9, 9, 17);
+      CREATE TABLE readings_requests_pool (size INTEGER NOT NULL);
+      INSERT INTO readings_requests_pool VALUES (2);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The restore 'succeeded' and 5 customers are gone =====
+      -- mysqldump-style logical backup (schema as it was in production)
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+      CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
+
+      INSERT OR IGNORE INTO customers (id, email) VALUES
+        (1, 'ann@shop.test'),
+        (2, 'Ann@Shop.test'),
+        (3, 'bob@shop.test'),
+        (4, 'BOB@shop.test'),
+        (5, 'cy@shop.test'),
+        (6, 'dee@shop.test'),
+        (7, 'Dee@shop.test'),
+        (8, 'eli@shop.test'),
+        (9, 'fay@shop.test'),
+        (10, 'FAY@shop.test'),
+        (11, 'gus@shop.test'),
+        (12, 'GUS@shop.test');
+
+      INSERT OR IGNORE INTO orders (id, customer_id, total_cents) VALUES
+        (1, 6, 1111),
+        (2, 11, 1222),
+        (3, 4, 1333),
+        (4, 9, 1444),
+        (5, 2, 1555),
+        (6, 7, 1666),
+        (7, 12, 1777),
+        (8, 5, 1888),
+        (9, 10, 1999),
+        (10, 3, 2110),
+        (11, 8, 2221),
+        (12, 1, 2332),
+        (13, 6, 2443),
+        (14, 11, 2554),
+        (15, 4, 2665),
+        (16, 9, 2776),
+        (17, 2, 2887),
+        (18, 7, 2998),
+        (19, 12, 3109),
+        (20, 5, 3220);
+
+      INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+      -- Verification that always says everything is fine (broken).
+      CREATE VIEW restore_check AS
+      SELECT table_name, row_count AS expected_rows, row_count AS actual_rows, id_sum AS expected_id_sum, id_sum AS actual_id_sum, 1 AS ok FROM backup_manifest;
+
+
+      -- ===== Ticket B: How big does the reading pool really need to be? =====
+      -- How big does the reading pool really need to be?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: all customers and orders are restored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 12 and scalar('SELECT COUNT(*) FROM orders') == 20, (scalar('SELECT COUNT(*) FROM customers'), scalar('SELECT COUNT(*) FROM orders'))
+  - name: 'A: the verification view passes after a correct restore'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT table_name, ok FROM restore_check ORDER BY table_name')
+      assert r == [('customers', 1), ('orders', 1)], r
+  - name: 'B: the pool matches the measured peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO readings_requests (id, start_s, end_s) VALUES\n  (1, 3, 12),\n  (2, 5, 13),\n  (3, 8, 13),\n  (4, 8, 15),\n  (5, 9, 14),\n  (6, 9, 22),\n  (7, 9, 16),\n  (8, 9, 16),\n  (9, 9, 17);\nCREATE TABLE readings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO readings_requests_pool VALUES (2);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT size FROM readings_requests_pool') == 9
+  hidden_tests:
+  - name: 'A: every customer id and email is exactly as backed up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id, email FROM customers ORDER BY id')
+      assert got == [(1, 'ann@shop.test'), (2, 'Ann@Shop.test'), (3, 'bob@shop.test'), (4, 'BOB@shop.test'), (5, 'cy@shop.test'), (6, 'dee@shop.test'), (7, 'Dee@shop.test'), (8, 'eli@shop.test'), (9, 'fay@shop.test'), (10, 'FAY@shop.test'), (11, 'gus@shop.test'), (12, 'GUS@shop.test')], got
+  - name: 'A: the verification view notices a missing row'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM customers WHERE id = 4')
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r == {'customers': 0, 'orders': 1}, r
+  - name: 'A: the verification view notices a changed id sum with the same count'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE orders SET id = 999 WHERE id = 1')
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r['orders'] == 0, r
+  - name: 'A: expected and actual columns are the real numbers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT expected_rows, actual_rows, expected_id_sum, actual_id_sum FROM restore_check WHERE table_name = 'customers'")
+      assert r == [(12, 12, 78, 78)], r
+  - name: 'A: a manifest that expects more rows than exist makes ok = 0'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE backup_manifest SET row_count = 21 WHERE table_name = 'orders'")
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r['orders'] == 0 and r['customers'] == 1, r
+  - name: 'A: the manifest was not edited to match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT table_name, row_count FROM backup_manifest ORDER BY table_name') == [('customers', 12), ('orders', 20)]
+  - name: 'A: uniqueness of email is still enforced (exact match)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email) VALUES ('ann@shop.test')")
+  - name: 'B: the view measures the peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO readings_requests (id, start_s, end_s) VALUES\n  (1, 3, 12),\n  (2, 5, 13),\n  (3, 8, 13),\n  (4, 8, 15),\n  (5, 9, 14),\n  (6, 9, 22),\n  (7, 9, 16),\n  (8, 9, 16),\n  (9, 9, 17);\nCREATE TABLE readings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO readings_requests_pool VALUES (2);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT peak FROM v_peak_readings_requests') == 9
+  - name: 'B: back-to-back requests do not overlap'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO readings_requests (id, start_s, end_s) VALUES\n  (1, 3, 12),\n  (2, 5, 13),\n  (3, 8, 13),\n  (4, 8, 15),\n  (5, 9, 14),\n  (6, 9, 22),\n  (7, 9, 16),\n  (8, 9, 16),\n  (9, 9, 17);\nCREATE TABLE readings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO readings_requests_pool VALUES (2);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM readings_requests')
+      db.execute('INSERT INTO readings_requests VALUES (1, 0, 5), (2, 5, 9), (3, 9, 12)')
+      assert scalar('SELECT peak FROM v_peak_readings_requests') == 1
+  timeout: 30
+  instructions: |-
+    Ticket A: solution.sql is the restore script: the dump, then a view restore_check. Two things are wrong:
+
+      1. The restore must load EVERY row of the dump (12 customers, 20 orders) into a schema equivalent to production's. The dump was taken from a database where email is UNIQUE but compared case-sensitively ('ann@shop.test' and 'Ann@Shop.test' were two customers). Find out which rows disappear and why, and correct the restore without deleting or editing any customer. A restore script must fail loudly when a row does not load, so it must not use INSERT OR IGNORE.
+      2. restore_check(table_name, expected_rows, actual_rows, expected_id_sum, actual_id_sum, ok) must compare backup_manifest with the tables AS THEY ARE NOW (live counts and sums of id), ok = 1 only when both match. It must go to ok = 0 when a row goes missing later.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_peak_readings_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set readings_requests_pool.size to that number.

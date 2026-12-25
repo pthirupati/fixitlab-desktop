@@ -1,0 +1,180 @@
+category: Fix
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+
+
+  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; CronJob
+  nightly-dump runs again on its original schedule; workers runs 4 ready replicas and team-quota still limits pods
+  (4 to 10).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+difficulty: medium
+dual_terminal: false
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
+    pay -o yaml (2) kubectl get cronjob -n archive (3) kubectl describe quota -n team; kubectl get events -n team
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) The CronJob
+    is suspended. (3) ResourceQuota team-quota allows only 2 pods.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
+    (2) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false. (3) Raise the pods quota to 6, then
+    restart the rollout so the missing pods are created.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
+    (2) CronJob nightly-dump runs again on its original schedule. (3) workers runs 4 ready replicas and team-quota
+    still limits pods (4 to 10).'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team'
+initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
+
+  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.'
+is_free: false
+jira_priority: Medium
+lab_mode: simulation
+max_score: 100
+objectives:
+- Move a credential into a Secret
+- Resume a suspended CronJob
+- Adjust a namespace quota
+requires_companion_hosts: false
+simulation_type: kubernetes
+slug: sim-k8s-crashloop
+time_limit: 900
+title: 'Kubernetes: charger carries its API key in clear text, the nightly dump stopped running and a quota blocks
+  the workers'
+technology: kubernetes
+summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; CronJob
+  nightly-dump runs again on its original schedule; workers runs 4 ready replicas and team-quota still limits pods
+  (4 to 10).'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Secrets versus literal env values
+- spec.suspend
+- ResourceQuota
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+    kubectl rollout restart deployment/workers -n team'
+  files_changed: []
+  commands_run:
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
+  - kubectl rollout restart deployment/workers -n team
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
+  `value:` instead of a Secret reference.
+
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+
+  2. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
+
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
+
+
+  3. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows
+  only 2 pods.
+
+  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+
+  kubectl rollout restart deployment/workers -n team'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: charger carries its API key in clear text, the nightly dump stopped running and a quota blocks
+    the workers'
+  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; CronJob
+    nightly-dump runs again on its original schedule; workers runs 4 ready replicas and team-quota still limits
+    pods (4 to 10).'
+  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+    2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.
+
+    3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
+    pods.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

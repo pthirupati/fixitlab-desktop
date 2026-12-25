@@ -1,104 +1,265 @@
-title: Monitoring — Integration Lab (set 9)
 slug: academy-database-090-integration-monitoring-9
-technology: database
-category: Project
+title: The invoice replication alert misses a stopped replica / The booking CPU alert fires on every blip
+summary: '2 tickets at once: A: List every replica that needs attention, with its byte lag and reason B: Alert only
+  on three consecutive samples above the threshold'
 difficulty: hard
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Project
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The invoice replication alert misses a stopped replica): The only check compares delay_s of streaming replicas. One replica of finance stopped days ago and another is far behind in bytes.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The booking CPU alert fires on every blip): bookings_samples has one sample per minute. The alert triggers on any sample above 84; on-call wants it only after three minutes in a row.
 
+  OBJECTIVE: A: Create view v_bad_invoices_replicas(name, lag_bytes, reason). lag_bytes = invoices_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 8000 (reason 'lagging'). B: Create view v_alert_bookings_samples(minute) listing every minute at which the value and the two previous minutes are all above 84.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- List every replica that needs attention, with its byte lag and reason
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Alert only on three consecutive samples above the threshold
+initial_state: 'A: The only check compares delay_s of streaming replicas. One replica of finance stopped days ago
+  and another is far behind in bytes. B: bookings_samples has one sample per minute. The alert triggers on any sample
+  above 84; on-call wants it only after three minutes in a row.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    name, state, (SELECT head_pos FROM invoices_replicas_primary) - applied_pos FROM invoices_replicas; a stopped
+    replica can look ''close''. Ticket B: Look at a window of the current row and the two before it.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: List every replica that needs attention, with its byte
+    lag and reason (List every replica that needs attention, with its byte lag and reason; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen). Ticket B: Alert only on three consecutive samples above
+    the threshold (Alert only on three consecutive samples above the threshold; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Two conditions joined by OR, and a CASE that decides which reason applies (state
+    wins). Ticket B: Look at a window of the current row and the two before it.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: MIN(value) over ROWS 2 PRECEDING above the limit, and COUNT(*) =
+    3 so the first rows do not count. Ticket A: Two conditions joined by OR, and a CASE that decides which reason
+    applies (state wins).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_bad_invoices_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes, CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason FROM invoices_replicas, invoices_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 8000; Ticket B: SELECT minute, MIN(value) OVER (ORDER BY minute ROWS 2 PRECEDING) AS low, COUNT(*) OVER (ORDER BY minute ROWS 2 PRECEDING) AS n FROM bookings_samples; keep n = 3 AND low > 84.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The invoice replication alert misses a stopped replica =====
+    CREATE VIEW v_bad_invoices_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes,
+      CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason
+    FROM invoices_replicas, invoices_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 8000;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: The booking CPU alert fires on every blip =====
+    CREATE VIEW v_alert_bookings_samples AS SELECT minute FROM (SELECT minute, COUNT(*) OVER w AS n, MIN(value) OVER w AS low FROM bookings_samples
+      WINDOW w AS (ORDER BY minute ROWS 2 PRECEDING)) WHERE n = 3 AND low > 84;
+what_you_will_learn:
+- measure replication lag in log position and treat a stopped replica as its own alarm
+- turn noisy thresholds into sustained-condition alerts
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: List every replica that needs attention, with its byte lag and reason B: Alert only on three consecutive
+    samples above the threshold'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The invoice replication alert misses a stopped replica): Delay in seconds of a stopped replica says nothing; the log position and the thread state do.
+
+  Ticket B (The booking CPU alert fires on every blip): A window function states the rule directly: the minimum of three samples must exceed the limit.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The invoice replication alert misses a stopped replica
+  description: List every replica that needs attention, with its byte lag and reason
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List every replica that needs attention, with its byte lag and reason
+- id: task_2
+  title: The booking CPU alert fires on every blip
+  description: Alert only on three consecutive samples above the threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Alert only on three consecutive samples above the threshold
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- monitoring
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_repl_lag_1.sql
+    content: |
+      CREATE TABLE invoices_replicas_primary (head_pos INTEGER NOT NULL);
+      INSERT INTO invoices_replicas_primary VALUES (600000);
+      CREATE TABLE invoices_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);
+      INSERT INTO invoices_replicas (name, state, applied_pos, delay_s) VALUES
+        ('retail-standby', 'streaming', 597383, 1),
+        ('wholesale-standby', 'streaming', 591543, 4),
+        ('partner-standby', 'stopped', 599962, 90000),
+        ('public-standby', 'streaming', 592000, 2),
+        ('invoice-dr', 'streaming', 576000, 12);
+    readonly: true
+  - path: ticket_b_schema_mon_consecutive_2.sql
+    content: |
+      CREATE TABLE bookings_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO bookings_samples (minute, value) VALUES
+        (1, 92),
+        (2, 89),
+        (3, 69),
+        (4, 66),
+        (5, 95),
+        (6, 87),
+        (7, 94),
+        (8, 98),
+        (9, 76),
+        (10, 92),
+        (11, 82),
+        (12, 74);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The invoice replication alert misses a stopped replica =====
+      -- The invoice replication alert misses a stopped replica
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The booking CPU alert fires on every blip =====
+      -- The booking CPU alert fires on every blip
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the stopped replica is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO invoices_replicas_primary VALUES (600000);\nCREATE TABLE invoices_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO invoices_replicas (name, state, applied_pos, delay_s) VALUES\n  ('retail-standby', 'streaming', 597383, 1),\n  ('wholesale-standby', 'streaming', 591543, 4),\n  ('partner-standby', 'stopped', 599962, 90000),\n  ('public-standby', 'streaming', 592000, 2),\n  ('invoice-dr', 'streaming', 576000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert ('partner-standby', 'stopped') in rows('SELECT name, reason FROM v_bad_invoices_replicas')
+  - name: 'B: only sustained load alerts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO bookings_samples (minute, value) VALUES\n  (1, 92),\n  (2, 89),\n  (3, 69),\n  (4, 66),\n  (5, 95),\n  (6, 87),\n  (7, 94),\n  (8, 98),\n  (9, 76),\n  (10, 92),\n  (11, 82),\n  (12, 74);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT minute FROM v_alert_bookings_samples ORDER BY minute') == [(7,), (8,)]
+  hidden_tests:
+  - name: 'A: exactly the bad ones'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO invoices_replicas_primary VALUES (600000);\nCREATE TABLE invoices_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO invoices_replicas (name, state, applied_pos, delay_s) VALUES\n  ('retail-standby', 'streaming', 597383, 1),\n  ('wholesale-standby', 'streaming', 591543, 4),\n  ('partner-standby', 'stopped', 599962, 90000),\n  ('public-standby', 'streaming', 592000, 2),\n  ('invoice-dr', 'streaming', 576000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, reason FROM v_bad_invoices_replicas')) == sorted([('wholesale-standby', 'lagging'), ('partner-standby', 'stopped'), ('invoice-dr', 'lagging')])
+  - name: 'A: lag follows the primary'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO invoices_replicas_primary VALUES (600000);\nCREATE TABLE invoices_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO invoices_replicas (name, state, applied_pos, delay_s) VALUES\n  ('retail-standby', 'streaming', 597383, 1),\n  ('wholesale-standby', 'streaming', 591543, 4),\n  ('partner-standby', 'stopped', 599962, 90000),\n  ('public-standby', 'streaming', 592000, 2),\n  ('invoice-dr', 'streaming', 576000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE invoices_replicas_primary SET head_pos = head_pos + 1')
+      assert ('public-standby', 8001, 'lagging') in rows('SELECT * FROM v_bad_invoices_replicas')
+  - name: 'B: new samples are evaluated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO bookings_samples (minute, value) VALUES\n  (1, 92),\n  (2, 89),\n  (3, 69),\n  (4, 66),\n  (5, 95),\n  (6, 87),\n  (7, 94),\n  (8, 98),\n  (9, 76),\n  (10, 92),\n  (11, 82),\n  (12, 74);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.executemany('INSERT INTO bookings_samples VALUES (?, ?)', [(20, 99), (21, 99)])
+      db.execute('INSERT INTO bookings_samples VALUES (22, 84)')
+      db.executemany('INSERT INTO bookings_samples VALUES (?, ?)', [(23, 99), (24, 99), (25, 99)])
+      got = [r[0] for r in rows('SELECT minute FROM v_alert_bookings_samples') if r[0] >= 22]
+      assert got == [25], got
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_bad_invoices_replicas(name, lag_bytes, reason). lag_bytes = invoices_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 8000 (reason 'lagging').
+    Ticket B: Create view v_alert_bookings_samples(minute) listing every minute at which the value and the two previous minutes are all above 84.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down each dependency you can see.'

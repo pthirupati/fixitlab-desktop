@@ -1,4 +1,4 @@
-title: Compose Stack Missing Env File
+title: 'Docker: edge has a writable root filesystem, gateway has no health check and thumbnailer is OOM killed'
 slug: docker-compose-env-missing
 technology: docker
 category: Build
@@ -10,54 +10,87 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Compose Stack Missing Env File. A host whose compose stack references a missing
-  env file.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: compose up errors on env_file; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
+
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose compose stack references a missing env file.
-objectives: &id001
-- 'Confirm the issue: compose up errors on env_file'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `gateway`
+  has a passing HTTP health check and serves port 9420; `thumbnailer` runs within a 300-768 MiB limit and answers
+  on port 9320.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
+  scratch files to /tmp.
+
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+objectives:
+- Run with an immutable root filesystem
+- Define a health check that exercises the service
+- Recognise an OOM kill and size the limit correctly
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose compose stack references a missing env file. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
+    edge (2) docker inspect -f '{{.State.Health}}' gateway (3) docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}'
+    thumbnailer
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) `edge` runs with the default writable layer. (2) No HEALTHCHECK is defined
+    for `gateway`. (3) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel kills it (exit
+    137).'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: compose up errors on env_file.'
+  content: 'How to approach each repair: (1) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp
+    -p 9360:9360 acme/edge:1.0 (2) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/ ||
+    exit 1" --health-interval 5s (3) docker update --memory 512m --memory-swap 512m thumbnailer, then docker start
+    thumbnailer.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `edge` runs with a read-only root filesystem and a tmpfs at
+    /tmp. (2) `gateway` has a passing HTTP health check and serves port 9420. (3) `thumbnailer` runs within a 300-768
+    MiB limit and answers on port 9320.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker rm -f edge
 
-    2. In the terminal, run `docker compose ps`
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
 
-    3. In the terminal, run `docker ps -a`
+    docker rm -f gateway
 
-    Put this in /opt/app/docker-compose.yml:
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
 
-    env_file: .env (and create the file)'
-summary: 'Compose Stack Missing Env File (practice, not scored): Confirm the issue: compose up errors
-  on env_file; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+summary: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `gateway`
+  has a passing HTTP health check and serves port 9420; `thumbnailer` runs within a 300-768 MiB limit and answers
+  on port 9320.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -67,7 +100,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- --read-only together with --tmpfs
+- --health-cmd options
+- Reading OOMKilled and exit code 137
 environment:
   nodes:
   - role: primary
@@ -84,32 +120,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compose Stack Missing Env File (practice, not scored): Confirm the issue: compose up errors
-    on env_file; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
-  files_changed:
-  - /opt/app/docker-compose.yml
+  summary: 'docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+  files_changed: []
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. Replaced
-  by graded lab `dock-compose-env-interpolation` (same topic).'
-solution_explanation: 'A host whose compose stack references a missing env file.
+  - docker rm -f edge
+  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with
+  the default writable layer.
+
+  docker rm -f edge
+
+  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
 
 
-  Walkthrough:
+  2. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
+  docker rm -f gateway
 
-  2. In the terminal, run `docker compose ps`
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
 
-  3. In the terminal, run `docker ps -a`
 
+  3. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
+  128 MiB, below its working set, so the kernel kills it (exit 137).
 
-  Put this in /opt/app/docker-compose.yml:
+  docker update --memory 512m --memory-swap 512m thumbnailer
 
-  env_file: .env (and create the file)'
+  docker start thumbnailer'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: edge has a writable root filesystem, gateway has no health check and thumbnailer is OOM killed'
+  description: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp;
+    `gateway` has a passing HTTP health check and serves port 9420; `thumbnailer` runs within a 300-768 MiB limit
+    and answers on port 9320.'
+  background: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
+    scratch files to /tmp.
+
+    2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.
+
+    3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

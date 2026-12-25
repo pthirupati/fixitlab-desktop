@@ -1,103 +1,169 @@
-title: Firewalld — Operate Lab (set 2)
+title: 'firewalld: keep 9292/tcp across reloads, block 198.51.69.79 and root login over SSH'
 slug: academy-rhel-linux-013-operate-firewalld-2
 technology: rhel-linux
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Firewalld: zones, services and ports. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-25 was handed over with open items: (1) Port 9292/tcp was opened by hand during an incident
+  and will vanish at the next reload. (2) 198.51.69.79 is hammering this host and must be blocked without affecting
+  anyone else. (3) The security scan reports that root may log in over SSH with a password.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-25). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on zones, services and ports.
+  SYMPTOM: Port 9292/tcp was opened by hand during an incident and will vanish at the next reload. 198.51.69.79
+  is hammering this host and must be blocked without affecting anyone else. The security scan reports that root
+  may log in over SSH with a password.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify zones, services and ports
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at zones, services and ports.
+  OBJECTIVE: Persist the runtime-only rule. Reject 198.51.69.79 with a rich rule. Set PermitRootLogin to no and
+  apply it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Persist the runtime-only rule
+- Reject 198.51.69.79 with a rich rule
+- Set PermitRootLogin to no and apply it
+initial_state: Port 9292/tcp was opened by hand during an incident and will vanish at the next reload. 198.51.69.79
+  is hammering this host and must be blocked without affecting anyone else. The security scan reports that root
+  may log in over SSH with a password.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Firewalld: zones, services and ports.'
+  content: There are 3 separate problems; check each one before changing anything. (1) compare `firewall-cmd --list-all`
+    with `--permanent --list-all`. (2) `firewall-cmd --list-rich-rules`. (3) `grep -i PermitRootLogin /etc/ssh/sshd_config`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `firewall-cmd --get-active-zones`. Read everything it shows.'
+  content: (1) Runtime rules are not saved unless added with --permanent. (2) A rich rule matches one source address
+    and takes an action. (3) PermitRootLogin controls root logins; sshd applies it after a restart.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `firewall-cmd --list-all`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) firewall-cmd --permanent --add-port=N/tcp (2) firewall-cmd --permanent --add-rich-rule=''rule
+    family="ipv4" source address="IP" reject''; --reload (3) edit the directive; sshd -t; systemctl restart sshd'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status firewalld`. Put the three results together.'
+  content: 'Exact commands for the first part: firewall-cmd --permanent --add-port=9292/tcp; firewall-cmd --permanent
+    --add-rich-rule=''rule family="ipv4" source address="198.51.69.79" reject''; firewall-cmd --reload'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `firewall-cmd --get-active-zones`
-
-    2. In the terminal, run `firewall-cmd --list-all`
-
-    3. In the terminal, run `systemctl status firewalld`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Firewalld (not scored): look at zones, services and ports.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: firewall-cmd --permanent --add-port=9292/tcp; firewall-cmd --permanent --add-rich-rule=''rule
+    family="ipv4" source address="198.51.69.79" reject''; firewall-cmd --reload; sed -i ''s/^PermitRootLogin .*/PermitRootLogin
+    no/'' /etc/ssh/sshd_config; systemctl restart sshd'
+summary: Persist the runtime-only rule. Reject 198.51.69.79 with a rich rule. Set PermitRootLogin to no and apply
+  it.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- firewalld
+- ssh
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Persist the runtime-only rule
+- Reject 198.51.69.79 with a rich rule
+- Set PermitRootLogin to no and apply it
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-25
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'firewalld: keep 9292/tcp across reloads, block 198.51.69.79 and root login over SSH'
+  description: Persist the runtime-only rule. Reject 198.51.69.79 with a rich rule. Set PermitRootLogin to no and
+    apply it.
+  background: Port 9292/tcp was opened by hand during an incident and will vanish at the next reload. 198.51.69.79
+    is hammering this host and must be blocked without affecting anyone else. The security scan reports that root
+    may log in over SSH with a password.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Firewalld (not scored): look at zones, services and ports.'
+  summary: '(1) Runtime rules are not saved unless added with --permanent. (2) A rich rule matches one source address
+    and takes an action. (3) PermitRootLogin controls root logins; sshd applies it after a restart. Commands: firewall-cmd
+    --permanent --add-port=9292/tcp; firewall-cmd --permanent --add-rich-rule=''rule family="ipv4" source address="198.51.69.79"
+    reject''; firewall-cmd --reload; sed -i ''s/^PermitRootLogin .*/PermitRootLogin no/'' /etc/ssh/sshd_config;
+    systemctl restart sshd'
   files_changed: []
   commands_run:
-  - firewall-cmd --get-active-zones
-  - firewall-cmd --list-all
-  - systemctl status firewalld
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of ~10 copies of one lab with a byte-identical single-line check.sh
-  (firewall-cmd --list-ports), templated hints. Replaced by the state-graded rhel-*-down labs and the
-  lx-* labs.'
-solution_explanation: 'Work through these, looking at zones, services and ports:
-
-  1. In the terminal, run `firewall-cmd --get-active-zones`
-
-  2. In the terminal, run `firewall-cmd --list-all`
-
-  3. In the terminal, run `systemctl status firewalld`
-
-  Write down which values you would watch.'
+  - '(1) Runtime rules are not saved unless added with --permanent. (2) A rich rule matches one source address and
+    takes an action. (3) PermitRootLogin controls root logins; sshd applies it after a restart. Commands: firewall-cmd
+    --permanent --add-port=9292/tcp; firewall-cmd --permanent --add-rich-rule=''rule family="ipv4" source address="198.51.69.79"
+    reject''; firewall-cmd --reload; sed -i ''s/^PermitRootLogin .*/PermitRootLogin no/'' /etc/ssh/sshd_config;
+    systemctl restart sshd'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The hand-opened port 9292/tcp survives a reload
+    instruction: The hand-opened port 9292/tcp survives a reload. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The hand-opened port 9292/tcp survives a reload
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Traffic from 198.51.69.79 is rejected, now and after a reload
+    instruction: Traffic from 198.51.69.79 is rejected, now and after a reload. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: Traffic from 198.51.69.79 is rejected, now and after a reload
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: sshd_config sets PermitRootLogin no
+    instruction: sshd_config sets PermitRootLogin no. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: sshd_config sets PermitRootLogin no
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The running sshd uses PermitRootLogin no
+    instruction: The running sshd uses PermitRootLogin no. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The running sshd uses PermitRootLogin no
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Runtime rules are not saved unless added with --permanent. (2) A rich rule matches one
+  source address and takes an action. (3) PermitRootLogin controls root logins; sshd applies it after a restart.
+  Commands: firewall-cmd --permanent --add-port=9292/tcp; firewall-cmd --permanent --add-rich-rule=''rule family="ipv4"
+  source address="198.51.69.79" reject''; firewall-cmd --reload; sed -i ''s/^PermitRootLogin .*/PermitRootLogin
+  no/'' /etc/ssh/sshd_config; systemctl restart sshd'

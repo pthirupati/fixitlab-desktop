@@ -1,4 +1,5 @@
-title: Compose Service in Restart Loop
+title: 'Docker: the exporter release is not in the registry, transcoder hogs every CPU and the site image ships
+  a secret file'
 slug: docker-compose-restart-loop
 technology: docker
 category: Build
@@ -10,53 +11,82 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Compose Service in Restart Loop. A compose service stuck restarting on a bad command.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Container restarts endlessly; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose service stuck restarting on a bad command.
-objectives: &id001
-- 'Confirm the issue: Container restarts endlessly'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+  `transcoder` is limited to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
+  registry.local:5000. Credentials are in registry-credentials.txt.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+objectives:
+- Publish a versioned image to a private registry
+- Limit the CPU share of a noisy neighbour
+- Keep secrets out of the build context
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose service stuck restarting on a bad command. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker images acme/exporter;
+    cat registry-credentials.txt (2) docker inspect -f '{{.HostConfig.NanoCpus}}' transcoder (3) docker history
+    acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) The image was never tagged for and pushed to the private registry. (2)
+    `transcoder` has no CPU limit. (3) COPY . . copies the whole build context and there is no .dockerignore.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Container restarts endlessly.'
+  content: 'How to approach each repair: (1) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+    and docker push it. (2) docker update --cpus 1 transcoder (3) Create .dockerignore containing .env (Files tab),
+    then docker build -t acme/site:1.1 .'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
+    (2) `transcoder` is limited to 1.5 CPUs or fewer. (3) acme/site:1.1 is built from the project without the .env
+    file.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
-    2. In the terminal, run `docker compose ps`
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
 
-    3. In the terminal, run `docker ps -a`
+    docker push registry.local:5000/acme/exporter:1.4.0
 
-    Put this in /opt/app/docker-compose.yml:
+    docker update --cpus 1 transcoder
 
-    fix the command or missing variable named in the logs; restart: on-failure:5'
-summary: 'Compose Service in Restart Loop (practice, not scored): Confirm the issue: Container restarts
-  endlessly; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
+summary: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+  `transcoder` is limited to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Registry references, login, tag and push
+- CPU limits with docker update
+- .dockerignore
 environment:
   nodes:
   - role: primary
@@ -83,31 +116,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compose Service in Restart Loop (practice, not scored): Confirm the issue: Container restarts
-    endlessly; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+  summary: 'docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker update --cpus 1 transcoder
+
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .'
   files_changed:
-  - /opt/app/docker-compose.yml
+  - .dockerignore
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A compose service stuck restarting on a bad command.
+  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+  - docker push registry.local:5000/acme/exporter:1.4.0
+  - docker update --cpus 1 transcoder
+  - docker build -t acme/site:1.1 .
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
+  Cause: The image was never tagged for and pushed to the private registry.
+
+  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+  docker push registry.local:5000/acme/exporter:1.4.0
 
 
-  Walkthrough:
+  2. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
-
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
+  docker update --cpus 1 transcoder
 
 
-  Put this in /opt/app/docker-compose.yml:
+  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
+  and there is no .dockerignore.
 
-  fix the command or missing variable named in the logs; restart: on-failure:5'
+  Edit .dockerignore so that it reads:
+
+  .env
+
+  docker build -t acme/site:1.1 .'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the exporter release is not in the registry, transcoder hogs every CPU and the site image ships
+    a secret file'
+  description: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+    `transcoder` is limited to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
+  background: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
+    registry.local:5000. Credentials are in registry-credentials.txt.
+
+    2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

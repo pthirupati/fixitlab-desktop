@@ -1,147 +1,233 @@
-is_active: false
-title: Version model artifact correctly
 slug: ml-pipeline-pickle
-technology: ai-ml
+title: 'The reloaded order model predicts differently: the save drops half of it / A truncated reading model file
+  was loaded without complaint'
+summary: '2 tickets at once: A: Make orders_save/orders_load preserve the whole model and refuse an incomplete file
+  B: Store an integrity checksum with the model and verify it on load'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-description: 'CONTEXT: Version model artifact correctly. Production loads wrong pickle after retrain.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Understand the current failure mode affecting Version model artifact correctly; Restore expected
-  service behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
 max_score: 100
-is_free: false
-dual_terminal: false
-objectives: &id001
-- Understand the current failure mode affecting Version model artifact correctly
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
-initial_state: Production loads wrong pickle after retrain.
+infrastructure_type: docker
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The reloaded order model predicts differently: the save drops half of it): orders_save() writes only the weights. After a restart the bias, the preprocessing means and the class names are gone and every prediction shifts.
+
+  TICKET B (A truncated reading model file was loaded without complaint): A copy that flipped or lost bytes still parses into weights, so the service served nonsense.
+
+  OBJECTIVE: A: orders_load(orders_save(model)) must return the same weights, bias, means and classes. orders_load must raise ValueError for a file that lacks any of them. B: readings_unpack(readings_pack(weights)) must return the weights; readings_unpack must raise ValueError if any byte of the stored blob changed or the end is missing.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- Make orders_save/orders_load preserve the whole model and refuse an incomplete file
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Store an integrity checksum with the model and verify it on load
+initial_state: 'A: orders_save() writes only the weights. After a restart the bias, the preprocessing means and
+  the class names are gone and every prediction shifts. B: A copy that flipped or lost bytes still parses into weights,
+  so the service served nonsense.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Production loads wrong pickle after retrain. Look before changing anything.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Call
+    orders_load(orders_save(model)) and compare the keys with the original. Ticket B: Parsing successfully does
+    not prove the file is the one you wrote.'
 - order: 2
   cost: 10
-  content: Start here. Read the task and the starter file in the editor. Press Run / Preview and read
-    the output.
+  content: 'What has to be true when you are done. Ticket A: Make orders_save/orders_load preserve the whole model
+    and refuse an incomplete file (Make orders_save/orders_load preserve the whole model and refuse an incomplete
+    file; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Store an integrity
+    checksum with the model and verify it on load (Store an integrity checksum with the model and verify it on load;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'First goal: Understand the current failure mode affecting Version model artifact correctly.'
+  content: 'Approach. Ticket A: A model is weights plus everything applied before and after them; save all of it
+    and validate on load. Ticket B: Parsing successfully does not prove the file is the one you wrote.'
 - order: 4
   cost: 40
-  content: 'Then: Restore expected service behavior with a minimal, documented change; Verify the fix
-    holds under a realistic smoke test.'
+  content: 'Approach, the other side. Ticket B: Store a SHA-256 of the body next to it and recompute it before parsing.
+    Ticket A: A model is weights plus everything applied before and after them; save all of it and validate on load.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Dump the four keys; on load collect the missing ones and raise ValueError if the list is not empty. Ticket B: digest + b'\n' + body; on load split on the first newline and compare hashlib.sha256(body).hexdigest().
 
-    1. Read the task and the starter file in the editor
+    Reference solution (solution.py):
+    # ===== Ticket A: The reloaded order model predicts differently: the save drops half of it =====
+    import json
 
-    2. Press Run / Preview and read the output
 
-    3. Change one thing at a time until the behaviour matches the objectives
+    def orders_save(model):
+        return json.dumps({k: model[k] for k in ("weights", "bias", "means", "classes")})
 
-    Then: Restore expected service behavior with a minimal, documented change; Verify the fix holds under
-    a realistic smoke test.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: Production loads wrong pickle after retrain.
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Version model artifact correctly (practice, not scored): Understand the current failure mode
-  affecting Version model artifact correctly; Restore expected service behavior with a minimal, documented
-  change; Verify the fix holds under a realistic smoke test.'
-estimated_minutes: 20
-xp_reward: 100
+
+    def orders_load(text):
+        data = json.loads(text)
+        missing = [k for k in ("weights", "bias", "means", "classes") if k not in data]
+        if missing:
+            raise ValueError("model file is missing " + ", ".join(missing))
+        return data
+
+
+    # ===== Ticket B: A truncated reading model file was loaded without complaint =====
+    import hashlib
+    import json
+
+
+    def readings_pack(weights):
+        body = json.dumps(weights).encode()
+        return hashlib.sha256(body).hexdigest().encode() + b"\n" + body
+
+
+    def readings_unpack(blob):
+        digest, _, body = blob.partition(b"\n")
+        if hashlib.sha256(body).hexdigest().encode() != digest:
+            raise ValueError("checksum mismatch")
+        return json.loads(body)
+what_you_will_learn:
+- persist preprocessing and label order together with the weights
+- verify model artifacts with a checksum
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
+solution:
+  summary: 'A: Make orders_save/orders_load preserve the whole model and refuse an incomplete file B: Store an integrity
+    checksum with the model and verify it on load'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The reloaded order model predicts differently: the save drops half of it): A model file that omits preprocessing or class order loads without error and predicts wrongly.
+
+  Ticket B (A truncated reading model file was loaded without complaint): A digest catches every accidental change that a parser can miss.
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+tasks:
+- id: task_1
+  title: 'The reloaded order model predicts differently: the save drops half of it'
+  description: Make orders_save/orders_load preserve the whole model and refuse an incomplete file
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make orders_save/orders_load preserve the whole model and refuse an incomplete file
+- id: task_2
+  title: A truncated reading model file was loaded without complaint
+  description: Store an integrity checksum with the model and verify it on load
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Store an integrity checksum with the model and verify it on load
+coding_mode: true
+technology: ai-ml
+is_free: false
+xp_reward: 100
+linked_tutorial: ai-infrastructure-zero-hero
 tags:
 - ai-ml
 - fix
 - hands-on
-linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+- pickle
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: The reloaded order model predicts differently: the save drops half of it =====
+      import json
+
+
+      def orders_save(model):
+          """Serialise the order model (dict with 'weights', 'bias', 'means', 'classes') to a JSON string."""
+          return json.dumps({"weights": model["weights"]})
+
+
+      def orders_load(text):
+          data = json.loads(text)
+          return {"weights": data["weights"], "bias": 0, "means": [0] * len(data["weights"]), "classes": ["no", "yes"]}
+
+
+      # ===== Ticket B: A truncated reading model file was loaded without complaint =====
+      import hashlib
+
+
+      def readings_pack(weights):
+          """Return the bytes to store for a reading model."""
+          return repr(weights).encode()
+
+
+      def readings_unpack(blob):
+          """Return the weights, or raise ValueError if the file is damaged."""
+          import ast
+          return ast.literal_eval(blob.decode())
+    readonly: false
+  visible_tests:
+  - name: 'A: round trip keeps everything'
+    code: |
+      m = {'weights': [6.0, -4.1, -1.0], 'bias': 2, 'means': [47, 4, 26], 'classes': ['keep', 'order']}
+      assert orders_load(orders_save(m)) == m, orders_load(orders_save(m))
+  - name: 'B: an intact file loads'
+    code: |
+      assert readings_unpack(readings_pack([115, 849, 549, 120, 514])) == [115, 849, 549, 120, 514]
+  - name: 'B: one changed byte is detected'
+    code: |
+      b = readings_pack([115, 849, 549, 120, 514])
+      i = len(b) - 3
+      bad = b[:i] + (b'1' if b[i:i+1] != b'1' else b'2') + b[i+1:]
+      try:
+          readings_unpack(bad)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError('a corrupted model was loaded')
+  hidden_tests:
+  - name: 'A: another model round-trips too'
+    code: |
+      m = {'weights': [0.5], 'bias': -3, 'means': [7.5], 'classes': ['b', 'a']}
+      assert orders_load(orders_save(m)) == m
+  - name: 'A: an incomplete file is refused'
+    code: |
+      try:
+          orders_load('{"weights": [1], "bias": 0}')
+      except ValueError:
+          pass
+      else:
+          raise AssertionError('loaded a model without means and classes')
+  - name: 'B: a truncated file is detected'
+    code: |
+      b = readings_pack([115, 849, 549, 120, 514])
+      for cut in (2, 4):
+          try:
+              readings_unpack(b[:-cut])
+          except ValueError:
+              continue
+          raise AssertionError('truncated file loaded')
+  - name: 'B: other weights work too'
+    code: |
+      assert readings_unpack(readings_pack([1.5, -2])) == [1.5, -2]
+  timeout: 24
+  instructions: |-
+    Ticket A: orders_load(orders_save(model)) must return the same weights, bias, means and classes. orders_load must raise ValueError for a file that lacks any of them.
+    Ticket B: readings_unpack(readings_pack(weights)) must return the weights; readings_unpack must raise ValueError if any byte of the stored blob changed or the end is missing.
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
-tasks:
-- id: task_1
-  title: Version model artifact correctly
-  description: Restore healthy behavior for Version model artifact correctly by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
-  validation:
-    type: custom_script
-    script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
-solution:
-  summary: 'Version model artifact correctly (practice, not scored): Understand the current failure mode
-    affecting Version model artifact correctly; Restore expected service behavior with a minimal, documented
-    change; Verify the fix holds under a realistic smoke test.'
-  files_changed: []
-  commands_run: []
-  manual_steps:
-  - Read the task and the starter file in the editor
-  - Press Run / Preview and read the output
-  - Change one thing at a time until the behaviour matches the objectives
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Production loads wrong pickle after retrain.
-
-
-  Walkthrough:
-
-  1. Read the task and the starter file in the editor
-
-  2. Press Run / Preview and read the output
-
-  3. Change one thing at a time until the behaviour matches the objectives
-
-
-  Goals:
-
-  1. Understand the current failure mode affecting Version model artifact correctly
-
-  2. Restore expected service behavior with a minimal, documented change
-
-  3. Verify the fix holds under a realistic smoke test'

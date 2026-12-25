@@ -1,4 +1,4 @@
-title: MAAS Commission RTX 6000 Ada Generation Node
+title: a6000-gpu-01 Has a Bad DIMM and Must Pass Acceptance Before Deployment
 slug: ai-infra-maas-commission-a6000
 technology: ai-infra
 category: Build
@@ -11,29 +11,45 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: AI Infra Engineering — HPE/Dell 1× RTX 6000 Ada workstation/server for fine-tune
-  and viz workloads. Same MAAS lifecycle as H100 rows, different SKU and power envelope.
+description: 'TICKET: a6000-gpu-01 is Ready, but its BMC logged an uncorrectable memory error. Find the module in
+  the event log, mark the node Broken, power it off and raise a DC-Ops replacement, then recommission, prove memtester
+  passes and deploy ubuntu/jammy.
 
-  ENVIRONMENT: Bare Metal (MAAS) + Lab Terminal + Datacenter twin.
 
-  SYMPTOM: Node New; not commissioned; must report RTX 6000 Ada after deploy.
+  ENVIRONMENT: The MAAS console of a small GPU site: rack controller rack-1, VLANs mgmt (BMCs), pxe, storage and
+  rack-b, servers with IPMI BMCs, and DC-Ops technicians who work on machines marked Broken.
 
-  OBJECTIVE: Commission → Deploy; verify nvidia-smi -L shows RTX 6000 Ada Generation.'
+
+  SYMPTOM: a6000-gpu-01 logged an uncorrectable ECC error in its BMC event log.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live console state and every constraint (nothing
+  outside the ticket disturbed) must hold. No marker file is read.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI and a server rack, not real hardware: commissioning, testing and
+  deployment take seconds and their outcome is derived from the BMC, network and hardware state in the model.'
 objectives:
-- Commission the 6000 Ada node in MAAS
-- Deploy and reach Deployed state
-- Confirm nvidia-smi -L shows RTX 6000 Ada
-initial_state: Node New in MAAS; 6000 Ada not commissioned.
+- Replace the failed DIMM
+- Prove memtester passes after the repair
+- Deploy ubuntu/jammy
+initial_state: a6000-gpu-01 logged an uncorrectable ECC error in its BMC event log.
 hints:
 - order: 1
   cost: 0
-  content: Commission the New node; watch commissioning scripts complete.
+  content: 'Read the BMC system event log: it names the memory slot.'
 - order: 2
-  cost: 20
-  content: Deploy once Ready; confirm Deployed in MAAS.
+  cost: 10
+  content: DC-Ops only works on a machine that is Broken and powered off.
 - order: 3
+  cost: 25
+  content: Raise a replace-DIMM work order for the slot, mark the machine fixed and recommission (the hardware changed).
+- order: 4
   cost: 40
-  content: nvidia-smi -L must include RTX 6000 Ada Generation.
+  content: Run hardware tests including memtester before deploying.
+- order: 5
+  cost: 60
+  content: Mark Broken, work order replace_dimm C2, Mark fixed, Commission, test with memtester, Deploy ubuntu/jammy.
 consoles:
 - baremetal
 - terminal
@@ -54,19 +70,54 @@ appears_in:
 - awx
 - datacenter
 solution:
-  summary: Commission the 6000 Ada node in MAAS; Deploy and reach Deployed state; Confirm nvidia-smi -L
-    shows RTX 6000 Ada.
+  summary: Mark Broken, work order replace_dimm C2, Mark fixed, Commission, test with memtester, Deploy ubuntu/jammy.
   files_changed: []
   commands_run: []
   reference_docs: AI Infrastructure Engineering-fundamentals
-solution_explanation: 'Reference solution: Commission the 6000 Ada node in MAAS; Deploy and reach Deployed
-  state; Confirm nvidia-smi -L shows RTX 6000 Ada.
+solution_explanation: 'Mark Broken, work order replace_dimm C2, Mark fixed, Commission, test with memtester, Deploy
+  ubuntu/jammy.
 
 
-  Steps:
-
-  1. Commission the 6000 Ada node in MAAS
-
-  2. Deploy and reach Deployed state
-
-  3. Confirm nvidia-smi -L shows RTX 6000 Ada'
+  Checked: The failed DIMM is replaced; memtester passes after the repair; a6000-gpu-01 is Deployed.'
+graded_family: fleet
+summary: Replace the failed DIMM; Prove memtester passes after the repair; Deploy ubuntu/jammy.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: repair
+    command: '# task:repair'
+    next_on: task_check
+    title: The failed DIMM is replaced
+    instruction: Mark broken, then a DC-Ops work order on the slot in the SEL. Press Check this task when you are
+      done; the check reads the live console state.
+    expected_output: The failed DIMM is replaced
+  - step: 2
+    task: test
+    command: '# task:test'
+    next_on: task_check
+    title: memtester passes after the repair
+    instruction: Mark fixed, recommission, then run hardware tests. Press Check this task when you are done; the
+      check reads the live console state.
+    expected_output: memtester passes after the repair
+  - step: 3
+    task: deploy
+    command: '# task:deploy'
+    next_on: task_check
+    title: a6000-gpu-01 is Deployed
+    instruction: Deploy ubuntu/jammy. Press Check this task when you are done; the check reads the live console
+      state.
+    expected_output: a6000-gpu-01 is Deployed
+tasks:
+- id: task_1
+  title: a6000-gpu-01 Has a Bad DIMM and Must Pass Acceptance Before Deployment
+  description: Replace the failed DIMM; Prove memtester passes after the repair; Deploy ubuntu/jammy.
+  background: a6000-gpu-01 logged an uncorrectable ECC error in its BMC event log.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+limitations:
+- 'A training model of MAAS 3.x, IPMI and a server rack, not real hardware: commissioning, testing and deployment
+  take seconds and their outcome is derived from the BMC, network and hardware state in the model.'

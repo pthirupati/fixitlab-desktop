@@ -1,129 +1,157 @@
-title: SBOM Omits Bundled Java Dependencies
+title: An SBOM that is stale and incomplete, images published without a verifiable signature and a build cache that
+  untrusted builds can poison
 slug: devsecops-syft-catalog-misses-jars
 technology: devsecops-supplychain
 category: Harden
 difficulty: hard
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1800
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: SBOM Omits Bundled Java Dependencies. A Log4Shell-class CVE went undetected because
-  the vulnerable jar was inside a fat JAR the SBOM never listed. The SBOM was generated at the OS-package
-  level only and did not catalog application archives.
+description: 'CONTEXT: An SBOM that is stale and incomplete, images published without a verifiable signature and
+  a build cache that untrusted builds can poison.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: The SBOM enumerates bundled application archive dependencies; The OS-only catalog scope is
-  confirmed as root cause; Nested jar CVEs are detectable after deep cataloging.
+  TICKET: Three problems were reported on this project. (1) The SBOM lists none of the Java libraries and is three
+  releases old. (2) Signature verification cannot prove which build produced :latest. (3) A pull request planted
+  a wheel that later release builds installed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The SBOM enumerates bundled application archive dependencies
-- The OS-only catalog scope is confirmed as root cause
-- Nested jar CVEs are detectable after deep cataloging
-initial_state: A Log4Shell-class CVE went undetected because the vulnerable jar was inside a fat JAR the
-  SBOM never listed. The SBOM was generated at the OS-package level only and did not catalog application
-  archives.
+  OBJECTIVE: Repair an SBOM that is stale and incomplete, images published without a verifiable signature and a
+  build cache that untrusted builds can poison in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- A fresh SBOM of the built image is generated and attested to its digest
+- Images are pushed under a unique tag and signed keyless by digest with a log entry
+- Only trusted pushes write the cache and it is restored by exact lock-file hash
+initial_state: Three problems were reported on this project. (1) The SBOM lists none of the Java libraries and is
+  three releases old. (2) Signature verification cannot prove which build produced :latest. (3) A pull request planted
+  a wheel that later release builds installed.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Log4Shell-class CVE went undetected because the vulnerable jar was inside a fat
-    JAR the SBOM never listed. The SBOM was generated at the OS-package level only and did not catalog
-    application archives. Look before changing anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: The SBOM lists none of the
+    Java libraries and is three releases old. Signature verification cannot prove which build produced :latest.
+    A pull request planted a wheel that later release builds installed.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker inspect
-    nginx:1.25`.
+  content: Where to look. In ci/sbom.sh, check what syft scans, its format and what happens to the result. In ci/sign.sh,
+    check tags, signing target and signing flags. In ci/cache.yaml, check cache key, fallbacks and who may save.
 - order: 3
-  cost: 25
-  content: 'First goal: The SBOM enumerates bundled application archive dependencies.'
+  cost: 20
+  content: Background. An SBOM is only evidence for the artifact it was made from. Signing a tag signs whatever
+    it pointed to at that instant. A shared cache is an input to your build.
 - order: 4
-  cost: 40
-  content: 'Then: The OS-only catalog scope is confirmed as root cause; Nested jar CVEs are detectable
-    after deep cataloging.'
+  cost: 35
+  content: 'Start with ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}.
+    Then ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
+    file or tlog opt-out. For ci/cache.yaml, apply the same thinking to cache key, fallbacks and who may save.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images`
-
-    2. In the terminal, run `docker inspect nginx:1.25`
-
-    3. In the terminal, run `docker images --digests`
-
-    Then: The OS-only catalog scope is confirmed as root cause; Nested jar CVEs are detectable after deep
-    cataloging.'
-summary: 'SBOM Omits Bundled Java Dependencies (practice, not scored): The SBOM enumerates bundled application
-  archive dependencies; The OS-only catalog scope is confirmed as root cause; Nested jar CVEs are detectable
-  after deep cataloging.'
+  cost: 50
+  content: 'Full solution. ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to
+    ${DIGEST}. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without
+    a key file or tlog opt-out. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save
+    only on push. Run `ci` until all three pass, then press Check.'
+summary: Repair an SBOM that is stale and incomplete, images published without a verifiable signature and a build
+  cache that untrusted builds can poison in the project files.
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- fix
-- hands-on
-- simulation
+- sbom
+- sign
+- cache
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- An SBOM is only evidence for the artifact it was made from.
+- Signing a tag signs whatever it pointed to at that instant.
+- A shared cache is an input to your build.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'SBOM Omits Bundled Java Dependencies (practice, not scored): The SBOM enumerates bundled application
-    archive dependencies; The OS-only catalog scope is confirmed as root cause; Nested jar CVEs are detectable
-    after deep cataloging.'
-  files_changed: []
+  summary: 'ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}. ci/sign.sh:
+    push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file or tlog opt-out.
+    ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push.'
+  files_changed:
+  - ci/sbom.sh
+  - ci/sign.sh
+  - ci/cache.yaml
   commands_run:
-  - docker images
-  - docker inspect nginx:1.25
-  - docker images --digests
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A Log4Shell-class CVE went undetected because the vulnerable jar was inside a fat
-  JAR the SBOM never listed. The SBOM was generated at the OS-package level only and did not catalog application
-  archives.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. ci/sbom.sh: always run syft on the image with cyclonedx-json and cosign attest it to ${DIGEST}.
+  Why: An SBOM is only evidence for the artifact it was made from.
 
+  2. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file
+  or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images`
-
-  2. In the terminal, run `docker inspect nginx:1.25`
-
-  3. In the terminal, run `docker images --digests`
-
-
-  Goals:
-
-  1. The SBOM enumerates bundled application archive dependencies
-
-  2. The OS-only catalog scope is confirmed as root cause
-
-  3. Nested jar CVEs are detectable after deep cataloging'
+  3. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. Why: A shared
+  cache is an input to your build.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A fresh SBOM of the built image is generated and attested to its digest
+    instruction: 'Edit ci/sbom.sh: what syft scans, its format and what happens to the result. Press Check this
+      task when you are done.'
+    expected_output: A fresh SBOM of the built image is generated and attested to its digest
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
+    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
+    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
+      done.'
+    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
+tasks:
+- id: task_1
+  title: An SBOM that is stale and incomplete, images published without a verifiable signature and a build cache
+    that untrusted builds can poison
+  description: Repair an SBOM that is stale and incomplete, images published without a verifiable signature and
+    a build cache that untrusted builds can poison in the project files.
+  background: Three problems were reported on this project. (1) The SBOM lists none of the Java libraries and is
+    three releases old. (2) Signature verification cannot prove which build produced :latest. (3) A pull request
+    planted a wheel that later release builds installed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

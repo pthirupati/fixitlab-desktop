@@ -1,9 +1,10 @@
-title: Dockerfiles — Build Lab (set 1)
+title: 'Docker: proxy runs a floating tag, the worker image defaults to root and the compose front end is on the
+  wrong port'
 slug: academy-docker-002-build-dockerfile
 technology: docker
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 900
@@ -11,51 +12,72 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Docker Dockerfiles: how an image is built layer by layer. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on how an image is built
-  layer by layer.
+  SYMPTOM:
+
+  1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
+
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how an image is built layer by layer
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at how an image is built layer by layer.
+  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+  declares a non-root default user; `docker compose` serves the front service on port 9490.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Pin a deployment to a specific tag
+- Set a safe default user in the image
+- Change a compose service and apply it
+initial_state: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+  approved release is 1.25.
+
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
+
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dockerfiles: how an image is built layer
-    by layer.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps --format '{{.Names}}
+    {{.Image}}' (2) docker inspect -f '{{.Config.User}}' acme/worker:1.0 (3) docker compose ps; read docker-compose.yml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker images`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) The Dockerfile has no
+    USER instruction. (3) docker-compose.yml publishes 9491 instead of 9490.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker history $(docker images -q | head -1)`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) Add `USER
+    10001` to the Dockerfile before CMD and build acme/worker:1.1. (3) Change the published port in docker-compose.yml
+    to 9490:80 and run docker compose up -d.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker version`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `proxy` runs the pinned image nginx:1.25 on port 9460. (2)
+    acme/worker:1.1 declares a non-root default user. (3) `docker compose` serves the front service on port 9490.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images`
-
-    2. In the terminal, run `docker history $(docker images -q | head -1)`
-
-    3. In the terminal, run `docker version`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Dockerfiles (not scored): look at how an image is built layer by layer.'
+  content: "Full solution:\ndocker pull nginx:1.25\ndocker rm -f proxy\ndocker run -d --name proxy -p 9460:80 nginx:1.25\n\
+    Edit Dockerfile so that it reads:\nFROM python:3.12-slim\nWORKDIR /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"\
+    python\", \"worker.py\"]\ndocker build -t acme/worker:1.1 .\nEdit docker-compose.yml so that it reads:\nservices:\n\
+    \  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker\
+    \ compose up -d"
+summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+  declares a non-root default user; `docker compose` serves the front service on port 9490.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -65,7 +87,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- latest is only a default tag name
+- The USER instruction
+- compose up recreates only what changed
 environment:
   nodes:
   - role: primary
@@ -82,24 +107,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Dockerfiles (not scored): look at how an image is built layer by
-    layer.'
-  files_changed: []
+  summary: "docker pull nginx:1.25\ndocker rm -f proxy\ndocker run -d --name proxy -p 9460:80 nginx:1.25\nEdit Dockerfile\
+    \ so that it reads:\nFROM python:3.12-slim\nWORKDIR /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"python\", \"\
+    worker.py\"]\ndocker build -t acme/worker:1.1 .\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
+    \    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose\
+    \ up -d"
+  files_changed:
+  - Dockerfile
+  - docker-compose.yml
   commands_run:
-  - docker images
-  - docker history $(docker images -q | head -1)
-  - docker version
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at how an image is built layer by layer:
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker build -t acme/worker:1.1 .
+  - docker compose up -d
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable\
+  \ `latest` tag.\ndocker pull nginx:1.25\ndocker rm -f proxy\ndocker run -d --name proxy -p 9460:80 nginx:1.25\n\
+  \n2. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.\nEdit Dockerfile\
+  \ so that it reads:\nFROM python:3.12-slim\nWORKDIR /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"python\", \"worker.py\"\
+  ]\ndocker build -t acme/worker:1.1 .\n\n3. `docker compose` serves the front service on port 9490. Cause: docker-compose.yml\
+  \ publishes 9491 instead of 9490.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image:\
+  \ redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: proxy runs a floating tag, the worker image defaults to root and the compose front end is on the
+    wrong port'
+  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+    declares a non-root default user; `docker compose` serves the front service on port 9490.'
+  background: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+    approved release is 1.25.
 
-  1. In the terminal, run `docker images`
+    2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+    --user.
 
-  2. In the terminal, run `docker history $(docker images -q | head -1)`
-
-  3. In the terminal, run `docker version`
-
-  Write down the pieces you would add.'
+    3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

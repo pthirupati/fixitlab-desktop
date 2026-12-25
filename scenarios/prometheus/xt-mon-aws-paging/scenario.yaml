@@ -1,0 +1,157 @@
+title: 'Nobody Was Paged: Alertmanager Route and the CloudWatch Alarm'
+slug: xt-mon-aws-paging
+technology: prometheus
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- monitoring
+- aws
+summary: 'Nobody Was Paged: Alertmanager Route and the CloudWatch Alarm: critical alerts go to team-pager; Everything
+  else still goes to the default receiver; The alarm fires above 10; The alarm notifies the on-call topic.'
+what_you_will_learn:
+- Correct the matcher, reload Alertmanager, then test the route with the alert's labels.
+- 'Edit the existing alarm: threshold and notification action.'
+description: 'TICKET: Two monitoring systems watched the outage and neither reached the on-call engineer. Alerts
+  with severity=critical land in the default mailbox instead of team-pager. Fix Alertmanager''s routing and reload
+  it. The CloudWatch alarm orders-disk-queue did not page during the last outage. It must fire above 10 DiskQueueDepth
+  and notify arn:aws:sns:us-east-1:123456789012:oncall.
+
+
+  TOOLS: the Prometheus / Alertmanager console; the AWS console.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) Alerts with severity=critical land in the default mailbox instead of team-pager. Fix Alertmanager's
+  routing and reload it. (2) The CloudWatch alarm orders-disk-queue did not page during the last outage. It must
+  fire above 10 DiskQueueDepth and notify arn:aws:sns:us-east-1:123456789012:oncall.
+objectives:
+- critical alerts go to team-pager
+- Everything else still goes to the default receiver
+- The alarm fires above 10
+- The alarm notifies the on-call topic
+hints:
+- order: 1
+  cost: 0
+  content: There are 2 separate faults, spread over the Prometheus / Alertmanager console and the AWS console. Look
+    before changing anything. (1) /etc/alertmanager/alertmanager.yml and the route tester. (2) CloudWatch > Alarms
+    > orders-disk-queue.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The route matches severity="criticals", so no alert ever matches it.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The threshold is 1000 and the alarm has no action.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Correct the matcher, reload Alertmanager, then test the route with the alert''s
+    labels. (2) Edit the existing alarm: threshold and notification action.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) set the matcher to severity="critical" in alertmanager.yml, reload Alertmanager
+
+    (2) CloudWatch > orders-disk-queue: threshold 10, action arn:aws:sns:us-east-1:123456789012:oncall
+
+    Expected afterwards:
+
+    (1) route test with severity=critical -> `team-pager`
+
+    (2) CloudWatch > Alarms > orders-disk-queue -> `DiskQueueDepth > 10` with one SNS action'
+consoles:
+- monitoring
+- aws
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: monitoring:b1-route
+    command: '# task:monitoring:b1-route'
+    next_on: task_check
+    title: critical alerts go to team-pager
+    instruction: Fix the matcher and reload. Press Check this task when you are done.
+    expected_output: route test with severity=critical -> `team-pager`
+  - step: 2
+    task: monitoring:b1-default
+    command: '# task:monitoring:b1-default'
+    next_on: task_check
+    title: Everything else still goes to the default receiver
+    instruction: Do not change the root route. Press Check this task when you are done.
+    expected_output: route test with severity=critical -> `team-pager`
+  - step: 3
+    task: aws:b2-threshold
+    command: '# task:aws:b2-threshold'
+    next_on: task_check
+    title: The alarm fires above 10
+    instruction: Edit the threshold. Press Check this task when you are done.
+    expected_output: CloudWatch > Alarms > orders-disk-queue -> `DiskQueueDepth > 10` with one SNS action
+  - step: 4
+    task: aws:b2-action
+    command: '# task:aws:b2-action'
+    next_on: task_check
+    title: The alarm notifies the on-call topic
+    instruction: Add the SNS action. Press Check this task when you are done.
+    expected_output: CloudWatch > Alarms > orders-disk-queue -> `DiskQueueDepth > 10` with one SNS action
+tasks:
+- id: task_1
+  title: 'Nobody Was Paged: Alertmanager Route and the CloudWatch Alarm'
+  description: 'Nobody Was Paged: Alertmanager Route and the CloudWatch Alarm: critical alerts go to team-pager;
+    Everything else still goes to the default receiver; The alarm fires above 10; The alarm notifies the on-call
+    topic.'
+  background: Two monitoring systems watched the outage and neither reached the on-call engineer. Alerts with severity=critical
+    land in the default mailbox instead of team-pager. Fix Alertmanager's routing and reload it. The CloudWatch
+    alarm orders-disk-queue did not page during the last outage. It must fire above 10 DiskQueueDepth and notify
+    arn:aws:sns:us-east-1:123456789012:oncall.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) set the matcher to severity="critical" in alertmanager.yml, reload Alertmanager
+
+    (2) CloudWatch > orders-disk-queue: threshold 10, action arn:aws:sns:us-east-1:123456789012:oncall'
+  files_changed: []
+  commands_run:
+  - set the matcher to severity="critical" in alertmanager.yml, reload Alertmanager
+  - 'CloudWatch > orders-disk-queue: threshold 10, action arn:aws:sns:us-east-1:123456789012:oncall'
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The route matches severity="criticals", so no alert ever matches it. (2) The threshold is 1000 and the alarm
+  has no action.
+
+
+  Fix:
+
+  (1) set the matcher to severity="critical" in alertmanager.yml, reload Alertmanager
+
+  (2) CloudWatch > orders-disk-queue: threshold 10, action arn:aws:sns:us-east-1:123456789012:oncall
+
+
+  Expected output:
+
+  (1) route test with severity=critical -> `team-pager`
+
+  (2) CloudWatch > Alarms > orders-disk-queue -> `DiskQueueDepth > 10` with one SNS action'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

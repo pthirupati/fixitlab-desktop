@@ -45,26 +45,27 @@ initial_state: The legacy shop schema has no constraints. 37 orders point at cus
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Count first: how many orders have a customer_id that is NULL or has no matching customers
-    row? How many emails occur more than once? You need those numbers to know the migration did what you
-    meant.'
+  content: 'ORIENT - Measure before changing: how many orders have customer_id NULL or missing from customers, and
+    how many customers.email values occur twice? The migration must account for both without losing money.'
 - order: 2
   cost: 10
-  content: APPROACH - Order matters. Preserve the evidence (orphans) before you delete anything, and merge
-    duplicates before you add UNIQUE.
+  content: 'APPROACH - Order of work: copy orphans to orders_quarantine and remove them, repoint orders of duplicate
+    customers to the lowest id per email, delete the extra customers, and only then add constraints.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - To repoint orders, look up the lowest customers.id that has the same email as
-    the order's current customer.
+  content: 'WHICH TOOL - Orphans include NULL: WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers).
+    Quarantine needs id, customer_id, total_cents and a reason.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - SQLite has no ALTER TABLE ... ADD CONSTRAINT. Create customers_new and orders_new
-    with the constraints, INSERT ... SELECT the surviving rows, DROP the old tables and ALTER ... RENAME
-    the new ones. Do it with PRAGMA foreign_keys = OFF, then turn it back ON.
+  content: NARROW DOWN - SQLite cannot add constraints to an existing table. With PRAGMA foreign_keys = OFF, build
+    customers_new (email TEXT NOT NULL UNIQUE) and orders_new (customer_id INTEGER NOT NULL REFERENCES customers(id)),
+    copy, drop, rename, then turn foreign keys back ON.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - CREATE TABLE orders_quarantine AS SELECT id, customer_id, total_cents, 'customer
-    missing' AS reason FROM orders WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE TABLE orders_quarantine AS SELECT ..., ''customer missing''
+    AS reason FROM orders WHERE <orphan>; DELETE those; UPDATE orders SET customer_id = (MIN id with the same email);
+    DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email); rebuild both tables; verify
+    with PRAGMA foreign_key_check.'
 summary: Add the missing foreign key and unique email to a legacy schema without losing the orders that
   violate them.
 estimated_minutes: 35

@@ -38,6 +38,17 @@ function resolveCommand({ isPackaged, resourcesPath, repoRoot, env = process.env
   return { cmd: py, args: ['-m', 'desktop.run_server'], cwd: path.join(repoRoot, 'backend') }
 }
 
+function postJson(port, urlPath, timeoutMs, headers = {}) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, method: 'POST', timeout: timeoutMs,
+      headers: { ...headers, 'Content-Length': 0 } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode === 200)) })
+    req.on('timeout', () => req.destroy())
+    req.on('error', () => resolve(false))
+    req.on('close', () => resolve(false))
+    req.end()
+  })
+}
+
 function getJson(port, urlPath, timeoutMs = 1500, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path: urlPath, timeout: timeoutMs, headers }, (res) => {
@@ -109,17 +120,28 @@ class Backend {
     throw new Error('The engine never became healthy')
   }
 
-  /** Graceful stop (SIGTERM lets the engine stop the Ollama it started), then force after a grace period. */
-  stop(graceMs = 6000) {
+  /** Ask the engine to stop lab containers and helpers before it is stopped itself. */
+  cleanup(timeoutMs = 20000) {
+    if (!this.port || this.exited) return Promise.resolve(false)
+    const token = this.opts.env?.FIXITLAB_LAUNCH_TOKEN
+    return postJson(this.port, '/api/desktop/shutdown/', timeoutMs, token ? { 'X-FixItLab-Token': token } : {})
+  }
+
+  /**
+   * Graceful stop (SIGTERM lets the engine stop the Ollama it started), then force after a grace period.
+   * keepChildren: an update is running; on Windows the installer must survive the engine.
+   */
+  stop(graceMs = 6000, { keepChildren = false } = {}) {
     const child = this.child
     if (!child || this.exited) return Promise.resolve()
+    const tree = keepChildren ? [] : ['/T']
     return new Promise((resolve) => {
       const force = setTimeout(() => {
-        if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {})
+        if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), ...tree, '/F'], () => {})
         else { try { child.kill('SIGKILL') } catch { /* already gone */ } }
       }, graceMs)
       child.once('exit', () => { clearTimeout(force); resolve() })
-      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T'], () => {})
+      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), ...tree], () => {})
       else { try { child.kill('SIGTERM') } catch { resolve() } }
     })
   }

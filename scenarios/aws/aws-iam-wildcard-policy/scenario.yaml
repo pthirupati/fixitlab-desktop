@@ -1,62 +1,76 @@
-title: AWS IAM Wildcard Policy Violates Least Privilege
+title: 'Iam wildcard policy: the deploy role can do anything, the nightly export rule is disabled and a compliance
+  rule is not evaluating'
 slug: aws-iam-wildcard-policy
 technology: aws
 category: Fix
+scenario_type: fix
 difficulty: hard
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1500
+time_limit: 4320
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: AWS IAM Wildcard Policy Violates Least Privilege. An AWS IAM role attached to an
-  over-broad inline policy granting all actions on all resources.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Identify the wildcard IAM policy on the deploy role; Replace it with a scoped least-privilege
-  policy and apply; Verify the wildcard statement is removed.
+  SYMPTOM: Security review: ci-deploy-role is an account administrator. The nightly export has not run for three
+  days. Unencrypted volumes are no longer reported.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An AWS IAM role attached to an over-broad inline policy granting all actions on all resources.
-objectives: &id001
-- Identify the wildcard IAM policy on the deploy role
-- Replace it with a scoped least-privilege policy and apply
-- Verify the wildcard statement is removed
+  OBJECTIVE: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+  Enable the EventBridge rule nightly-export. Enable the AWS Config rule encrypted-volumes.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: 'Security review: ci-deploy-role is an account administrator. The nightly export has not run for
+  three days. Unencrypted volumes are no longer reported.'
+objectives:
+- Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+- Enable the EventBridge rule nightly-export.
+- Enable the AWS Config rule encrypted-volumes.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An AWS IAM role attached to an over-broad inline policy granting all actions on all
-    resources. Look before changing anything.'
+  content: Where to look. (1) IAM > Policies > CiDeployPolicy, JSON. (2) EventBridge > Rules, Status column. (3)
+    AWS Config > Rules, Status column.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `aws iam list-roles`. In the terminal, run `aws sts get-caller-identity`.
+  content: What is wrong. (1) CiDeployPolicy allows Action * on Resource *. (2) The rule nightly-export is Disabled.
+    (3) The rule encrypted-volumes is Disabled.
 - order: 3
   cost: 25
-  content: 'First goal: Identify the wildcard IAM policy on the deploy role.'
+  content: Which control changes it. (1) Edit the policy document of CiDeployPolicy. (2) Open nightly-export and
+    use Enable. (3) Open encrypted-volumes and use Enable.
 - order: 4
   cost: 40
-  content: 'Then: Replace it with a scoped least-privilege policy and apply; Verify the wildcard statement
-    is removed.'
+  content: Target state. (1) Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action. (2)
+    nightly-export shows the status Active. (3) encrypted-volumes shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws iam list-roles`
+    1. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action.
 
-    2. In the terminal, run `aws sts get-caller-identity`
+    2. the nightly export rule is disabled: Open nightly-export and use Enable. nightly-export shows the status
+    Active.
 
-    Then: Replace it with a scoped least-privilege policy and apply; Verify the wildcard statement is
-    removed.'
-summary: 'AWS IAM Wildcard Policy Violates Least Privilege (practice, not scored): Identify the wildcard
-  IAM policy on the deploy role; Replace it with a scoped least-privilege policy and apply; Verify the
-  wildcard statement is removed.'
-estimated_minutes: 25
+    3. a compliance rule is not evaluating: Open encrypted-volumes and use Enable. encrypted-volumes shows the status
+    Active.'
+summary: 'Fix 3 problems: the deploy role can do anything; the nightly export rule is disabled; a compliance rule
+  is not evaluating.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -65,7 +79,10 @@ tags:
 - hands-on
 - aws
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- CiDeployPolicy allows Action * on Resource *.
+- The rule nightly-export is Disabled.
+- The rule encrypted-volumes is Disabled.
 environment:
   nodes:
   - role: primary
@@ -81,34 +98,69 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AWS IAM Wildcard Policy Violates Least Privilege (practice, not scored): Identify the wildcard
-    IAM policy on the deploy role; Replace it with a scoped least-privilege policy and apply; Verify the
-    wildcard statement is removed.'
+  summary: 'The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action. The nightly export rule is disabled: Open nightly-export and
+    use Enable. nightly-export shows the status Active. A compliance rule is not evaluating: Open encrypted-volumes
+    and use Enable. encrypted-volumes shows the status Active.'
   files_changed: []
   commands_run:
-  - aws iam list-roles
-  - aws sts get-caller-identity
+  - 'update_iam_policy(name=''CiDeployPolicy'', patch={''document'': {''Version'': ''2012-10-17'', ''Statement'':
+    [{''Effect'': ''Allow'', ''Action'': [''lambda:UpdateFunctionCode'', ''lambda:GetFunction''], ''Resource'':
+    ''*''}]}})'
+  - 'update_generic_resource(service=''eventbridge'', resource=''rules'', id=''eventbridge-nightly-export'', patch={''status'':
+    ''Active''})'
+  - 'update_generic_resource(service=''config'', resource=''rules'', id=''config-encrypted-volumes'', patch={''status'':
+    ''Active''})'
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'An AWS IAM role attached to an over-broad inline policy granting all actions on
-  all resources.
+solution_explanation: '1. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy.
+  Allow only lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.
 
+  2. The rule nightly-export is Disabled. Open nightly-export and use Enable. nightly-export shows the status Active.
 
-  Walkthrough:
-
-  1. In the terminal, run `aws iam list-roles`
-
-  2. In the terminal, run `aws sts get-caller-identity`
-
-
-  Goals:
-
-  1. Identify the wildcard IAM policy on the deploy role
-
-  2. Replace it with a scoped least-privilege policy and apply
-
-  3. Verify the wildcard statement is removed'
+  3. The rule encrypted-volumes is Disabled. Open encrypted-volumes and use Enable. encrypted-volumes shows the
+  status Active.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: iam_wildcard
+    command: '# task:iam_wildcard'
+    next_on: task_check
+    title: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manag…
+    instruction: Edit the policy document of CiDeployPolicy. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete
+      buckets.
+  - step: 2
+    task: rule_off
+    command: '# task:rule_off'
+    next_on: task_check
+    title: Enable the EventBridge rule nightly-export.
+    instruction: Open nightly-export and use Enable. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Enable the EventBridge rule nightly-export.
+  - step: 3
+    task: config_off
+    command: '# task:config_off'
+    next_on: task_check
+    title: Enable the AWS Config rule encrypted-volumes.
+    instruction: Open encrypted-volumes and use Enable. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the AWS Config rule encrypted-volumes.
+tasks:
+- id: task_1
+  title: 'Iam wildcard policy: the deploy role can do anything, the nightly export rule is disabled and a compliance
+    rule is not evaluating'
+  description: 'Fix 3 problems: the deploy role can do anything; the nightly export rule is disabled; a compliance
+    rule is not evaluating.'
+  background: 'Security review: ci-deploy-role is an account administrator. The nightly export has not run for three
+    days. Unencrypted volumes are no longer reported.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

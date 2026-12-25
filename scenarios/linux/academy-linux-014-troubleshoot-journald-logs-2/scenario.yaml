@@ -1,109 +1,181 @@
-title: Journald Logging — Troubleshoot Lab (set 2)
+title: 'Logging: persistent journal, runaway vector debug log and support report'
 slug: academy-linux-014-troubleshoot-journald-logs-2
 technology: linux
 category: Fix
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Journald Logging: where logs are stored and how much space they
-  use. Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-65 was handed over with open items: (1) Logs from before the last reboot are gone. They
+  must be kept on disk, using at most 500M. (2) /var/log/vector/debug.log has grown past a gigabyte because /etc/vector/logging.conf
+  left DEBUG logging on. (3) Support asked for an sosreport (details in /root/SUPPORT-CASE.txt).
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-65). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on where logs
-  are stored and how much space they use.
+  SYMPTOM: Logs from before the last reboot are gone. They must be kept on disk, using at most 500M. /var/log/vector/debug.log
+  has grown past a gigabyte because /etc/vector/logging.conf left DEBUG logging on. Support asked for an sosreport
+  (details in /root/SUPPORT-CASE.txt).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify where logs are stored and how much space they use
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at where logs are stored and how much space
-  they use.
+  OBJECTIVE: Make the journal persistent with a 500M cap. Reclaim the space and stop the growth of vector''s log.
+  Generate the sosreport with the case id.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Make the journal persistent with a 500M cap
+- Reclaim the space and stop the growth of vector's log
+- Generate the sosreport with the case id
+initial_state: Logs from before the last reboot are gone. They must be kept on disk, using at most 500M. /var/log/vector/debug.log
+  has grown past a gigabyte because /etc/vector/logging.conf left DEBUG logging on. Support asked for an sosreport
+  (details in /root/SUPPORT-CASE.txt).
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Journald Logging: where logs are stored and
-    how much space they use.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `cat /etc/systemd/journald.conf`;
+    there is no /var/log/journal. (2) `du -sh /var/log/vector`, `cat /etc/vector/logging.conf`. (3) `cat /root/SUPPORT-CASE.txt`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `journalctl -n 30`. Read everything it shows.'
+  content: (1) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. (2) Truncating
+    keeps the file the process has open; also fix the cause in the configuration. (3) sos report collects configuration
+    and logs; --batch skips the questions.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl --disk-usage`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) write a drop-in under journald.conf.d; systemctl restart systemd-journald
+    (2) truncate -s 0 file; edit level= (3) sos report --batch --case-id N'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status systemd-journald`. Put the three results together.'
+  content: 'Exact commands for the first part: printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n'' > /etc/systemd/journald.conf.d/10-persist.conf;
+    systemctl restart systemd-journald; truncate -s 0 /var/log/vector/debug.log; sed -i ''s/^level=.*/level=INFO/''
+    /etc/vector/logging.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `journalctl -n 30`
-
-    2. In the terminal, run `journalctl --disk-usage`
-
-    3. In the terminal, run `systemctl status systemd-journald`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Journald Logging (not scored): look at where logs are stored and how
-  much space they use.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n'' > /etc/systemd/journald.conf.d/10-persist.conf;
+    systemctl restart systemd-journald; truncate -s 0 /var/log/vector/debug.log; sed -i ''s/^level=.*/level=INFO/''
+    /etc/vector/logging.conf; sos report --batch --case-id 03012467'
+summary: Make the journal persistent with a 500M cap. Reclaim the space and stop the growth of vector's log. Generate
+  the sosreport with the case id.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- disk
+- journald
+- logs
+- sos
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Make the journal persistent with a 500M cap
+- Reclaim the space and stop the growth of vector's log
+- Generate the sosreport with the case id
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-65
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Logging: persistent journal, runaway vector debug log and support report'
+  description: Make the journal persistent with a 500M cap. Reclaim the space and stop the growth of vector's log.
+    Generate the sosreport with the case id.
+  background: Logs from before the last reboot are gone. They must be kept on disk, using at most 500M. /var/log/vector/debug.log
+    has grown past a gigabyte because /etc/vector/logging.conf left DEBUG logging on. Support asked for an sosreport
+    (details in /root/SUPPORT-CASE.txt).
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Journald Logging (not scored): look at where logs are stored and
-    how much space they use.'
+  summary: '(1) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. (2) Truncating
+    keeps the file the process has open; also fix the cause in the configuration. (3) sos report collects configuration
+    and logs; --batch skips the questions. Commands: printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald; truncate -s 0 /var/log/vector/debug.log;
+    sed -i ''s/^level=.*/level=INFO/'' /etc/vector/logging.conf; sos report --batch --case-id 03012467'
   files_changed: []
   commands_run:
-  - journalctl -n 30
-  - journalctl --disk-usage
-  - systemctl status systemd-journald
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of 4 copies of the same lab with a byte-identical check.sh (systemctl
-  is-active rsyslog (a journald lab that grades rsyslog)), single-line grader, templated hints. Replaced
-  by the state-graded lx-* labs (lx-unit-bad-execstart, lx-fw-zone-persist, lx-cron-job-not-running, lx-acl-shared-dir)
-  and linux-* storage labs.'
-solution_explanation: 'Work through these, looking at where logs are stored and how much space they use:
-
-  1. In the terminal, run `journalctl -n 30`
-
-  2. In the terminal, run `journalctl --disk-usage`
-
-  3. In the terminal, run `systemctl status systemd-journald`
-
-  Write down your theory and the one output that supports it.'
+  - '(1) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. (2) Truncating
+    keeps the file the process has open; also fix the cause in the configuration. (3) sos report collects configuration
+    and logs; --batch skips the questions. Commands: printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald; truncate -s 0 /var/log/vector/debug.log;
+    sed -i ''s/^level=.*/level=INFO/'' /etc/vector/logging.conf; sos report --batch --case-id 03012467'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: journald stores logs persistently
+    instruction: journald stores logs persistently. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: journald stores logs persistently
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The journal is capped at 500M
+    instruction: The journal is capped at 500M. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The journal is capped at 500M
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /var/log/vector/debug.log no longer uses disk space
+    instruction: /var/log/vector/debug.log no longer uses disk space. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /var/log/vector/debug.log no longer uses disk space
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: vector logs at INFO from now on
+    instruction: vector logs at INFO from now on. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: vector logs at INFO from now on
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: An sosreport for case 03012467 exists in /var/tmp
+    instruction: An sosreport for case 03012467 exists in /var/tmp. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: An sosreport for case 03012467 exists in /var/tmp
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald.
+  (2) Truncating keeps the file the process has open; also fix the cause in the configuration. (3) sos report collects
+  configuration and logs; --batch skips the questions. Commands: printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+  > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald; truncate -s 0 /var/log/vector/debug.log;
+  sed -i ''s/^level=.*/level=INFO/'' /etc/vector/logging.conf; sos report --batch --case-id 03012467'

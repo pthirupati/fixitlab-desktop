@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Evaluation Metrics — Build From Scratch (set 4)'
+title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter refuses everything and a duration
+  without a unit crashes the Collector'
 slug: academy-opentelemetry-032-build-metrics-4
 technology: opentelemetry
 category: Build Lab
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,69 +12,135 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on OpenTelemetry Evaluation Metrics: metrics the pipeline exposes. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on metrics the pipeline
-  exposes.
+  SYMPTOM:
+
+  1. Only about one request in ten has a trace.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify metrics the pipeline exposes
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at metrics the pipeline exposes.
+  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts
+  data again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Find where traces are being dropped
+- Size the memory limiter
+- Validate a configuration before applying it
+initial_state: '1. Only about one request in ten has a trace.
+
+  2. The Collector is up but logs that data is refused due to high memory usage.
+
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Evaluation Metrics: metrics the pipeline
-    exposes.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) processors.memory_limiter
+    and the container limit in environment.txt (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:8888/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) limit_mib is below what the Collector
+    uses when idle. (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status otelcol`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) The limit
+    must leave headroom above the baseline: 400 MiB with a 100 MiB spike suits a 512 MiB container. (3) Run otelcol
+    validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) The Collector
+    accepts data again while keeping a memory limiter. (3) The Collector configuration validates and the pod stays
+    Running.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    2. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-    3. In the terminal, run `ss -tlnp`
+    In collector.yaml set processors.batch.timeout to 2s.
 
-    Write down the pieces you would add.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
-  files_changed: []
+  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+    In collector.yaml set processors.batch.timeout to 2s.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:8888/metrics
-  - systemctl status otelcol
-  - ss -tlnp
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at metrics the pipeline exposes:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  1. In the terminal, run `curl -s http://localhost:8888/metrics`
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-  2. In the terminal, run `systemctl status otelcol`
 
-  3. In the terminal, run `ss -tlnp`
+  2. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
 
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at metrics the pipeline exposes.'
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Head sampling in the Collector
+- limit_mib and spike_limit_mib
+- otelcol validate
+summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts data
+  again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter refuses everything and a duration
+    without a unit crashes the Collector'
+  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts
+    data again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.'
+  background: '1. Only about one request in ten has a trace.
+
+    2. The Collector is up but logs that data is refused due to high memory usage.
+
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

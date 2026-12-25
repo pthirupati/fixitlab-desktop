@@ -1,108 +1,185 @@
-title: Tls Configuration — Backup Lab (set 8)
+title: Firewall rules in the wrong order, switch port left shut down and access switch acting as spanning-tree root
 slug: academy-networking-079-backup-tls-8
 technology: networking
 category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Networking Tls Configuration: certificates, protocols and expiry. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) The new desk PC-SH on switch ACC-B has no link
+  at all. (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them
+  without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on certificates,
-  protocols and expiry.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. The new
+  desk PC-SH on switch ACC-B has no link at all. Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify certificates, protocols and expiry
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at certificates, protocols and expiry.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-SH has a working link and reaches
+  SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- PC-SH has a working link and reaches SRV1.
+- CORE-S is the spanning-tree root bridge for VLAN 100.
+- Leave everything that already works exactly as it was.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. The
+  new desk PC-SH on switch ACC-B has no link at all. Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tls Configuration: certificates, protocols
-    and expiry.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) On ACC-B look at `show interfaces status` or `show ip interface brief`. (3) `show
+    spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `openssl version`. Read everything it shows.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) switch port left
+    shut down: `show ip interface brief`. (3) access switch acting as spanning-tree root: `show spanning-tree vlan
+    100`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `openssl s_client -connect localhost:443`. Compare it with what
-    the first step showed.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: switch port left shut down, access switch acting as spanning-tree root.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `openssl x509 -enddate -noout -in /etc/pki/tls/certs/localhost.crt`.
-    Put the three results together.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) Port Gi0/2 is administratively down. (3) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority
+    for VLAN 100.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `openssl version`
-
-    2. In the terminal, run `openssl s_client -connect localhost:443`
-
-    3. In the terminal, run `openssl x509 -enddate -noout -in /etc/pki/tls/certs/localhost.crt`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Tls Configuration (not scored): look at certificates, protocols and
-  expiry.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On ACC-B: configure terminal; interface gi0/2; no shutdown; end. (3)
+    On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-SH has a working link and reaches
+  SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- firewall
+- harden
+- interface
+- load
 - networking
+- security
+- switching
+- tls
+- troubleshoot
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- '`administratively down` means somebody configured the port off; only `no shutdown` brings it back.'
+- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Tls Configuration (not scored): look at certificates, protocols and
-    expiry.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On ACC-B: configure terminal; interface gi0/2; no shutdown; end. On CORE-S: configure
+    terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
-  - openssl version
-  - openssl s_client -connect localhost:443
-  - openssl x509 -enddate -noout -in /etc/pki/tls/certs/localhost.crt
+  - R1 | configure terminal
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | end
+  - ACC-B | configure terminal
+  - ACC-B | interface gi0/2
+  - ACC-B | no shutdown
+  - ACC-B | end
+  - CORE-S | configure terminal
+  - CORE-S | spanning-tree vlan 100 priority 0
+  - CORE-S | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only reads a marker file that `echo FIXED-OK > file` satisfies;
-  no network state is checked. Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at certificates, protocols and expiry:
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  1. In the terminal, run `openssl version`
+  2. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
+  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.
 
-  2. In the terminal, run `openssl s_client -connect localhost:443`
-
-  3. In the terminal, run `openssl x509 -enddate -noout -in /etc/pki/tls/certs/localhost.crt`
-
-  Write down what you would save and how you would restore it.'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall rules in the wrong order, switch port left shut down and access switch acting as spanning-tree
+    root
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-SH has a working link and
+    reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) The new desk PC-SH on switch ACC-B has no link at all. (3) Monitoring shows
+    the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening
+    anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall rules in the wrong order; switch port left shut down; access switch
+      acting as spanning-tree root.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-order
+    command: '# task:acl-order'
+    next_on: task_check
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+  - step: 2
+    task: port-shut
+    command: '# task:port-shut'
+    next_on: task_check
+    title: PC-SH has a working link and reaches SRV1
+    instruction: On ACC-B look at `show interfaces status` or `show ip interface brief`. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-SH has a working link and reaches SRV1
+  - step: 3
+    task: stp-root
+    command: '# task:stp-root'
+    next_on: task_check
+    title: CORE-S is the spanning-tree root bridge for VLAN 100
+    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100

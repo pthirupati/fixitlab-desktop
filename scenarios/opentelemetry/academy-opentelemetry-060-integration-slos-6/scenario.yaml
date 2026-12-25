@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Slos — Integration Lab (set 6)'
+title: 'OpenTelemetry: the memory limiter refuses everything, frontend speaks gRPC to the HTTP port and log export
+  targets the wrong Loki port'
 slug: academy-opentelemetry-060-integration-slos-6
 technology: opentelemetry
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,69 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Slos: the indicators behind each objective. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on the indicators behind each objective.
+  SYMPTOM:
+
+  1. The Collector is up but logs that data is refused due to high memory usage.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. No application logs have appeared in Loki.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the indicators behind each objective
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at the indicators behind each objective.
+  OBJECTIVE: Resolve every reported problem: The Collector accepts data again while keeping a memory limiter; Telemetry
+  from frontend reaches the Collector; Logs reach Loki.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Size the memory limiter
+- Match protocol and port
+- Repair a log exporter
+initial_state: '1. The Collector is up but logs that data is refused due to high memory usage.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. No application logs have appeared in Loki.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slos: the indicators behind each objective.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) processors.memory_limiter and
+    the container limit in environment.txt (2) the frontend environment in services.yaml (3) the Collector log (connection
+    refused)
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Read
-    everything it shows.'
+  content: 'What is wrong underneath: (1) limit_mib is below what the Collector uses when idle. (2) OTLP/gRPC is
+    sent to the HTTP port 4318. (3) The Loki exporter uses port 3200.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:8888/metrics`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) The limit must leave headroom above the baseline: 400 MiB with a 100
+    MiB spike suits a 512 MiB container. (2) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
+    (3) Loki ingests OTLP on port 3100.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The Collector accepts data again while keeping a memory limiter.
+    (2) Telemetry from frontend reaches the Collector. (3) Logs reach Loki.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-    2. In the terminal, run `curl -s http://localhost:8888/metrics`
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    3. In the terminal, run `systemctl status prometheus`
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    Write down each dependency you can see.'
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
-  files_changed: []
+  summary: 'In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
-  - curl -s http://localhost:8888/metrics
-  - systemctl status prometheus
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at the indicators behind each objective:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below
+  what the Collector uses when idle.
 
-  1. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
-  2. In the terminal, run `curl -s http://localhost:8888/metrics`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Slos (not scored): look at the indicators behind each objective.'
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+
+  3. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- limit_mib and spike_limit_mib
+- OTLP transports
+- The otlphttp exporter
+summary: 'Resolve every reported problem: The Collector accepts data again while keeping a memory limiter; Telemetry
+  from frontend reaches the Collector; Logs reach Loki.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: the memory limiter refuses everything, frontend speaks gRPC to the HTTP port and log export
+    targets the wrong Loki port'
+  description: 'Resolve every reported problem: The Collector accepts data again while keeping a memory limiter;
+    Telemetry from frontend reaches the Collector; Logs reach Loki.'
+  background: '1. The Collector is up but logs that data is refused due to high memory usage.
+
+    2. `frontend` exports fail with a protocol error.
+
+    3. No application logs have appeared in Loki.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

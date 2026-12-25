@@ -1,79 +1,155 @@
-title: 'NetApp ONTAP Storage: Docker Volumes — Build From Scratch (set 2)'
+title: Applications Lost vol_db_data / vol_queue cannot grow by itself
 slug: academy-netapp-012-build-volumes-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Build Lab
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 900
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on NetApp ONTAP Docker Volumes: volumes offered to containers. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Recover an offline volume and verify access from the client. B: Autosize (grow)
+  is on for vol_queue with a maximum of 300 GB.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- fix
+- foundations
+- netapp
+- volume
+- volumes
+what_you_will_learn:
+- Volume state
+- Verifying a recovery from the consumer side
+- Autosize needs both a mode and a sensible ceiling
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Applications Lost vol_db_data): Ticket STG-2070: applications on app01 report that vol_db_data disappeared. NFS is configured correctly and an export for the application network exists. Everything on app01 that depends on the volume is down. Applications on app01 report that vol_db_data is missing, and the dashboard shows an alert.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_queue cannot grow by itself): vol_queue fills up in bursts and someone resizes it by hand at night. It must grow on its own, up to 300 GB at most.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on volumes offered to containers.
+  OBJECTIVE: A: app01 can use vol_db_data again. B: Autosize (grow) is on for vol_queue with a maximum of 300 GB.
 
+  RULES: A: Restore access without deleting or recreating anything, and prove the client can mount the volume again. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes offered to containers
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at volumes offered to containers.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Why a volume went offline is not part of the lab; the model does not generate a root cause. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: Applications on app01 report that vol_db_data is missing, and the dashboard shows an alert. B:
+  vol_queue fills up in bursts and someone resizes it by hand at night. It must grow on its own, up to 300 GB at
+  most.'
+objectives:
+- The reason app01 cannot reach vol_db_data has been read from a mount test
+- vol_db_data is online
+- app01 can mount vol_db_data again
+- Autosize grow is on for vol_queue, capped at 300 GB
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes offered to containers.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Volumes and read each volume''s State. A mount test now shows the volume-offline error. Ticket B: Read the autosize
+    settings of vol_queue.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Recover an offline volume and verify access from the
+    client. (The reason app01 cannot reach vol_db_data has been read from a mount test; vol_db_data is online; app01
+    can mount vol_db_data again). Ticket B: Autosize (grow) is on for vol_queue with a maximum of 300 GB. (Autosize
+    grow is on for vol_queue, capped at 300 GB).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Volumes and compare used with available
-    space. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Use the Online action on the row. CLI: volume online -volume vol_db_data. Ticket
+    B: Read the autosize settings of vol_queue.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Storage VMs. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Turn autosize to grow and cap it at 300 GB. Ticket A: Use the Online
+    action on the row. CLI: volume online -volume vol_db_data.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-    3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-    Write down the pieces you would add.'
+  content: 'Near-solution. Ticket A: Volumes -> vol_db_data -> Online; Test mount app01 -> vol_db_data. A mount
+    that failed before the fix does not count; run mount-test again after bringing the volume online. Ticket B:
+    Volumes -> vol_queue -> Autosize: mode grow, maximum 300 GB. CLI: volume autosize -volume vol_queue -mode grow
+    -maximum-size 300GB.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The reason app01 cannot reach vol_db_data has been read from a mount test
+  description: Run a mount test of vol_db_data from app01 and read why it fails
+  background: Recover an offline volume and verify access from the client.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Bring vol_db_data online and run a successful mount test from app01.
+- id: task_2
+  title: vol_db_data is online
+  description: Bring vol_db_data online
+  background: Recover an offline volume and verify access from the client.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Bring vol_db_data online and run a successful mount test from app01.
+- id: task_3
+  title: app01 can mount vol_db_data again
+  description: 'Prove it: app01 mounts vol_db_data after the fix'
+  background: Recover an offline volume and verify access from the client.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Bring vol_db_data online and run a successful mount test from app01.
+- id: task_4
+  title: Autosize grow is on for vol_queue, capped at 300 GB
+  description: Set autosize on vol_queue
+  background: Autosize needs both a mode and a sensible ceiling
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Set autosize on vol_queue
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  summary: 'A: Volumes -> vol_db_data -> Online; Test mount app01 -> vol_db_data. B: Volumes -> vol_queue -> Autosize:
+    mode grow, maximum 300 GB. CLI: volume autosize -volume vol_queue -mode grow -maximum-size 300GB.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Volumes and read state, size and used space
-  - open Storage > Volumes and compare used with available space
-  - open Storage > Storage VMs
+  commands_run:
+  - Volumes -> vol_db_data -> Online; Test mount app01 -> vol_db_data.
+  - 'Volumes -> vol_queue -> Autosize: mode grow, maximum 300 GB. CLI: volume autosize -volume vol_queue -mode grow
+    -maximum-size 300GB.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at volumes offered to containers:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Why a volume went offline is not part of the lab; the model does not generate a root cause.
+solution_explanation: |-
+  Ticket A (Applications Lost vol_db_data): Reference solution: Volumes -> vol_db_data -> Online; Test mount app01 -> vol_db_data.
 
-  1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
+  Commands:
+  1. Volumes -> vol_db_data -> Online; Test mount app01 -> vol_db_data.
 
-  2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-  3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  Ticket B (vol_queue cannot grow by itself): Turn autosize to grow and cap it at 300 GB. Volumes -> vol_queue -> Autosize: mode grow, maximum 300 GB. CLI: volume autosize -volume vol_queue -mode grow -maximum-size 300GB.
+graded_family: practice_composite

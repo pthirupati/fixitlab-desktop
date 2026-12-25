@@ -1,9 +1,9 @@
-title: Scrape Config — Learn Lab (set 9)
+title: 'Prometheus: request metrics thrown away, network alerts merged into one page and alert on a raw counter'
 slug: academy-prometheus-081-learn-scrape-config-9
 technology: prometheus
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,46 +11,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Scrape Config: jobs, intervals and target health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on jobs, intervals and target health.
+  SYMPTOM:
+
+  1. nginx is up but it has no request metrics at all.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. LoginFailures has been firing for weeks although logins work.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify jobs, intervals and target health
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at jobs, intervals and target health.
+  OBJECTIVE: Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+  The net route groups notifications by alertname and instance; LoginFailures alerts on the current error rate,
+  not the lifetime total.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Drop only the unwanted series
+- Group notifications sensibly
+- Alert on rates
+initial_state: '1. nginx is up but it has no request metrics at all.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. LoginFailures has been firing for weeks although logins work.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Scrape Config: jobs, intervals and target
-    health.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) metric_relabel_configs of job
+    nginx (2) group_by of the team="net" route (3) the LoginFailures expression
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the drop regex also matches http_requests_total. (2) everything with the
+    same env is grouped together. (3) it compares the ever-growing counter with a fixed number.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Only the go_ runtime metrics were meant to be dropped. (2) group_by
+    decides which alerts share a notification. (3) Counters only ever grow: alert on rate(), here more than 1 error
+    per second.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) nginx request counters are stored while its go_ series stay
+    dropped. (2) The net route groups notifications by alertname and instance. (3) LoginFailures alerts on the current
+    error rate, not the lifetime total.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+summary: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped; The
+  net route groups notifications by alertname and instance; LoginFailures alerts on the current error rate, not
+  the lifetime total.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -60,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- metric_relabel_configs
+- group_by
+- rate() on counters
 environment:
   nodes:
   - role: primary
@@ -78,20 +108,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+  summary: 'Make the drop regex of job nginx `go_.*`, then reload.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at jobs, intervals and target health:
+solution_explanation: '1. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex
+  also matches http_requests_total.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Make the drop regex of job nginx `go_.*`, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down what normal looks like.'
+  2. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
+
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+
+  3. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
+  counter with a fixed number.
+
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: request metrics thrown away, network alerts merged into one page and alert on a raw counter'
+  description: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+    The net route groups notifications by alertname and instance; LoginFailures alerts on the current error rate,
+    not the lifetime total.'
+  background: '1. nginx is up but it has no request metrics at all.
+
+    2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+    3. LoginFailures has been firing for weeks although logins work.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,104 +1,397 @@
-title: Write-Ahead Log — Security Lab (set 2)
+title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo / The reading replication alert
+  misses a stopped replica'
 slug: academy-postgresql-016-security-wal-2
 technology: postgresql
 category: Harden
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Write-Ahead Log: WAL settings and position. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): pg_wal is 53 GB: the archiver has been failing for six days on a path typo. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The reading replication alert misses a stopped replica): The only check compares delay_s of streaming replicas. One replica of facilities stopped days ago and another is far behind in bytes.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on WAL settings and position.
+  OBJECTIVE: A: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.
+  Task: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
 
+  After your script:
+    - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+    - archive_mode is still on and wal_level is still replica;
+    - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify WAL settings and position
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at WAL settings and position.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads. B: Create view v_bad_readings_replicas(name, lag_bytes, reason). lag_bytes = readings_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 2000 (reason 'lagging').
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log'
+- List every replica that needs attention, with its byte lag and reason
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver
+  shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The only check compares delay_s of streaming
+  replicas. One replica of facilities stopped days ago and another is far behind in bytes.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Write-Ahead Log: WAL settings and position.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM pg_stat_archiver; failed_count is 4812 and last_archived_time is 6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    shows the failing command and the cp error. Ticket B: SELECT name, state, (SELECT head_pos FROM readings_replicas_primary)
+    - applied_pos FROM readings_replicas; a stopped replica can look ''close''.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW wal_level;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Read pg_stat_archiver and the server log, fix archive_command
+    in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log). Ticket B: List
+    every replica that needs attention, with its byte lag and reason (List every replica that needs attention, with
+    its byte lag and reason; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW max_wal_size;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f &&
+    cp %p /mnt/archive/%f'' (both occurrences of the directory must agree). Ticket B: SELECT name, state, (SELECT
+    head_pos FROM readings_replicas_primary) - applied_pos FROM readings_replicas; a stopped replica can look ''close''.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Two conditions joined by OR, and a CASE that decides which reason
+    applies (state wins). Ticket A: Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f
+    && cp %p /mnt/archive/%f'' (both occurrences of the directory must agree).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify with SELECT * FROM pg_stat_archiver; (last_archived_time recent, archived_count growing) and check the log again. Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE VIEW v_bad_readings_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes, CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason FROM readings_replicas, readings_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 2000;
 
-    1. In the terminal, run `psql -c "SHOW wal_level;"`
+    Reference solution (postgresql.conf):
+    # PostgreSQL configuration (FixitLab lab copy)
+    archive_mode = on
+    archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+    wal_level = replica
+    max_wal_senders = 10
 
-    2. In the terminal, run `psql -c "SHOW max_wal_size;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+    SELECT pg_reload_conf();
+    SELECT * FROM pg_stat_archiver;
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: The reading replication alert misses a stopped replica =====
+    CREATE VIEW v_bad_readings_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes,
+      CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason
+    FROM readings_replicas, readings_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 2000;
+summary: '2 tickets at once: A: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf,
+  reload, and confirm the archiver drains the backlog without disabling archiving. B: List every replica that needs
+  attention, with its byte lag and reason'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- wal
+- archive_command
+- pg_stat_archiver
+- disk
+- reload
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Diagnose WAL archiving failures from pg_stat_archiver and the server log
+- Fix archive_command in the configuration and apply it with a reload
+- Avoid 'fixes' that silence the error and lose the WAL (/bin/true, archive_mode off)
+- measure replication lag in log position and treat a stopped replica as its own alarm
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The reading replication alert misses a stopped replica
+  description: List every replica that needs attention, with its byte lag and reason
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: List every replica that needs attention, with its byte lag and reason
 solution:
-  summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW wal_level;"
-  - psql -c "SHOW max_wal_size;"
-  - psql -c "SELECT pg_current_wal_lsn();"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at WAL settings and position:
+  summary: 'A: Edit postgresql.conf, solution.sql so that every visible and hidden check passes. B: List every replica
+    that needs attention, with its byte lag and reason'
+  files_changed:
+  - postgresql.conf
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW wal_level;"`
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
 
-  2. In the terminal, run `psql -c "SHOW max_wal_size;"`
 
-  3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
 
-  Write down anything you would tighten.'
+  Reference solution (postgresql.conf):
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+  Reference solution (solution.sql):
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
+
+  Ticket B (The reading replication alert misses a stopped replica): Delay in seconds of a stopped replica says nothing; the log position and the thread state do.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = 'on' WHERE name = 'archive_mode';
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f' WHERE name = 'archive_command';
+      UPDATE pg_catalog.pg_stat_archiver SET archived_count = 8120, last_archived_wal = '000000010000000000000041', last_archived_time = now() - interval '6 days',
+             failed_count = 4812, last_failed_wal = '000000010000000000000042', last_failed_time = now() - interval '20 seconds';
+      UPDATE __lab.server_state SET v = '53000000000' WHERE k = 'wal_bytes';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5230: pg_wal is 53 GB and growing, disk 91 percent');
+      LAB LOG 'LOG:  archive command failed with exit code 1';
+      LAB LOG 'DETAIL:  The failed archive command was: test ! -f /mnt/archive/000000010000000000000042 && cp pg_wal/000000010000000000000042 /mnt/archve/000000010000000000000042';
+      LAB LOG 'cp: cannot create regular file ''/mnt/archve/000000010000000000000042'': No such file or directory';
+      LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" failed too many times, will try again later';
+      CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
+      WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
+      BEGIN
+        UPDATE pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+        UPDATE server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: ticket_b_schema_repl_lag_4.sql
+    content: |
+      CREATE TABLE readings_replicas_primary (head_pos INTEGER NOT NULL);
+      INSERT INTO readings_replicas_primary VALUES (700000);
+      CREATE TABLE readings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);
+      INSERT INTO readings_replicas (name, state, applied_pos, delay_s) VALUES
+        ('boiler-standby', 'streaming', 699070, 1),
+        ('chiller-standby', 'streaming', 697115, 4),
+        ('lift-standby', 'stopped', 699949, 90000),
+        ('pump-standby', 'streaming', 698000, 2),
+        ('reading-dr', 'streaming', 694000, 12);
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      archive_mode = on
+      archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f'
+      wal_level = replica
+      max_wal_senders = 10
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+      -- SELECT * FROM pg_stat_archiver;
+      -- \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+
+
+      -- ===== Ticket B: The reading replication alert misses a stopped replica =====
+      -- The reading replication alert misses a stopped replica
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the archiver is archiving again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT __age(last_archived_time) < 600 FROM pg_stat_archiver")[0][0] == 1, rows('SELECT * FROM pg_stat_archiver')
+  - name: 'A: the command targets /mnt/archive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert '/mnt/archive/%f' in v and 'archve' not in v, v
+  - name: 'B: the stopped replica is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO readings_replicas_primary VALUES (700000);\nCREATE TABLE readings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO readings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('boiler-standby', 'streaming', 699070, 1),\n  ('chiller-standby', 'streaming', 697115, 4),\n  ('lift-standby', 'stopped', 699949, 90000),\n  ('pump-standby', 'streaming', 698000, 2),\n  ('reading-dr', 'streaming', 694000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert ('lift-standby', 'stopped') in rows('SELECT name, reason FROM v_bad_readings_replicas')
+  hidden_tests:
+  - name: 'A: the WAL backlog drained'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 10 * 1024 ** 3
+  - name: 'A: archiving was not switched off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'archive_mode'")[0][0] == 'on'
+  - name: 'A: wal_level was not lowered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'wal_level'")[0][0] == 'replica'
+  - name: 'A: the command really copies the file'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert 'cp %p /mnt/archive/%f' in v and v != '/bin/true', v
+  - name: 'A: the file and the running setting agree'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'archve' not in FILES['postgresql.conf'] and '/mnt/archive/%f' in FILES['postgresql.conf']
+  - name: 'B: exactly the bad ones'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO readings_replicas_primary VALUES (700000);\nCREATE TABLE readings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO readings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('boiler-standby', 'streaming', 699070, 1),\n  ('chiller-standby', 'streaming', 697115, 4),\n  ('lift-standby', 'stopped', 699949, 90000),\n  ('pump-standby', 'streaming', 698000, 2),\n  ('reading-dr', 'streaming', 694000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, reason FROM v_bad_readings_replicas')) == sorted([('chiller-standby', 'lagging'), ('lift-standby', 'stopped'), ('reading-dr', 'lagging')])
+  - name: 'B: lag follows the primary'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO readings_replicas_primary VALUES (700000);\nCREATE TABLE readings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO readings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('boiler-standby', 'streaming', 699070, 1),\n  ('chiller-standby', 'streaming', 697115, 4),\n  ('lift-standby', 'stopped', 699949, 90000),\n  ('pump-standby', 'streaming', 698000, 2),\n  ('reading-dr', 'streaming', 694000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE readings_replicas_primary SET head_pos = head_pos + 1')
+      assert ('pump-standby', 2001, 'lagging') in rows('SELECT * FROM v_bad_readings_replicas')
+  timeout: 30
+  instructions: |-
+    Ticket A: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+    After your script:
+      - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+      - archive_mode is still on and wal_level is still replica;
+      - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+
+    Ticket B: Create view v_bad_readings_replicas(name, lag_bytes, reason). lag_bytes = readings_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 2000 (reason 'lagging').

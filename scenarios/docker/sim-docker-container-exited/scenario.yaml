@@ -1,0 +1,201 @@
+category: Build
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM:
+
+  1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
+
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+  3. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
+
+
+  OBJECTIVE: Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
+  and keeps running; `portal` reaches `ledger-cache` by name and answers on port 9390; The local image acme/exporter:1.0
+  is published as registry.local:5000/acme/exporter:1.4.0.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+difficulty: easy
+dual_terminal: false
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker stats --no-stream; docker
+    inspect -f '{{.HostConfig.Memory}}' indexer (2) docker logs portal; docker network ls (3) docker images acme/exporter;
+    cat registry-credentials.txt
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) `indexer` runs with unlimited memory. (2) Both containers are on the default
+    bridge, which has no DNS for container names. (3) The image was never tagged for and pushed to the private registry.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) docker update --memory 384m --memory-swap 384m indexer (2) Create a
+    user-defined network, connect ledger-cache to it, and recreate portal with --network. (3) docker login, then
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0 and docker push it.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) `indexer` (working set 200 MiB) has a memory limit of at most
+    512 MiB and keeps running. (2) `portal` reaches `ledger-cache` by name and answers on port 9390. (3) The local
+    image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    docker update --memory 384m --memory-swap 384m indexer
+
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0'
+initial_state: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512
+  MiB and it needs about 200 MiB.
+
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+  3. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.'
+is_free: false
+jira_priority: Medium
+lab_mode: simulation
+max_score: 100
+objectives:
+- Cap the memory of a container without killing it
+- Use a user-defined network for name resolution
+- Publish a versioned image to a private registry
+requires_companion_hosts: false
+simulation_type: docker
+slug: sim-docker-container-exited
+time_limit: 900
+title: 'Docker: indexer has no memory limit, portal cannot resolve its cache and the exporter release is not in
+  the registry'
+technology: docker
+summary: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
+  and keeps running; `portal` reaches `ledger-cache` by name and answers on port 9390; The local image acme/exporter:1.0
+  is published as registry.local:5000/acme/exporter:1.4.0.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic docker literacy
+tags:
+- docker
+- fix
+- hands-on
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Setting memory limits above the working set
+- Embedded DNS on user-defined networks
+- Registry references, login, tag and push
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'docker update --memory 384m --memory-swap 384m indexer
+
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0'
+  files_changed: []
+  commands_run:
+  - docker update --memory 384m --memory-swap 384m indexer
+  - docker network create finance
+  - docker network connect finance ledger-cache
+  - docker rm portal
+  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+  - docker push registry.local:5000/acme/exporter:1.4.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
+  Cause: `indexer` runs with unlimited memory.
+
+  docker update --memory 384m --memory-swap 384m indexer
+
+
+  2. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
+  bridge, which has no DNS for container names.
+
+  docker network create finance
+
+  docker network connect finance ledger-cache
+
+  docker rm portal
+
+  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+
+  3. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
+  was never tagged for and pushed to the private registry.
+
+  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+  docker push registry.local:5000/acme/exporter:1.4.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: indexer has no memory limit, portal cannot resolve its cache and the exporter release is not in
+    the registry'
+  description: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512
+    MiB and keeps running; `portal` reaches `ledger-cache` by name and answers on port 9390; The local image acme/exporter:1.0
+    is published as registry.local:5000/acme/exporter:1.4.0.'
+  background: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB
+    and it needs about 200 MiB.
+
+    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+
+    3. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+    Credentials are in registry-credentials.txt.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

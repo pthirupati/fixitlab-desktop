@@ -1,4 +1,5 @@
-title: Sidecar Resource Cuts Off a Dependency
+title: 'Service mesh: profile returns 503 for its new subset, a chaos experiment is still failing cart calls and
+  stock is slow because of an injected delay'
 slug: mesh-sidecar-egress-hosts-too-narrow
 technology: service-mesh
 category: Fix
@@ -11,57 +12,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Sidecar Resource Cuts Off a Dependency. The `checkout` pod can no longer reach
-  `inventory` after an optimization. A namespace Sidecar resource restricts egress hosts to `./*` (same
-  namespace only), so cross-namespace calls to inventory are dropped.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: checkout can reach inventory across namespaces again; The over-narrow Sidecar egress.hosts
-  is confirmed as root cause; The dependency is restored to the proxy config after egress hosts are widened.
+  SYMPTOM:
+
+  1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- checkout can reach inventory across namespaces again
-- The over-narrow Sidecar egress.hosts is confirmed as root cause
-- The dependency is restored to the proxy config after egress hosts are widened
-initial_state: The `checkout` pod can no longer reach `inventory` after an optimization. A namespace Sidecar
-  resource restricts egress hosts to `./*` (same namespace only), so cross-namespace calls to inventory
-  are dropped.
+  OBJECTIVE: Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All
+  requests to cart succeed; Requests to stock answer in under one second.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Make subset labels match pods
+- Recognise injected faults
+- Find the source of added latency
+initial_state: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The `checkout` pod can no longer reach `inventory` after an optimization. A namespace
-    Sidecar resource restricts egress hosts to `./*` (same namespace only), so cross-namespace calls to
-    inventory are dropped. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n members
+    --show-labels; kubectl get destinationrule -n members -o yaml (2) kubectl get virtualservice cart -n checkout
+    -o yaml (3) kubectl get virtualservice stock -n depot -o yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) Subset v2 selects version=v-2, which no pod carries. (2) A fault.abort
+    block injects HTTP 500. (3) A fault.delay of 7s was left in place.'
 - order: 3
   cost: 25
-  content: 'First goal: checkout can reach inventory across namespaces again.'
+  content: 'How to approach each repair: (1) Compare the subset labels in the DestinationRule with the pod labels.
+    (2) Remove the fault section from the VirtualService. (3) Remove the delay fault from the VirtualService.'
 - order: 4
   cost: 40
-  content: 'Then: The over-narrow Sidecar egress.hosts is confirmed as root cause; The dependency is restored
-    to the proxy config after egress hosts are widened.'
+  content: 'What has to be true when you finish: (1) All traffic to profile is answered by version v2 without errors.
+    (2) All requests to cart succeed. (3) Requests to stock answer in under one second.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The over-narrow Sidecar egress.hosts is confirmed as root cause; The dependency is restored
-    to the proxy config after egress hosts are widened.'
-summary: 'Sidecar Resource Cuts Off a Dependency (practice, not scored): checkout can reach inventory
-  across namespaces again; The over-narrow Sidecar egress.hosts is confirmed as root cause; The dependency
-  is restored to the proxy config after egress hosts are widened.'
+  content: "Full solution:\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit checkout.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+    \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
+    \ apply -f checkout.yaml\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
+    \        host: stock\nkubectl apply -f depot.yaml"
+summary: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All requests
+  to cart succeed; Requests to stock answer in under one second.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -72,7 +88,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- DestinationRule subsets
+- The FI response flag
+- Delay injection
 environment:
   nodes:
   - role: primary
@@ -90,33 +109,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Sidecar Resource Cuts Off a Dependency (practice, not scored): checkout can reach inventory
-    across namespaces again; The over-narrow Sidecar egress.hosts is confirmed as root cause; The dependency
-    is restored to the proxy config after egress hosts are widened.'
-  files_changed: []
+  summary: "Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit checkout.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+    \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
+    \ apply -f checkout.yaml\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
+    \        host: stock\nkubectl apply -f depot.yaml"
+  files_changed:
+  - members.yaml
+  - checkout.yaml
+  - depot.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'The `checkout` pod can no longer reach `inventory` after an optimization. A namespace
-  Sidecar resource restricts egress hosts to `./*` (same namespace only), so cross-namespace calls to
-  inventory are dropped.
+  - kubectl apply -f members.yaml
+  - kubectl apply -f checkout.yaml
+  - kubectl apply -f depot.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects\
+  \ version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+  \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+  \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+  \ members.yaml\n\n2. All requests to cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+  \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply\
+  \ -f checkout.yaml\n\n3. Requests to stock answer in under one second. Cause: A fault.delay of 7s was left in\
+  \ place.\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n    \
+  \    host: stock\nkubectl apply -f depot.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: profile returns 503 for its new subset, a chaos experiment is still failing cart calls and
+    stock is slow because of an injected delay'
+  description: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors;
+    All requests to cart succeed; Requests to stock answer in under one second.'
+  background: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
+    2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. checkout can reach inventory across namespaces again
-
-  2. The over-narrow Sidecar egress.hosts is confirmed as root cause
-
-  3. The dependency is restored to the proxy config after egress hosts are widened'
+    3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

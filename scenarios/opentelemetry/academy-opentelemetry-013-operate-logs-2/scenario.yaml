@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Container Logs — Daily Operations (set 2)'
+title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, a pipeline names a processor that is not defined
+  and checkout exports to localhost'
 slug: academy-opentelemetry-013-operate-logs-2
 technology: opentelemetry
 category: Operations
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,71 +12,135 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Container Logs: how container output reaches the pipeline.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on how container output reaches
-  the pipeline.
+  SYMPTOM:
+
+  1. The Prometheus target for the Collector is down.
+
+  2. The Collector will not start since someone edited the traces pipeline.
+
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how container output reaches the pipeline
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at how container output reaches the pipeline.
+  OBJECTIVE: Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component used
+  by a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Align the scrape port
+- Fix a component reference
+- Use the Collector Service address
+initial_state: '1. The Prometheus target for the Collector is down.
+
+  2. The Collector will not start since someone edited the traces pipeline.
+
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Container Logs: how container output reaches
-    the pipeline.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) exporters.prometheus and environment.txt
+    (2) `otelcol validate --config collector.yaml` (3) the checkout endpoint in services.yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker ps -a`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The exporter listens on 9999 while Prometheus scrapes 8889. (2) The traces
+    pipeline references attributes/cleanup, which does not exist. (3) The endpoint is localhost, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u otelcol -n 20`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) environment.txt names the scraped address: otel-collector:8889. (2)
+    Remove the reference to the missing processor, or define it. (3) The Collector runs in its own pod: use the
+    Service name otel-collector.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl cat otelcol`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Prometheus can scrape the Collector''s metrics. (2) Every component
+    used by a pipeline is defined and the Collector runs. (3) Telemetry from checkout reaches the Collector.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker ps -a`
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
-    3. In the terminal, run `systemctl cat otelcol`
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Container Logs (not scored): look at how container output reaches
-    the pipeline.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - docker ps -a
-  - journalctl -u otelcol -n 20
-  - systemctl cat otelcol
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at how container output reaches the pipeline:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while
+  Prometheus scrapes 8889.
 
-  1. In the terminal, run `docker ps -a`
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-  2. In the terminal, run `journalctl -u otelcol -n 20`
 
-  3. In the terminal, run `systemctl cat otelcol`
+  2. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
 
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Container Logs (not scored): look at how container output reaches the
-  pipeline.'
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+
+  3. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
+
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Pull-based metric export
+- Pipelines refer to defined component ids
+- In-cluster endpoints
+summary: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component used by
+  a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, a pipeline names a processor that is not defined
+    and checkout exports to localhost'
+  description: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component
+    used by a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.'
+  background: '1. The Prometheus target for the Collector is down.
+
+    2. The Collector will not start since someone edited the traces pipeline.
+
+    3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

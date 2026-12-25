@@ -1,5 +1,4 @@
-#!/bin/bash
-GID=$(getent passwd baduser | cut -d: -f4)
-getent group "$GID" >/dev/null && echo PASS && exit 0
-echo "FAIL: usermod -g devteam baduser (or create missing group)"
-exit 1
+#!/usr/bin/env bash
+# user-invalid-primary-group: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

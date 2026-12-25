@@ -1,9 +1,9 @@
-title: Tsdb — Observability Lab (set 5)
+title: 'Prometheus: one critical silencing all warnings, etcd certificate name and critical route shadowed'
 slug: academy-prometheus-048-observability-tsdb-5
 technology: prometheus
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,49 +11,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Tsdb: storage size and retention. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on storage size and retention.
+  SYMPTOM:
+
+  1. While any critical alert fires, every warning in the company goes quiet.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. Critical platform alerts only reach chat.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify storage size and retention
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at storage size and retention.
+  OBJECTIVE: Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1
+  is scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay
+  in team-slack.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Scope an inhibit rule
+- Verify a certificate under its real name
+- Order a routing tree
+initial_state: '1. While any critical alert fires, every warning in the company goes quiet.
+
+  2. The etcd target reports that its certificate is valid for a different name.
+
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tsdb: storage size and retention.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) inhibit_rules in alertmanager.yml
+    (2) the error text of job etcd (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the inhibit rule has no equal: list. (2) the certificate is for etcd.internal
+    but the target is addressed as etcd-1. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `df -h`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) An inhibit rule needs an equal: list. (2) The certificate is issued
+    to etcd.internal: tell Prometheus to verify that name. (3) The first matching route wins: put the more specific
+    one first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status prometheus`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Inhibition only applies between alerts of the same instance.
+    (2) etcd-1 is scraped with its certificate name verified. (3) Critical platform alerts page platform-pager while
+    warnings stay in team-slack.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
 
-    2. In the terminal, run `df -h`
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
-    3. In the terminal, run `systemctl status prometheus`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1 is
+  scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay in
+  team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- inhibit_rules equal
+- server_name
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -81,23 +108,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Tsdb (not scored): look at storage size and retention.'
+  summary: 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - df -h
-  - systemctl status prometheus
+  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at storage size and retention:
+solution_explanation: '1. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has
+  no equal: list.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
 
-  2. In the terminal, run `df -h`
 
-  3. In the terminal, run `systemctl status prometheus`
+  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
 
-  Write down the signal and threshold you would use.'
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: one critical silencing all warnings, etcd certificate name and critical route shadowed'
+  description: 'Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1
+    is scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay
+    in team-slack.'
+  background: '1. While any critical alert fires, every warning in the company goes quiet.
+
+    2. The etcd target reports that its certificate is valid for a different name.
+
+    3. Critical platform alerts only reach chat.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

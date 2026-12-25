@@ -105,7 +105,8 @@ class AwsSeedTests(TestCase):
         root = Path(settings.BASE_DIR).parent / "scenarios"
         call_command("seed_scenarios", dir=str(root), technologies="aws", verbosity=0)
         active = set(Scenario.objects.filter(technology__slug="aws", is_active=True).values_list("slug", flat=True))
-        self.assertEqual(active, set(SLUGS))
+        from apps.vmware_sim.aws_practice_map import MAP
+
+        self.assertEqual(active, set(SLUGS) | set(MAP))
         retired = Scenario.objects.filter(technology__slug="aws", is_active=False)
-        self.assertEqual(retired.count(), 452)
-        self.assertTrue(all(s.slug.startswith(("academy-aws-", "aws-")) for s in retired))
+        self.assertEqual(sorted(retired.values_list("slug", flat=True)), [])

@@ -1,84 +1,143 @@
-is_active: false
-title: Debug nodejs performance (lab 30)
+title: 'Node: batch lookups to remove N+1 queries'
 slug: nodejs-lab-30
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Practice on Node.js performance: CPU and memory of the process. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: Ticket: Node: batch lookups to remove N+1 queries.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on CPU and
-  memory of the process.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `createBatchLoader` that gives wrong results
+  or misses cases. It must make `(()=>{const calls=[], got=[]; const l=createBatchLoader(keys=>{calls.push(keys);
+  return...` give `[[[3, 1]], [3, 1, 3]]`, among the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
+
+  It returns {load(key, cb), dispatch()}. load only queues; nothing is fetched until dispatch().
+
+  dispatch() calls fetchMany(keys) once with the queued keys, each key once, in first-requested order;
+  it returns an array of rows
+
+  {id, ...} in any order, possibly missing some. Then every callback is called, in load order, with its
+  row or null.
+
+  The queue is emptied before the callbacks run, so a callback may call load again for the next batch.
+  dispatch with nothing queued
+
+  does not call fetchMany.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify CPU and memory of the process
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at CPU and memory of the process.
+objectives:
+- Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: solution.js has a first version of `createBatchLoader` that gives wrong results or misses
+  cases. It must make `(()=>{const calls=[], got=[]; const l=createBatchLoader(keys=>{calls.push(keys);
+  return...` give `[[[3, 1]], [3, 1, 3]]`, among the other checks.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about performance: CPU and memory of the process.'
+  content: 'Read the task closely:
+
+    Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
+
+    It returns {load(key, cb), dispatch()}. load only queues; nothing is fetched until dispatch().
+
+    dispatch() calls fetchMany(keys) once with the queued keys, each key once, in first-requested order;
+    it returns an array of rows
+
+    {id, ...} in any order, possibly missing some. Then every callback is called, in load ...'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ps aux`. Read everything it shows.'
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    (()=>{const calls=[], got=[]; const l=createBatchLoader(keys=>{calls.push(keys); return keys.slice().reverse().map(id=>({id}))});
+    [3,1,3].forEach(k=>l.load(k,r=>got.push(r.id))); l.dispatch(); return [calls, got]})()
+
+    should give [[[3, 1]], [3, 1, 3]]'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `free -h`. Compare it with what the first step showed.'
+  content: '`createBatchLoader` already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: dispatch with nothing queued does not call fetchMany.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `node -e "console.log(process.memoryUsage().rss)"`. Put the three
-    results together.'
+  content: 'One line of a working answer:
+
+    const rows = new Map(fetchMany([...new Set(batch.map(([k]) => k))]).map((r) => [r.id, r]));'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `node -e "console.log(process.memoryUsage().rss)"`
-
-    Write down your theory and the one output that supports it.'
+  content: "Reference solution (solution.js):\nfunction createBatchLoader(fetchMany) {\n  let queue =\
+    \ [];\n  return {\n    load(key, cb) { queue.push([key, cb]); },\n    dispatch() {\n      if (!queue.length)\
+    \ return;\n      const batch = queue;\n      queue = [];\n      const rows = new Map(fetchMany([...new\
+    \ Set(batch.map(([k]) => k))]).map((r) => [r.id, r]));\n      batch.forEach(([k, cb]) => cb(rows.get(k)\
+    \ || null));\n    },\n  };\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: 'Hands-on nodejs scenario: debug performance on this host.'
+  instructions: 'Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
+
+    It returns {load(key, cb), dispatch()}. load only queues; nothing is fetched until dispatch().
+
+    dispatch() calls fetchMany(keys) once with the queued keys, each key once, in first-requested order;
+    it returns an array of rows
+
+    {id, ...} in any order, possibly missing some. Then every callback is called, in load order, with
+    its row or null.
+
+    The queue is emptied before the callbacks run, so a callback may call load again for the next batch.
+    dispatch with nothing queued
+
+    does not call fetchMany.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function createBatchLoader(fetchMany) {\n  return {\n    load(key, cb) { cb(fetchMany([key])[0]);\
+      \ },\n    dispatch() {},\n  };\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const calls=[], got=[]; const l=createBatchLoader(keys=>{calls.push(keys); return
+      keys.slice().reverse().map(id=>({id}))}); [3,1,3].forEach(k=>l.load(k,r=>got.push(r.id))); l.dispatch();
+      return [calls, got]})()); assert(__eq(__got, ([[[3, 1]], [3, 1, 3]])), 'got ' + JSON.stringify(__got));
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const got=[]; const l=createBatchLoader(()=>[{id:2}]); l.load(1,r=>got.push(r));
+      l.load(2,r=>got.push(r)); l.dispatch(); return got})()); assert(__eq(__got, ([null, {"id": 2}])),
+      ''got '' + JSON.stringify(__got));'
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0; const l=createBatchLoader(()=>{n++; return []}); l.dispatch(); return
+      n})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let n=0; const l=createBatchLoader(()=>{n++; return []}); l.load(1,()=>{}); return
+      n})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const calls=[]; const l=createBatchLoader(k=>{calls.push(k); return k.map(id=>({id}))});
+      l.load(1,()=>l.load(2,()=>{})); l.dispatch(); l.dispatch(); l.dispatch(); return calls})()); assert(__eq(__got,
+      ([[1], [2]])), 'got ' + JSON.stringify(__got));
   timeout: 8
-summary: 'Practice walkthrough for performance (not scored): look at CPU and memory of the process.'
+summary: 'Node: batch lookups to remove N+1 queries: write createBatchLoader so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,7 +147,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -107,31 +169,21 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Debug nodejs performance (lab 30)
-  description: Restore healthy behavior for Debug nodejs performance (lab 30) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: batch lookups to remove N+1 queries'
+  description: Fix createBatchLoader(fetchMany) so a page of items does not issue one query per item.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Practice walkthrough for performance (not scored): look at CPU and memory of the process.'
-  files_changed: []
-  commands_run:
-  - ps aux
-  - free -h
-  - node -e "console.log(process.memoryUsage().rss)"
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
+  commands_run: []
   reference_docs: nodejs-fundamentals
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'Work through these, looking at CPU and memory of the process:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `node -e "console.log(process.memoryUsage().rss)"`
-
-  Write down your theory and the one output that supports it.'
+solution_explanation: "Reference solution (solution.js):\nfunction createBatchLoader(fetchMany) {\n  let\
+  \ queue = [];\n  return {\n    load(key, cb) { queue.push([key, cb]); },\n    dispatch() {\n      if\
+  \ (!queue.length) return;\n      const batch = queue;\n      queue = [];\n      const rows = new Map(fetchMany([...new\
+  \ Set(batch.map(([k]) => k))]).map((r) => [r.id, r]));\n      batch.forEach(([k, cb]) => cb(rows.get(k)\
+  \ || null));\n    },\n  };\n}"

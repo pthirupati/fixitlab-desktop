@@ -1,109 +1,194 @@
-title: Evaluation Metrics — Production Lab (set 5)
 slug: academy-ai-ml-045-production-metrics-5
-technology: ai-ml
-category: Project
+title: 'Online booking decisions disagree with the offline report: logits compared with a probability / The ticket
+  model reports high precision and recall that are really accuracy'
+summary: '2 tickets at once: A: Convert logits to probabilities before thresholding, without overflow B: Compute
+  precision, recall and F1 of the positive class'
 difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
+category: Project
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Evaluation Metrics: accuracy, precision and recall
-  on a held-out set. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Online booking decisions disagree with the offline report: logits compared with a probability): The model outputs raw logits and bookings_decide() compares them directly with the probability threshold 0.65.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket model reports high precision and recall that are really accuracy): tickets_prf() returns accuracy three times. With rare positives it looks excellent while most cases are missed.
 
+  OBJECTIVE: A: bookings_decide must apply the sigmoid to each logit and return 1 where the probability is >= threshold. Very large logits (+/-1000) must not crash. B: tickets_prf returns (precision, recall, f1) for the positive label; use 0.0 where a denominator is zero and raise ValueError when the lengths differ.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on accuracy, precision and recall on a
-  held-out set.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify accuracy, precision and recall on a held-out set
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at accuracy, precision and recall on a held-out
-  set.
+  LIMITATIONS: Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- Convert logits to probabilities before thresholding, without overflow
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Compute precision, recall and F1 of the positive class
+initial_state: 'A: The model outputs raw logits and bookings_decide() compares them directly with the probability
+  threshold 0.65. B: tickets_prf() returns accuracy three times. With rare positives it looks excellent while most
+  cases are missed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Evaluation Metrics: accuracy, precision and
-    recall on a held-out set.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: What
+    range does a logit have, and what range does the threshold have? Ticket B: Count true positives, false positives
+    and false negatives separately.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `python3 -c "print(''precision'', 45/(45+5), ''recall'', 45/(45+10))"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Convert logits to probabilities before thresholding,
+    without overflow (Convert logits to probabilities before thresholding, without overflow; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen). Ticket B: Compute precision, recall and F1 of the positive
+    class (Compute precision, recall and F1 of the positive class; Pass Check Solution: hidden tests cover rows
+    and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `python3 -c "import statistics; print(statistics.mean([0.91,0.88,0.93]))"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: p = 1 / (1 + e^-x); compute it in a form that does not overflow for large negative
+    x. Ticket B: Count true positives, false positives and false negatives separately.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls /opt`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: precision = tp/(tp+fp), recall = tp/(tp+fn), f1 = 2pr/(p+r). Ticket
+    A: p = 1 / (1 + e^-x); compute it in a form that does not overflow for large negative x.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: For x < 0 use math.exp(x) / (1 + math.exp(x)). Ticket B: Guard each division and check len(y_true) == len(y_pred).
 
-    1. In the terminal, run `python3 -c "print(''precision'', 45/(45+5), ''recall'', 45/(45+10))"`
+    Reference solution (solution.py):
+    # ===== Ticket A: Online booking decisions disagree with the offline report: logits compared with a probability =====
+    import math
 
-    2. In the terminal, run `python3 -c "import statistics; print(statistics.mean([0.91,0.88,0.93]))"`
 
-    3. In the terminal, run `ls /opt`
+    def bookings_decide(logits, threshold=0.65):
+        out = []
+        for x in logits:
+            p = 1 / (1 + math.exp(-x)) if x >= 0 else math.exp(x) / (1 + math.exp(x))
+            out.append(1 if p >= threshold else 0)
+        return out
 
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at accuracy, precision and recall
-  on a held-out set.'
-estimated_minutes: 20
-xp_reward: 100
+
+    # ===== Ticket B: The ticket model reports high precision and recall that are really accuracy =====
+    def tickets_prf(y_true, y_pred, positive="ticket"):
+        if len(y_true) != len(y_pred):
+            raise ValueError("length mismatch")
+        tp = sum(t == positive and p == positive for t, p in zip(y_true, y_pred))
+        fp = sum(t != positive and p == positive for t, p in zip(y_true, y_pred))
+        fn_ = sum(t == positive and p != positive for t, p in zip(y_true, y_pred))
+        prec = tp / (tp + fp) if tp + fp else 0.0
+        rec = tp / (tp + fn_) if tp + fn_ else 0.0
+        return prec, rec, 2 * prec * rec / (prec + rec) if prec + rec else 0.0
+what_you_will_learn:
+- apply the same output transform online as offline
+- measure the positive class, not overall accuracy
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
+solution:
+  summary: 'A: Convert logits to probabilities before thresholding, without overflow B: Compute precision, recall
+    and F1 of the positive class'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Online booking decisions disagree with the offline report: logits compared with a probability): A threshold on probability is meaningless on logits.
+
+  Ticket B (The ticket model reports high precision and recall that are really accuracy): Accuracy is dominated by the majority class.
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+tasks:
+- id: task_1
+  title: 'Online booking decisions disagree with the offline report: logits compared with a probability'
+  description: Convert logits to probabilities before thresholding, without overflow
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Convert logits to probabilities before thresholding, without overflow
+- id: task_2
+  title: The ticket model reports high precision and recall that are really accuracy
+  description: Compute precision, recall and F1 of the positive class
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute precision, recall and F1 of the positive class
+coding_mode: true
+technology: ai-ml
+is_free: false
+xp_reward: 100
+linked_tutorial: ai-infrastructure-zero-hero
 tags:
 - ai-ml
 - fix
 - hands-on
-linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+- metrics
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Online booking decisions disagree with the offline report: logits compared with a probability =====
+      def bookings_decide(logits, threshold=0.65):
+          """One logit per booking. Return 1 where the PROBABILITY (sigmoid of the logit) is >= threshold."""
+          return [1 if x >= threshold else 0 for x in logits]
+
+
+      # ===== Ticket B: The ticket model reports high precision and recall that are really accuracy =====
+      def tickets_prf(y_true, y_pred, positive="ticket"):
+          """Return (precision, recall, f1) of the positive class."""
+          hit = sum(t == p for t, p in zip(y_true, y_pred))
+          acc = hit / len(y_true)
+          return acc, acc, acc
+    readonly: false
+  visible_tests:
+  - name: 'A: sample batch'
+    code: |
+      assert bookings_decide([-2.0, -0.7, -0.5, 0.0, 0.5, 0.7, 2.0]) == [0, 0, 0, 0, 0, 1, 1], bookings_decide([-2.0, -0.7, -0.5, 0.0, 0.5, 0.7, 2.0])
+  - name: 'B: the confusion counts'
+    code: |
+      p, r, f = tickets_prf(['ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'], ['ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'])
+      assert abs(p - 5/6) < 1e-9 and abs(r - 5/14) < 1e-9, (p, r)
+  hidden_tests:
+  - name: 'A: extreme logits'
+    code: |
+      assert bookings_decide([1000.0, -1000.0]) == [1, 0]
+  - name: 'A: the threshold argument is used'
+    code: |
+      assert bookings_decide([0.0], 0.5) == [1] and bookings_decide([0.0], 0.51) == [0]
+  - name: 'B: f1 is the harmonic mean'
+    code: |
+      assert abs(tickets_prf(['ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'], ['ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ticket', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'])[2] - 2*5/(2*5 + 1 + 9)) < 1e-9
+  - name: 'B: never predicting positive'
+    code: |
+      assert tickets_prf(['ticket', 'ok'], ['ok', 'ok']) == (0.0, 0.0, 0.0)
+  - name: 'B: length mismatch'
+    code: |
+      try:
+          tickets_prf(['ok'], [])
+      except ValueError:
+          pass
+      else:
+          raise AssertionError('silently truncated')
+  timeout: 24
+  instructions: |-
+    Ticket A: bookings_decide must apply the sigmoid to each logit and return 1 where the probability is >= threshold. Very large logits (+/-1000) must not crash.
+    Ticket B: tickets_prf returns (precision, recall, f1) for the positive label; use 0.0 where a denominator is zero and raise ValueError when the lengths differ.
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Evaluation Metrics (not scored): look at accuracy, precision and
-    recall on a held-out set.'
-  files_changed: []
-  commands_run:
-  - python3 -c "print('precision', 45/(45+5), 'recall', 45/(45+10))"
-  - python3 -c "import statistics; print(statistics.mean([0.91,0.88,0.93]))"
-  - ls /opt
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at accuracy, precision and recall on a held-out set:
-
-  1. In the terminal, run `python3 -c "print(''precision'', 45/(45+5), ''recall'', 45/(45+10))"`
-
-  2. In the terminal, run `python3 -c "import statistics; print(statistics.mean([0.91,0.88,0.93]))"`
-
-  3. In the terminal, run `ls /opt`
-
-  Write down what is missing before you would sign off.'

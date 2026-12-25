@@ -3,111 +3,161 @@ slug: linux-logrotate-misconfig
 technology: linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Logrotate Not Rotating — Disk Filling. A Linux host whose logrotate drop-in is
-  misconfigured, so app logs never rotate.
+description: 'CONTEXT: srv-76 was handed over with open items: (1) /var/log/mosaic/mosaic.log is not kept: the policy
+  is weekly rotation, 7 generations, compressed (config in /etc/logrotate.d/mosaic). (2) signal-cleanup.timer never
+  fires; it should start signal-cleanup.service every day at 03:00.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-76). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm logs aren''t rotating; Fix the logrotate config; Verify the config is corrected.
+  SYMPTOM: /var/log/mosaic/mosaic.log is not kept: the policy is weekly rotation, 7 generations, compressed (config
+  in /etc/logrotate.d/mosaic). signal-cleanup.timer never fires; it should start signal-cleanup.service every day
+  at 03:00.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Linux host whose logrotate drop-in is misconfigured, so app logs never rotate.
-objectives: &id001
-- Confirm logs aren't rotating
-- Fix the logrotate config
-- Verify the config is corrected
+  OBJECTIVE: Correct the logrotate policy of mosaic. Fix, enable and start signal-cleanup.timer.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Correct the logrotate policy of mosaic
+- Fix, enable and start signal-cleanup.timer
+- Verify the result on the live host before closing the ticket
+initial_state: '/var/log/mosaic/mosaic.log is not kept: the policy is weekly rotation, 7 generations, compressed
+  (config in /etc/logrotate.d/mosaic). signal-cleanup.timer never fires; it should start signal-cleanup.service
+  every day at 03:00.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Linux host whose logrotate drop-in is misconfigured, so app logs never rotate.
-    Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `cat /etc/logrotate.d/mosaic`;
+    `logrotate -d /etc/logrotate.d/mosaic`. (2) `systemctl list-timers --all`, `cat /etc/systemd/system/signal-cleanup.timer`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `df -h`. In the terminal, run `lsblk`.
+  content: (1) Directives inside the braces control frequency, generations (rotate) and compression. (2) A timer
+    with an unparsable OnCalendar is refused; enable and start the .timer, not the service.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm logs aren''t rotating.'
+  content: 'Commands to work with: (1) rewrite the stanza with the frequency, rotate N and compress (2) edit OnCalendar;
+    daemon-reload; systemctl enable --now name.timer'
 - order: 4
   cost: 40
-  content: 'Then: Fix the logrotate config; Verify the config is corrected.'
+  content: 'Exact commands for the first part: printf ''/var/log/mosaic/mosaic.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n''
+    > /etc/logrotate.d/mosaic'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `df -h`
-
-    2. In the terminal, run `lsblk`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Fix the logrotate config; Verify the config is corrected.'
-summary: 'Logrotate Not Rotating — Disk Filling (practice, not scored): Confirm logs aren''t rotating;
-  Fix the logrotate config; Verify the config is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: printf ''/var/log/mosaic/mosaic.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n''
+    > /etc/logrotate.d/mosaic; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 03:00/'' /etc/systemd/system/signal-cleanup.timer;
+    systemctl daemon-reload; systemctl enable --now signal-cleanup.timer'
+summary: Correct the logrotate policy of mosaic. Fix, enable and start signal-cleanup.timer.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- logrotate
+- timers
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Correct the logrotate policy of mosaic
+- Fix, enable and start signal-cleanup.timer
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-76
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Logrotate Not Rotating — Disk Filling
+  description: Correct the logrotate policy of mosaic. Fix, enable and start signal-cleanup.timer.
+  background: '/var/log/mosaic/mosaic.log is not kept: the policy is weekly rotation, 7 generations, compressed
+    (config in /etc/logrotate.d/mosaic). signal-cleanup.timer never fires; it should start signal-cleanup.service
+    every day at 03:00.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Logrotate Not Rotating — Disk Filling (practice, not scored): Confirm logs aren''t rotating;
-    Fix the logrotate config; Verify the config is corrected.'
+  summary: '(1) Directives inside the braces control frequency, generations (rotate) and compression. (2) A timer
+    with an unparsable OnCalendar is refused; enable and start the .timer, not the service. Commands: printf ''/var/log/mosaic/mosaic.log
+    {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/mosaic; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-*
+    03:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload; systemctl enable --now signal-cleanup.timer'
   files_changed: []
   commands_run:
-  - df -h
-  - lsblk
-  - journalctl -n 30
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about log; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A Linux host whose logrotate drop-in is misconfigured, so app logs never rotate.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `df -h`
-
-  2. In the terminal, run `lsblk`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm logs aren''t rotating
-
-  2. Fix the logrotate config
-
-  3. Verify the config is corrected'
+  - '(1) Directives inside the braces control frequency, generations (rotate) and compression. (2) A timer with
+    an unparsable OnCalendar is refused; enable and start the .timer, not the service. Commands: printf ''/var/log/mosaic/mosaic.log
+    {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/mosaic; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-*
+    03:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload; systemctl enable --now signal-cleanup.timer'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: mosaic.log is rotated weekly keeping 7 old files
+    instruction: mosaic.log is rotated weekly keeping 7 old files. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: mosaic.log is rotated weekly keeping 7 old files
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Old rotations are compressed
+    instruction: Old rotations are compressed. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: Old rotations are compressed
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: signal-cleanup.timer fires daily at 03:00
+    instruction: signal-cleanup.timer fires daily at 03:00. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: signal-cleanup.timer fires daily at 03:00
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: signal-cleanup.timer is enabled and active
+    instruction: signal-cleanup.timer is enabled and active. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: signal-cleanup.timer is enabled and active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Directives inside the braces control frequency, generations (rotate) and compression.
+  (2) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. Commands:
+  printf ''/var/log/mosaic/mosaic.log {\n    weekly\n    rotate 7\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/mosaic;
+  sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 03:00/'' /etc/systemd/system/signal-cleanup.timer; systemctl daemon-reload;
+  systemctl enable --now signal-cleanup.timer'

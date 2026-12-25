@@ -1,109 +1,160 @@
-title: Operator Account Lock — Observability Lab (set 9)
+title: A run control with an invalid ledger group, a paused PERSON_Q queue and directory sign-on pointing at the
+  plaintext port
 slug: academy-peoplesoft-088-observability-operator-lock-9
 technology: peoplesoft
-category: Optimize
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: peoplesoft
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PeopleSoft Operator Account Lock: account state and the domain behind
-  sign-in. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The nightly journal post with
+  run control gl_nightly ends in Error. (2) Person data messages pile up: nothing leaves queue PERSON_Q. (3) Single
+  sign-on fails for everyone: the directory refuses the connection. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The PeopleSoft practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
+  Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on account state and the domain behind
-  sign-in.
+  SYMPTOM: The nightly journal post with run control gl_nightly ends in Error. Person data messages pile up: nothing
+  leaves queue PERSON_Q. Single sign-on fails for everyone: the directory refuses the connection.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify account state and the domain behind sign-in
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at account state and the domain behind sign-in.
+  OBJECTIVE: Run control gl_nightly uses the ledger group ACTUALS. Queue PERSON_Q is running. Directory authentication
+  uses TLS on port 636.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker,
+  security), not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and
+  the SQL console exposes simplified tables.'
+objectives:
+- Run control gl_nightly uses the ledger group ACTUALS.
+- Queue PERSON_Q is running.
+- Directory authentication uses TLS on port 636.
+- Leave everything that already works exactly as it was.
+initial_state: 'The nightly journal post with run control gl_nightly ends in Error. Person data messages pile up:
+  nothing leaves queue PERSON_Q. Single sign-on fails for everyone: the directory refuses the connection.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Operator Account Lock: account state and
-    the domain behind sign-in.'
+  content: 'Several separate faults are present. Start here: (1) Read the parameters of run control gl_nightly.
+    (2) Look at the queue status in the Service Operations Monitor. (3) Test the directory connection.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the PeopleSoft console, open Security and check the signed-in user''s profile and
-    roles. Read everything it shows.'
+  content: 'What shows each one: (1) a run control with an invalid ledger group: `SELECT * FROM the run control
+    of GL_JOURNAL_POST`. (2) a paused PERSON_Q queue: `Integration Broker > Queues`. (3) directory sign-on pointing
+    at the plaintext port: `ldap_test`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -n 30`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: Its ledger group is ''ACTUAL'', which does not exist. Still to find after that: a
+    paused PERSON_Q queue, directory sign-on pointing at the plaintext port.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent passwd`. Put the three results together.'
+  content: 'All the causes: (1) Its ledger group is ''ACTUAL'', which does not exist. (2) PERSON_Q is paused. (3)
+    It is configured for port 389 without SSL.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the PeopleSoft console, open Security and check the signed-in user''s profile and roles
-
-    2. In the terminal, run `journalctl -n 30`
-
-    3. In the terminal, run `getent passwd`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Operator Account Lock (not scored): look at account state and the domain
-  behind sign-in.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Save run control gl_nightly with LEDGER_GROUP = ACTUALS. (2) Set queue PERSON_Q to Run.
+    (3) Set the directory port to 636 with SSL and test it.'
+summary: Run control gl_nightly uses the ledger group ACTUALS. Queue PERSON_Q is running. Directory authentication
+  uses TLS on port 636.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic peoplesoft literacy
 tags:
-- do
-- hands-on
+- app
+- broker
+- engine
+- financials
+- integration
+- ldap
+- messaging
 - peoplesoft
+- process
+- queue
+- security
+- sign
+- sso
 linked_tutorial: peoplesoft-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab PeopleSoft app server lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - peoplesoft
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- An Error request is fixed at its input, then submitted again.
+- A paused queue accepts messages and sends none.
+- Credentials must never cross the network in clear text.
+environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
+  Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: 'Practice walkthrough for Operator Account Lock (not scored): look at account state and the
-    domain behind sign-in.'
+  summary: Save run control gl_nightly with LEDGER_GROUP = ACTUALS. Set queue PERSON_Q to Run. Set the directory
+    port to 636 with SSL and test it.
   files_changed: []
   commands_run:
-  - journalctl -n 30
-  - getent passwd
-  console_steps:
-  - open Security and check the signed-in user's profile and roles
+  - 'save_run_control id=gl_nightly, params={''LEDGER_GROUP'': ''ACTUALS''}'
+  - ib_set_queue queue=PERSON_Q, status=run
+  - ldap_set port=636, ssl=True
+  - 'ldap_test '
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (126 of 153 PeopleSoft
-  clones required rerunning GL_JOURNAL_POST instance 1009, 11 the HCCPPRM permission, 11 the PSFT_HR node);
-  replaced by the graded psft-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at account state and the domain behind sign-in:
+solution_explanation: '1. A run control with an invalid ledger group: An Error request is fixed at its input, then
+  submitted again. Save run control gl_nightly with LEDGER_GROUP = ACTUALS.
 
-  1. In the PeopleSoft console, open Security and check the signed-in user''s profile and roles
+  2. A paused PERSON_Q queue: A paused queue accepts messages and sends none. Set queue PERSON_Q to Run.
 
-  2. In the terminal, run `journalctl -n 30`
-
-  3. In the terminal, run `getent passwd`
-
-  Write down the signal and threshold you would use.'
+  3. Directory sign-on pointing at the plaintext port: Credentials must never cross the network in clear text. Set
+  the directory port to 636 with SSL and test it.'
+graded_family: peoplesoft_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: runcontrol
+    command: '# task:runcontrol'
+    next_on: task_check
+    title: Run control gl_nightly uses the ledger group ACTUALS
+    instruction: Read the parameters of run control gl_nightly. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Run control gl_nightly uses the ledger group ACTUALS
+  - step: 2
+    task: queue-person
+    command: '# task:queue-person'
+    next_on: task_check
+    title: Queue PERSON_Q is running
+    instruction: Look at the queue status in the Service Operations Monitor. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Queue PERSON_Q is running
+  - step: 3
+    task: ldap
+    command: '# task:ldap'
+    next_on: task_check
+    title: Directory authentication uses TLS on port 636
+    instruction: Test the directory connection. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Directory authentication uses TLS on port 636
+tasks:
+- id: task_1
+  title: A run control with an invalid ledger group, a paused PERSON_Q queue and directory sign-on pointing at the
+    plaintext port
+  description: Run control gl_nightly uses the ledger group ACTUALS. Queue PERSON_Q is running. Directory authentication
+    uses TLS on port 636.
+  background: '3 problems have been reported. (1) The nightly journal post with run control gl_nightly ends in Error.
+    (2) Person data messages pile up: nothing leaves queue PERSON_Q. (3) Single sign-on fails for everyone: the
+    directory refuses the connection. Fix all of them without breaking or loosening anything that works today.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a run control with an invalid ledger group; a paused PERSON_Q queue; directory
+      sign-on pointing at the plaintext port.'
+limitations:
+- 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
+  not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console
+  exposes simplified tables.'
+lab_mode: simulation

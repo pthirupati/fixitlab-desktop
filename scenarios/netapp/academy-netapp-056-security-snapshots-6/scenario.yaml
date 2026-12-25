@@ -1,80 +1,167 @@
-title: 'NetApp ONTAP Storage: Snapshots — Security Practice (set 6)'
+title: Tonight's Job Will Run vol_web_data Out of Space / vol_res_c loses 45% of its space to the snapshot reserve
 slug: academy-netapp-056-security-snapshots-6
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Security
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2100
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Snapshots: snapshot copies and their policy. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Let ONTAP delete old snapshots automatically when space runs out, while protecting
+  the SnapMirror base snapshot. B: The snapshot reserve of vol_res_c is 8%.'
+estimated_minutes: 35
+xp_reward: 250
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- autodelete
+- capacity
+- capacity-efficiency
+- fix
+- netapp
+- snapshot
+- snapshots
+what_you_will_learn:
+- Autodelete and its commitment levels
+- Protecting replication base snapshots
+- Why manual deletes miss the point
+- Snapshot reserve is taken from the usable size of a volume
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Tonight's Job Will Run vol_web_data Out of Space): Ticket STG-2169: vol_web_data holds 90 of 100 GB, 32 GB of it snapshots including the SnapMirror base snapshot. A nightly job writes 15 GB. The volume cannot grow or move and its data is already compressed. The job fails tonight and a deleted SnapMirror base snapshot would force a full re-baseline. A trial 15 GB write to vol_web_data fails with 'no space left', although snapshots hold much of its space.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_res_c loses 45% of its space to the snapshot reserve): Users see vol_res_c far smaller than its size: 45% is set aside as snapshot reserve. The standard for this tier is 8%.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on snapshot copies and
-  their policy.
+  OBJECTIVE: A: The 15 GB nightly write succeeds and the SnapMirror base snapshot survives. B: The snapshot reserve of vol_res_c is 8%.
 
+  RULES: A: Do not delete snapshots by hand. Protect the SnapMirror base snapshot (commitment try). Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify snapshot copies and their policy
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at snapshot copies and their policy.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Autodelete triggers only when a write would fail for space (no target-free-space or trigger options), deletes the oldest unprotected snapshot first, and treats snapshots flagged busy (SnapMirror base) as protected under try. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: A trial 15 GB write to vol_web_data fails with ''no space left'', although snapshots hold much
+  of its space. B: Users see vol_res_c far smaller than its size: 45% is set aside as snapshot reserve. The standard
+  for this tier is 8%.'
+objectives:
+- Snapshot autodelete is on for vol_web_data with commitment try
+- The 15 GB nightly write has been attempted
+- The write succeeded because autodelete freed space, with no snapshots deleted by hand
+- The snapshot reserve of vol_res_c is 8%
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Snapshots: snapshot copies and their policy.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Volumes
+    > vol_web_data > Write data, 15 GB. Resize, move and add-disks are all refused. Ticket B: Read the snapshot
+    reserve of vol_res_c.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Snapshots. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Let ONTAP delete old snapshots automatically when space
+    runs out, while protecting the SnapMirror base snapshot. (Snapshot autodelete is on for vol_web_data with commitment
+    try; The 15 GB nightly write has been attempted; The write succeeded because autodelete freed space, with no
+    snapshots deleted by hand). Ticket B: The snapshot reserve of vol_res_c is 8%. (The snapshot reserve of vol_res_c
+    is 8%).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open a volume in Storage > Volumes and read its snapshot
-    policy. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Autodelete removes the oldest snapshots when the volume needs space; the commitment
+    decides which are protected. Volumes > vol_web_data > Settings > Snapshot autodelete on, commitment try. CLI:
+    volume snapshot autodelete modify -volume vol_web_data -enabled true -commitment try. Ticket B: Read the snapshot
+    reserve of vol_res_c.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Set the reserve to the tier standard; keep the snapshots. Ticket
+    A: Autodelete removes the oldest snapshots when the volume needs space; the commitment decides which are protected.
+    Volumes > vol_web_data > Settings > Snapshot autodelete on, commitment try. CLI: volume snapshot autodelete
+    modify -volume vol_web_data -enabled true -commitment try.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Snapshots
-
-    2. In the NetApp ONTAP console, open a volume in Storage > Volumes and read its snapshot policy
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    Write down anything you would tighten.'
+  content: 'Near-solution. Ticket A: Enable autodelete (commitment try) and run the 15 GB write. Deleting snapshots
+    yourself fails the lab; ''disrupt'' could remove the SnapMirror base. Ticket B: Volumes -> vol_res_c -> Settings
+    -> snapshot reserve 8. CLI: volume modify -volume vol_res_c -percent-snapshot-space 8.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: Snapshot autodelete is on for vol_web_data with commitment try
+  description: Enable snapshot autodelete on vol_web_data with commitment try
+  background: Let ONTAP delete old snapshots automatically when space runs out, while protecting the SnapMirror
+    base snapshot.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable autodelete with commitment try and let the write remove snapshots automatically.
+- id: task_2
+  title: The 15 GB nightly write has been attempted
+  description: Run the 15 GB nightly write
+  background: Let ONTAP delete old snapshots automatically when space runs out, while protecting the SnapMirror
+    base snapshot.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable autodelete with commitment try and let the write remove snapshots automatically.
+- id: task_3
+  title: The write succeeded because autodelete freed space, with no snapshots deleted by hand
+  description: See it succeed because autodelete freed space — with no snapshots deleted by hand
+  background: Let ONTAP delete old snapshots automatically when space runs out, while protecting the SnapMirror
+    base snapshot.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable autodelete with commitment try and let the write remove snapshots automatically.
+- id: task_4
+  title: The snapshot reserve of vol_res_c is 8%
+  description: Set the reserve to close this ticket
+  background: Snapshot reserve is taken from the usable size of a volume
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Set the reserve to close this ticket
 solution:
-  summary: 'Practice walkthrough for Snapshots (not scored): look at snapshot copies and their policy.'
+  summary: 'A: Enable autodelete (commitment try) and run the 15 GB write. B: Volumes -> vol_res_c -> Settings ->
+    snapshot reserve 8. CLI: volume modify -volume vol_res_c -percent-snapshot-space 8.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Snapshots
-  - open a volume in Storage > Volumes and read its snapshot policy
-  - open Storage > Volumes and read state, size and used space
+  commands_run:
+  - Enable autodelete (commitment try) and run the 15 GB write.
+  - 'Volumes -> vol_res_c -> Settings -> snapshot reserve 8. CLI: volume modify -volume vol_res_c -percent-snapshot-space
+    8.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at snapshot copies and their policy:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Autodelete triggers only when a write would fail for space (no target-free-space or trigger options), deletes
+  the oldest unprotected snapshot first, and treats snapshots flagged busy (SnapMirror base) as protected under
+  try.
+solution_explanation: |-
+  Ticket A (Tonight's Job Will Run vol_web_data Out of Space): Reference solution: Enable autodelete (commitment try) and run the 15 GB write.
 
-  1. In the NetApp ONTAP console, open Storage > Snapshots
+  Commands:
+  1. Enable autodelete (commitment try) and run the 15 GB write.
 
-  2. In the NetApp ONTAP console, open a volume in Storage > Volumes and read its snapshot policy
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-  Write down anything you would tighten.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Snapshots (not scored): look at snapshot copies and their policy.'
+  Ticket B (vol_res_c loses 45% of its space to the snapshot reserve): Set the reserve to the tier standard; keep the snapshots. Volumes -> vol_res_c -> Settings -> snapshot reserve 8. CLI: volume modify -volume vol_res_c -percent-snapshot-space 8.
+graded_family: practice_composite

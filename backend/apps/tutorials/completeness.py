@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .quiz_bank import build_module_quiz
+from .quiz_bank import quiz_for_tutorial
 from .tutorial_enrichment import (
     ENRICHMENT_HEADER,
     architecture_diagram,
@@ -88,7 +88,7 @@ def has_quiz(tutorial) -> bool:
     for section in tutorial.sections.all():
         heading = (section.heading or "").lower()
         if section.quiz_json or any(k in heading for k in QUIZ_HEADING_HINTS):
-            quiz = section.quiz_json or build_module_quiz(tutorial.topic, tutorial.title)
+            quiz = section.quiz_json or quiz_for_tutorial(tutorial)
             if len(quiz.get("questions") or []) >= 5:
                 return True
     return False

@@ -41,23 +41,26 @@ initial_state: Two teams turned up for room 1 at 10:00. The booking form checked
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Draw two intervals on a line. They overlap when each one starts before the other ends.
+  content: ORIENT - The booking form checks and then inserts, leaving a window between the two. The rule has to
+    be checked by the database as part of the write to reservations. Which writes can create a clash?
 - order: 2
   cost: 10
-  content: 'APPROACH - Overlap test for [s1, e1) and [s2, e2): s1 < e2 AND e1 > s2. Using < and > (not
-    <= and >=) lets 10:00 end and 10:00 start sit next to each other.'
+  content: 'APPROACH - Two half-open intervals of one room overlap when each starts before the other ends: r.starts_at
+    < NEW.ends_at AND r.ends_at > NEW.starts_at. Strict comparisons let 10:00-11:30 follow 09:00-10:00.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - A BEFORE INSERT trigger can look for an existing row of the same room that overlaps
-    the NEW one and abort.
+  content: WHICH TOOL - A BEFORE INSERT trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS (an overlapping row with
+    room_id = NEW.room_id). Add a separate guard for ends_at <= starts_at.
 - order: 4
   cost: 40
-  content: NARROW DOWN - For UPDATE, exclude the row being changed (r.id <> OLD.id), otherwise a booking
-    conflicts with its own old version.
+  content: 'NARROW DOWN - Moving or lengthening a booking is an UPDATE, including a change of room_id, so it needs
+    its own trigger, and that one must ignore the row being edited: r.id <> OLD.id.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Add the ends_at > starts_at check to both triggers; moving a booking to another
-    room is also an UPDATE of room_id.
+  content: 'NEAR-SOLUTION - In solution.sql create reservations_valid_insert (BEFORE INSERT) and reservations_valid_update
+    (BEFORE UPDATE), each with two statements: RAISE when NEW.ends_at <= NEW.starts_at, and RAISE when EXISTS (SELECT
+    1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at),
+    adding r.id <> OLD.id in the update trigger.'
 summary: Make overlapping reservations of the same room impossible in the database, for inserts and for
   moves, with back-to-back bookings allowed.
 estimated_minutes: 30

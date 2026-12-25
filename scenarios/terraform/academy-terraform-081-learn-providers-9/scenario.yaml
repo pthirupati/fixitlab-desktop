@@ -1,4 +1,5 @@
-title: Terraform Providers — Learn Lab (set 9)
+title: 'Providers: a public route table has no default route, an output prints a secret in the clear and HTTPS is
+  not allowed in'
 slug: academy-terraform-081-learn-providers-9
 technology: terraform
 category: Learn
@@ -6,57 +7,69 @@ difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
-time_limit: 900
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Terraform Terraform Providers: provider versions and the lock file.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: The platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Terraform practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files in the editor, a Terraform CLI console and a modelled
+  AWS account.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on provider versions and the lock
-  file.
+  SYMPTOM: The web VPC has a gateway but nothing is routed to it. CI logs show the value of the output api_token.
+  Clients time out on 443: edge-sg only allows port 80.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify provider versions and the lock file
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at provider versions and the lock file.
+  OBJECTIVE: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply. Mark the output
+  api_token as sensitive and apply. Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and
+  apply.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
+  language, resource types and CLI flags exists, and nothing is created in a real cloud.'
+objectives:
+- Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
+- Mark the output api_token as sensitive and apply.
+- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
+initial_state: 'The web VPC has a gateway but nothing is routed to it. CI logs show the value of the output api_token.
+  Clients time out on 443: edge-sg only allows port 80.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Terraform Providers: provider versions and
-    the lock file.'
+  content: Where to look. (1) route_default.tf. (2) output_secret.tf. (3) sg_https.tf.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `terraform version`. Read everything it shows.'
+  content: What is wrong. (1) No aws_route exists. (2) The output is not marked sensitive. (3) There is no 443 ingress
+    block.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `terraform providers`. Compare it with what the first step showed.'
+  content: Which control changes it. (1) Add aws_route. (2) Add sensitive = true to the output. (3) Add a second
+    ingress block.
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `terraform init -upgrade`. Put the three results together.'
+  content: Target state. (1) Default route in the public route table through the internet gateway. (2) Output api_token
+    is sensitive and keeps its value. (3) Ingress 443 from anywhere, port 80 kept.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `terraform version`
+    1. a public route table has no default route: Add aws_route. Default route in the public route table through
+    the internet gateway.
 
-    2. In the terminal, run `terraform providers`
+    2. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
+    and keeps its value.
 
-    3. In the terminal, run `terraform init -upgrade`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Terraform Providers (not scored): look at provider versions and the
-  lock file.'
-estimated_minutes: 15
+    3. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.'
+summary: 'Fix 3 problems: a public route table has no default route; an output prints a secret in the clear; HTTPS
+  is not allowed in.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic terraform literacy
@@ -65,7 +78,10 @@ tags:
 - hands-on
 - terraform
 linked_tutorial: terraform-iac-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- No aws_route exists.
+- The output is not marked sensitive.
+- There is no 443 ingress block.
 environment:
   nodes:
   - role: primary
@@ -81,24 +97,69 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Terraform Providers (not scored): look at provider versions and the
-    lock file.'
+  summary: 'A public route table has no default route: Add aws_route. Default route in the public route table through
+    the internet gateway. An output prints a secret in the clear: Add sensitive = true to the output. Output api_token
+    is sensitive and keeps its value. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere,
+    port 80 kept.'
   files_changed: []
   commands_run:
-  - terraform version
-  - terraform providers
-  - terraform init -upgrade
+  - "Add to route_default.tf:\nresource \"aws_route\" \"default\" {\n  route_table_id         = aws_route_table.public.id\n\
+    \  destination_cidr_block = \"0.0.0.0/0\"\n  gateway_id             = aws_internet_gateway.web.id\n}"
+  - terraform apply -auto-approve
+  - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
+    `"
+  - terraform apply -auto-approve
+  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
+    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
+    \  }\n`"
+  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-is_active: false
-retired_reason: Template clone whose grader passed after any init, plan and apply regardless of its text
-  (147 of 150 Terraform labs graded as 'Run terraform plan before apply'); replaced by the graded terraform-*/tf-*
-  labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at provider versions and the lock file:
+solution_explanation: '1. No aws_route exists. Add aws_route. Default route in the public route table through the
+  internet gateway.
 
-  1. In the terminal, run `terraform version`
+  2. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
+  its value.
 
-  2. In the terminal, run `terraform providers`
-
-  3. In the terminal, run `terraform init -upgrade`
-
-  Write down what normal looks like.'
+  3. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.'
+graded_family: terraform_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: route_default
+    command: '# task:route_default'
+    next_on: task_check
+    title: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public an…
+    instruction: Add aws_route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
+  - step: 2
+    task: output_secret
+    command: '# task:output_secret'
+    next_on: task_check
+    title: Mark the output api_token as sensitive and apply.
+    instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Mark the output api_token as sensitive and apply.
+  - step: 3
+    task: sg_https
+    command: '# task:sg_https'
+    next_on: task_check
+    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
+    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
+    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
+tasks:
+- id: task_1
+  title: 'Providers: a public route table has no default route, an output prints a secret in the clear and HTTPS
+    is not allowed in'
+  description: 'Fix 3 problems: a public route table has no default route; an output prints a secret in the clear;
+    HTTPS is not allowed in.'
+  background: 'The web VPC has a gateway but nothing is routed to it. CI logs show the value of the output api_token.
+    Clients time out on 443: edge-sg only allows port 80.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the language,
+  resource types and CLI flags exists, and nothing is created in a real cloud.'

@@ -1,104 +1,336 @@
-title: Schemas — Build Lab (set 7)
 slug: academy-postgresql-062-build-schemas-7
-technology: postgresql
+title: 'Two member accounts, one address: loans contacts differ only by letter case / Split the shared tickets table
+  into one schema per tenant'
+summary: '2 tickets at once: A: Remove the case-only duplicates from loans_contacts and make the database refuse
+  new ones B: Move each tenant''s rows into its own table and keep a compatibility view'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on PostgreSQL Schemas: schemas, owners and search path. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two member accounts, one address: loans contacts differ only by letter case): loans_contacts holds the same e-mail address more than once with different capitals, so library messages go to the wrong account.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Split the shared tickets table into one schema per tenant): Both tenants (billing, network) share tickets_public. Security requires separate per-tenant tables (named <tenant>__tickets), and the old name must keep working for reports.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make loans_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: Create tables billing__tickets and network__tickets (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL) and move each tenant's rows into its table. Drop tickets_public and create a view named tickets_public(id, tenant, amount) over both.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on schemas, owners and
-  search path.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify schemas, owners and search path
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at schemas, owners and search path.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from loans_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Move each tenant's rows into its own table and keep a compatibility view
+initial_state: 'A: loans_contacts holds the same e-mail address more than once with different capitals, so library
+  messages go to the wrong account. B: Both tenants (billing, network) share tickets_public. Security requires separate
+  per-tenant tables (named <tenant>__tickets), and the old name must keep working for reports.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Schemas: schemas, owners and search path.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    loans_contacts by lower(email) and look for counts above 1. Ticket B: SELECT tenant, COUNT(*) FROM tickets_public
+    GROUP BY tenant.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dn"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from loans_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from loans_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Move each
+    tenant''s rows into its own table and keep a compatibility view (Move each tenant''s rows into its own table
+    and keep a compatibility view; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW search_path;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: SELECT tenant, COUNT(*) FROM tickets_public GROUP BY tenant.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Create and fill the new tables before dropping the old one; the
+    view then takes over the old name. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique
+    index on the same expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_loans_contacts_email ON loans_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: CREATE TABLE billing__tickets ...; INSERT INTO billing__tickets SELECT id, amount FROM tickets_public WHERE tenant = 'billing'; same for network; DROP TABLE tickets_public; CREATE VIEW tickets_public AS ... UNION ALL ...
 
-    1. In the terminal, run `psql -c "\dn"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two member accounts, one address: loans contacts differ only by letter case =====
+    DELETE FROM loans_contacts WHERE id NOT IN (SELECT MIN(id) FROM loans_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_loans_contacts_email ON loans_contacts(lower(email));
 
-    2. In the terminal, run `psql -c "SHOW search_path;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: Split the shared tickets table into one schema per tenant =====
+    CREATE TABLE billing__tickets (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+    INSERT INTO billing__tickets SELECT id, amount FROM tickets_public WHERE tenant = 'billing';
+    CREATE TABLE network__tickets (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+    INSERT INTO network__tickets SELECT id, amount FROM tickets_public WHERE tenant = 'network';
+    DROP TABLE tickets_public;
+    CREATE VIEW tickets_public AS SELECT id, 'billing' AS tenant, amount FROM billing__tickets UNION ALL SELECT id, 'network', amount FROM network__tickets;
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- split a shared table per tenant behind a compatibility view
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from loans_contacts and make the database refuse new ones B: Move
+    each tenant''s rows into its own table and keep a compatibility view'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two member accounts, one address: loans contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (Split the shared tickets table into one schema per tenant): The data moves first and the old name is replaced by a view, so readers keep working.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two member accounts, one address: loans contacts differ only by letter case'
+  description: Remove the case-only duplicates from loans_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from loans_contacts and make the database refuse new ones
+- id: task_2
+  title: Split the shared tickets table into one schema per tenant
+  description: Move each tenant's rows into its own table and keep a compatibility view
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move each tenant's rows into its own table and keep a compatibility view
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- schemas
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_8.sql
+    content: |
+      CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO loans_contacts (id, email, logins) VALUES
+        (1, 'kai@loan.example', 77),
+        (2, 'jun@loan.example', 15),
+        (3, 'eli@loan.example', 78),
+        (4, 'fay@loan.example', 19),
+        (5, 'ivo@loan.example', 18),
+        (6, 'chen@loan.example', 82),
+        (7, 'gus@loan.example', 62),
+        (8, 'Kai@loan.example', 3),
+        (9, 'ELI@loan.example', 5),
+        (10, 'Ivo@LOAN.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_schema_migrate_3.sql
+    content: |
+      CREATE TABLE tickets_public (id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_public (id, tenant, amount) VALUES
+        (1, 'billing', 356),
+        (2, 'billing', 290),
+        (3, 'billing', 172),
+        (4, 'billing', 282),
+        (5, 'network', 43),
+        (6, 'billing', 270),
+        (7, 'billing', 371),
+        (8, 'network', 199),
+        (9, 'network', 544),
+        (10, 'network', 324),
+        (11, 'network', 52),
+        (12, 'billing', 505),
+        (13, 'billing', 197),
+        (14, 'billing', 483);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two member accounts, one address: loans contacts differ only by letter case =====
+      -- Two member accounts, one address: loans contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Split the shared tickets table into one schema per tenant =====
+      -- Split the shared tickets table into one schema per tenant
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO loans_contacts (id, email, logins) VALUES\n  (1, 'kai@loan.example', 77),\n  (2, 'jun@loan.example', 15),\n  (3, 'eli@loan.example', 78),\n  (4, 'fay@loan.example', 19),\n  (5, 'ivo@loan.example', 18),\n  (6, 'chen@loan.example', 82),\n  (7, 'gus@loan.example', 62),\n  (8, 'Kai@loan.example', 3),\n  (9, 'ELI@loan.example', 5),\n  (10, 'Ivo@LOAN.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM loans_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: both tenant tables exist'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_public (id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_public (id, tenant, amount) VALUES\n  (1, 'billing', 356),\n  (2, 'billing', 290),\n  (3, 'billing', 172),\n  (4, 'billing', 282),\n  (5, 'network', 43),\n  (6, 'billing', 270),\n  (7, 'billing', 371),\n  (8, 'network', 199),\n  (9, 'network', 544),\n  (10, 'network', 324),\n  (11, 'network', 52),\n  (12, 'billing', 505),\n  (13, 'billing', 197),\n  (14, 'billing', 483);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert {'billing__tickets', 'network__tickets'} <= set(tables()), tables()
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO loans_contacts (id, email, logins) VALUES\n  (1, 'kai@loan.example', 77),\n  (2, 'jun@loan.example', 15),\n  (3, 'eli@loan.example', 78),\n  (4, 'fay@loan.example', 19),\n  (5, 'ivo@loan.example', 18),\n  (6, 'chen@loan.example', 82),\n  (7, 'gus@loan.example', 62),\n  (8, 'Kai@loan.example', 3),\n  (9, 'ELI@loan.example', 5),\n  (10, 'Ivo@LOAN.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM loans_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO loans_contacts (id, email, logins) VALUES\n  (1, 'kai@loan.example', 77),\n  (2, 'jun@loan.example', 15),\n  (3, 'eli@loan.example', 78),\n  (4, 'fay@loan.example', 19),\n  (5, 'ivo@loan.example', 18),\n  (6, 'chen@loan.example', 82),\n  (7, 'gus@loan.example', 62),\n  (8, 'Kai@loan.example', 3),\n  (9, 'ELI@loan.example', 5),\n  (10, 'Ivo@LOAN.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO loans_contacts(email, logins) VALUES ('JUN@LOAN.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO loans_contacts (id, email, logins) VALUES\n  (1, 'kai@loan.example', 77),\n  (2, 'jun@loan.example', 15),\n  (3, 'eli@loan.example', 78),\n  (4, 'fay@loan.example', 19),\n  (5, 'ivo@loan.example', 18),\n  (6, 'chen@loan.example', 82),\n  (7, 'gus@loan.example', 62),\n  (8, 'Kai@loan.example', 3),\n  (9, 'ELI@loan.example', 5),\n  (10, 'Ivo@LOAN.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE loans_contacts SET email = 'FAY@loan.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO loans_contacts (id, email, logins) VALUES\n  (1, 'kai@loan.example', 77),\n  (2, 'jun@loan.example', 15),\n  (3, 'eli@loan.example', 78),\n  (4, 'fay@loan.example', 19),\n  (5, 'ivo@loan.example', 18),\n  (6, 'chen@loan.example', 82),\n  (7, 'gus@loan.example', 62),\n  (8, 'Kai@loan.example', 3),\n  (9, 'ELI@loan.example', 5),\n  (10, 'Ivo@LOAN.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO loans_contacts(email, logins) VALUES ('new.person@loan.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM loans_contacts') == 8
+  - name: 'B: the view shows the original data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_public (id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_public (id, tenant, amount) VALUES\n  (1, 'billing', 356),\n  (2, 'billing', 290),\n  (3, 'billing', 172),\n  (4, 'billing', 282),\n  (5, 'network', 43),\n  (6, 'billing', 270),\n  (7, 'billing', 371),\n  (8, 'network', 199),\n  (9, 'network', 544),\n  (10, 'network', 324),\n  (11, 'network', 52),\n  (12, 'billing', 505),\n  (13, 'billing', 197),\n  (14, 'billing', 483);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id, tenant, amount FROM tickets_public')) == sorted(orig().execute('SELECT * FROM tickets_public').fetchall())
+  - name: 'B: each table holds only its tenant'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_public (id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_public (id, tenant, amount) VALUES\n  (1, 'billing', 356),\n  (2, 'billing', 290),\n  (3, 'billing', 172),\n  (4, 'billing', 282),\n  (5, 'network', 43),\n  (6, 'billing', 270),\n  (7, 'billing', 371),\n  (8, 'network', 199),\n  (9, 'network', 544),\n  (10, 'network', 324),\n  (11, 'network', 52),\n  (12, 'billing', 505),\n  (13, 'billing', 197),\n  (14, 'billing', 483);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for x, n in (('billing__tickets', 'billing'), ('network__tickets', 'network')):
+          assert rows('SELECT id, amount FROM %s ORDER BY id' % x) == o.execute('SELECT id, amount FROM tickets_public WHERE tenant = ? ORDER BY id', (n,)).fetchall()
+  - name: 'B: the old name is no longer a table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_public (id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_public (id, tenant, amount) VALUES\n  (1, 'billing', 356),\n  (2, 'billing', 290),\n  (3, 'billing', 172),\n  (4, 'billing', 282),\n  (5, 'network', 43),\n  (6, 'billing', 270),\n  (7, 'billing', 371),\n  (8, 'network', 199),\n  (9, 'network', 544),\n  (10, 'network', 324),\n  (11, 'network', 52),\n  (12, 'billing', 505),\n  (13, 'billing', 197),\n  (14, 'billing', 483);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert 'tickets_public' not in tables()
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make loans_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: Create tables billing__tickets and network__tickets (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL) and move each tenant's rows into its table. Drop tickets_public and create a view named tickets_public(id, tenant, amount) over both.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Schemas (not scored): look at schemas, owners and search path.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dn"
-  - psql -c "SHOW search_path;"
-  - psql -c "\dt"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at schemas, owners and search path:
-
-  1. In the terminal, run `psql -c "\dn"`
-
-  2. In the terminal, run `psql -c "SHOW search_path;"`
-
-  3. In the terminal, run `psql -c "\dt"`
-
-  Write down the pieces you would add.'

@@ -35,7 +35,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from unittest import skipIf
+from unittest import skipIf, skipUnless
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.accounts.models import Profile
@@ -303,6 +303,8 @@ class StateListTests(TestCase):
     def test_there_are_no_duplicates(self):
         self.assertEqual(len(set(INDIAN_STATES)), len(INDIAN_STATES))
 
+    @skipUnless((pathlib.Path(__file__).resolve().parents[2] / "frontend/src/utils/indianStates.js").exists(),
+                         "the billing state list frontend/src/utils/indianStates.js is not part of the desktop app")
     def test_the_frontend_list_matches_the_backend_one(self):
         """The dropdown is rendered from a JS copy while the API validates against
         this one, so drift shows up as a 400 on save for exactly the states that

@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Grafana Dashboards — Backup and Recovery (set 9)'
+title: 'OpenTelemetry: traces cannot be told apart by environment, customer e-mail addresses are stored in traces
+  and checkout logs cannot be joined to traces'
 slug: academy-opentelemetry-089-backup-dashboards-9
 technology: opentelemetry
 category: Backup & Recovery
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,73 +12,134 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Grafana Dashboards: dashboards that read the exported
-  data. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on dashboards that
-  read the exported data.
+  SYMPTOM:
+
+  1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+  2. Privacy review: customer e-mail addresses are visible on spans in Tempo.
+
+  3. From a failed checkout trace there is no way to find the matching log lines.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dashboards that read the exported data
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at dashboards that read the exported data.
+  OBJECTIVE: Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+  user.email is removed from every span before export; checkout log records carry the trace id.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Enrich telemetry with resource attributes
+- Remove personal data in the pipeline
+- Correlate logs with traces
+initial_state: '1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+  2. Privacy review: customer e-mail addresses are visible on spans in Tempo.
+
+  3. From a failed checkout trace there is no way to find the matching log lines.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Grafana Dashboards: dashboards that read
-    the exported data.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend traces` resource attributes
+    (2) `backend traces` span attributes (3) `backend logs` for checkout: the trace_id column'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:3000/api/search`. Read everything it
-    shows.'
+  content: 'What is wrong underneath: (1) No component sets the attribute. (2) The attribute is exported unchanged.
+    (3) OTEL_PYTHON_LOG_CORRELATION is not set.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status grafana-server`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Add a resource processor that upserts deployment.environment to the
+    traces pipeline. (2) Add an attributes processor with a delete action for user.email to the traces pipeline.
+    (3) Python services add trace ids to logs only when log correlation is enabled.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/-/healthy`. Put the three results
-    together.'
+  content: 'What has to be true when you finish: (1) Every span carries the resource attribute deployment.environment=prod.
+    (2) user.email is removed from every span before export. (3) checkout log records carry the trace id.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:3000/api/search`
+    In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
 
-    3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    Write down what you would save and how you would restore it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the
-    exported data.'
-  files_changed: []
+  summary: 'In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
+
+    In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
+
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - curl -s http://localhost:3000/api/search
-  - systemctl status grafana-server
-  - curl -s http://localhost:9090/-/healthy
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at dashboards that read the exported data:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Every span carries the resource attribute deployment.environment=prod. Cause: No component
+  sets the attribute.
 
-  1. In the terminal, run `curl -s http://localhost:3000/api/search`
+  In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
 
-  2. In the terminal, run `systemctl status grafana-server`
 
-  3. In the terminal, run `curl -s http://localhost:9090/-/healthy`
+  2. user.email is removed from every span before export. Cause: The attribute is exported unchanged.
 
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Grafana Dashboards (not scored): look at dashboards that read the exported
-  data.'
+  In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
+
+
+  3. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- The resource processor
+- The attributes processor
+- Log correlation
+summary: 'Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+  user.email is removed from every span before export; checkout log records carry the trace id.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: traces cannot be told apart by environment, customer e-mail addresses are stored in traces
+    and checkout logs cannot be joined to traces'
+  description: 'Resolve every reported problem: Every span carries the resource attribute deployment.environment=prod;
+    user.email is removed from every span before export; checkout log records carry the trace id.'
+  background: '1. Dashboards filter traces on deployment.environment=prod and find nothing.
+
+    2. Privacy review: customer e-mail addresses are visible on spans in Tempo.
+
+    3. From a failed checkout trace there is no way to find the matching log lines.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

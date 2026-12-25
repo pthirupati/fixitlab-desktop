@@ -1,4 +1,4 @@
-title: Tune SQLite for concurrent writers
+title: 'SQLite: finish transfers cut off by a crash'
 slug: academy-sqlite-094-troubleshoot-wal-10
 technology: sqlite
 category: Fix
@@ -11,44 +11,64 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Tune SQLite for concurrent writers. A team runs this service on SQLite and has
-  raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL
-  editor on a real SQLite engine. You write one SQL script; Check Solution runs it on a fresh database
-  and tests the resulting tables, rows, indexes and query plans.\n\nSYMPTOM / STARTING STATE: Locked-database
-  errors under load and risk of corruption after power loss.\n\nOBJECTIVE: Production reports 'database
-  is locked' errors under load, and a power loss corrupted\nrecent writes. The startup script sets risky
-  pragmas. Fix it:\n\n  - use WAL journalling (readers no longer block the writer)\n  - keep durability
-  on: synchronous NORMAL (safe with WAL) — never OFF\n  - make writers wait for a lock for a few seconds
-  (busy_timeout, in milliseconds)\n  - let the WAL checkpoint automatically (wal_autocheckpoint, in pages)
-  — 0 lets it grow forever\n\nNote: the browser grader uses an in-memory database, which always reports
-  journal_mode\n'memory'; set journal_mode = WAL anyway — it is what you would run on the real file.\nThe
-  other three pragmas are verified.\n\nEdit solution.sql, then Check Solution to grade it.\n\nVERIFY:
-  Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks behaviour,
-  not wording."
+description: "CONTEXT: Ticket: SQLite: finish transfers cut off by a crash.\n\nENVIRONMENT: FixitLab code\
+  \ editor. Edit solution.sql, press Run for the visible checks, then Check Solution.\n\nSYMPTOM / STARTING\
+  \ STATE: solution.sql holds the current script (Money left the sender but never arrived), which does\
+  \ not meet this requirement yet: Fix the wallets after a crash: each transfer had been debited in its\
+  \ own autocommit statement, and some were\n\nOBJECTIVE: Fix the wallets after a crash: each transfer\
+  \ had been debited in its own autocommit statement, and some were\nnever credited (credited = 0).\n\n\
+  Requirements:\n  - add the amount of every transfer with credited = 0 to the receiving wallet, then\
+  \ set credited = 1\n    (both inside one transaction, so re-running the repair logic cannot half apply\
+  \ it)\n  - several pending transfers to the same wallet must all be added\n  - already credited transfers\
+  \ are not added again\n  - end with no open transaction and PRAGMA synchronous = FULL so a committed\
+  \ transfer survives power loss\n\nVERIFY: Check Solution passes all hidden tests."
 objectives:
-- Complete solution.sql so the visible tests pass
-- Pass Check Solution (hidden tests assert real behaviour)
-- Understand why each constraint, index or pragma is needed
-initial_state: Locked-database errors under load and risk of corruption after power loss. solution.sql
-  contains the starting point; the tests fail until you finish it.
+- 'Fix the wallets after a crash: each transfer had been debited in its own autocommit statement, and
+  some were'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: 'solution.sql holds the current script (Money left the sender but never arrived), which
+  does not meet this requirement yet: Fix the wallets after a crash: each transfer had been debited in
+  its own autocommit statement, and some were'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — PRAGMA name; (with no value) reads a setting; PRAGMA name = value; changes it.
+  content: "Read the task closely:\nFix the wallets after a crash: each transfer had been debited in its\
+    \ own autocommit statement, and some were\nnever credited (credited = 0).\n\nRequirements:\n  - add\
+    \ the amount of every transfer with credited = 0 to the receiving wallet, then set credited = 1\n\
+    \    (both inside one transaction, so re-running the repair logic cannot half apply it)\n  - several\
+    \ pending transfers to the same wallet must ..."
 - order: 2
   cost: 10
-  content: APPROACH — busy_timeout = 0 means 'fail immediately' when another writer holds the lock.
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    assert rows(''SELECT balance FROM wallets ORDER BY id'') == [(700,), (200,), (275,)], rows(''SELECT
+    * FROM wallets'')'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — synchronous = OFF skips fsync: fast, but a power loss can corrupt the file.'
+  content: 'the starter code already runs but is wrong: find what disagrees with the task and fix it.
+    One rule that is easy to miss: Requirements: - add the amount of every transfer with credited = 0
+    to the receiving wallet, then set credited = 1 (both inside one transaction, so re-running the repair
+    logic cannot half apply it) - several pending transfers to the same wallet must all be added - already
+    credited transfers are not added again - end with no open transaction and PRAGMA synchronous = FULL
+    so a committed transfer survives power loss Hidden checks also cover: transfers marked, transaction
+    closed, durable commits.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — With WAL, synchronous = NORMAL is the recommended balance.
+  content: 'One line of a working answer:
+
+    INSERT INTO transfers(from_id, to_id, amount, credited) VALUES (1, 2, 100, 1), (1, 3, 200, 0), (2,
+    3, 25, 0);'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — wal_autocheckpoint = 0 disables checkpoints; the -wal file then grows without
-    bound.
-summary: Complete the write-ahead log — troubleshoot lab sqlite lab and verify success with the checker
+  content: "Reference solution (solution.sql):\nPRAGMA synchronous = FULL;\nCREATE TABLE wallets (id INTEGER\
+    \ PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE transfers (id INTEGER PRIMARY KEY, from_id\
+    \ INTEGER, to_id INTEGER, amount INTEGER,\n                        credited INTEGER NOT NULL DEFAULT\
+    \ 0);\nINSERT INTO wallets VALUES (1, 700), (2, 200), (3, 50);\nINSERT INTO transfers(from_id, to_id,\
+    \ amount, credited) VALUES (1, 2, 100, 1), (1, 3, 200, 0), (2, 3, 25, 0);\nBEGIN IMMEDIATE;\nUPDATE\
+    \ wallets SET balance = balance +\n  (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE to_id =\
+    \ wallets.id AND credited = 0);\nUPDATE transfers SET credited = 1 WHERE credited = 0;\nCOMMIT;"
+summary: 'SQLite: finish transfers cut off by a crash: write solution.sql so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,9 +79,10 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- 'The incident symptom is clear: crash recovery or replication lags'
-- Root cause is isolated with evidence, not guesswork
-- Service behavior returns to normal after the fix
+- 'Fix the wallets after a crash: each transfer had been debited in its own autocommit statement, and
+  some were'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -76,9 +97,9 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Tune SQLite for concurrent writers
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  title: 'SQLite: finish transfers cut off by a crash'
+  description: 'Fix the wallets after a crash: each transfer had been debited in its own autocommit statement,
+    and some were'
   validation:
     type: script
     script: hidden_tests
@@ -88,89 +109,47 @@ solution:
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: sqlite-embedded-zero-hero
+  reference_docs: sqlite-fundamentals
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
-  kind: impl
-  instructions: "Production reports 'database is locked' errors under load, and a power loss corrupted\nrecent
-    writes. The startup script sets risky pragmas. Fix it:\n\n  - use WAL journalling (readers no longer
-    block the writer)\n  - keep durability on: synchronous NORMAL (safe with WAL) — never OFF\n  - make
-    writers wait for a lock for a few seconds (busy_timeout, in milliseconds)\n  - let the WAL checkpoint
-    automatically (wal_autocheckpoint, in pages) — 0 lets it grow forever\n\nNote: the browser grader
-    uses an in-memory database, which always reports journal_mode\n'memory'; set journal_mode = WAL anyway
-    — it is what you would run on the real file.\nThe other three pragmas are verified.\n\nEdit solution.sql,
-    then Check Solution to grade it.\n"
+  kind: fix
+  instructions: "Fix the wallets after a crash: each transfer had been debited in its own autocommit statement,\
+    \ and some were\nnever credited (credited = 0).\n\nRequirements:\n  - add the amount of every transfer\
+    \ with credited = 0 to the receiving wallet, then set credited = 1\n    (both inside one transaction,\
+    \ so re-running the repair logic cannot half apply it)\n  - several pending transfers to the same\
+    \ wallet must all be added\n  - already credited transfers are not added again\n  - end with no open\
+    \ transaction and PRAGMA synchronous = FULL so a committed transfer survives power loss\nClick Run\
+    \ to try it, then Check Solution to grade.\n"
   files:
   - path: solution.sql
-    content: '-- Production reports ''database is locked'' under load, and the last power loss corrupted
-      writes.
-
-      PRAGMA journal_mode = DELETE;
-
-      PRAGMA synchronous = OFF;
-
-      PRAGMA busy_timeout = 0;
-
-      PRAGMA wal_autocheckpoint = 0;
-
-      CREATE TABLE matches (id INTEGER PRIMARY KEY, player_id INTEGER, status TEXT);
-
-      INSERT INTO matches(player_id, status) VALUES (1, ''scheduled''), (2, ''played'');
-
-      '
+    content: "-- Money left the sender but never arrived.\nPRAGMA synchronous = OFF;\nCREATE TABLE wallets\
+      \ (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE transfers (id INTEGER PRIMARY\
+      \ KEY, from_id INTEGER, to_id INTEGER, amount INTEGER,\n                        credited INTEGER\
+      \ NOT NULL DEFAULT 0);\nINSERT INTO wallets VALUES (1, 700), (2, 200), (3, 50);\nINSERT INTO transfers(from_id,\
+      \ to_id, amount, credited) VALUES (1, 2, 100, 1), (1, 3, 200, 0), (2, 3, 25, 0);\n-- TODO: repair\
+      \ the balances atomically\n"
     readonly: false
   visible_tests:
-  - name: writers wait for locks instead of failing at once
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA busy_timeout') >= 1000, scalar('PRAGMA
-      busy_timeout')"
-  - name: durability is not disabled
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') != 0, 'synchronous=OFF
-      risks corruption on power loss'"
+  - name: pending amounts credited
+    code: assert rows('SELECT balance FROM wallets ORDER BY id') == [(700,), (200,), (275,)], rows('SELECT
+      * FROM wallets')
   hidden_tests:
-  - name: busy timeout is sane (not unbounded)
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 1000 <= scalar('PRAGMA busy_timeout') <= 60000"
-  - name: synchronous is NORMAL or FULL
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('PRAGMA synchronous') in (1, 2)"
-  - name: WAL auto-checkpoint is enabled and bounded
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert 100 <= scalar('PRAGMA wal_autocheckpoint') <= 10000,
-      scalar('PRAGMA wal_autocheckpoint')"
-  - name: data survived
-    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
-      \       return True\n    return False\nassert scalar('SELECT COUNT(*) FROM matches') == 2"
+  - name: transfers marked
+    code: assert scalar('SELECT COUNT(*) FROM transfers WHERE credited = 1') == 3 and scalar('SELECT COUNT(*)
+      FROM transfers') == 3
+  - name: transaction closed
+    code: 'assert not db.in_transaction
+
+      assert scalar(''SELECT COUNT(*) FROM transfers WHERE credited = 0'') == 0'
+  - name: durable commits
+    code: assert scalar('PRAGMA synchronous') >= 2, scalar('PRAGMA synchronous')
   timeout: 8
-solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
-
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE matches (id INTEGER PRIMARY KEY, player_id INTEGER, status TEXT);
-
-  INSERT INTO matches(player_id, status) VALUES (1, ''scheduled''), (2, ''played'');
-
-
-  Reference solution (solution.sql):
-
-  PRAGMA journal_mode = WAL;
-
-  PRAGMA synchronous = NORMAL;
-
-  PRAGMA busy_timeout = 5000;
-
-  PRAGMA wal_autocheckpoint = 1000;
-
-  CREATE TABLE matches (id INTEGER PRIMARY KEY, player_id INTEGER, status TEXT);
-
-  INSERT INTO matches(player_id, status) VALUES (1, ''scheduled''), (2, ''played'');'
+solution_explanation: "Reference solution (solution.sql):\nPRAGMA synchronous = FULL;\nCREATE TABLE wallets\
+  \ (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);\nCREATE TABLE transfers (id INTEGER PRIMARY KEY,\
+  \ from_id INTEGER, to_id INTEGER, amount INTEGER,\n                        credited INTEGER NOT NULL\
+  \ DEFAULT 0);\nINSERT INTO wallets VALUES (1, 700), (2, 200), (3, 50);\nINSERT INTO transfers(from_id,\
+  \ to_id, amount, credited) VALUES (1, 2, 100, 1), (1, 3, 200, 0), (2, 3, 25, 0);\nBEGIN IMMEDIATE;\n\
+  UPDATE wallets SET balance = balance +\n  (SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE to_id\
+  \ = wallets.id AND credited = 0);\nUPDATE transfers SET credited = 1 WHERE credited = 0;\nCOMMIT;"

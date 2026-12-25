@@ -1,106 +1,180 @@
-title: Monitor wireshark logging (lab 38)
+title: A download cut off by a reset, an endpoint returning server errors and a client that does not trust a certificate
 slug: wireshark-lab-38
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark logging: keeping a record of a capture session. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on keeping a record of a capture session.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. Customers cannot pay; the shop API is 10.0.9.10.
+  A script calling the CRM on 10.0.14.10 aborts during the handshake.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Isolate the server errors from
+  10.0.9.10 and record the failing request path. Isolate the TLS alert of that connection and record its alert number.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify keeping a record of a capture session
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at keeping a record of a capture session.
+objectives:
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the TLS alert of that connection and record its alert number.
+- Leave everything that already works exactly as it was.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. Customers cannot pay; the shop API is 10.0.9.10.
+  A script calling the CRM on 10.0.14.10 aborts during the handshake.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: keeping a record of a capture session.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) Filter on the HTTP status code range. (3) Look for the fatal alert right after the handshake starts.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as log.pcap.
-    Read everything it shows.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) an endpoint returning
+    server errors: `http.response.code >= 500`. (3) a client that does not trust a certificate: `tls.alert_message`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the capture summary and read duration and packet count.
-    Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: an endpoint returning server errors, a client that does not trust a certificate.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, note the file name and packet count of the saved capture.
-    Put the three results together.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) One endpoint answers 503 while the rest of the site works. (3) The handshake ends with alert 48: the certificate
+    chain leads to an unknown authority.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as log.pcap
-
-    2. In the Wireshark console, open the capture summary and read duration and packet count
-
-    3. In the Wireshark console, note the file name and packet count of the saved capture
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for logging (not scored): look at keeping a record of a capture session.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `http.response.code >= 500 && ip.addr
+    == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter `tls.alert_message
+    && ip.addr == 10.0.14.10` and record ''Alert description number'' = 48.'
+summary: Isolate the reset that kills the export and record which host sent it. Isolate the server errors from 10.0.9.10
+  and record the failing request path. Isolate the TLS alert of that connection and record its alert number.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- export
+- http
+- production
+- security
+- tcp
+- tls
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at keeping a record of a capture session.'
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10`
+    and record 'Request path that fails' = /api/pay. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10`
+    and record 'Alert description number' = 48.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - capture a few packets and save the capture as log.pcap
-  - open the capture summary and read duration and packet count
-  - note the file name and packet count of the saved capture
+  commands_run:
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
+  - record finding http-5xx = /api/pay
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at keeping a record of a capture session:
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  1. In the Wireshark console, capture a few packets and save the capture as log.pcap
+  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
+  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
+  ''Request path that fails'' = /api/pay.
 
-  2. In the Wireshark console, open the capture summary and read duration and packet count
-
-  3. In the Wireshark console, note the file name and packet count of the saved capture
-
-  Write down the signal and threshold you would use.'
+  3. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+  - step: 2
+    task: http-5xx
+    command: '# task:http-5xx'
+    next_on: task_check
+    title: Isolate the server errors from 10.0.9.10 and record the failing request path
+    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+  - step: 3
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+tasks:
+- id: task_1
+  title: A download cut off by a reset, an endpoint returning server errors and a client that does not trust a certificate
+  description: Isolate the reset that kills the export and record which host sent it. Isolate the server errors
+    from 10.0.9.10 and record the failing request path. Isolate the TLS alert of that connection and record its
+    alert number.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) Customers
+    cannot pay; the shop API is 10.0.9.10. (3) A script calling the CRM on 10.0.14.10 aborts during the handshake.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a download cut off by a reset; an endpoint returning server errors; a client
+      that does not trust a certificate.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

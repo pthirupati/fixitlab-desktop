@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from django.test import TestCase
 
+from tests.composite_labs import composites
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import netapp_engine as na
@@ -74,8 +75,8 @@ class NetappSeedTests(TestCase):
 
         active = set(Scenario.objects.filter(technology__slug="netapp", is_active=True)
                      .values_list("slug", flat=True))
-        self.assertEqual(active, set(FIXES) | set(BOOT_FIXES) | {"ontap-volume-offline"})
+        self.assertEqual(active, set(FIXES) | set(BOOT_FIXES) | composites("netapp") | {"ontap-volume-offline"})
         retired = Scenario.objects.filter(technology__slug="netapp", is_active=False)
-        self.assertEqual(retired.count(), 149)
-        self.assertTrue(all(s.slug.startswith("academy-netapp-") for s in retired))
+        self.assertEqual(retired.count(), 0)
+        self.assertEqual(len(composites("netapp")), 149)
         self.assertEqual(Scenario.objects.filter(technology__slug="netapp").count(), 188)

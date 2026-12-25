@@ -267,3 +267,45 @@ describe('listenLive(): whole-answer recognition', () => {
     vi.useRealTimers()
   })
 })
+
+describe('listenLive(): an answer that ends by itself is not recognised twice', () => {
+  it('uploads only the pause-delimited pieces', async () => {
+    installMediaRecorder()
+    let level = 0.001
+    installAudioContext()
+    const Base = window.AudioContext
+    window.AudioContext = class extends Base {
+      createAnalyser() {
+        return { ...super.createAnalyser(), getFloatTimeDomainData: (a) => a.fill(level) }
+      }
+    }
+    window.webkitAudioContext = window.AudioContext
+    let uploads = 0
+    globalThis.fetch = vi.fn((url) => {
+      if (!String(url).includes('transcribe')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(
+          String(url).includes('stt') ? { uses_server_stt: true, segmented_stt: true } : {},
+        ) })
+      }
+      uploads += 1
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({
+        transcript: 'I would restart the service and then check the logs.', confidence: 0.9,
+      }) })
+    })
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useInterviewVoice())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    let turn
+    await act(async () => { turn = result.current.listenLive({ getAudioTracks: () => [], getVideoTracks: () => [] }, {}) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    level = 0.3
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    level = 0.001
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    const out = await turn
+    expect(out.reason).toBe('silence')
+    expect(out.transcript).toBe('I would restart the service and then check the logs.')
+    expect(uploads).toBe(1)
+    vi.useRealTimers()
+  })
+})

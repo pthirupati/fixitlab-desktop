@@ -1,4 +1,5 @@
-title: LoadBalancer Service Stuck Pending
+title: 'Kubernetes: edge has no autoscaler, charger carries its API key in clear text and the journal volume claim
+  stays Pending'
 slug: k8s-lb-service-pending
 technology: kubernetes
 category: Fix
@@ -10,55 +11,75 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: LoadBalancer Service Stuck Pending. A Kubernetes LoadBalancer Service stuck pending
-  an external IP due to missing controller config.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the Service external IP is pending; Configure the LB controller/annotations; Verify
-  the cluster is healthy.
+  SYMPTOM:
+
+  1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
+
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  3. The claim `journal` in namespace `books` has been Pending since it was created.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes LoadBalancer Service stuck pending an external IP due to missing controller
-  config.
-objectives: &id001
-- Confirm the Service external IP is pending
-- Configure the LB controller/annotations
-- Verify the cluster is healthy
+  OBJECTIVE: Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; charger reads API_KEY from a Secret and runs 2 ready replicas; PersistentVolumeClaim journal (5Gi)
+  in namespace books is Bound.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+  targeting 70% CPU.
+
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  3. The claim `journal` in namespace `books` has been Pending since it was created.'
+objectives:
+- Add horizontal autoscaling
+- Move a credential into a Secret
+- Bind a volume claim
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes LoadBalancer Service stuck pending an external IP due to missing controller
-    config. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get hpa -n front (2)
+    kubectl get deploy charger -n pay -o yaml (3) kubectl describe pvc journal -n books; kubectl get storageclass
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get svc -A`. In the terminal, run `kubectl get
-    endpoints -A`.
+  content: 'What is wrong underneath: (1) No HorizontalPodAutoscaler was created. (2) API_KEY is set with `value:`
+    instead of a Secret reference. (3) It asks for StorageClass gold, which does not exist.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the Service external IP is pending.'
+  content: 'How to approach each repair: (1) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+    (2) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef. (3) The class of a claim
+    cannot be edited: delete it and create it again with an existing StorageClass such as fast-ssd.'
 - order: 4
   cost: 40
-  content: 'Then: Configure the LB controller/annotations; Verify the cluster is healthy.'
+  content: 'What has to be true when you finish: (1) A HorizontalPodAutoscaler scales deployment edge between 2
+    and 6 replicas at 70% CPU. (2) charger reads API_KEY from a Secret and runs 2 ready replicas. (3) PersistentVolumeClaim
+    journal (5Gi) in namespace books is Bound.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get svc -A`
-
-    2. In the terminal, run `kubectl get endpoints -A`
-
-    3. In the terminal, run `kubectl get events -A`
-
-    4. In the terminal, run `kubectl get nodes`
-
-    Then: Configure the LB controller/annotations; Verify the cluster is healthy.'
-summary: 'LoadBalancer Service Stuck Pending (practice, not scored): Confirm the Service external IP is
-  pending; Configure the LB controller/annotations; Verify the cluster is healthy.'
+  content: "Full solution:\nkubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70\nkubectl\
+    \ create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1\nkubectl patch deployment charger\
+    \ -n pay --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0\", \"value\"\
+    : {\"name\": \"API_KEY\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"charger-keys\", \"key\": \"api-key\"\
+    }}}}]'\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF"
+summary: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; charger reads API_KEY from a Secret and runs 2 ready replicas; PersistentVolumeClaim journal (5Gi)
+  in namespace books is Bound.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +89,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- HorizontalPodAutoscaler
+- Secrets versus literal env values
+- StorageClasses
 environment:
   nodes:
   - role: primary
@@ -86,37 +110,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'LoadBalancer Service Stuck Pending (practice, not scored): Confirm the Service external IP
-    is pending; Configure the LB controller/annotations; Verify the cluster is healthy.'
+  summary: "kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70\nkubectl create secret generic\
+    \ charger-keys -n pay --from-literal=api-key=lab-key-8c1\nkubectl patch deployment charger -n pay --type=json\
+    \ -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0\", \"value\": {\"name\": \"\
+    API_KEY\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"charger-keys\", \"key\": \"api-key\"}}}}]'\nkubectl\
+    \ delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n\
+    \  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n\
+    \  resources:\n    requests:\n      storage: 5Gi\nEOF"
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  - kubectl get events -A
-  - kubectl get nodes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Title does not match the seeded fault (slug-substring preset seeds a different problem
-  than the title/hints describe); same fault as graded `k8s-service-selector-typo`, which replaces it.
-solution_explanation: 'A Kubernetes LoadBalancer Service stuck pending an external IP due to missing controller
-  config.
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU.\
+  \ Cause: No HorizontalPodAutoscaler was created.\nkubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70\n\
+  \n2. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with `value:` instead\
+  \ of a Secret reference.\nkubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1\n\
+  kubectl patch deployment charger -n pay --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0\"\
+  , \"value\": {\"name\": \"API_KEY\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"charger-keys\", \"key\": \"\
+  api-key\"}}}}]'\n\n3. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: edge has no autoscaler, charger carries its API key in clear text and the journal volume claim
+    stays Pending'
+  description: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6
+    replicas at 70% CPU; charger reads API_KEY from a Secret and runs 2 ready replicas; PersistentVolumeClaim journal
+    (5Gi) in namespace books is Bound.'
+  background: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+    targeting 70% CPU.
 
+    2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get svc -A`
-
-  2. In the terminal, run `kubectl get endpoints -A`
-
-  3. In the terminal, run `kubectl get events -A`
-
-  4. In the terminal, run `kubectl get nodes`
-
-
-  Goals:
-
-  1. Confirm the Service external IP is pending
-
-  2. Configure the LB controller/annotations
-
-  3. Verify the cluster is healthy'
+    3. The claim `journal` in namespace `books` has been Pending since it was created.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

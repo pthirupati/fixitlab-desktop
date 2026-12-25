@@ -1,0 +1,156 @@
+category: Fix
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; http://query.search:8080/ answers from inside
+  the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+difficulty: hard
+dual_terminal: false
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n auth (3) kubectl get endpoints query -n search;
+    kubectl get pods -n search --show-labels
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) Secret token-keys
+    was never created. (3) The Service selects app=querry, a label no pod carries.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>
+    (3) Make the Service selector match the pod label app=query.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3) http://query.search:8080/
+    answers from inside the cluster.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl create secret generic\
+    \ token-keys -n auth --from-literal=signing-key=lab-only-signing-key\nkubectl patch service query -n search\
+    \ --type=merge -p '{\"spec\": {\"selector\": {\"app\": \"query\"}}}'"
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+is_free: false
+jira_priority: Medium
+lab_mode: simulation
+max_score: 100
+objectives:
+- Bind a volume claim
+- Create the Secret a workload depends on
+- Match a Service selector to pod labels
+requires_companion_hosts: false
+simulation_type: kubernetes
+slug: sim-k8s-service-not-ready
+time_limit: 900
+title: 'Kubernetes: the journal volume claim stays Pending, tokens is missing its Secret and the query Service has
+  no endpoints'
+technology: kubernetes
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; http://query.search:8080/ answers from inside
+  the cluster.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- StorageClasses
+- secretKeyRef
+- How Services find pods
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl create secret generic token-keys -n\
+    \ auth --from-literal=signing-key=lab-only-signing-key\nkubectl patch service query -n search --type=merge -p\
+    \ '{\"spec\": {\"selector\": {\"app\": \"query\"}}}'"
+  files_changed: []
+  commands_run:
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. Secret token-keys (key\
+  \ signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never created.\nkubectl create\
+  \ secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key\n\n3. http://query.search:8080/\
+  \ answers from inside the cluster. Cause: The Service selects app=querry, a label no pod carries.\nkubectl patch\
+  \ service query -n search --type=merge -p '{\"spec\": {\"selector\": {\"app\": \"query\"}}}'"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the journal volume claim stays Pending, tokens is missing its Secret and the query Service
+    has no endpoints'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; http://query.search:8080/ answers
+    from inside the cluster.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+    2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.
+
+    3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -1,103 +1,173 @@
-title: Dns And Dhcp — Troubleshoot Lab (set 1)
+title: A DNS record pointing at the wrong address, a disabled print spooler and a service account in Domain Admins
 slug: academy-windows-004-troubleshoot-dns-dhcp
 technology: windows
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: fix
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Windows Server Dns And Dhcp: DNS zones and DHCP scopes. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) http://intranet.corp.fixitlab.local
+  opens the wrong server; it must be 10.0.1.15. (2) Nobody can print through FS01. (3) The service account svc-legacy
+  is a member of Domain Admins without any need. Fix all of them without breaking or loosening anything that works
+  today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on DNS zones
-  and DHCP scopes.
+  SYMPTOM: http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15. Nobody can print through
+  FS01. The service account svc-legacy is a member of Domain Admins without any need.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify DNS zones and DHCP scopes
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at DNS zones and DHCP scopes.
+  OBJECTIVE: intranet resolves only to 10.0.1.15. FixitPrintQueue on FS01 runs and starts automatically. svc-legacy
+  is removed from Domain Admins and stays enabled.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+objectives:
+- intranet resolves only to 10.0.1.15.
+- FixitPrintQueue on FS01 runs and starts automatically.
+- svc-legacy is removed from Domain Admins and stays enabled.
+- Leave everything that already works exactly as it was.
+initial_state: http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15. Nobody can print
+  through FS01. The service account svc-legacy is a member of Domain Admins without any need.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dns And Dhcp: DNS zones and DHCP scopes.'
+  content: 'Several separate faults are present. Start here: (1) Read the A record in the corp.fixitlab.local zone.
+    (2) Query the service on FS01 with Get-Service and its startup type. (3) List the members of Domain Admins.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `Get-WindowsFeature`. Read everything it shows.'
+  content: 'What shows each one: (1) a DNS record pointing at the wrong address: `Get-DnsServerResourceRecord -ZoneName
+    corp.fixitlab.local -Name intranet`. (2) a disabled print spooler: `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Get-Service FixitPrintQueue }`. (3) a service account in Domain Admins: `Get-ADGroupMember -Identity ''Domain
+    Admins''`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ipconfig /all`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The A record for intranet points at 10.0.9.99. Still to find after that: a disabled
+    print spooler, a service account in Domain Admins.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `Get-Service DNS`. Put the three results together.'
+  content: 'All the causes: (1) The A record for intranet points at 10.0.9.99. (2) FixitPrintQueue is stopped and
+    its startup type is Disabled. (3) A service account was given domain-wide administrator rights.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `Get-WindowsFeature`
-
-    2. In the terminal, run `ipconfig /all`
-
-    3. In the terminal, run `Get-Service DNS`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Dns And Dhcp (not scored): look at DNS zones and DHCP scopes.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local
+    -Name intranet -RRType A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local
+    -Name intranet -IPv4Address 10.0.1.15` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Set-Service -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Start-Service -Name FixitPrintQueue }` (3) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain
+    Admins'' -Members svc-legacy -Confirm:$false`'
+summary: intranet resolves only to 10.0.1.15. FixitPrintQueue on FS01 runs and starts automatically. svc-legacy
+  is removed from Domain Admins and stays enabled.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- fix
-- hands-on
+- active
+- dhcp
+- dns
+- file
+- harden
+- iis
+- powershell
+- security
+- services
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- Clients go wherever the authoritative record says.
+- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
+- A compromised service in Domain Admins means a compromised domain.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Practice walkthrough for Dns And Dhcp (not scored): look at DNS zones and DHCP scopes.'
+  summary: 'In PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet
+    -RRType A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name
+    intranet -IPv4Address 10.0.1.15` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Set-Service -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Start-Service -Name FixitPrintQueue }` In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain
+    Admins'' -Members svc-legacy -Confirm:$false`'
   files_changed: []
   commands_run:
-  - Get-WindowsFeature
-  - ipconfig /all
-  - Get-Service DNS
+  - Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData 10.0.9.99
+    -Force
+  - Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address 10.0.1.15
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }
+  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at DNS zones and DHCP scopes:
+solution_explanation: '1. A DNS record pointing at the wrong address: Clients go wherever the authoritative record
+  says. In PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet
+  -RRType A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name
+  intranet -IPv4Address 10.0.1.15`
 
-  1. In the terminal, run `Get-WindowsFeature`
+  2. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
+  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
+  -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
+  -Name FixitPrintQueue }`
 
-  2. In the terminal, run `ipconfig /all`
-
-  3. In the terminal, run `Get-Service DNS`
-
-  Write down your theory and the one output that supports it.'
+  3. A service account in Domain Admins: A compromised service in Domain Admins means a compromised domain. In PowerShell
+  on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-wrong-a
+    command: '# task:dns-wrong-a'
+    next_on: task_check
+    title: intranet resolves only to 10.0.1.15
+    instruction: Read the A record in the corp.fixitlab.local zone. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: intranet resolves only to 10.0.1.15
+  - step: 2
+    task: svc-spool
+    command: '# task:svc-spool'
+    next_on: task_check
+    title: FixitPrintQueue on FS01 runs and starts automatically
+    instruction: Query the service on FS01 with Get-Service and its startup type. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: FixitPrintQueue on FS01 runs and starts automatically
+  - step: 3
+    task: admin-excess
+    command: '# task:admin-excess'
+    next_on: task_check
+    title: svc-legacy is removed from Domain Admins and stays enabled
+    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: svc-legacy is removed from Domain Admins and stays enabled
+tasks:
+- id: task_1
+  title: A DNS record pointing at the wrong address, a disabled print spooler and a service account in Domain Admins
+  description: intranet resolves only to 10.0.1.15. FixitPrintQueue on FS01 runs and starts automatically. svc-legacy
+    is removed from Domain Admins and stays enabled.
+  background: 3 problems have been reported. (1) http://intranet.corp.fixitlab.local opens the wrong server; it
+    must be 10.0.1.15. (2) Nobody can print through FS01. (3) The service account svc-legacy is a member of Domain
+    Admins without any need. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a DNS record pointing at the wrong address; a disabled print spooler; a service
+      account in Domain Admins.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

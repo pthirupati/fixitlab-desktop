@@ -1,79 +1,191 @@
-title: 'NetApp ONTAP Storage: Aggregates — Observability Practice (set 4)'
+title: vol_web_data Is Nearly Full and Will Not Grow / aggr1 Lost a Disk and Is Running Degraded
 slug: academy-netapp-038-observability-aggregates-4
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Observability
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2700
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Aggregates: aggregate state and free space. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Resize is refused because the aggregate has no room. Free it safely, then grow the
+  volume. B: Recover a degraded RAID-DP aggregate by giving it a spare so reconstruction can finish.'
+estimated_minutes: 45
+xp_reward: 150
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- aggregate
+- capacity
+- capacity-efficiency
+- fix
+- netapp
+- volume
+- disks
+- high-availability-dr
+- raid
+what_you_will_learn:
+- Aggregate vs volume capacity
+- Deletion preconditions in ONTAP
+- Deleting only what the ticket authorizes
+- Degraded vs reconstructing aggregates
+- Spare disks and ownership
+- Why assigning to the right node matters
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (vol_web_data Is Nearly Full and Will Not Grow): Ticket STG-2102: vol_web_data is at 95% and resizing it fails. The ticket confirms that vol_scratch (200 GB, 3 GB used) is disposable scratch space on the same aggregate. The web tier will start failing writes when the volume fills. vol_web_data is at 95% of its size and resizing it from System Manager fails with an error. The ticket lists vol_scratch as disposable.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (aggr1 Lost a Disk and Is Running Degraded): Ticket STG-2211: disk 1.0.3 in aggr1 failed. node-01 has no usable spare disk, so aggr1 is degraded and not rebuilding. Two unowned disks (3.0.0 and 3.0.1) sit in the shelf. A second failure in the same RAID group would be very dangerous for production data, and latency is elevated. The dashboard raises an aggregate alert on aggr1 and latency is up. The disk list shows a failed disk.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on aggregate state and free space.
+  OBJECTIVE: A: vol_web_data is at most 80% used and nothing live was deleted. B: aggr1 is fully redundant again.
 
+  RULES: A: Do not touch vol_db_data (it holds a LUN) or vol_web_data's replication, and delete only what the ticket authorizes. B: Do not delete anything. Restore full redundancy on aggr1. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify aggregate state and free space
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at aggregate state and free space.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Aggregate accounting is thick-provisioned (a volume reserves its full size). Real ONTAP also supports thin provisioning, autosize and volume move; none of those are modelled. A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Reconstruction is a fixed 4 training hours; RAID groups, rebuild priority/bandwidth and media-error handling are not modelled. Disks have no failure rate: failures only happen through the lab control. RAID-DP tolerates 2 outstanding failures; beyond that the aggregate fails permanently.
+initial_state: 'A: vol_web_data is at 95% of its size and resizing it from System Manager fails with an error. The
+  ticket lists vol_scratch as disposable. B: The dashboard raises an aggregate alert on aggr1 and latency is up.
+  The disk list shows a failed disk.'
+objectives:
+- The disposable volume vol_scratch is offline or gone
+- vol_scratch is gone and its space is back in aggr1
+- vol_web_data is at most 80% used
+- An unowned disk is assigned to node-01 as a spare for aggr1
+- aggr1 is reconstructing or healthy, no longer degraded
+- aggr1's RAID status is normal
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Aggregates: aggregate state and free space.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Try
+    the resize and read the exact error. Compare aggr1''s used space with its volumes. One volume is marked disposable
+    in the ticket. Ticket B: Open Tiers (aggregates) and Cluster > disks. What is aggr1''s RAID status? Try Add
+    disks on aggr1 — node-01 has no spares.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Resize is refused because the aggregate has no room.
+    Free it safely, then grow the volume. (The disposable volume vol_scratch is offline or gone; vol_scratch is
+    gone and its space is back in aggr1; vol_web_data is at most 80% used). Ticket B: Recover a degraded RAID-DP
+    aggregate by giving it a spare so reconstruction can finish. (An unowned disk is assigned to node-01 as a spare
+    for aggr1; aggr1 is reconstructing or healthy, no longer degraded; aggr1''s RAID status is normal).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A volume must be offline before it can be deleted. CLI: volume offline -volume vol_scratch;
+    volume delete -volume vol_scratch. Ticket B: Open Tiers (aggregates) and Cluster > disks. What is aggr1''s RAID
+    status? Try Add disks on aggr1 — node-01 has no spares.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Unowned disks must be assigned to a node before ONTAP can use them
+    as spares. Cluster > disk 3.0.0 > Assign to node-01 (it must be node-01, the aggregate''s owner). CLI: storage
+    disk assign -disk 3.0.0 -owner node-01. Ticket A: A volume must be offline before it can be deleted. CLI: volume
+    offline -volume vol_scratch; volume delete -volume vol_scratch.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
-
-    2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
-
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
+  content: 'Near-solution. Ticket A: Offline then delete vol_scratch; resize vol_web_data to >= 120 GB. After the
+    delete, 250 GB is free on aggr1. 95 GB used needs a size of at least 119 GB for 80%. Ticket B: Assign disk 3.0.0
+    to node-01, then advance time 4 hours. Reconstruction takes 4 training hours: Snapshots > Advance time, or advance-time
+    -hours 4.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The disposable volume vol_scratch is offline or gone
+  description: Take the disposable volume vol_scratch offline (or remove it)
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+- id: task_2
+  title: vol_scratch is gone and its space is back in aggr1
+  description: Delete vol_scratch to return its space to aggr1
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+- id: task_3
+  title: vol_web_data is at most 80% used
+  description: Grow vol_web_data until it is at most 80% used
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+- id: task_4
+  title: An unowned disk is assigned to node-01 as a spare for aggr1
+  description: Assign an unowned disk to node-01 so aggr1 has a spare to rebuild onto
+  background: Recover a degraded RAID-DP aggregate by giving it a spare so reconstruction can finish.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign an unowned disk to node-01 and let the reconstruction finish.
+- id: task_5
+  title: aggr1 is reconstructing or healthy, no longer degraded
+  description: Get the reconstruction of aggr1 started
+  background: Recover a degraded RAID-DP aggregate by giving it a spare so reconstruction can finish.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign an unowned disk to node-01 and let the reconstruction finish.
+- id: task_6
+  title: aggr1's RAID status is normal
+  description: Let lab time pass until aggr1 is back to normal
+  background: Recover a degraded RAID-DP aggregate by giving it a spare so reconstruction can finish.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Assign an unowned disk to node-01 and let the reconstruction finish.
 solution:
-  summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  summary: 'A: Offline then delete vol_scratch; resize vol_web_data to >= 120 GB. B: Assign disk 3.0.0 to node-01,
+    then advance time 4 hours.'
   files_changed: []
   commands_run:
-  - df -h
-  console_steps:
-  - open Storage > Tiers (aggregates) and read free space
-  - open Cluster > Nodes & disks and read the disk states
+  - Offline then delete vol_scratch; resize vol_web_data to >= 120 GB.
+  - Assign disk 3.0.0 to node-01, then advance time 4 hours.
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at aggregate state and free space:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Aggregate accounting is thick-provisioned (a volume reserves its full size). Real ONTAP also supports thin provisioning,
+  autosize and volume move; none of those are modelled.
+- 'Reconstruction is a fixed 4 simulated hours; RAID groups, rebuild priority/bandwidth and media-error handling
+  are not modelled. Disks have no failure rate: failures only happen through the simulator control. RAID-DP tolerates
+  2 outstanding failures; beyond that the aggregate fails permanently.'
+solution_explanation: |-
+  Ticket A (vol_web_data Is Nearly Full and Will Not Grow): Reference solution: Offline then delete vol_scratch; resize vol_web_data to >= 120 GB.
 
-  1. In the NetApp ONTAP console, open Storage > Tiers (aggregates) and read free space
+  Commands:
+  1. Offline then delete vol_scratch; resize vol_web_data to >= 120 GB.
 
-  2. In the NetApp ONTAP console, open Cluster > Nodes & disks and read the disk states
+  Ticket B (aggr1 Lost a Disk and Is Running Degraded): Reference solution: Assign disk 3.0.0 to node-01, then advance time 4 hours.
 
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Aggregates (not scored): look at aggregate state and free space.'
+  Commands:
+  1. Assign disk 3.0.0 to node-01, then advance time 4 hours.
+graded_family: practice_composite

@@ -364,8 +364,9 @@ def ds_rolling_update(state: dict, ds: dict, pods: list[dict]) -> None:
     ru = (ds["spec"].get("updateStrategy") or {}).get("rollingUpdate") or {}
     max_unavail = max(1, C._int_or_percent(ru.get("maxUnavailable", 1), max(1, len(pods)), False))
     unavailable = sum(1 for p in pods if not C.pod_ready(p))
-    for p in sorted(pods, key=M.name_of):
-        if M.labels_of(p).get("controller-revision-hash") != rev and unavailable < max_unavail:
+    # An outdated pod that is already unavailable goes first: replacing it costs no availability.
+    for p in sorted(pods, key=lambda p: (bool(C.pod_ready(p)), M.name_of(p))):
+        if M.labels_of(p).get("controller-revision-hash") != rev and (not C.pod_ready(p) or unavailable < max_unavail):
             M.objs(state, "Pod").pop(M.key("Pod", M.ns_of(p), M.name_of(p)), None)
             _evt(state, ds, "Normal", "SuccessfulDelete", f"Deleted pod: {M.name_of(p)}", "daemonset-controller")
             break

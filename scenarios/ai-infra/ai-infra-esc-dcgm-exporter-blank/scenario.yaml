@@ -1,100 +1,148 @@
-title: 'ESC: Blank GPU Insights — dcgm-exporter Metrics'
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: 'GPU Dashboards Are Blank: DCGM Exporter Metrics Not Scraped'
 slug: ai-infra-esc-dcgm-exporter-blank
 technology: ai-infra
 category: Troubleshoot
-difficulty: medium
 scenario_type: fix
-lab_mode: simulation
-simulation_type: gpu
-time_limit: 1200
-max_score: 100
+difficulty: medium
+time_limit: 1800
 is_free: false
-infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: ESC: Blank GPU Insights — dcgm-exporter Metrics. dcgm-exporter running but Insights
-  occupancy is blank.
-
-
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Check dcgm-exporter version/status; Validate /metrics scrape sample; Remediate exporter so
-  profiling metrics appear.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Check dcgm-exporter version/status
-- Validate /metrics scrape sample
-- Remediate exporter so profiling metrics appear
-initial_state: dcgm-exporter running but Insights occupancy is blank.
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (GPU Dashboards Are Blank: DCGM Exporter\
+  \ Metrics Not Scraped): The platform team has raised a ticket: GPU Dashboards Are Blank: DCGM Exporter Metrics\
+  \ Not Scraped. The GPU dashboards for gpu-node-07 have been empty since the exporter moved to a systemd unit.\
+  \ Prometheus runs on the node.\n\nENVIRONMENT: A GPU server you reach through the lab terminal (typed commands,\
+  \ real command grammar) and a Files tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre\
+  \ GPUs, Docker, containerd and a single-node Kubernetes. A live checklist shows each task as the node reaches\
+  \ that state.\n\nOBJECTIVE: A: Work outward from the DCGM exporter to Prometheus until GPU utilisation is queryable\
+  \ for every GPU.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live state of the\
+  \ node and every constraint (production workloads untouched, existing settings kept, nothing hidden) must hold.\
+  \ The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file,\
+  \ and one-command shortcuts that skip the diagnosis fail a constraint.\n\nRULES: The check reads the live state.\n\
+  \nLIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure\
+  \ is computed by a small deterministic model from the node state, never measured; do not use these numbers to\
+  \ size or tune real hardware. Prometheus and the exporter are modelled: the scrape error strings, target API and\
+  \ instant queries follow Prometheus's formats but no time series, rules or Grafana exist. Only the six counters\
+  \ of the lab's collectors file are modelled."
+initial_state: The GPU dashboards for gpu-node-07 have been empty since the exporter moved to a systemd unit. Prometheus
+  runs on the node.
+objectives:
+- Look at Prometheus's targets and the exporter's own /metrics
+- Make the exporter reachable on the node's address
+- Fix the scrape job so the target is up and reload Prometheus
+- Get GPU utilisation series for all eight GPUs
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: dcgm-exporter running but Insights occupancy is blank. Look before changing anything.'
+  content: Read the whole symptom before changing anything. Where to look. Query Prometheus's targets API and curl
+    the exporter's /metrics from the node itself. Compare the two answers.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `nvidia-smi`. In the terminal, run `journalctl -n 30`.
+  content: What has to be true when you are done. Work outward from the DCGM exporter to Prometheus until GPU utilisation
+    is queryable for every GPU. (Look at Prometheus's targets and the exporter's own /metrics; Make the exporter
+    reachable on the node's address; Fix the scrape job so the target is up and reload Prometheus; Get GPU utilisation
+    series for all eight GPUs).
 - order: 3
   cost: 25
-  content: 'First goal: Check dcgm-exporter version/status.'
+  content: 'Approach. Unit edits need daemon-reload before a restart. After the target becomes reachable, its error
+    changes: read the new message.'
 - order: 4
   cost: 40
-  content: 'Then: Validate /metrics scrape sample; Remediate exporter so profiling metrics appear.'
+  content: 'Approach, the other side. Unit edits need daemon-reload before a restart. After the target becomes reachable,
+    its error changes: read the new message.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Validate /metrics scrape sample; Remediate exporter so profiling metrics appear.'
-consoles:
-- terminal
-- baremetal
-- datacenter
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: linux
-appears_in:
-- terminal
-- baremetal
-- datacenter
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
+  content: 'Near-solution. Last layer: the series exists only for fields listed in the exporter''s counters file.
+    Add DCGM_FI_DEV_GPU_UTIL and restart the exporter. Actions: curl -s localhost:9090/api/v1/targets ; curl -s
+    localhost:9400/metrics | head -3 ; sed -i ''s/-a 127.0.0.1:9400/-a :9400/'' /etc/systemd/system/dcgm-exporter.service
+    ; systemctl daemon-reload ; systemctl restart dcgm-exporter ; sed -i ''s#metrics_path: /metric$#metrics_path:
+    /metrics#'' /etc/prometheus/prometheus.yml ; promtool check config /etc/prometheus/prometheus.yml ; curl -s
+    -X POST localhost:9090/-/reload ; echo ''DCGM_FI_DEV_GPU_UTIL, gauge, GPU utilization (in %).'' >> /etc/dcgm-exporter/default-counters.csv
+    ; systemctl restart dcgm-exporter ; curl -s ''localhost:9090/api/v1/query?query=DCGM_FI_DEV_GPU_UTIL'''
+summary: Work outward from the DCGM exporter to Prometheus until GPU utilisation is queryable for every GPU.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- infra-esc-dcgm-exporter-blank
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Debugging a scrape layer by layer
+- Exporter bind address and Prometheus target errors
+- Enabling DCGM fields
+tasks:
+- id: task_1
+  title: 'GPU Dashboards Are Blank: DCGM Exporter Metrics Not Scraped'
+  description: Work outward from the DCGM exporter to Prometheus until GPU utilisation is queryable for every GPU.
+  background: The GPU dashboards for gpu-node-07 have been empty since the exporter moved to a systemd unit. Prometheus
+    runs on the node.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The target is unreachable, down, or the utilisation query returns fewer than eight series.
 solution:
-  summary: 'ESC: Blank GPU Insights — dcgm-exporter Metrics (practice, not scored): Check dcgm-exporter
-    version/status; Validate /metrics scrape sample; Remediate exporter so profiling metrics appear.'
+  summary: Edit the -a flag, daemon-reload, restart dcgm-exporter; fix metrics_path; reload Prometheus; add DCGM_FI_DEV_GPU_UTIL
+    to the counters file; restart the exporter.
   files_changed: []
   commands_run:
-  - nvidia-smi
-  - journalctl -n 30
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'dcgm-exporter running but Insights occupancy is blank.
+  - curl -s localhost:9090/api/v1/targets
+  - curl -s localhost:9400/metrics | head -3
+  - sed -i 's/-a 127.0.0.1:9400/-a :9400/' /etc/systemd/system/dcgm-exporter.service
+  - systemctl daemon-reload
+  - systemctl restart dcgm-exporter
+  - 'sed -i ''s#metrics_path: /metric$#metrics_path: /metrics#'' /etc/prometheus/prometheus.yml'
+  - promtool check config /etc/prometheus/prometheus.yml
+  - curl -s -X POST localhost:9090/-/reload
+  - echo 'DCGM_FI_DEV_GPU_UTIL, gauge, GPU utilization (in %).' >> /etc/dcgm-exporter/default-counters.csv
+  - systemctl restart dcgm-exporter
+  - curl -s 'localhost:9090/api/v1/query?query=DCGM_FI_DEV_GPU_UTIL'
+  reference_docs: gpu-fundamentals
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- 'Prometheus and the exporter are modelled: the scrape error strings, target API and instant queries follow Prometheus''s
+  formats but no time series, rules or Grafana exist.'
+- Only the six counters of the lab's collectors file are modelled.
+solution_explanation: |-
+  Reference solution: Edit the -a flag, daemon-reload, restart dcgm-exporter; fix metrics_path; reload Prometheus; add DCGM_FI_DEV_GPU_UTIL to the counters file; restart the exporter.
 
-
-  Walkthrough:
-
-  1. In the terminal, run `nvidia-smi`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Check dcgm-exporter version/status
-
-  2. Validate /metrics scrape sample
-
-  3. Remediate exporter so profiling metrics appear'
-what_you_will_learn: *id001
-summary: 'ESC: Blank GPU Insights — dcgm-exporter Metrics (practice, not scored): Check dcgm-exporter
-  version/status; Validate /metrics scrape sample; Remediate exporter so profiling metrics appear.'
+  Commands:
+  1. curl -s localhost:9090/api/v1/targets
+  2. curl -s localhost:9400/metrics | head -3
+  3. sed -i 's/-a 127.0.0.1:9400/-a :9400/' /etc/systemd/system/dcgm-exporter.service
+  4. systemctl daemon-reload
+  5. systemctl restart dcgm-exporter
+  6. sed -i 's#metrics_path: /metric$#metrics_path: /metrics#' /etc/prometheus/prometheus.yml
+  7. promtool check config /etc/prometheus/prometheus.yml
+  8. curl -s -X POST localhost:9090/-/reload
+  9. echo 'DCGM_FI_DEV_GPU_UTIL, gauge, GPU utilization (in %).' >> /etc/dcgm-exporter/default-counters.csv
+  10. systemctl restart dcgm-exporter
+  11. curl -s 'localhost:9090/api/v1/query?query=DCGM_FI_DEV_GPU_UTIL'
+graded_family: practice_composite

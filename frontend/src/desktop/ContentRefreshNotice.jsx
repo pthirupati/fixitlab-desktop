@@ -6,6 +6,8 @@ import { useDataStore } from '../store/dataStore'
  * After an app update the engine re-seeds the lab catalog in the background for a few minutes.
  * Say so, otherwise the old (smaller) lab lists look like missing content.
  */
+const LIST_PAGES = /^\/(dashboard|technologies(\/[^/]+)?|scenarios|certifications|journeys|projects|tutorials)\/?$/
+
 export default function ContentRefreshNotice() {
   const [job, setJob] = useState(null)
 
@@ -17,7 +19,12 @@ export default function ContentRefreshNotice() {
       if (cancelled) return
       setJob(next)
       if (next.state === 'running') timer = setTimeout(() => poll(id).catch(() => setJob(null)), 2000)
-      else useDataStore.getState().invalidateTechnologies()
+      else {
+        useDataStore.getState().invalidateTechnologies()
+        // Pages keep their own copy of the lists. Reloading a list page loses nothing;
+        // anywhere else (a running lab) the button below is left to the user.
+        if (next.state === 'done' && LIST_PAGES.test(window.location.pathname)) window.location.reload()
+      }
     }
     ;(async () => {
       const { needs_refresh: stale } = await desktopApi.catalog()

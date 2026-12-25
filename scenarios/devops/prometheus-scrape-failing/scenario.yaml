@@ -1,4 +1,5 @@
-title: Fix Prometheus Scrape Configuration
+title: Overlapping production deploys, an apply that runs without a reviewed plan and a failing deploy that alerts
+  nobody
 slug: prometheus-scrape-failing
 technology: devops
 category: Fix
@@ -8,121 +9,151 @@ max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Fix Prometheus Scrape Configuration. Ubuntu server running Prometheus at /etc/prometheus/prometheus.yml.
-  The myapp service is running on port 8080 but prometheus.yml has port 9090. The service label "app:
-  myapp-service" doesn''t match the selector "app: myapp".
+description: 'CONTEXT: Overlapping production deploys, an apply that runs without a reviewed plan and a failing
+  deploy that alerts nobody.
 
 
-  ENVIRONMENT: The DevOps practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
+  over the delivery files. Offline and synthetic.
 
 
-  OBJECTIVE: Identify why Prometheus targets show as DOWN; Fix the scrape configuration in prometheus.yml;
-  Add correct service labels to match the scrape selector; Verify targets show as UP in Prometheus.
+  TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
+  on each version. (2) An apply deleted a database that drift had added to the plan. (3) The error counter has alerted
+  constantly since last week, so on-call muted it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify why Prometheus targets show as DOWN
-- Fix the scrape configuration in prometheus.yml
-- Add correct service labels to match the scrape selector
-- Verify targets show as UP in Prometheus
-initial_state: 'Ubuntu server running Prometheus at /etc/prometheus/prometheus.yml.
+  OBJECTIVE: Repair overlapping production deploys, an apply that runs without a reviewed plan and a failing deploy
+  that alerts nobody in the project files.
 
-  The myapp service is running on port 8080 but prometheus.yml has port 9090.
 
-  The service label "app: myapp-service" doesn''t match the selector "app: myapp".
-
-  '
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Production deploys run one at a time and are never cancelled half way
+- Only the saved, approved plan is applied
+- The error-rate alert uses a rate, waits before firing and pages
+initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
+  half on each version. (2) An apply deleted a database that drift had added to the plan. (3) The error counter
+  has alerted constantly since last week, so on-call muted it.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu server running Prometheus at /etc/prometheus/prometheus.yml. The myapp service
-    is running on port 8080 but prometheus.yml has port 9090. The service label "app: myapp-service" doesn''t
-    match the selector "app: myapp". Look before changing anything.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
+    together and left production half on each version. An apply deleted a database that drift had added to the plan.
+    The error counter has alerted constantly since last week, so on-call muted it.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -n 30`.
+  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In infra/pipeline.sh,
+    check the terraform commands and their order. In monitoring/alerts.yml, check the alert expression, duration
+    and severity.
 - order: 3
-  cost: 25
-  content: 'First goal: Identify why Prometheus targets show as DOWN.'
+  cost: 20
+  content: 'Background. A concurrency group queues runs that share a name. Applying a saved plan guarantees that
+    what was reviewed is what runs. Counters need rate(); for: suppresses blips.'
 - order: 4
-  cost: 40
-  content: 'Then: Fix the scrape configuration in prometheus.yml; Add correct service labels to match
-    the scrape selector; Verify targets show as UP in Prometheus.'
+  cost: 35
+  content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+    Then infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
+    For monitoring/alerts.yml, apply the same thinking to the alert expression, duration and severity.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Fix the scrape configuration in prometheus.yml; Add correct service labels to match the scrape
-    selector; Verify targets show as UP in Prometheus.'
-summary: 'Fix Prometheus Scrape Configuration (practice, not scored): Identify why Prometheus targets
-  show as DOWN; Fix the scrape configuration in prometheus.yml; Add correct service labels to match the
-  scrape selector; Verify targets show as UP in Prometheus.'
+  cost: 50
+  content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
+    false}. infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
+    monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. Run `pipeline`
+    until all three pass, then press Check.'
+summary: Repair overlapping production deploys, an apply that runs without a reviewed plan and a failing deploy
+  that alerts nobody in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- fix
-- hands-on
+- concurrency
+- drift
+- alerts
 linked_tutorial: devops-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A concurrency group queues runs that share a name.
+- Applying a saved plan guarantees that what was reviewed is what runs.
+- 'Counters need rate(); for: suppresses blips.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab CI/CD lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - devops
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Fix Prometheus Scrape Configuration (practice, not scored): Identify why Prometheus targets
-    show as DOWN; Fix the scrape configuration in prometheus.yml; Add correct service labels to match
-    the scrape selector; Verify targets show as UP in Prometheus.'
-  files_changed: []
+  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. infra/pipeline.sh:
+    plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan. monitoring/alerts.yml:
+    use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page.'
+  files_changed:
+  - .github/workflows/prod.yml
+  - infra/pipeline.sh
+  - monitoring/alerts.yml
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -n 30
-  reference_docs: devops-fundamentals
+  - pipeline
+  reference_docs: devops-engineering-zero-hero
 lab_mode: simulation
-simulation_type: devops
-is_active: false
-retired_reason: 'Grader can never pass: its check.sh lines match nothing the simulator evaluates (''No
-  validation checks matched this simulation script'', identical before and after any action), so the lab
-  is unsolvable as shipped. Replaced by the state-graded ci-*/gitops-* labs (cicd engine).'
-solution_explanation: 'Ubuntu server running Prometheus at /etc/prometheus/prometheus.yml. The myapp service
-  is running on port 8080 but prometheus.yml has port 9090. The service label "app: myapp-service" doesn''t
-  match the selector "app: myapp".
+simulation_type: secops
+solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+  Why: A concurrency group queues runs that share a name.
 
+  2. infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
+  Why: Applying a saved plan guarantees that what was reviewed is what runs.
 
-  Walkthrough:
-
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Identify why Prometheus targets show as DOWN
-
-  2. Fix the scrape configuration in prometheus.yml
-
-  3. Add correct service labels to match the scrape selector
-
-  4. Verify targets show as UP in Prometheus'
+  3. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. Why: Counters
+  need rate(); for: suppresses blips.'
+scenario_type: do
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Production deploys run one at a time and are never cancelled half way
+    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
+      when you are done.'
+    expected_output: Production deploys run one at a time and are never cancelled half way
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only the saved, approved plan is applied
+    instruction: 'Edit infra/pipeline.sh: the terraform commands and their order. Press Check this task when you
+      are done.'
+    expected_output: Only the saved, approved plan is applied
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The error-rate alert uses a rate, waits before firing and pages
+    instruction: 'Edit monitoring/alerts.yml: the alert expression, duration and severity. Press Check this task
+      when you are done.'
+    expected_output: The error-rate alert uses a rate, waits before firing and pages
+tasks:
+- id: task_1
+  title: Overlapping production deploys, an apply that runs without a reviewed plan and a failing deploy that alerts
+    nobody
+  description: Repair overlapping production deploys, an apply that runs without a reviewed plan and a failing deploy
+    that alerts nobody in the project files.
+  background: Three problems were reported on this project. (1) Two merges deployed together and left production
+    half on each version. (2) An apply deleted a database that drift had added to the plan. (3) The error counter
+    has alerted constantly since last week, so on-call muted it.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs release readiness checks over the delivery files with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

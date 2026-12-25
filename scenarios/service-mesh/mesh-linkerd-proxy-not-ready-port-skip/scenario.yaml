@@ -1,4 +1,5 @@
-title: Linkerd Proxy Blocks the App's Startup Probe
+title: 'Service mesh: one bad geo pod keeps receiving requests, avatar routes to subsets nobody defined and shipping
+  pods have no sidecar'
 slug: mesh-linkerd-proxy-not-ready-port-skip
 technology: service-mesh
 category: Fix
@@ -11,56 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Linkerd Proxy Blocks the App''s Startup Probe. A meshed pod never becomes Ready.
-  The app''s readiness probe on port 8080 is intercepted by the linkerd-proxy before the proxy itself
-  is ready, so the kubelet sees the probe fail during startup.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: The meshed pod becomes Ready during startup; The proxy intercepting the readiness probe is
-  confirmed as root cause; The probe reaches the app after the port is skipped.
+  SYMPTOM:
+
+  1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The meshed pod becomes Ready during startup
-- The proxy intercepting the readiness probe is confirmed as root cause
-- The probe reaches the app after the port is skipped
-initial_state: A meshed pod never becomes Ready. The app's readiness probe on port 8080 is intercepted
-  by the linkerd-proxy before the proxy itself is ready, so the kubelet sees the probe fail during startup.
+  OBJECTIVE: Resolve every reported problem: The failing geo pod is ejected by outlier detection; All avatar requests
+  are answered by v2; Every pod in namespace shipping runs with an Istio sidecar.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Eject unhealthy endpoints
+- Define the subsets a route uses
+- Add workloads to the mesh
+initial_state: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+
+  3. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A meshed pod never becomes Ready. The app''s readiness probe on port 8080 is intercepted
-    by the linkerd-proxy before the proxy itself is ready, so the kubelet sees the probe fail during startup.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl logs on the geo pods;
+    kubectl get destinationrule -n atlas (2) kubectl get destinationrule -n gallery (3) kubectl get ns --show-labels;
+    kubectl get pods -n shipping
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get events -A`. In the terminal, run `kubectl
-    get pods -A`.
+  content: 'What is wrong underneath: (1) Nothing removes the unhealthy endpoint from load balancing. (2) No DestinationRule
+    defines subset v2. (3) The namespace is not labelled for injection.'
 - order: 3
   cost: 25
-  content: 'First goal: The meshed pod becomes Ready during startup.'
+  content: 'How to approach each repair: (1) Add a DestinationRule with outlierDetection (consecutive5xxErrors:
+    1, maxEjectionPercent: 50). (2) Add a DestinationRule for host avatar defining subsets v1 and v2 by the version
+    label. (3) Label the namespace istio-injection=enabled, then restart the deployments.'
 - order: 4
   cost: 40
-  content: 'Then: The proxy intercepting the readiness probe is confirmed as root cause; The probe reaches
-    the app after the port is skipped.'
+  content: 'What has to be true when you finish: (1) The failing geo pod is ejected by outlier detection. (2) All
+    avatar requests are answered by v2. (3) Every pod in namespace shipping runs with an Istio sidecar.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get events -A`
-
-    2. In the terminal, run `kubectl get pods -A`
-
-    Then: The proxy intercepting the readiness probe is confirmed as root cause; The probe reaches the
-    app after the port is skipped.'
-summary: 'Linkerd Proxy Blocks the App''s Startup Probe (practice, not scored): The meshed pod becomes
-  Ready during startup; The proxy intercepting the readiness probe is confirmed as root cause; The probe
-  reaches the app after the port is skipped.'
+  content: "Full solution:\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
+    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  -\
+    \ route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ gallery.yaml\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping"
+summary: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; All avatar requests
+  are answered by v2; Every pod in namespace shipping runs with an Istio sidecar.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -71,7 +91,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- outlierDetection
+- VirtualService and DestinationRule work as a pair
+- The istio-injection label
 environment:
   nodes:
   - role: primary
@@ -89,32 +112,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Linkerd Proxy Blocks the App''s Startup Probe (practice, not scored): The meshed pod becomes
-    Ready during startup; The proxy intercepting the readiness probe is confirmed as root cause; The probe
-    reaches the app after the port is skipped.'
-  files_changed: []
+  summary: "Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n      \
+    \  host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  -\
+    \ route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ gallery.yaml\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping"
+  files_changed:
+  - atlas.yaml
+  - gallery.yaml
   commands_run:
-  - kubectl get events -A
-  - kubectl get pods -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'A meshed pod never becomes Ready. The app''s readiness probe on port 8080 is intercepted
-  by the linkerd-proxy before the proxy itself is ready, so the kubelet sees the probe fail during startup.
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f gallery.yaml
+  - kubectl label namespace shipping istio-injection=enabled
+  - kubectl rollout restart deployment/parcels -n shipping
+  - kubectl rollout restart deployment/sleep -n shipping
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. The failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy\
+  \ endpoint from load balancing.\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+  \ VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+  \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n\
+  \      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+  kubectl apply -f atlas.yaml\n\n2. All avatar requests are answered by v2. Cause: No DestinationRule defines subset\
+  \ v2.\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n\
+  \        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\n3. Every pod in namespace\
+  \ shipping runs with an Istio sidecar. Cause: The namespace is not labelled for injection.\nkubectl label namespace\
+  \ shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels -n shipping\nkubectl rollout restart\
+  \ deployment/sleep -n shipping"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: one bad geo pod keeps receiving requests, avatar routes to subsets nobody defined and shipping
+    pods have no sidecar'
+  description: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; All avatar
+    requests are answered by v2; Every pod in namespace shipping runs with an Istio sidecar.'
+  background: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
+    2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get events -A`
-
-  2. In the terminal, run `kubectl get pods -A`
-
-
-  Goals:
-
-  1. The meshed pod becomes Ready during startup
-
-  2. The proxy intercepting the readiness probe is confirmed as root cause
-
-  3. The probe reaches the app after the port is skipped'
+    3. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

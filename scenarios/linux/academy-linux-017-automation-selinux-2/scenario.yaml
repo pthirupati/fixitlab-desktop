@@ -1,101 +1,169 @@
-title: Selinux — Automation Lab (set 2)
+title: 'SELinux: file context of /srv/quarry-site, label of /etc/chrony-extra.conf and boot start of tally-api'
 slug: academy-linux-017-automation-selinux-2
 technology: linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Selinux: enforcement mode, contexts and denials. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-76 was handed over with open items: (1) Content under /srv/quarry-site is refused because
+  it is labelled default_t; it must be public_content_t. (2) A service gets AVC denials reading /etc/chrony-extra.conf:
+  it was moved from a home directory and kept that label. (3) tally-api.service runs now but was missing after the
+  last reboot.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-76). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on enforcement mode, contexts and denials.
+  SYMPTOM: Content under /srv/quarry-site is refused because it is labelled default_t; it must be public_content_t.
+  A service gets AVC denials reading /etc/chrony-extra.conf: it was moved from a home directory and kept that label.
+  tally-api.service runs now but was missing after the last reboot.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify enforcement mode, contexts and denials
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at enforcement mode, contexts and denials.
+  OBJECTIVE: Give /srv/quarry-site the type public_content_t permanently. Restore the default context of /etc/chrony-extra.conf.
+  Make tally-api start at boot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Give /srv/quarry-site the type public_content_t permanently
+- Restore the default context of /etc/chrony-extra.conf
+- Make tally-api start at boot
+initial_state: 'Content under /srv/quarry-site is refused because it is labelled default_t; it must be public_content_t.
+  A service gets AVC denials reading /etc/chrony-extra.conf: it was moved from a home directory and kept that label.
+  tally-api.service runs now but was missing after the last reboot.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Selinux: enforcement mode, contexts and denials.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ls -Z /srv/quarry-site`.
+    (2) `ls -Z /etc/chrony-extra.conf`, `matchpathcon /etc/chrony-extra.conf`. (3) `systemctl is-enabled tally-api`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `cat /proc/version`. Read everything it shows.'
+  content: (1) semanage fcontext records the rule; restorecon applies it. chcon alone is temporary. (2) mv keeps
+    the source label; restorecon applies the policy default. (3) start affects the running system, enable affects
+    the next boot.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `uname -a`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) semanage fcontext -a -t TYPE ''/dir(/.*)?''; restorecon -R /dir (2) restorecon
+    -v FILE (3) systemctl enable unit'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `semanage boolean -l`. Put the three results together.'
+  content: 'Exact commands for the first part: semanage fcontext -a -t public_content_t ''/srv/quarry-site(/.*)?'';
+    restorecon -Rv /srv/quarry-site; restorecon -v /etc/chrony-extra.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /proc/version`
-
-    2. In the terminal, run `uname -a`
-
-    3. In the terminal, run `semanage boolean -l`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Selinux (not scored): look at enforcement mode, contexts and denials.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: semanage fcontext -a -t public_content_t ''/srv/quarry-site(/.*)?''; restorecon -Rv /srv/quarry-site;
+    restorecon -v /etc/chrony-extra.conf; systemctl enable tally-api'
+summary: Give /srv/quarry-site the type public_content_t permanently. Restore the default context of /etc/chrony-extra.conf.
+  Make tally-api start at boot.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- fcontext
+- restorecon
+- selinux
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Give /srv/quarry-site the type public_content_t permanently
+- Restore the default context of /etc/chrony-extra.conf
+- Make tally-api start at boot
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-76
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'SELinux: file context of /srv/quarry-site, label of /etc/chrony-extra.conf and boot start of tally-api'
+  description: Give /srv/quarry-site the type public_content_t permanently. Restore the default context of /etc/chrony-extra.conf.
+    Make tally-api start at boot.
+  background: 'Content under /srv/quarry-site is refused because it is labelled default_t; it must be public_content_t.
+    A service gets AVC denials reading /etc/chrony-extra.conf: it was moved from a home directory and kept that
+    label. tally-api.service runs now but was missing after the last reboot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Selinux (not scored): look at enforcement mode, contexts and denials.'
+  summary: '(1) semanage fcontext records the rule; restorecon applies it. chcon alone is temporary. (2) mv keeps
+    the source label; restorecon applies the policy default. (3) start affects the running system, enable affects
+    the next boot. Commands: semanage fcontext -a -t public_content_t ''/srv/quarry-site(/.*)?''; restorecon -Rv
+    /srv/quarry-site; restorecon -v /etc/chrony-extra.conf; systemctl enable tally-api'
   files_changed: []
   commands_run:
-  - cat /proc/version
-  - uname -a
-  - semanage boolean -l
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about selinux; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at enforcement mode, contexts and denials:
-
-  1. In the terminal, run `cat /proc/version`
-
-  2. In the terminal, run `uname -a`
-
-  3. In the terminal, run `semanage boolean -l`
-
-  Write down the commands you would put in a script.'
+  - '(1) semanage fcontext records the rule; restorecon applies it. chcon alone is temporary. (2) mv keeps the source
+    label; restorecon applies the policy default. (3) start affects the running system, enable affects the next
+    boot. Commands: semanage fcontext -a -t public_content_t ''/srv/quarry-site(/.*)?''; restorecon -Rv /srv/quarry-site;
+    restorecon -v /etc/chrony-extra.conf; systemctl enable tally-api'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A persistent file-context rule maps /srv/quarry-site to public_content_t
+    instruction: A persistent file-context rule maps /srv/quarry-site to public_content_t. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: A persistent file-context rule maps /srv/quarry-site to public_content_t
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The files under /srv/quarry-site carry that label
+    instruction: The files under /srv/quarry-site carry that label. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The files under /srv/quarry-site carry that label
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/chrony-extra.conf has its default SELinux type again
+    instruction: /etc/chrony-extra.conf has its default SELinux type again. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /etc/chrony-extra.conf has its default SELinux type again
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: tally-api.service is enabled so it starts at boot
+    instruction: tally-api.service is enabled so it starts at boot. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: tally-api.service is enabled so it starts at boot
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) semanage fcontext records the rule; restorecon applies it. chcon alone is temporary.
+  (2) mv keeps the source label; restorecon applies the policy default. (3) start affects the running system, enable
+  affects the next boot. Commands: semanage fcontext -a -t public_content_t ''/srv/quarry-site(/.*)?''; restorecon
+  -Rv /srv/quarry-site; restorecon -v /etc/chrony-extra.conf; systemctl enable tally-api'

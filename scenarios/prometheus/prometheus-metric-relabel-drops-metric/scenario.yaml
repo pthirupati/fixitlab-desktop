@@ -1,22 +1,33 @@
-title: metric_relabel drops needed metric
+title: 'Prometheus: overload alert waiting for hours, slow SNMP exporter timing out and latency percentile without
+  buckets'
 slug: prometheus-metric-relabel-drops-metric
 category: Fix
-description: 'CONTEXT: metric_relabel drops needed metric. metric_relabel_configs drops the metric a dashboard
-  needs. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — metric_relabel_configs drops the metric a dashboard needs; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. worker-1 has been overloaded all afternoon and the alert is still only pending.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. The recorded p95 latency of catalog returns nothing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; snmp-1 is scraped
+  within its timeout; job:request_seconds:p95 returns a real percentile.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: hard
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — metric_relabel_configs drops the metric a dashboard needs.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: metric_relabel_configs drops the metric a dashboard needs. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Tune the pending period
+- Size a scrape timeout
+- Query percentiles from histograms
+initial_state: '1. worker-1 has been overloaded all afternoon and the alert is still only pending.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. The recorded p95 latency of catalog returns nothing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: metric_relabel_configs drops the metric a dashboard needs. The Prometheus console
-    renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the Alerts page: WorkerOverloaded
+    (2) scrape_timeout of job snmp (3) the job:request_seconds:p95 rule'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) for: is six hours. (2) the exporter needs 8s and the job allows 5s. (3)
+    the aggregation drops le.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Look at the for: duration of the rule. (2) It needs about 8 seconds;
+    the timeout may not exceed the scrape interval. (3) histogram_quantile needs the le label.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — metric_relabel_configs drops the metric a dashboard needs; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) WorkerOverloaded fires after between 1 and 15 minutes. (2)
+    snmp-1 is scraped within its timeout. (3) job:request_seconds:p95 returns a real percentile.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set `for: 5m` on WorkerOverloaded, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Then: Diagnose the fault — metric_relabel_configs drops the metric a dashboard needs; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
 technology: prometheus
-summary: 'metric_relabel drops needed metric (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — metric_relabel_configs
-  drops the metric a dashboard needs; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-  documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; snmp-1 is scraped
+  within its timeout; job:request_seconds:p95 returns a real percentile.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'for:'
+- scrape_timeout
+- histogram_quantile and le
 environment:
   nodes:
   - role: primary
@@ -94,37 +104,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'metric_relabel drops needed metric (practice, not scored): Open the Prometheus console from
-    the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — metric_relabel_configs
-    drops the metric a dashboard needs; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set `for: 5m` on WorkerOverloaded, then reload.
+
+    Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-relabel-drops-targets` (same
-  topic).'
-solution_explanation: 'metric_relabel_configs drops the metric a dashboard needs. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
+
+  Set `for: 5m` on WorkerOverloaded, then reload.
 
 
-  Walkthrough:
+  2. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  Goals:
+  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: overload alert waiting for hours, slow SNMP exporter timing out and latency percentile without
+    buckets'
+  description: 'Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; snmp-1 is
+    scraped within its timeout; job:request_seconds:p95 returns a real percentile.'
+  background: '1. worker-1 has been overloaded all afternoon and the alert is still only pending.
 
-  2. Diagnose the fault — metric_relabel_configs drops the metric a dashboard needs.
+    2. The snmp target fails with ''context deadline exceeded''.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The recorded p95 latency of catalog returns nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

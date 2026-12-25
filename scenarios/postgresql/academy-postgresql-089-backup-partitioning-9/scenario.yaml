@@ -1,104 +1,280 @@
-title: Partitioning — Backup Lab (set 9)
 slug: academy-postgresql-089-backup-partitioning-9
-technology: postgresql
+title: The monthly payment report scans a whole year because the date is wrapped in a function / Visit rows sit
+  in the wrong range partition after a routing bug
+summary: '2 tickets at once: A: Rewrite v_payments_events_month so it is answered by a range search on an index
+  B: Put every row of visits_range on the right side of the boundary 10000'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The monthly payment report scans a whole year because the date is wrapped in a function): v_payments_events_month filters with strftime('%Y-%m', at), so no index on at can be used and every run scans payments_events.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Visit rows sit in the wrong range partition after a routing bug): visits_range_low must hold k < 10000 and visits_range_high k >= 10000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.
 
+  OBJECTIVE: A: Replace the view v_payments_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2023-09. B: Move rows between visits_range_low and visits_range_high until visits_range_low holds only k < 10000 and visits_range_high only k >= 10000. Lose nothing and copy nothing twice.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Rewrite v_payments_events_month so it is answered by a range search on an index
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Put every row of visits_range on the right side of the boundary 10000
+initial_state: 'A: v_payments_events_month filters with strftime(''%Y-%m'', at), so no index on at can be used and
+  every run scans payments_events. B: visits_range_low must hold k < 10000 and visits_range_high k >= 10000. A bug
+  used <= and reversed some writes, so queries that prune to one partition miss rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN SELECT * FROM v_payments_events_month: why can the function result not be looked up in an index?
+    Ticket B: SELECT MAX(k) FROM visits_range_low; SELECT MIN(k) FROM visits_range_high: compare both with 10000.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite v_payments_events_month so it is answered by
+    a range search on an index (Rewrite v_payments_events_month so it is answered by a range search on an index;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Put every row of visits_range
+    on the right side of the boundary 10000 (Put every row of visits_range on the right side of the boundary 10000;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Express the month as a half-open range on the raw column: >= first day, < first
+    day of the next month. Ticket B: SELECT MAX(k) FROM visits_range_low; SELECT MIN(k) FROM visits_range_high:
+    compare both with 10000.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move in both directions: insert into the right partition, then delete
+    from the wrong one with the same condition. The boundary belongs to the high side. Ticket A: Express the month
+    as a half-open range on the raw column: >= first day, < first day of the next month.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE INDEX ix_payments_events_at ON payments_events(at); then DROP VIEW v_payments_events_month and recreate it with at >= '2023-09-01' AND at < '2023-10-01'. Ticket B: INSERT INTO visits_range_high SELECT * FROM visits_range_low WHERE k >= 10000; DELETE FROM visits_range_low WHERE k >= 10000; and the mirror image.
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The monthly payment report scans a whole year because the date is wrapped in a function =====
+    CREATE INDEX ix_payments_events_at ON payments_events(at);
+    DROP VIEW v_payments_events_month;
+    CREATE VIEW v_payments_events_month AS SELECT id, at, amount FROM payments_events WHERE at >= '2023-09-01' AND at < '2023-10-01';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Visit rows sit in the wrong range partition after a routing bug =====
+    INSERT INTO visits_range_high SELECT * FROM visits_range_low WHERE k >= 10000;
+    DELETE FROM visits_range_low WHERE k >= 10000;
+    INSERT INTO visits_range_low SELECT * FROM visits_range_high WHERE k < 10000;
+    DELETE FROM visits_range_high WHERE k < 10000;
+what_you_will_learn:
+- write sargable date filters as half-open ranges
+- repair rows that violate a range partition boundary
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Rewrite v_payments_events_month so it is answered by a range search on an index B: Put every row
+    of visits_range on the right side of the boundary 10000'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The monthly payment report scans a whole year because the date is wrapped in a function): An index orders the stored value; a range on the bare column can seek, a function of the column cannot.
+
+  Ticket B (Visit rows sit in the wrong range partition after a routing bug): Pruning trusts the boundary, so a misplaced row is invisible to queries.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The monthly payment report scans a whole year because the date is wrapped in a function
+  description: Rewrite v_payments_events_month so it is answered by a range search on an index
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rewrite v_payments_events_month so it is answered by a range search on an index
+- id: task_2
+  title: Visit rows sit in the wrong range partition after a routing bug
+  description: Put every row of visits_range on the right side of the boundary 10000
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Put every row of visits_range on the right side of the boundary 10000
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_sargable_6.sql
+    content: |
+      CREATE TABLE payments_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO payments_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2307)
+      SELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 47 + 1 FROM seq;
+      CREATE VIEW v_payments_events_month AS SELECT id, at, amount FROM payments_events WHERE strftime('%Y-%m', at) = '2023-09';
+    readonly: true
+  - path: ticket_b_schema_part_boundary_7.sql
+    content: |
+      CREATE TABLE visits_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO visits_range_low (k, amount) VALUES
+        (146, 69),
+        (2774, 60),
+        (7030, 20),
+        (7923, 49),
+        (7970, 5),
+        (10000, 94),
+        (10639, 12);
+      CREATE TABLE visits_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO visits_range_high (k, amount) VALUES
+        (7969, 80),
+        (13204, 69),
+        (13619, 51),
+        (14853, 64),
+        (19906, 20);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The monthly payment report scans a whole year because the date is wrapped in a function =====
+      -- The monthly payment report scans a whole year because the date is wrapped in a function
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Visit rows sit in the wrong range partition after a routing bug =====
+      -- Visit rows sit in the wrong range partition after a routing bug
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view searches an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2307)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 47 + 1 FROM seq;\nCREATE VIEW v_payments_events_month AS SELECT id, at, amount FROM payments_events WHERE strftime('%Y-%m', at) = '2023-09';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan('SELECT * FROM v_payments_events_month')
+      assert 'SEARCH' in p and 'INDEX' in p, p
+  - name: 'B: the low partition holds only low keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE visits_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_low (k, amount) VALUES\n  (146, 69),\n  (2774, 60),\n  (7030, 20),\n  (7923, 49),\n  (7970, 5),\n  (10000, 94),\n  (10639, 12);\nCREATE TABLE visits_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_high (k, amount) VALUES\n  (7969, 80),\n  (13204, 69),\n  (13619, 51),\n  (14853, 64),\n  (19906, 20);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM visits_range_low WHERE k >= 10000') == 0
+  hidden_tests:
+  - name: 'A: exactly the rows of the month'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2307)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 47 + 1 FROM seq;\nCREATE VIEW v_payments_events_month AS SELECT id, at, amount FROM payments_events WHERE strftime('%Y-%m', at) = '2023-09';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = orig().execute('SELECT id FROM v_payments_events_month ORDER BY id').fetchall()
+      assert rows('SELECT id FROM v_payments_events_month ORDER BY id') == want
+  - name: 'A: the month edges are right for new rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2307)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 47 + 1 FROM seq;\nCREATE VIEW v_payments_events_month AS SELECT id, at, amount FROM payments_events WHERE strftime('%Y-%m', at) = '2023-09';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO payments_events VALUES (900001, '2023-09-01 00:00:00', 1), (900002, '2023-10-01 00:00:00', 1), (900003, '2023-09-28 23:59:59', 1)")
+      assert rows('SELECT id FROM v_payments_events_month WHERE id > 900000 ORDER BY id') == [(900001,), (900003,)]
+  - name: 'B: the high partition holds only high keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE visits_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_low (k, amount) VALUES\n  (146, 69),\n  (2774, 60),\n  (7030, 20),\n  (7923, 49),\n  (7970, 5),\n  (10000, 94),\n  (10639, 12);\nCREATE TABLE visits_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_high (k, amount) VALUES\n  (7969, 80),\n  (13204, 69),\n  (13619, 51),\n  (14853, 64),\n  (19906, 20);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM visits_range_high WHERE k < 10000') == 0
+  - name: 'B: every row survived exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE visits_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_low (k, amount) VALUES\n  (146, 69),\n  (2774, 60),\n  (7030, 20),\n  (7923, 49),\n  (7970, 5),\n  (10000, 94),\n  (10639, 12);\nCREATE TABLE visits_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO visits_range_high (k, amount) VALUES\n  (7969, 80),\n  (13204, 69),\n  (13619, 51),\n  (14853, 64),\n  (19906, 20);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM visits_range_low') + rows('SELECT * FROM visits_range_high')) == [(146, 69), (2774, 60), (7030, 20), (7923, 49), (7969, 80), (7970, 5), (10000, 94), (10639, 12), (13204, 69), (13619, 51), (14853, 64), (19906, 20)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Replace the view v_payments_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2023-09.
+    Ticket B: Move rows between visits_range_low and visits_range_high until visits_range_low holds only k < 10000 and visits_range_high only k >= 10000. Lose nothing and copy nothing twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

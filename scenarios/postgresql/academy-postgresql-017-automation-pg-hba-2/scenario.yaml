@@ -1,107 +1,507 @@
-title: Pg_Hba Authentication — Automation Lab (set 2)
 slug: academy-postgresql-017-automation-pg-hba-2
-technology: postgresql
+title: The invoice app is rejected by pg_hba.conf although its rule exists / Booking analysts send passwords in
+  clear text from outside the office
+summary: '2 tickets at once: A: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else
+  does B: Require TLS outside the office network and limit the database'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Pg Hba Authentication: which clients may connect and how
-  they authenticate. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The invoice app is rejected by pg_hba.conf although its rule exists): invoice_app connects from 10.43.0.0/16 to database invoices and gets 'pg_hba.conf rejects connection'. One host, 10.43.9.226, was compromised.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Booking analysts send passwords in clear text from outside the office): The only rule accepts booking_analyst from anywhere with md5, with or without TLS, for every database.
 
+  OBJECTIVE: A: Edit invoice_pg_hba.conf. invoice_app must authenticate with scram-sha-256 to invoices from 10.43.0.0/16, except from 10.43.9.226 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins. B: Edit booking_ssl_hba.conf: from the office (10.187.0.0/16) booking_analyst may connect to bookings with scram-sha-256; from any other address only over SSL with scram-sha-256; no other database, and md5 is not allowed.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on which clients may connect and how
-  they authenticate.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which clients may connect and how they authenticate
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at which clients may connect and how they authenticate.
+  LIMITATIONS: The server is a model: the tests evaluate your pg_hba.conf with first-match rules.
+objectives:
+- Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Require TLS outside the office network and limit the database
+initial_state: 'A: invoice_app connects from 10.43.0.0/16 to database invoices and gets ''pg_hba.conf rejects connection''.
+  One host, 10.43.9.226, was compromised. B: The only rule accepts booking_analyst from anywhere with md5, with
+  or without TLS, for every database.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Pg Hba Authentication: which clients may
-    connect and how they authenticate.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    invoice_pg_hba.conf from the top: which line matches the app first? Ticket B: hostssl lines only match TLS connections;
+    host lines match both.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW hba_file;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Order the pg_hba rules so the app gets in, the bad
+    host does not, and nothing else does (Order the pg_hba rules so the app gets in, the bad host does not, and
+    nothing else does; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Require
+    TLS outside the office network and limit the database (Require TLS outside the office network and limit the
+    database; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Put the narrowest exception first, then the allow rule, then the catch-all reject.
+    Ticket B: hostssl lines only match TLS connections; host lines match both.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: One host line for the office network and one hostssl line for everywhere
+    else. Ticket A: Put the narrowest exception first, then the allow rule, then the catch-all reject.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: First line: host all all 10.43.9.226/32 reject, then host invoices invoice_app 10.43.0.0/16 scram-sha-256. Ticket B: host bookings booking_analyst 10.187.0.0/16 scram-sha-256 and hostssl bookings booking_analyst 0.0.0.0/0 scram-sha-256
 
-    1. In the terminal, run `psql -c "SHOW hba_file;"`
+    Reference solution (invoice_pg_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host all all 10.43.9.226/32 reject
+    host invoices invoice_app 10.43.0.0/16 scram-sha-256
+    host all all 0.0.0.0/0 reject
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
 
-    3. In the terminal, run `ss -tlnp`
+    Reference solution (booking_ssl_hba.conf):
+    # TYPE DATABASE USER ADDRESS METHOD
+    host bookings booking_analyst 10.187.0.0/16 scram-sha-256
+    hostssl bookings booking_analyst 0.0.0.0/0 scram-sha-256
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-  and how they authenticate.'
-estimated_minutes: 20
-xp_reward: 100
+
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The invoice app is rejected by pg_hba.conf although its rule exists =====
+    -- The invoice app is rejected by pg_hba.conf although its rule exists
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+    -- ===== Ticket B: Booking analysts send passwords in clear text from outside the office =====
+    -- Booking analysts send passwords in clear text from outside the office
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- apply pg_hba.conf first-match ordering
+- require TLS for untrusted networks in pg_hba.conf
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does B: Require
+    TLS outside the office network and limit the database'
+  files_changed:
+  - invoice_pg_hba.conf
+  - solution.sql
+  - booking_ssl_hba.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The invoice app is rejected by pg_hba.conf although its rule exists): Only the first matching line is used, so exceptions must precede the general rule.
+
+  Ticket B (Booking analysts send passwords in clear text from outside the office): hostssl restricts a rule to encrypted connections.
+limitations:
+- 'The server is a model: the tests evaluate your pg_hba.conf with first-match rules.'
+tasks:
+- id: task_1
+  title: The invoice app is rejected by pg_hba.conf although its rule exists
+  description: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Order the pg_hba rules so the app gets in, the bad host does not, and nothing else does
+- id: task_2
+  title: Booking analysts send passwords in clear text from outside the office
+  description: Require TLS outside the office network and limit the database
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Require TLS outside the office network and limit the database
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- pg-hba
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema_hba_order_1.sql
+    content: |
+      CREATE TABLE invoices_hba_note (host TEXT);
+      INSERT INTO invoices_hba_note VALUES ('10.43.9.226');
+    readonly: true
+  - path: ticket_b_schema_hba_ssl_2.sql
+    content: |
+      CREATE TABLE bookings_office (cidr TEXT);
+      INSERT INTO bookings_office VALUES ('10.187.0.0/16');
+    readonly: true
+  - path: booking_ssl_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all booking_analyst 0.0.0.0/0 md5
+    readonly: false
+  - path: invoice_pg_hba.conf
+    content: |
+      # TYPE DATABASE USER ADDRESS METHOD
+      host all all 0.0.0.0/0 reject
+      host invoices invoice_app 10.43.0.0/16 scram-sha-256
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The invoice app is rejected by pg_hba.conf although its rule exists =====
+      -- The invoice app is rejected by pg_hba.conf although its rule exists
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Booking analysts send passwords in clear text from outside the office =====
+      -- Booking analysts send passwords in clear text from outside the office
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the app can connect'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_hba_note (host TEXT);\nINSERT INTO invoices_hba_note VALUES ('10.43.9.226');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['invoice_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('invoice_app', 'invoices', '10.43.3.7') == 'scram-sha-256', decide('invoice_app', 'invoices', '10.43.3.7')
+  - name: 'B: plain connections from outside are rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_office (cidr TEXT);\nINSERT INTO bookings_office VALUES ('10.187.0.0/16');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_ssl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_analyst', 'bookings', '198.51.100.7') == 'reject'
+  hidden_tests:
+  - name: 'A: the compromised host is shut out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_hba_note (host TEXT);\nINSERT INTO invoices_hba_note VALUES ('10.43.9.226');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['invoice_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('invoice_app', 'invoices', '10.43.9.226') == 'reject'
+  - name: 'A: its neighbours still work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_hba_note (host TEXT);\nINSERT INTO invoices_hba_note VALUES ('10.43.9.226');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['invoice_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('invoice_app', 'invoices', '10.43.9.225') == 'scram-sha-256'
+  - name: 'A: everyone else is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_hba_note (host TEXT);\nINSERT INTO invoices_hba_note VALUES ('10.43.9.226');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['invoice_pg_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      for u, d, a in (('postgres', 'invoices', '10.43.1.1'), ('invoice_app', 'payroll', '10.43.1.1'), ('invoice_app', 'invoices', '192.0.2.9')):
+          assert decide(u, d, a) == 'reject', (u, d, a)
+  - name: 'B: TLS connections from outside work'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_office (cidr TEXT);\nINSERT INTO bookings_office VALUES ('10.187.0.0/16');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_ssl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_analyst', 'bookings', '198.51.100.7', ssl=True) == 'scram-sha-256'
+  - name: 'B: the office works with or without TLS'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_office (cidr TEXT);\nINSERT INTO bookings_office VALUES ('10.187.0.0/16');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_ssl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_analyst', 'bookings', '10.187.4.4') == 'scram-sha-256' and decide('booking_analyst', 'bookings', '10.187.4.4', ssl=True) == 'scram-sha-256'
+  - name: 'B: other databases are closed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_office (cidr TEXT);\nINSERT INTO bookings_office VALUES ('10.187.0.0/16');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import ipaddress
+      def decide(user, db, addr, ssl=False):
+          for line in FILES['booking_ssl_hba.conf'].splitlines():
+              f = line.split('#')[0].split()
+              if not f:
+                  continue
+              kind = f[0]
+              d, u = f[1], f[2]
+              if kind == 'local':
+                  continue
+              a, method = f[3], f[4]
+              if kind == 'hostssl' and not ssl or kind == 'hostnossl' and ssl:
+                  continue
+              if d == 'replication':
+                  if db != 'replication':
+                      continue
+              elif db == 'replication' or d != 'all' and db not in d.split(','):
+                  continue
+              if u != 'all' and user not in u.split(','):
+                  continue
+              if ipaddress.ip_address(addr) not in ipaddress.ip_network(a, strict=False):
+                  continue
+              return method
+          return 'reject'
+      assert decide('booking_analyst', 'payroll', '10.187.4.4', ssl=True) == 'reject'
+  timeout: 24
+  instructions: |-
+    Ticket A: Edit invoice_pg_hba.conf. invoice_app must authenticate with scram-sha-256 to invoices from 10.43.0.0/16, except from 10.43.9.226 which must be rejected. All other users, databases and networks must be rejected. The first matching line wins.
+    Ticket B: Edit booking_ssl_hba.conf: from the office (10.187.0.0/16) booking_analyst may connect to bookings with scram-sha-256; from any other address only over SSL with scram-sha-256; no other database, and md5 is not allowed.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Pg Hba Authentication (not scored): look at which clients may connect
-    and how they authenticate.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW hba_file;"
-  - psql -c "SELECT * FROM pg_hba_file_rules;"
-  - ss -tlnp
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at which clients may connect and how they authenticate:
-
-  1. In the terminal, run `psql -c "SHOW hba_file;"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_hba_file_rules;"`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down the commands you would put in a script.'

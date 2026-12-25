@@ -1,108 +1,194 @@
-title: Systemd Targets — Integration Lab (set 9)
+title: 'systemd targets and units: unmask relay-agent, tally-cleanup timer and oomd threshold'
 slug: academy-rhel-linux-090-integration-systemd-targets-9
 technology: rhel-linux
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Systemd Targets: default target and what it pulls in. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-23 was handed over with open items: (1) `systemctl start relay-agent` answers ''Unit
+  relay-agent.service is masked''. (2) tally-cleanup.timer never fires; it should start tally-cleanup.service every
+  day at 03:00. (3) systemd-oomd kills healthy services at 20% memory pressure; the limit must be 80%.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-23). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on default target and what it pulls
-  in.
+  SYMPTOM: `systemctl start relay-agent` answers ''Unit relay-agent.service is masked''. tally-cleanup.timer never
+  fires; it should start tally-cleanup.service every day at 03:00. systemd-oomd kills healthy services at 20% memory
+  pressure; the limit must be 80%.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify default target and what it pulls in
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at default target and what it pulls in.
+  OBJECTIVE: Unmask, start and enable relay-agent. Fix, enable and start tally-cleanup.timer. Set DefaultMemoryPressureLimit=80%
+  and apply it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Unmask, start and enable relay-agent
+- Fix, enable and start tally-cleanup.timer
+- Set DefaultMemoryPressureLimit=80% and apply it
+initial_state: '`systemctl start relay-agent` answers ''Unit relay-agent.service is masked''. tally-cleanup.timer
+  never fires; it should start tally-cleanup.service every day at 03:00. systemd-oomd kills healthy services at
+  20% memory pressure; the limit must be 80%.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Systemd Targets: default target and what
-    it pulls in.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl status relay-agent`
+    shows the load state. (2) `systemctl list-timers --all`, `cat /etc/systemd/system/tally-cleanup.timer`. (3)
+    `cat /etc/systemd/oomd.conf`, `systemctl status systemd-oomd`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl get-default`. Read everything it shows.'
+  content: (1) A masked unit is linked to /dev/null and can neither be started nor enabled until unmasked. (2) A
+    timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (3) The pressure
+    limit decides when oomd acts.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-units --type=target`. Compare it with what the
-    first step showed.'
+  content: 'Commands to work with: (1) systemctl unmask unit; systemctl enable --now unit (2) edit OnCalendar; daemon-reload;
+    systemctl enable --now name.timer (3) edit /etc/systemd/oomd.conf; systemctl restart systemd-oomd'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: systemctl unmask relay-agent; systemctl enable --now relay-agent;
+    sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 03:00/'' /etc/systemd/system/tally-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now tally-cleanup.timer'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl get-default`
-
-    2. In the terminal, run `systemctl list-units --type=target`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it pulls
-  in.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: systemctl unmask relay-agent; systemctl enable --now relay-agent; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-*
+    03:00/'' /etc/systemd/system/tally-cleanup.timer; systemctl daemon-reload; systemctl enable --now tally-cleanup.timer;
+    sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=80%|'' /etc/systemd/oomd.conf; systemctl
+    restart systemd-oomd'
+summary: Unmask, start and enable relay-agent. Fix, enable and start tally-cleanup.timer. Set DefaultMemoryPressureLimit=80%
+  and apply it.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- oomd
+- systemd
+- timers
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Unmask, start and enable relay-agent
+- Fix, enable and start tally-cleanup.timer
+- Set DefaultMemoryPressureLimit=80% and apply it
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-23
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'systemd targets and units: unmask relay-agent, tally-cleanup timer and oomd threshold'
+  description: Unmask, start and enable relay-agent. Fix, enable and start tally-cleanup.timer. Set DefaultMemoryPressureLimit=80%
+    and apply it.
+  background: '`systemctl start relay-agent` answers ''Unit relay-agent.service is masked''. tally-cleanup.timer
+    never fires; it should start tally-cleanup.service every day at 03:00. systemd-oomd kills healthy services at
+    20% memory pressure; the limit must be 80%.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it
-    pulls in.'
+  summary: '(1) A masked unit is linked to /dev/null and can neither be started nor enabled until unmasked. (2)
+    A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (3) The pressure
+    limit decides when oomd acts. Commands: systemctl unmask relay-agent; systemctl enable --now relay-agent; sed
+    -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 03:00/'' /etc/systemd/system/tally-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now tally-cleanup.timer; sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=80%|''
+    /etc/systemd/oomd.conf; systemctl restart systemd-oomd'
   files_changed: []
   commands_run:
-  - systemctl get-default
-  - systemctl list-units --type=target
-  - systemctl list-units --failed
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of ~10 copies of one lab with a byte-identical single-line check.sh
-  (systemctl is-active sssd (a systemd-targets lab that grades sssd)), templated hints. Replaced by the
-  state-graded rhel-*-down labs and the lx-* labs.'
-solution_explanation: 'Work through these, looking at default target and what it pulls in:
-
-  1. In the terminal, run `systemctl get-default`
-
-  2. In the terminal, run `systemctl list-units --type=target`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down each dependency you can see.'
+  - '(1) A masked unit is linked to /dev/null and can neither be started nor enabled until unmasked. (2) A timer
+    with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (3) The pressure limit
+    decides when oomd acts. Commands: systemctl unmask relay-agent; systemctl enable --now relay-agent; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-*
+    03:00/'' /etc/systemd/system/tally-cleanup.timer; systemctl daemon-reload; systemctl enable --now tally-cleanup.timer;
+    sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=80%|'' /etc/systemd/oomd.conf; systemctl
+    restart systemd-oomd'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: relay-agent.service is unmasked and running
+    instruction: relay-agent.service is unmasked and running. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: relay-agent.service is unmasked and running
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: relay-agent.service is enabled at boot
+    instruction: relay-agent.service is enabled at boot. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: relay-agent.service is enabled at boot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: tally-cleanup.timer fires daily at 03:00
+    instruction: tally-cleanup.timer fires daily at 03:00. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: tally-cleanup.timer fires daily at 03:00
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: tally-cleanup.timer is enabled and active
+    instruction: tally-cleanup.timer is enabled and active. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: tally-cleanup.timer is enabled and active
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 80%
+    instruction: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 80%. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /etc/systemd/oomd.conf sets DefaultMemoryPressureLimit to 80%
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: systemd-oomd has been restarted with DefaultMemoryPressureLimit=80%
+    instruction: systemd-oomd has been restarted with DefaultMemoryPressureLimit=80%. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: systemd-oomd has been restarted with DefaultMemoryPressureLimit=80%
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+cross_technology: true
+graded_family: linux_practice
+solution_explanation: '(1) A masked unit is linked to /dev/null and can neither be started nor enabled until unmasked.
+  (2) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (3) The pressure
+  limit decides when oomd acts. Commands: systemctl unmask relay-agent; systemctl enable --now relay-agent; sed
+  -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 03:00/'' /etc/systemd/system/tally-cleanup.timer; systemctl daemon-reload;
+  systemctl enable --now tally-cleanup.timer; sed -i ''s|^DefaultMemoryPressureLimit=.*|DefaultMemoryPressureLimit=80%|''
+  /etc/systemd/oomd.conf; systemctl restart systemd-oomd'

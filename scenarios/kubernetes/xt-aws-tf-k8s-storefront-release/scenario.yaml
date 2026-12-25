@@ -1,0 +1,199 @@
+title: 'Storefront Release Day: Edge Security Group, Artifact Bucket and a Stuck Rollout'
+slug: xt-aws-tf-k8s-storefront-release
+technology: kubernetes
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2700
+estimated_minutes: 45
+max_score: 100
+xp_reward: 260
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- aws
+- terraform
+summary: 'Storefront Release Day: Edge Security Group, Artifact Bucket and a Stuck Rollout: cart runs cart:2.3.0;
+  cart has 2 ready replicas; HTTPS from the internet reaches shop-edge; SSH is limited to the office range; acme-shop-artifacts-prod
+  exists and is in state; It is tagged Owner = platform.'
+what_you_will_learn:
+- Add the HTTPS rule, add the office SSH rule, then delete the world-open SSH rule.
+- Add the resource with exactly that name and tag, then apply.
+- Set the container image to the released tag; do not delete and recreate the Deployment.
+description: 'TICKET: The new storefront goes live today and three prerequisites are not met. In AWS, shop-edge
+  must serve HTTPS to the internet, and SSH to it must be limited to the office range 198.51.100.0/24. The S3 bucket
+  acme-shop-artifacts-prod is missing. Add it as aws_s3_bucket.artifacts with the tag Owner = platform and apply.
+  In namespace shop the Deployment cart never becomes ready. The released image tag is 2.3.0; keep 2 replicas.
+
+
+  TOOLS: kubectl in the lab terminal or the Kubernetes console; the AWS console; the Terraform workspace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) In AWS, shop-edge must serve HTTPS to the internet, and SSH to it must be limited to the office
+  range 198.51.100.0/24. (2) The S3 bucket acme-shop-artifacts-prod is missing. Add it as aws_s3_bucket.artifacts
+  with the tag Owner = platform and apply. (3) In namespace shop the Deployment cart never becomes ready. The released
+  image tag is 2.3.0; keep 2 replicas.
+objectives:
+- cart runs cart:2.3.0
+- cart has 2 ready replicas
+- HTTPS from the internet reaches shop-edge
+- SSH is limited to the office range
+- acme-shop-artifacts-prod exists and is in state
+- It is tagged Owner = platform
+hints:
+- order: 1
+  cost: 0
+  content: There are 3 separate faults, spread over kubectl in the lab terminal or the Kubernetes console and the
+    AWS console and the Terraform workspace. Look before changing anything. (1) EC2 > Security Groups > shop-edge-sg,
+    inbound rules. (2) main.tf and `terraform state list`. (3) `kubectl get pods -n shop` and `kubectl describe
+    pod` on one of the pods.
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) There is no rule for 443 and port 22 is open to 0.0.0.0/0. (2) Nothing in the configuration
+    creates acme-shop-artifacts-prod.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Deployment asks for tag 2.3.0-rc9, which does not exist in the registry
+    (ImagePullBackOff).'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Add the HTTPS rule, add the office SSH rule, then delete the world-open
+    SSH rule. (2) Add the resource with exactly that name and tag, then apply. (3) Set the container image to the
+    released tag; do not delete and recreate the Deployment.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) shop-edge-sg: add TCP 443 from 0.0.0.0/0, add TCP 22 from 198.51.100.0/24, delete TCP 22 from 0.0.0.0/0
+
+    (2) add resource aws_s3_bucket.artifacts (bucket acme-shop-artifacts-prod, tags Owner=platform); terraform apply
+    -auto-approve
+
+    (3) kubectl set image deployment/cart cart=registry.fixitlab.local/shop/cart:2.3.0 -n shop
+
+    Expected afterwards:
+
+    (1) EC2 > Security Groups > shop-edge-sg -> inbound: 80 and 443 from 0.0.0.0/0, 22 from 198.51.100.0/24 only
+
+    (2) terraform state list -> a list that includes aws_s3_bucket.artifacts
+
+    (3) kubectl get deploy cart -n shop -> `READY 2/2`'
+consoles:
+- k8s
+- aws
+- terraform
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:b3-image
+    command: '# task:k8s:b3-image'
+    next_on: task_check
+    title: cart runs cart:2.3.0
+    instruction: kubectl set image. Press Check this task when you are done.
+    expected_output: kubectl get deploy cart -n shop -> `READY 2/2`
+  - step: 2
+    task: k8s:b3-ready
+    command: '# task:k8s:b3-ready'
+    next_on: task_check
+    title: cart has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get deploy cart -n shop -> `READY 2/2`
+  - step: 3
+    task: aws:b1-https
+    command: '# task:aws:b1-https'
+    next_on: task_check
+    title: HTTPS from the internet reaches shop-edge
+    instruction: Add an inbound rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > shop-edge-sg -> inbound: 80 and 443 from 0.0.0.0/0, 22 from 198.51.100.0/24
+      only'
+  - step: 4
+    task: aws:b1-ssh
+    command: '# task:aws:b1-ssh'
+    next_on: task_check
+    title: SSH is limited to the office range
+    instruction: Replace the 0.0.0.0/0 rule. Press Check this task when you are done.
+    expected_output: 'EC2 > Security Groups > shop-edge-sg -> inbound: 80 and 443 from 0.0.0.0/0, 22 from 198.51.100.0/24
+      only'
+  - step: 5
+    task: terraform:b2-bucket
+    command: '# task:terraform:b2-bucket'
+    next_on: task_check
+    title: acme-shop-artifacts-prod exists and is in state
+    instruction: Add the resource, apply. Press Check this task when you are done.
+    expected_output: terraform state list -> a list that includes aws_s3_bucket.artifacts
+  - step: 6
+    task: terraform:b2-tag
+    command: '# task:terraform:b2-tag'
+    next_on: task_check
+    title: It is tagged Owner = platform
+    instruction: tags block. Press Check this task when you are done.
+    expected_output: terraform state list -> a list that includes aws_s3_bucket.artifacts
+tasks:
+- id: task_1
+  title: 'Storefront Release Day: Edge Security Group, Artifact Bucket and a Stuck Rollout'
+  description: 'Storefront Release Day: Edge Security Group, Artifact Bucket and a Stuck Rollout: cart runs cart:2.3.0;
+    cart has 2 ready replicas; HTTPS from the internet reaches shop-edge; SSH is limited to the office range; acme-shop-artifacts-prod
+    exists and is in state; It is tagged Owner = platform.'
+  background: The new storefront goes live today and three prerequisites are not met. In AWS, shop-edge must serve
+    HTTPS to the internet, and SSH to it must be limited to the office range 198.51.100.0/24. The S3 bucket acme-shop-artifacts-prod
+    is missing. Add it as aws_s3_bucket.artifacts with the tag Owner = platform and apply. In namespace shop the
+    Deployment cart never becomes ready. The released image tag is 2.3.0; keep 2 replicas.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) shop-edge-sg: add TCP 443 from 0.0.0.0/0, add TCP 22 from 198.51.100.0/24, delete TCP 22 from 0.0.0.0/0
+
+    (2) add resource aws_s3_bucket.artifacts (bucket acme-shop-artifacts-prod, tags Owner=platform); terraform apply
+    -auto-approve
+
+    (3) kubectl set image deployment/cart cart=registry.fixitlab.local/shop/cart:2.3.0 -n shop'
+  files_changed: []
+  commands_run:
+  - 'shop-edge-sg: add TCP 443 from 0.0.0.0/0, add TCP 22 from 198.51.100.0/24, delete TCP 22 from 0.0.0.0/0'
+  - add resource aws_s3_bucket.artifacts (bucket acme-shop-artifacts-prod, tags Owner=platform); terraform apply
+    -auto-approve
+  - kubectl set image deployment/cart cart=registry.fixitlab.local/shop/cart:2.3.0 -n shop
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) There is no rule for 443 and port 22 is open to 0.0.0.0/0. (2) Nothing in the configuration creates acme-shop-artifacts-prod.
+  (3) The Deployment asks for tag 2.3.0-rc9, which does not exist in the registry (ImagePullBackOff).
+
+
+  Fix:
+
+  (1) shop-edge-sg: add TCP 443 from 0.0.0.0/0, add TCP 22 from 198.51.100.0/24, delete TCP 22 from 0.0.0.0/0
+
+  (2) add resource aws_s3_bucket.artifacts (bucket acme-shop-artifacts-prod, tags Owner=platform); terraform apply
+  -auto-approve
+
+  (3) kubectl set image deployment/cart cart=registry.fixitlab.local/shop/cart:2.3.0 -n shop
+
+
+  Expected output:
+
+  (1) EC2 > Security Groups > shop-edge-sg -> inbound: 80 and 443 from 0.0.0.0/0, 22 from 198.51.100.0/24 only
+
+  (2) terraform state list -> a list that includes aws_s3_bucket.artifacts
+
+  (3) kubectl get deploy cart -n shop -> `READY 2/2`'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

@@ -369,7 +369,7 @@ def cmd_systemctl(shell, args: list[str]):
         r = lw_host.timer_cmd(shell, verb, raw_unit[:-6], flags)
         if r is not None:
             return r
-    if raw_unit.endswith((".socket", ".timer", ".target", ".mount", ".path")):
+    if raw_unit.endswith((".socket", ".timer", ".target", ".mount", ".path")) and verb not in ("set-default", "isolate"):
         return None
     s = sd(state)
     known_verbs = {"start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable", "status",

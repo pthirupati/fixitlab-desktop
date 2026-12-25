@@ -1,79 +1,163 @@
-title: 'NetApp ONTAP Storage: Docker Volumes — Build From Scratch (set 12)'
+title: vol_web_data Is 95% Full and Nothing Can Be Added / vol_test_images reserves 600 GB it does not use
 slug: academy-netapp-112-build-volumes-12
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Build Lab
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 900
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on NetApp ONTAP Docker Volumes: volumes offered to containers. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Free space inside a volume with deduplication when growing, moving and deleting
+  are all off the table. B: vol_test_images is thin provisioned, keeping its size and data.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity
+- capacity-efficiency
+- dedupe
+- efficiency
+- fix
+- netapp
+- volumes
+what_you_will_learn:
+- When efficiency is the right capacity lever
+- Scanning existing data
+- Constraints that rule out resize and move
+- A volume guarantee reserves space whether or not data exists
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (vol_web_data Is 95% Full and Nothing Can Be Added): Ticket STG-2140: vol_web_data (log data) is 95% full. Both aggregates are full and there are no spare disks, so it cannot be grown or moved. Writes fail once the volume reaches 100%. vol_web_data is at 95%. Resizing, moving and adding capacity are all refused; the capacity reports show no room anywhere.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (vol_test_images reserves 600 GB it does not use): vol_test_images is thick provisioned: it reserves 600 GB of its aggregate for 20 GB of data, and other teams are refused space.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on volumes offered to containers.
+  OBJECTIVE: A: vol_web_data is at most 80% used at its original 100 GB size. B: vol_test_images is thin provisioned, keeping its size and data.
 
+  RULES: A: Do not delete data and do not change the volume's size. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes offered to containers
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at volumes offered to containers.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Each volume has a fixed deduplication ratio (30% for this volume) — an invented teaching number, not a measurement. One scan removes that share once; inline vs background efficiency, compaction and cross-volume sharing are not modelled. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: vol_web_data is at 95%. Resizing, moving and adding capacity are all refused; the capacity reports
+  show no room anywhere. B: vol_test_images is thick provisioned: it reserves 600 GB of its aggregate for 20 GB
+  of data, and other teams are refused space.'
+objectives:
+- Storage efficiency is on for vol_web_data
+- An efficiency scan has saved space
+- vol_web_data is at most 80% used and still 100 GB
+- vol_test_images is thin provisioned
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes offered to containers.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Try
+    Resize and Move and read the errors; check Tiers for spare disks. Logs usually deduplicate and compress well.
+    Ticket B: Compare the space guarantee and used size of vol_test_images.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Volumes and read state, size and used
-    space. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Free space inside a volume with deduplication when
+    growing, moving and deleting are all off the table. (Storage efficiency is on for vol_web_data; An efficiency
+    scan has saved space; vol_web_data is at most 80% used and still 100 GB). Ticket B: vol_test_images is thin
+    provisioned, keeping its size and data. (vol_test_images is thin provisioned).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Volumes and compare used with available
-    space. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Storage efficiency is enabled per volume and works on data already written when
+    you start a scan. Volumes > vol_web_data > Settings > efficiency on, then Run efficiency. CLI: volume efficiency
+    on -volume vol_web_data; volume efficiency start -volume vol_web_data. Ticket B: Compare the space guarantee
+    and used size of vol_test_images.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Storage VMs. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Set the guarantee to none; do not shrink or delete. Ticket A: Storage
+    efficiency is enabled per volume and works on data already written when you start a scan. Volumes > vol_web_data
+    > Settings > efficiency on, then Run efficiency. CLI: volume efficiency on -volume vol_web_data; volume efficiency
+    start -volume vol_web_data.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
-
-    2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-    3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-    Write down the pieces you would add.'
+  content: 'Near-solution. Ticket A: Enable efficiency on vol_web_data and start a scan. Do not change the volume
+    size — the grader checks it is still 100 GB. Ticket B: Volumes -> vol_test_images -> Settings -> space guarantee
+    none. CLI: volume modify -volume vol_test_images -space-guarantee none.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: Storage efficiency is on for vol_web_data
+  description: Turn storage efficiency on for vol_web_data
+  background: Free space inside a volume with deduplication when growing, moving and deleting are all off the table.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable storage efficiency on vol_web_data and run a scan; do not resize or delete.
+- id: task_2
+  title: An efficiency scan has saved space
+  description: Run an efficiency scan on the existing data
+  background: Free space inside a volume with deduplication when growing, moving and deleting are all off the table.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable storage efficiency on vol_web_data and run a scan; do not resize or delete.
+- id: task_3
+  title: vol_web_data is at most 80% used and still 100 GB
+  description: Reach 80% used or lower without changing the volume size
+  background: Free space inside a volume with deduplication when growing, moving and deleting are all off the table.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Enable storage efficiency on vol_web_data and run a scan; do not resize or delete.
+- id: task_4
+  title: vol_test_images is thin provisioned
+  description: Set vol_test_images to guarantee none
+  background: A volume guarantee reserves space whether or not data exists
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Set vol_test_images to guarantee none
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  summary: 'A: Enable efficiency on vol_web_data and start a scan. B: Volumes -> vol_test_images -> Settings ->
+    space guarantee none. CLI: volume modify -volume vol_test_images -space-guarantee none.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Volumes and read state, size and used space
-  - open Storage > Volumes and compare used with available space
-  - open Storage > Storage VMs
+  commands_run:
+  - Enable efficiency on vol_web_data and start a scan.
+  - 'Volumes -> vol_test_images -> Settings -> space guarantee none. CLI: volume modify -volume vol_test_images
+    -space-guarantee none.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at volumes offered to containers:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Each volume has a fixed deduplication ratio (30% for this volume) — an invented teaching number, not a measurement.
+  One scan removes that share once; inline vs background efficiency, compaction and cross-volume sharing are not
+  modelled.
+solution_explanation: |-
+  Ticket A (vol_web_data Is 95% Full and Nothing Can Be Added): Reference solution: Enable efficiency on vol_web_data and start a scan.
 
-  1. In the NetApp ONTAP console, open Storage > Volumes and read state, size and used space
+  Commands:
+  1. Enable efficiency on vol_web_data and start a scan.
 
-  2. In the NetApp ONTAP console, open Storage > Volumes and compare used with available space
-
-  3. In the NetApp ONTAP console, open Storage > Storage VMs
-
-  Write down the pieces you would add.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes offered to containers.'
+  Ticket B (vol_test_images reserves 600 GB it does not use): Set the guarantee to none; do not shrink or delete. Volumes -> vol_test_images -> Settings -> space guarantee none. CLI: volume modify -volume vol_test_images -space-guarantee none.
+graded_family: practice_composite

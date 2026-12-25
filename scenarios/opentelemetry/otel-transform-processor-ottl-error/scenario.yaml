@@ -1,4 +1,5 @@
-title: Transform Processor OTTL Statement Errors
+title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory metrics are switched off and payment
+  samples on its own'
 slug: otel-transform-processor-ottl-error
 technology: opentelemetry
 category: Fix
@@ -11,57 +12,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Transform Processor OTTL Statement Errors. The Collector logs `failed to execute
-  statement … unable to run` on every batch and drops the affected telemetry. A transform processor statement
-  references a field with the wrong context/path, so OTTL evaluation errors out.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: The transform processor executes without OTTL errors; The bad OTTL context/path is confirmed
-  as root cause; Telemetry passes through the transform after the statement is fixed.
+  SYMPTOM:
+
+  1. The Prometheus target for the Collector is down.
+
+  2. Every service except `inventory` has request metrics.
+
+  3. Traces often stop before `payment`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The transform processor executes without OTTL errors
-- The bad OTTL context/path is confirmed as root cause
-- Telemetry passes through the transform after the statement is fixed
-initial_state: The Collector logs `failed to execute statement … unable to run` on every batch and drops
-  the affected telemetry. A transform processor statement references a field with the wrong context/path,
-  so OTTL evaluation errors out.
+  OBJECTIVE: Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports metrics
+  that reach Prometheus; payment records spans whenever its caller does.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Align the scrape port
+- Enable the metrics signal
+- Use consistent sampling decisions
+initial_state: '1. The Prometheus target for the Collector is down.
+
+  2. Every service except `inventory` has request metrics.
+
+  3. Traces often stop before `payment`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The Collector logs `failed to execute statement … unable to run` on every batch and
-    drops the affected telemetry. A transform processor statement references a field with the wrong context/path,
-    so OTTL evaluation errors out. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) exporters.prometheus and environment.txt
+    (2) the inventory environment (3) OTEL_TRACES_SAMPLER in services.yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status otelcol`. In the terminal, run `journalctl
-    -u otelcol -n 20`.
+  content: 'What is wrong underneath: (1) The exporter listens on 9999 while Prometheus scrapes 8889. (2) OTEL_METRICS_EXPORTER
+    is set to none. (3) payment uses traceidratio 0.2 and ignores the caller''s decision.'
 - order: 3
   cost: 25
-  content: 'First goal: The transform processor executes without OTTL errors.'
+  content: 'How to approach each repair: (1) environment.txt names the scraped address: otel-collector:8889. (2)
+    Check the OTEL_METRICS_EXPORTER setting. (3) Use a parent based sampler, or remove the override.'
 - order: 4
   cost: 40
-  content: 'Then: The bad OTTL context/path is confirmed as root cause; Telemetry passes through the transform
-    after the statement is fixed.'
+  content: 'What has to be true when you finish: (1) Prometheus can scrape the Collector''s metrics. (2) inventory
+    exports metrics that reach Prometheus. (3) payment records spans whenever its caller does.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    Then: The bad OTTL context/path is confirmed as root cause; Telemetry passes through the transform
-    after the statement is fixed.'
-summary: 'Transform Processor OTTL Statement Errors (practice, not scored): The transform processor executes
-  without OTTL errors; The bad OTTL context/path is confirmed as root cause; Telemetry passes through
-  the transform after the statement is fixed.'
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+summary: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports metrics
+  that reach Prometheus; payment records spans whenever its caller does.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -72,7 +89,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: jaeger-tracing-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Pull-based metric export
+- Per-signal exporters
+- parentbased samplers
 environment:
   nodes:
   - role: primary
@@ -90,33 +110,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Transform Processor OTTL Statement Errors (practice, not scored): The transform processor
-    executes without OTTL errors; The bad OTTL context/path is confirmed as root cause; Telemetry passes
-    through the transform after the statement is fixed.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'The Collector logs `failed to execute statement … unable to run` on every batch
-  and drops the affected telemetry. A transform processor statement references a field with the wrong
-  context/path, so OTTL evaluation errors out.
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while
+  Prometheus scrapes 8889.
+
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
 
-  Walkthrough:
+  2. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to none.
 
-  1. In the terminal, run `systemctl status otelcol`
-
-  2. In the terminal, run `journalctl -u otelcol -n 20`
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  Goals:
+  3. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
+  decision.
 
-  1. The transform processor executes without OTTL errors
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-  2. The bad OTTL context/path is confirmed as root cause
 
-  3. Telemetry passes through the transform after the statement is fixed'
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory metrics are switched off and payment
+    samples on its own'
+  description: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports
+    metrics that reach Prometheus; payment records spans whenever its caller does.'
+  background: '1. The Prometheus target for the Collector is down.
+
+    2. Every service except `inventory` has request metrics.
+
+    3. Traces often stop before `payment`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

@@ -43,24 +43,30 @@ initial_state: The transfer service runs four statements. A crash between them l
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Why can the four-statement version leave money in the air? Each statement succeeds
-    or fails on its own, and a crash can fall between them.
+  content: ORIENT - The service debits accounts.balance_cents, credits it and writes two ledger rows as four separate
+    statements, so a crash or a failed check can fall between any two. What would the database guarantee if the
+    whole transfer were one statement?
 - order: 2
   cost: 10
-  content: APPROACH - A single INSERT statement is atomic. If the application can only issue ONE statement,
-    the database can do the rest inside it.
+  content: APPROACH - A single statement is atomic, including everything its triggers do. So the application needs
+    one INSERT, and the database has to fan it out into both ledger legs and both balance updates.
 - order: 3
   cost: 25
-  content: WHICH TOOL - A view cannot be inserted into directly, but an INSTEAD OF INSERT trigger can
-    replace the insert with whatever statements you like.
+  content: 'WHICH TOOL - There is no transfers table to fill: make transfers a view with columns from_id, to_id,
+    amount_cents (it can be empty) and put an INSTEAD OF INSERT trigger on it.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Inside the trigger, validate first with SELECT RAISE(ABORT, 'message') WHERE
-    <bad condition>; then write the two ledger rows and update both balances.
+  content: 'NARROW DOWN - In the trigger, refuse bad input first with SELECT RAISE(ABORT, ''...'') WHERE ...: amount_cents
+    <= 0 or NULL, from_id = to_id, fewer than 2 matching rows in accounts. Both legs need the same new transfer_id:
+    COALESCE(MAX(transfer_id), 0) + 1 for the first, MAX(transfer_id) for the second. Overdrafts need no test of
+    yours: CHECK (balance_cents >= 0) aborts the whole statement.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - The CHECK (balance_cents >= 0) on accounts will abort the whole outer statement
-    if the debit would overdraw, and SQLite backs out the ledger rows already written by the same statement.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents
+    WHERE 0; then CREATE TRIGGER ... INSTEAD OF INSERT ON transfers BEGIN <three RAISE guards>; INSERT INTO ledger(transfer_id,
+    account_id, delta_cents) VALUES (next_id, NEW.from_id, -NEW.amount_cents); INSERT ... (same id, NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id; UPDATE ... + NEW.amount_cents
+    WHERE id = NEW.to_id; END;'
 summary: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both
   balances, or nothing at all.
 estimated_minutes: 35

@@ -1,105 +1,162 @@
-title: Storage And Lvm — Production Lab (set 3)
+title: 'Storage and LVM: grow /srv/media, find the new disk and schedule harvest backup'
 slug: academy-linux-025-production-storage-lvm-3
 technology: linux
 category: Project
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Storage And Lvm: disks, volume groups and file system use. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-83 was handed over with open items: (1) /srv/media is 93% full; grow it from 6 GiB to
+  16 GiB online. (2) A new 20 GiB LUN was presented on SCSI host2 but does not appear in lsblk. (3) Nothing schedules
+  /usr/local/bin/harvest-backup.sh; it must run daily at 02:00.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-83). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on disks, volume groups and file system
-  use.
+  SYMPTOM: /srv/media is 93% full; grow it from 6 GiB to 16 GiB online. A new 20 GiB LUN was presented on SCSI host2
+  but does not appear in lsblk. Nothing schedules /usr/local/bin/harvest-backup.sh; it must run daily at 02:00.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify disks, volume groups and file system use
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at disks, volume groups and file system use.
+  OBJECTIVE: Extend lv_media and its XFS filesystem. Rescan the SCSI bus. Add a daily cron job for /usr/local/bin/harvest-backup.sh.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Extend lv_media and its XFS filesystem
+- Rescan the SCSI bus
+- Add a daily cron job for /usr/local/bin/harvest-backup.sh
+initial_state: /srv/media is 93% full; grow it from 6 GiB to 16 GiB online. A new 20 GiB LUN was presented on SCSI
+  host2 but does not appear in lsblk. Nothing schedules /usr/local/bin/harvest-backup.sh; it must run daily at 02:00.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Storage And Lvm: disks, volume groups and
-    file system use.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `df -h /srv/media`, `lvs`,
+    `vgs`. (2) `lsblk`, `ls /sys/class/scsi_host`. (3) `ls /etc/cron.d`, `crontab -l`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `lsblk`. Read everything it shows.'
+  content: (1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Writing '- - -'
+    to a host's scan file rescans all channels, targets and LUNs. (3) /etc/cron.d lines have five time fields, then
+    the user, then the command.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `vgs`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) lvextend -L +nG /dev/vg/lv; xfs_growfs /mount (2) echo ''- - -'' > /sys/class/scsi_host/hostN/scan
+    (3) echo ''M H * * * user command'' > /etc/cron.d/name'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -hT`. Put the three results together.'
+  content: 'Exact commands for the first part: lvextend -L +10G /dev/vg_data/lv_media; xfs_growfs /srv/media; echo
+    ''- - -'' > /sys/class/scsi_host/host2/scan'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `lsblk`
-
-    2. In the terminal, run `vgs`
-
-    3. In the terminal, run `df -hT`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Storage And Lvm (not scored): look at disks, volume groups and file
-  system use.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: lvextend -L +10G /dev/vg_data/lv_media; xfs_growfs /srv/media; echo ''- - -'' > /sys/class/scsi_host/host2/scan;
+    echo ''0 2 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
+summary: Extend lv_media and its XFS filesystem. Rescan the SCSI bus. Add a daily cron job for /usr/local/bin/harvest-backup.sh.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- cron
+- lvm
+- storage
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Extend lv_media and its XFS filesystem
+- Rescan the SCSI bus
+- Add a daily cron job for /usr/local/bin/harvest-backup.sh
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-83
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Storage and LVM: grow /srv/media, find the new disk and schedule harvest backup'
+  description: Extend lv_media and its XFS filesystem. Rescan the SCSI bus. Add a daily cron job for /usr/local/bin/harvest-backup.sh.
+  background: /srv/media is 93% full; grow it from 6 GiB to 16 GiB online. A new 20 GiB LUN was presented on SCSI
+    host2 but does not appear in lsblk. Nothing schedules /usr/local/bin/harvest-backup.sh; it must run daily at
+    02:00.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Storage And Lvm (not scored): look at disks, volume groups and file
-    system use.'
+  summary: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Writing ''- -
+    -'' to a host''s scan file rescans all channels, targets and LUNs. (3) /etc/cron.d lines have five time fields,
+    then the user, then the command. Commands: lvextend -L +10G /dev/vg_data/lv_media; xfs_growfs /srv/media; echo
+    ''- - -'' > /sys/class/scsi_host/host2/scan; echo ''0 2 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
   files_changed: []
   commands_run:
-  - lsblk
-  - vgs
-  - df -hT
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:chronyd but the lab is about lvm; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at disks, volume groups and file system use:
-
-  1. In the terminal, run `lsblk`
-
-  2. In the terminal, run `vgs`
-
-  3. In the terminal, run `df -hT`
-
-  Write down what is missing before you would sign off.'
+  - '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Writing ''- - -'' to
+    a host''s scan file rescans all channels, targets and LUNs. (3) /etc/cron.d lines have five time fields, then
+    the user, then the command. Commands: lvextend -L +10G /dev/vg_data/lv_media; xfs_growfs /srv/media; echo ''-
+    - -'' > /sys/class/scsi_host/host2/scan; echo ''0 2 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The logical volume lv_media is at least 16 GiB
+    instruction: The logical volume lv_media is at least 16 GiB. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The logical volume lv_media is at least 16 GiB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The filesystem on /srv/media has been grown to match
+    instruction: The filesystem on /srv/media has been grown to match. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The filesystem on /srv/media has been grown to match
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The new LUN /dev/sdj is visible to the system
+    instruction: The new LUN /dev/sdj is visible to the system. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The new LUN /dev/sdj is visible to the system
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /usr/local/bin/harvest-backup.sh runs every day at 02:00
+    instruction: /usr/local/bin/harvest-backup.sh runs every day at 02:00. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/harvest-backup.sh runs every day at 02:00
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Writing
+  ''- - -'' to a host''s scan file rescans all channels, targets and LUNs. (3) /etc/cron.d lines have five time
+  fields, then the user, then the command. Commands: lvextend -L +10G /dev/vg_data/lv_media; xfs_growfs /srv/media;
+  echo ''- - -'' > /sys/class/scsi_host/host2/scan; echo ''0 2 * * * root /usr/local/bin/harvest-backup.sh'' > /etc/cron.d/harvest-backup'

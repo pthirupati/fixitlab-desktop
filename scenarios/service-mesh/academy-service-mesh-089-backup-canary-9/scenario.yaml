@@ -1,9 +1,10 @@
-title: 'Service Mesh: Canary — Backup and Recovery (set 9)'
+title: 'Service mesh: profile returns 503 for its new subset, shadow traffic doubles the load on live ranking and
+  stock is slow because of an injected delay'
 slug: academy-service-mesh-089-backup-canary-9
 technology: service-mesh
 category: Backup & Recovery
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,68 +12,139 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Canary: traffic weights between versions. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on traffic weights
-  between versions.
+  SYMPTOM:
+
+  1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
+
+  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify traffic weights between versions
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at traffic weights between versions.
+  OBJECTIVE: Resolve every reported problem: All traffic to profile is answered by version v2 without errors; ranking
+  v1 serves users and a copy of the traffic is mirrored to v2; Requests to stock answer in under one second.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Make subset labels match pods
+- Mirror traffic to the right version
+- Find the source of added latency
+initial_state: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+
+  2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
+
+  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Canary: traffic weights between versions.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n members
+    --show-labels; kubectl get destinationrule -n members -o yaml (2) kubectl get virtualservice ranking -n discovery
+    -o yaml (3) kubectl get virtualservice stock -n depot -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get virtualservices -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Subset v2 selects version=v-2, which no pod carries. (2) The mirror destination
+    is the live subset v1. (3) A fault.delay of 7s was left in place.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get destinationrules -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Compare the subset labels in the DestinationRule with the pod labels.
+    (2) Point mirror.subset at v2. (3) Remove the delay fault from the VirtualService.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A --show-labels`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) All traffic to profile is answered by version v2 without errors.
+    (2) ranking v1 serves users and a copy of the traffic is mirrored to v2. (3) Requests to stock answer in under
+    one second.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get virtualservices -A`
-
-    2. In the terminal, run `kubectl get destinationrules -A`
-
-    3. In the terminal, run `kubectl get pods -A --show-labels`
-
-    Write down what you would save and how you would restore it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit depot.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n\
+    \  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml"
 solution:
-  summary: 'Practice walkthrough for Canary (not scored): look at traffic weights between versions.'
-  files_changed: []
+  summary: "Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit depot.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n\
+    \  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml"
+  files_changed:
+  - members.yaml
+  - discovery.yaml
+  - depot.yaml
   commands_run:
-  - kubectl get virtualservices -A
-  - kubectl get destinationrules -A
-  - kubectl get pods -A --show-labels
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at traffic weights between versions:
+  - kubectl apply -f members.yaml
+  - kubectl apply -f discovery.yaml
+  - kubectl apply -f depot.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects\
+  \ version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+  \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+  \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+  \ members.yaml\n\n2. ranking v1 serves users and a copy of the traffic is mirrored to v2. Cause: The mirror destination\
+  \ is the live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n\
+  \        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n\
+  \      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+  \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+  \ name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\n\n3. Requests to stock answer in\
+  \ under one second. Cause: A fault.delay of 7s was left in place.\nEdit depot.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n\
+  \  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml"
+what_you_will_learn:
+- DestinationRule subsets
+- Traffic mirroring
+- Delay injection
+summary: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors; ranking
+  v1 serves users and a copy of the traffic is mirrored to v2; Requests to stock answer in under one second.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: profile returns 503 for its new subset, shadow traffic doubles the load on live ranking
+    and stock is slow because of an injected delay'
+  description: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors;
+    ranking v1 serves users and a copy of the traffic is mirrored to v2; Requests to stock answer in under one second.'
+  background: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  1. In the terminal, run `kubectl get virtualservices -A`
+    2. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.
 
-  2. In the terminal, run `kubectl get destinationrules -A`
-
-  3. In the terminal, run `kubectl get pods -A --show-labels`
-
-  Write down what you would save and how you would restore it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Canary (not scored): look at traffic weights between versions.'
+    3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

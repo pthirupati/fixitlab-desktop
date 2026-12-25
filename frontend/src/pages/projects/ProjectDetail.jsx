@@ -92,7 +92,7 @@ export default function ProjectDetail() {
     return (
       <>
         <div className="max-w-3xl mx-auto px-4 py-16">
-          <p className="text-surface-300 mb-4">Project not found.</p>
+          <h1 className="text-surface-300 text-base font-normal mb-4">Project not found.</h1>
           <Link to="/projects" className="btn-secondary text-sm">All projects</Link>
         </div>
       </>

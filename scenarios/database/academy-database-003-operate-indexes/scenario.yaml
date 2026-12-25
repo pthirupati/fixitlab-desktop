@@ -1,109 +1,369 @@
-title: Database Indexes — Operate Lab (set 1)
+title: 'Five slow queries, and a rule: no more than two new indexes / After the restore, new shipments collide with
+  old numbers'
 slug: academy-database-003-operate-indexes
 technology: database
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 3000
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Database Indexes: indexes on the busy tables and whether queries
-  use them. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Five slow queries, and a rule: no more than two new indexes): Five slow queries, and a rule: no more than two new indexes. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes); the writes team refuses: every extra index slows down ticket creation.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (After the restore, new shipments collide with old numbers): shipments_docs_ids.next_id says 403, but rows up to 525 were restored. New rows fail with a duplicate key.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes on the busy tables
-  and whether queries use them.
+  OBJECTIVE: A: Choose the smallest set of composite indexes that serves a whole workload, proving each query by its plan.
+  Task: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
 
+  Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes on the busy tables and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes on the busy tables and whether queries
-  use them.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Set shipments_docs_ids.next_id to one more than the highest id in shipments_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same on all of them. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: design composite indexes for several queries at once'
+- Reset the counter and make it follow the data from now on
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes);
+  the writes team refuses: every extra index slows down ticket creation. solution.sql contains the starting point;
+  the tests fail until you finish it. B: shipments_docs_ids.next_id says 403, but rows up to 525 were restored.
+  New rows fail with a duplicate key.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes on the busy tables
-    and whether queries use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    the workload first: SELECT id, label, sql FROM workload. For each of the five queries note which tickets columns
+    are compared with =, which with a range, and which appear in ORDER BY. Ticket B: Compare shipments_docs_ids.next_id
+    with MAX(id) of shipments_docs.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Choose the smallest set of composite indexes that serves
+    a whole workload, proving each query by its plan. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: design composite indexes for several
+    queries at once). Ticket B: Reset the counter and make it follow the data from now on (Reset the counter and
+    make it follow the data from now on; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at
+    and query 5 ranges over it. Which single column order suits all three? Ticket B: Compare shipments_docs_ids.next_id
+    with MAX(id) of shipments_docs.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Fix the value once, then keep it right with an AFTER INSERT trigger
+    that takes the larger of the two numbers. Ticket A: Queries 1, 2 and 5 all fix project_id and status; query
+    1 then sorts by created_at and query 5 ranges over it. Which single column order suits all three?'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX ... ON tickets(project_id, status, created_at); CREATE INDEX ... ON tickets(assignee_id, status); then run EXPLAIN QUERY PLAN on each workload query and check for SEARCH with no TEMP B-TREE. Ticket B: UPDATE shipments_docs_ids SET next_id = (SELECT MAX(id)+1 FROM shipments_docs); CREATE TRIGGER shipments_docs_bump AFTER INSERT ON shipments_docs BEGIN UPDATE shipments_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+    CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+    CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables and
-  whether queries use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: After the restore, new shipments collide with old numbers =====
+    UPDATE shipments_docs_ids SET next_id = (SELECT MAX(id) + 1 FROM shipments_docs);
+    CREATE TRIGGER shipments_docs_bump AFTER INSERT ON shipments_docs BEGIN UPDATE shipments_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
+summary: '2 tickets at once: A: Choose the smallest set of composite indexes that serves a whole workload, proving
+  each query by its plan. B: Reset the counter and make it follow the data from now on'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- indexes
+- index
+- workload
+- composite-index
+- query-plan
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Design composite indexes for several queries at once
+- Use left-prefix reasoning to reuse an index
+- Prove coverage by checking every query's plan
+- reset sequences after a restore
+limitations:
+- SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same
+  on all of them.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Five slow queries, and a rule: no more than two new indexes'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: After the restore, new shipments collide with old numbers
+  description: Reset the counter and make it follow the data from now on
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reset the counter and make it follow the data from now on
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables
-    and whether queries use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes on the busy tables and whether queries use
-  them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reset the counter and make it
+    follow the data from now on'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Five slow queries, and a rule: no more than two new indexes): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (After the restore, new shipments collide with old numbers): A restore brings rows but not necessarily the sequence that produced them.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);
+      INSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,
+             CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,
+             n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;
+      CREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);
+      INSERT INTO workload VALUES
+       (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),
+       (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),
+       (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),
+       (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),
+       (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');
+    readonly: true
+  - path: ticket_b_schema_restore_sequence_0.sql
+    content: |
+      CREATE TABLE shipments_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO shipments_docs (id, label) VALUES
+        (350, 'shipment-350'),
+        (397, 'shipment-397'),
+        (403, 'shipment-403'),
+        (408, 'shipment-408'),
+        (446, 'shipment-446'),
+        (460, 'shipment-460'),
+        (495, 'shipment-495'),
+        (525, 'shipment-525');
+      CREATE TABLE shipments_docs_ids (next_id INTEGER NOT NULL);
+      INSERT INTO shipments_docs_ids VALUES (403);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+      -- tickets and workload exist (see schema.sql). At most two new indexes on tickets.
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: After the restore, new shipments collide with old numbers =====
+      -- After the restore, new shipments collide with old numbers
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the board query is searched and not sorted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan(scalar('SELECT sql FROM workload WHERE id = 1'))
+      assert 'SEARCH' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two new indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('tickets')) <= 2, indexes('tickets')
+  - name: 'B: the counter is past the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO shipments_docs (id, label) VALUES\n  (350, 'shipment-350'),\n  (397, 'shipment-397'),\n  (403, 'shipment-403'),\n  (408, 'shipment-408'),\n  (446, 'shipment-446'),\n  (460, 'shipment-460'),\n  (495, 'shipment-495'),\n  (525, 'shipment-525');\nCREATE TABLE shipments_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO shipments_docs_ids VALUES (403);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT next_id FROM shipments_docs_ids') == 526
+  hidden_tests:
+  - name: 'A: every query in the workload is served by an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      bad = []
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          p = plan(sql)
+          if 'SEARCH' not in p or 'SCAN' in p or 'TEMP B-TREE' in p:
+              bad.append((wid, p))
+      assert not bad, bad
+  - name: 'A: results are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          assert sorted(rows(sql)) == sorted(o.execute(sql).fetchall()), wid
+  - name: 'A: the workload list itself was not edited to get a pass'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, label, sql FROM workload ORDER BY id') == o.execute('SELECT id, label, sql FROM workload ORDER BY id').fetchall()
+  - name: 'A: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM tickets') == 30000
+  - name: 'A: a different project and assignee behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for sql in ('SELECT id, title FROM tickets WHERE project_id = 3 AND status = \'open\' ORDER BY created_at DESC LIMIT 20',
+                  'SELECT id, title FROM tickets WHERE assignee_id = 5 AND status = \'open\''):
+          p = plan(sql)
+          assert 'SEARCH' in p and 'SCAN' not in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: an imported higher id moves the counter'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO shipments_docs (id, label) VALUES\n  (350, 'shipment-350'),\n  (397, 'shipment-397'),\n  (403, 'shipment-403'),\n  (408, 'shipment-408'),\n  (446, 'shipment-446'),\n  (460, 'shipment-460'),\n  (495, 'shipment-495'),\n  (525, 'shipment-525');\nCREATE TABLE shipments_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO shipments_docs_ids VALUES (403);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_docs VALUES (575, 'x')")
+      assert scalar('SELECT next_id FROM shipments_docs_ids') == 576
+  - name: 'B: a lower id does not move it back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO shipments_docs (id, label) VALUES\n  (350, 'shipment-350'),\n  (397, 'shipment-397'),\n  (403, 'shipment-403'),\n  (408, 'shipment-408'),\n  (446, 'shipment-446'),\n  (460, 'shipment-460'),\n  (495, 'shipment-495'),\n  (525, 'shipment-525');\nCREATE TABLE shipments_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO shipments_docs_ids VALUES (403);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_docs VALUES (1, 'low')")
+      assert scalar('SELECT next_id FROM shipments_docs_ids') == 526
+  timeout: 30
+  instructions: |-
+    Ticket A: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+    Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Set shipments_docs_ids.next_id to one more than the highest id in shipments_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.

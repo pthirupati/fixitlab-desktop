@@ -1,107 +1,341 @@
-title: Connection Pooling — Security Lab (set 10)
 slug: academy-database-096-security-pooling-10
-technology: database
-category: Harden
+title: 'Two workers process the same ticket job / The reading database swaps and reads from disk: size the InnoDB
+  buffer pool'
+summary: '2 tickets at once: A: Forbid re-claiming a job and claim the next jobs in priority order B: Give InnoDB
+  most of the memory without letting the server run out'
 difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
+category: Harden
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Connection Pooling: connection limits and who is connected.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two workers process the same ticket job): Workers pick a queued row of tickets_jobs and set themselves as owner; the second worker overwrites the first and the job runs twice.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The reading database swaps and reads from disk: size the InnoDB buffer pool): A 64 GB dedicated server runs with a 128M buffer pool. Each connection may use 16 MB and the applications never open more than 150.
 
+  OBJECTIVE: A: Add a trigger that rejects changing the worker of a job whose state is 'running'. Then let worker w1 claim the queued job with the highest priority (lowest id on a tie) and w2 the next one: set state 'running' and worker. B: Edit reading_my.cnf: set innodb_buffer_pool_size to at least half of the 64 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 16 MB) must leave at least 10% of RAM free.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on connection limits
-  and who is connected.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify connection limits and who is connected
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at connection limits and who is connected.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file and compute memory use.
+objectives:
+- Forbid re-claiming a job and claim the next jobs in priority order
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Give InnoDB most of the memory without letting the server run out
+initial_state: 'A: Workers pick a queued row of tickets_jobs and set themselves as owner; the second worker overwrites
+  the first and the job runs twice. B: A 64 GB dedicated server runs with a 128M buffer pool. Each connection may
+  use 16 MB and the applications never open more than 150.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Connection Pooling: connection limits and
-    who is connected.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    claim must select and mark in one statement, and the database should refuse a second owner. Ticket B: Read reading_my.cnf.
+    What is the worst case today, and how much of 64 GB is unused?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW max_connections;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Forbid re-claiming a job and claim the next jobs in
+    priority order (Forbid re-claiming a job and claim the next jobs in priority order; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Give InnoDB most of the memory without letting the
+    server run out (Give InnoDB most of the memory without letting the server run out; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP
-    BY state;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: UPDATE ... WHERE id = (SELECT id ... WHERE state = ''queued'' ORDER BY priority
+    DESC, id LIMIT 1). Ticket B: Read reading_my.cnf. What is the worst case today, and how much of 64 GB is unused?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Buffer pool plus per-connection memory times max_connections is
+    the budget; keep 10% for the OS. Ticket A: UPDATE ... WHERE id = (SELECT id ... WHERE state = ''queued'' ORDER
+    BY priority DESC, id LIMIT 1).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE TRIGGER tickets_jobs_owned BEFORE UPDATE OF worker ON tickets_jobs WHEN OLD.state = 'running' AND NEW.worker IS NOT OLD.worker BEGIN SELECT RAISE(ABORT, 'job already claimed'); END; Ticket B: For example innodb_buffer_pool_size = 40G and max_connections = 170 in reading_my.cnf.
 
-    1. In the terminal, run `psql -c "SHOW max_connections;"`
+    Reference solution (reading_my.cnf):
+    [mysqld]
+    innodb_buffer_pool_size = 40G
+    max_connections = 170
 
-    2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
 
-    3. In the terminal, run `ss -tlnp`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two workers process the same ticket job =====
+    CREATE TRIGGER tickets_jobs_owned BEFORE UPDATE OF worker ON tickets_jobs WHEN OLD.state = 'running' AND NEW.worker IS NOT OLD.worker BEGIN SELECT RAISE(ABORT, 'job already claimed'); END;
+    UPDATE tickets_jobs SET state = 'running', worker = 'w1' WHERE id = (SELECT id FROM tickets_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 1);
+    UPDATE tickets_jobs SET state = 'running', worker = 'w2' WHERE id = (SELECT id FROM tickets_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 1);
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-  is connected.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The reading database swaps and reads from disk: size the InnoDB buffer pool =====
+    -- The reading database swaps and reads from disk: size the InnoDB buffer pool
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- claim queue rows atomically
+- size the InnoDB buffer pool against per-connection memory
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Forbid re-claiming a job and claim the next jobs in priority order B: Give InnoDB most of the memory
+    without letting the server run out'
+  files_changed:
+  - solution.sql
+  - reading_my.cnf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two workers process the same ticket job): One statement that selects and updates, plus a guard, gives each job exactly one worker.
+
+  Ticket B (The reading database swaps and reads from disk: size the InnoDB buffer pool): The buffer pool is the main cache, but every connection also allocates memory.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file and compute memory use.'
+tasks:
+- id: task_1
+  title: Two workers process the same ticket job
+  description: Forbid re-claiming a job and claim the next jobs in priority order
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forbid re-claiming a job and claim the next jobs in priority order
+- id: task_2
+  title: 'The reading database swaps and reads from disk: size the InnoDB buffer pool'
+  description: Give InnoDB most of the memory without letting the server run out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Give InnoDB most of the memory without letting the server run out
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- pooling
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_lock_claim_3.sql
+    content: |
+      CREATE TABLE tickets_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);
+      INSERT INTO tickets_jobs (id, state, worker, priority) VALUES
+        (1, 'running', 'w9', 5),
+        (2, 'queued', NULL, 4),
+        (3, 'queued', NULL, 1),
+        (4, 'queued', NULL, 3),
+        (5, 'queued', NULL, 5),
+        (6, 'queued', NULL, 4),
+        (7, 'queued', NULL, 5),
+        (8, 'queued', NULL, 3),
+        (9, 'queued', NULL, 1);
+    readonly: true
+  - path: ticket_b_schema_innodb_memory_4.sql
+    content: |
+      CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);
+      INSERT INTO readings_server VALUES (64, 16);
+    readonly: true
+  - path: reading_my.cnf
+    content: |
+      [mysqld]
+      innodb_buffer_pool_size = 128M
+      max_connections = 4000
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two workers process the same ticket job =====
+      -- Two workers process the same ticket job
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The reading database swaps and reads from disk: size the InnoDB buffer pool =====
+      -- The reading database swaps and reads from disk: size the InnoDB buffer pool
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: two more jobs are running'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO tickets_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 4),\n  (3, 'queued', NULL, 1),\n  (4, 'queued', NULL, 3),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 4),\n  (7, 'queued', NULL, 5),\n  (8, 'queued', NULL, 3),\n  (9, 'queued', NULL, 1);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM tickets_jobs WHERE state = 'running'") == 3
+  - name: 'B: the buffer pool is at least half of RAM'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp >= 64 * 1024 ** 3 // 2, bp
+  hidden_tests:
+  - name: 'A: they were taken in priority order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO tickets_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 4),\n  (3, 'queued', NULL, 1),\n  (4, 'queued', NULL, 3),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 4),\n  (7, 'queued', NULL, 5),\n  (8, 'queued', NULL, 3),\n  (9, 'queued', NULL, 1);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = [r[0] for r in orig().execute("SELECT id FROM tickets_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 2")]
+      assert rows("SELECT id, worker FROM tickets_jobs WHERE worker IN ('w1','w2') ORDER BY worker") == [(want[0], 'w1'), (want[1], 'w2')]
+  - name: 'A: a claimed job cannot be stolen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO tickets_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 4),\n  (3, 'queued', NULL, 1),\n  (4, 'queued', NULL, 3),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 4),\n  (7, 'queued', NULL, 5),\n  (8, 'queued', NULL, 3),\n  (9, 'queued', NULL, 1);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE tickets_jobs SET worker = 'w7' WHERE id = 1"), 'job stolen'
+  - name: 'A: a running job can still finish'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO tickets_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 4),\n  (3, 'queued', NULL, 1),\n  (4, 'queued', NULL, 3),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 4),\n  (7, 'queued', NULL, 5),\n  (8, 'queued', NULL, 3),\n  (9, 'queued', NULL, 1);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("UPDATE tickets_jobs SET state = 'done' WHERE id = 1")
+  - name: 'B: all connections can be served'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert mc >= 150, mc
+  - name: 'B: worst-case memory fits'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO readings_server VALUES (64, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp + mc * 16 * 1024 ** 2 <= 64 * 1024 ** 3 * 0.9, 'the server would swap or be OOM-killed'
+  timeout: 24
+  dialect: mysql
+  instructions: |-
+    Ticket A: Add a trigger that rejects changing the worker of a job whose state is 'running'. Then let worker w1 claim the queued job with the highest priority (lowest id on a tie) and w2 the next one: set state 'running' and worker.
+    Ticket B: Edit reading_my.cnf: set innodb_buffer_pool_size to at least half of the 64 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 16 MB) must leave at least 10% of RAM free.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-    is connected.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW max_connections;"
-  - psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
-  - ss -tlnp
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at connection limits and who is connected:
-
-  1. In the terminal, run `psql -c "SHOW max_connections;"`
-
-  2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down anything you would tighten.'

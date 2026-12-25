@@ -1,106 +1,238 @@
-title: Inference — Automation Lab (set 6)
 slug: academy-ai-ml-057-automation-inference-6
-technology: ai-ml
+title: 'The batch scorer silently drops the last bookings / The inference cache answers the previous question: wrong
+  cache key'
+summary: '2 tickets at once: A: Score every item, in order, in batches no larger than the limit B: Key the cache
+  on what determines the answer'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Inference: the serving process, its port and
-  its latency. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The batch scorer silently drops the last bookings): bookings_predict_all() returns fewer scores than inputs whenever the last batch is not full (or exactly fills the list).
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (The inference cache answers the previous question: wrong cache key): tickets_cached() keys the cache on the user, so a new ticket question gets the last answer, and a new model version keeps serving old results.
 
+  OBJECTIVE: A: bookings_predict_all must return exactly one score per item in the original order, call the model with at most batch_size items, and raise ValueError if the model returns a different count. B: tickets_cached must reuse an answer only for the same model version and the same text (ignoring extra whitespace), for any user. Different text or version calls the model.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on the serving process, its port and
-  its latency.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the serving process, its port and its latency
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at the serving process, its port and its latency.
+  LIMITATIONS: Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- Score every item, in order, in batches no larger than the limit
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Key the cache on what determines the answer
+initial_state: 'A: bookings_predict_all() returns fewer scores than inputs whenever the last batch is not full (or
+  exactly fills the list). B: tickets_cached() keys the cache on the user, so a new ticket question gets the last
+  answer, and a new model version keeps serving old results.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Inference: the serving process, its port
-    and its latency.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Count
+    the outputs for 26 inputs. Ticket B: Which inputs change what the model would answer?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ss -tlnp`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Score every item, in order, in batches no larger than
+    the limit (Score every item, in order, in batches no larger than the limit; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Key the cache on what determines the answer (Key the cache
+    on what determines the answer; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ps aux`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: The range must cover len(items); the final slice may simply be shorter. Ticket B:
+    Which inputs change what the model would answer?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Model version and the normalised text; not who asked. Ticket A:
+    The range must cover len(items); the final slice may simply be shorter.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: range(0, len(items), batch_size), and compare len(scores) with len(chunk). Ticket B: key = (version, ' '.join(text.split()))
 
-    1. In the terminal, run `ss -tlnp`
+    Reference solution (solution.py):
+    # ===== Ticket A: The batch scorer silently drops the last bookings =====
+    def bookings_predict_all(items, model, batch_size=8):
+        out = []
+        for i in range(0, len(items), batch_size):
+            chunk = items[i:i + batch_size]
+            scores = model(chunk)
+            if len(scores) != len(chunk):
+                raise ValueError("model returned the wrong number of scores")
+            out.extend(scores)
+        return out
 
-    2. In the terminal, run `ps aux`
 
-    3. In the terminal, run `journalctl -n 20`
-
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Inference (not scored): look at the serving process, its port and its
-  latency.'
-estimated_minutes: 20
-xp_reward: 100
+    # ===== Ticket B: The inference cache answers the previous question: wrong cache key =====
+    def tickets_cached(model, cache, user_id, text, version):
+        key = (version, " ".join(text.split()))
+        if key not in cache:
+            cache[key] = model(key[1])
+        return cache[key]
+what_you_will_learn:
+- batch inference without losing the remainder
+- design inference cache keys
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
+solution:
+  summary: 'A: Score every item, in order, in batches no larger than the limit B: Key the cache on what determines
+    the answer'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The batch scorer silently drops the last bookings): An off-by-one in the loop bound drops the tail without any error.
+
+  Ticket B (The inference cache answers the previous question: wrong cache key): A key that omits an input returns stale or foreign answers.
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+tasks:
+- id: task_1
+  title: The batch scorer silently drops the last bookings
+  description: Score every item, in order, in batches no larger than the limit
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Score every item, in order, in batches no larger than the limit
+- id: task_2
+  title: 'The inference cache answers the previous question: wrong cache key'
+  description: Key the cache on what determines the answer
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Key the cache on what determines the answer
+coding_mode: true
+technology: ai-ml
+is_free: false
+xp_reward: 100
+linked_tutorial: ai-infrastructure-zero-hero
 tags:
 - ai-ml
-- do
+- fix
 - hands-on
-linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+- inference
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: The batch scorer silently drops the last bookings =====
+      def bookings_predict_all(items, model, batch_size=8):
+          """Run `model` (takes a list of at most batch_size bookings, returns one score each) over all items, keeping order."""
+          out = []
+          for i in range(0, len(items) - batch_size, batch_size):
+              out.extend(model(items[i:i + batch_size]))
+          return out
+
+
+      # ===== Ticket B: The inference cache answers the previous question: wrong cache key =====
+      def tickets_cached(model, cache, user_id, text, version):
+          """Return model(text) for the ticket service, reusing earlier answers stored in `cache` (a dict)."""
+          if user_id not in cache:
+              cache[user_id] = model(text)
+          return cache[user_id]
+    readonly: false
+  visible_tests:
+  - name: 'A: every item is scored'
+    code: |
+      calls = []
+      def m(b):
+          assert len(b) <= 8, 'batch too large'
+          calls.append(len(b))
+          return [x * 2 for x in b]
+      assert bookings_predict_all(list(range(26)), m) == [x * 2 for x in range(26)]
+  - name: 'B: different questions get different answers'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      assert tickets_cached(m, c, 'u1', 'alpha', 1) == 'ALPHA'
+      assert tickets_cached(m, c, 'u1', 'beta', 1) == 'BETA'
+  hidden_tests:
+  - name: 'A: exact multiples and short lists'
+    code: |
+      calls = []
+      def m(b):
+          assert len(b) <= 8, 'batch too large'
+          calls.append(len(b))
+          return [x * 2 for x in b]
+      assert bookings_predict_all(list(range(16)), m) == [x * 2 for x in range(16)]
+      assert bookings_predict_all([5], m) == [10]
+      assert bookings_predict_all([], m) == []
+  - name: 'A: batching is really used'
+    code: |
+      calls = []
+      def m(b):
+          assert len(b) <= 8, 'batch too large'
+          calls.append(len(b))
+          return [x * 2 for x in b]
+      bookings_predict_all(list(range(26)), m)
+      assert calls == [8, 8, 8, 2], calls
+  - name: 'A: a short answer from the model is an error'
+    code: |
+      try:
+          bookings_predict_all([1, 2, 3], lambda b: b[:-1])
+      except ValueError:
+          pass
+      else:
+          raise AssertionError('lost scores went unnoticed')
+  - name: 'B: same text and version hits the cache across users'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u1', 'where is my ticket', 1)
+      tickets_cached(m, c, 'u2', 'where  is my ticket ', 1)
+      assert len(n) == 1, n
+  - name: 'B: a new model version does not reuse old answers'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u1', 'x', 1)
+      tickets_cached(m, c, 'u1', 'x', 2)
+      assert len(n) == 2, n
+  - name: 'B: case matters'
+    code: |
+      n = []
+      def m(t):
+          n.append(t)
+          return t.upper()
+      c = {}
+      tickets_cached(m, c, 'u', 'US', 1)
+      tickets_cached(m, c, 'u', 'us', 1)
+      assert len(n) == 2
+  timeout: 24
+  instructions: |-
+    Ticket A: bookings_predict_all must return exactly one score per item in the original order, call the model with at most batch_size items, and raise ValueError if the model returns a different count.
+    Ticket B: tickets_cached must reuse an answer only for the same model version and the same text (ignoring extra whitespace), for any user. Different text or version calls the model.
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Inference (not scored): look at the serving process, its port and
-    its latency.'
-  files_changed: []
-  commands_run:
-  - ss -tlnp
-  - ps aux
-  - journalctl -n 20
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at the serving process, its port and its latency:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `ps aux`
-
-  3. In the terminal, run `journalctl -n 20`
-
-  Write down the commands you would put in a script.'

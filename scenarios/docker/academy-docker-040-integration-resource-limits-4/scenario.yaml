@@ -1,9 +1,10 @@
-title: Resource Limits — Integration Lab (set 4)
+title: 'Docker: jobrunner can fork without bound, transcoder hogs every CPU and the database is published to the
+  network'
 slug: academy-docker-040-integration-resource-limits-4
 technology: docker
 category: Build
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Resource Limits: CPU and memory limits and current use. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on CPU and memory limits and current
-  use.
+  SYMPTOM:
+
+  1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify CPU and memory limits and current use
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at CPU and memory limits and current use.
+  OBJECTIVE: Resolve every reported problem: `jobrunner` has a process limit of at most 512; `transcoder` is limited
+  to 1.5 CPUs or fewer; `vault-db` runs on volume vault-data with no published port.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Contain fork bombs with a PID limit
+- Limit the CPU share of a noisy neighbour
+- Unpublish a database without losing its data
+initial_state: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+  of 512 or lower.
+
+  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+  3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Resource Limits: CPU and memory limits and
-    current use.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.PidsLimit}}'
+    jobrunner (2) docker inspect -f '{{.HostConfig.NanoCpus}}' transcoder (3) docker port vault-db; docker inspect
+    vault-db (note its volume and environment before removing it)
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker stats --no-stream`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) `jobrunner` has no PID limit. (2) `transcoder` has no CPU limit. (3) `vault-db`
+    publishes 5432 on the host.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker info`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) docker update --pids-limit 200 jobrunner (2) docker update --cpus 1
+    transcoder (3) docker rm -f vault-db, then run it again with the same -e and -v options and no -p.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker ps -a`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `jobrunner` has a process limit of at most 512. (2) `transcoder`
+    is limited to 1.5 CPUs or fewer. (3) `vault-db` runs on volume vault-data with no published port.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker stats --no-stream`
+    docker update --pids-limit 200 jobrunner
 
-    2. In the terminal, run `docker info`
+    docker update --cpus 1 transcoder
 
-    3. In the terminal, run `docker ps -a`
+    docker rm -f vault-db
 
-    Write down each dependency you can see.'
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
 cross_technology: true
-summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-  use.'
+summary: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; `transcoder` is limited
+  to 1.5 CPUs or fewer; `vault-db` runs on volume vault-data with no published port.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +89,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The pids cgroup limit
+- CPU limits with docker update
+- Containers on one network need no published ports
 environment:
   nodes:
   - role: primary
@@ -83,24 +109,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-    use.'
+  summary: 'docker update --pids-limit 200 jobrunner
+
+    docker update --cpus 1 transcoder
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
   files_changed: []
   commands_run:
-  - docker stats --no-stream
-  - docker info
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at CPU and memory limits and current use:
+  - docker update --pids-limit 200 jobrunner
+  - docker update --cpus 1 transcoder
+  - docker rm -f vault-db
+  - docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
 
-  1. In the terminal, run `docker stats --no-stream`
+  docker update --pids-limit 200 jobrunner
 
-  2. In the terminal, run `docker info`
 
-  3. In the terminal, run `docker ps -a`
+  2. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
 
-  Write down each dependency you can see.'
+  docker update --cpus 1 transcoder
+
+
+  3. `vault-db` runs on volume vault-data with no published port. Cause: `vault-db` publishes 5432 on the host.
+
+  docker rm -f vault-db
+
+  docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: jobrunner can fork without bound, transcoder hogs every CPU and the database is published to the
+    network'
+  description: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; `transcoder` is
+    limited to 1.5 CPUs or fewer; `vault-db` runs on volume vault-data with no published port.'
+  background: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+    of 512 or lower.
+
+    2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+
+    3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

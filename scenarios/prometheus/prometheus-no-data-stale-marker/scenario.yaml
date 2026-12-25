@@ -1,22 +1,34 @@
-title: Stale series hiding 'no data
+title: 'Prometheus: payments route never matching, memory alert on a missing metric and per-user series flooding
+  storage'
 slug: prometheus-no-data-stale-marker
 category: Fix
-description: 'CONTEXT: Stale series hiding ''no data. Staleness handling misconfigured; no-data not detected.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Staleness handling misconfigured; no-data not detected; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The payments team never receives its warnings.
+
+  2. mem-1 is out of memory and HighMemory never fired.
+
+  3. Series count jumped: the search service exports one series per user id.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; HighMemory fires
+  for mem-1 and only when memory is low; The per-user series of search are dropped at scrape time, the other metrics
+  stay.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +37,46 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Staleness handling misconfigured; no-data not detected.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Staleness handling misconfigured; no-data not detected. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Test routing with real labels
+- Validate metric names in rules
+- Control label cardinality
+initial_state: '1. The payments team never receives its warnings.
+
+  2. mem-1 is out of memory and HighMemory never fired.
+
+  3. Series count jumped: the search service exports one series per user id.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Staleness handling misconfigured; no-data not detected. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before
-    changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
+    route (2) the HighMemory expression in alerts.yml (3) count by (__name__) ({job="search"})
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. In the
-    terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the expression uses a metric name
+    no exporter exposes. (3) http_requests_by_user_total has a user_id label.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Query the metric name
+    on its own and see what exists. (3) Drop http_requests_by_user_total with metric_relabel_configs.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Staleness handling misconfigured; no-data not detected; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) HighMemory
+    fires for mem-1 and only when memory is low. (3) The per-user series of search are dropped at scrape time, the
+    other metrics stay.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Correct the matcher to team="payments" and reload Alertmanager.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
 
-    Then: Diagnose the fault — Staleness handling misconfigured; no-data not detected; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
 technology: prometheus
-summary: 'Stale series hiding ''no data (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Staleness handling misconfigured;
-  no-data not detected; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation;
-  Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; HighMemory fires
+  for mem-1 and only when memory is low; The per-user series of search are dropped at scrape time, the other metrics
+  stay.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +86,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- matchers
+- an empty vector never alerts
+- dropping series at ingestion
 environment:
   nodes:
   - role: primary
@@ -94,36 +107,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Stale series hiding ''no data (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Staleness handling
-    misconfigured; no-data not detected; Edit /etc/prometheus/prometheus.yml in the terminal to apply
-    the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/targets
-  - journalctl -u prometheus -n 20
+  - Correct the matcher to team="payments" and reload Alertmanager.
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Staleness handling misconfigured; no-data not detected. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+
+  Correct the matcher to team="payments" and reload Alertmanager.
 
 
-  Walkthrough:
+  2. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.
 
 
-  Goals:
+  3. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: payments route never matching, memory alert on a missing metric and per-user series flooding
+    storage'
+  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; HighMemory
+    fires for mem-1 and only when memory is low; The per-user series of search are dropped at scrape time, the other
+    metrics stay.'
+  background: '1. The payments team never receives its warnings.
 
-  2. Diagnose the fault — Staleness handling misconfigured; no-data not detected.
+    2. mem-1 is out of memory and HighMemory never fired.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. Series count jumped: the search service exports one series per user id.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

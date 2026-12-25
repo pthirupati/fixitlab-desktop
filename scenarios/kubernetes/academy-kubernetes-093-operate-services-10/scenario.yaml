@@ -1,9 +1,10 @@
-title: Kubernetes Services — Operate Lab (set 10)
+title: 'Kubernetes: the portal Ingress points nowhere, the basket Service forwards to the wrong port and edge has
+  no autoscaler'
 slug: academy-kubernetes-093-operate-services-10
 technology: kubernetes
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Services: selectors, endpoints and ports. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on selectors, endpoints and
-  ports.
+  SYMPTOM:
+
+  1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify selectors, endpoints and ports
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at selectors, endpoints and ports.
+  OBJECTIVE: Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+  http://basket.cart:8080/ answers from inside the cluster; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Repair an Ingress backend
+- Correct a Service target port
+- Add horizontal autoscaling
+initial_state: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Services: selectors, endpoints
-    and ports.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe ingress web
+    -n portal; kubectl get service -n portal (2) kubectl describe service basket -n cart (3) kubectl get hpa -n
+    front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get svc -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The backend names Service web-svc on port 80; the Service is web on 8080.
+    (2) targetPort is 9090 while the application listens on 8080. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get endpoints -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Point the backend at service web, port 8080. (2) The container listens
+    on 8080: set the Service targetPort to 8080. (3) kubectl autoscale deployment edge -n front --min=2 --max=6
+    --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe svc kubernetes`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Ingress web routes portal.example.com to Service web on port
+    8080. (2) http://basket.cart:8080/ answers from inside the cluster. (3) A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get svc -A`
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    2. In the terminal, run `kubectl get endpoints -A`
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}''
 
-    3. In the terminal, run `kubectl describe svc kubernetes`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Kubernetes Services (not scored): look at selectors, endpoints and
-  ports.'
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+summary: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080; http://basket.cart:8080/
+  answers from inside the cluster; A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at
+  70% CPU.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ingress rules and Service ports
+- port versus targetPort
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -84,24 +114,57 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Services (not scored): look at selectors, endpoints and
-    ports.'
+  summary: 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  - kubectl describe svc kubernetes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at selectors, endpoints and ports:
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend
+  names Service web-svc on port 80; the Service is web on 8080.
 
-  1. In the terminal, run `kubectl get svc -A`
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
 
-  2. In the terminal, run `kubectl get endpoints -A`
 
-  3. In the terminal, run `kubectl describe svc kubernetes`
+  2. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while the application listens
+  on 8080.
 
-  Write down which values you would watch.'
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}''
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the portal Ingress points nowhere, the basket Service forwards to the wrong port and edge
+    has no autoscaler'
+  description: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+    http://basket.cart:8080/ answers from inside the cluster; A HorizontalPodAutoscaler scales deployment edge between
+    2 and 6 replicas at 70% CPU.'
+  background: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+    2. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

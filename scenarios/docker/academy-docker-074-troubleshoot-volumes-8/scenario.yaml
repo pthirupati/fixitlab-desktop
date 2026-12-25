@@ -1,4 +1,5 @@
-title: Docker Volumes — Troubleshoot Lab (set 8)
+title: 'Docker: collector can overwrite host configuration, ledger cannot write its volume and mailer will not come
+  back after a reboot'
 slug: academy-docker-074-troubleshoot-volumes-8
 technology: docker
 category: Build
@@ -11,52 +12,81 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Docker Volumes: volumes, where they live and who mounts them.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on volumes,
-  where they live and who mounts them.
+  SYMPTOM:
+
+  1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify volumes, where they live and who mounts them
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at volumes, where they live and who mounts them.
+  OBJECTIVE: Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+  runs as its non-root user on volume ledger-data; `mailer` restarts by itself after a crash or host reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Mount host configuration read-only
+- Fix volume ownership without running the service as root
+- Give a long-running service a restart policy
+initial_state: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+  It only reads it.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Volumes: volumes, where they live
-    and who mounts them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    collector (2) docker logs ledger; docker run --rm -v ledger-data:/data alpine ls -ln /data (3) docker inspect
+    -f '{{.HostConfig.RestartPolicy.Name}}' mailer
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker volume ls`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The bind mount was made without :ro. (2) The files in the volume belong
+    to root, and the application user cannot write them. (3) `mailer` was started without any restart policy.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker volume create practice`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) docker rm -f collector; docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro
+    redis:7-alpine (2) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data alpine chown
+    -R 10002:10002 /data, then docker start ledger. (3) Restart policy is a runtime setting you can change in place:
+    docker update --restart unless-stopped mailer.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker volume inspect practice`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `collector` mounts the host configuration directory read-only.
+    (2) `ledger` runs as its non-root user on volume ledger-data. (3) `mailer` restarts by itself after a crash
+    or host reboot.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker volume ls`
+    docker rm -f collector
 
-    2. In the terminal, run `docker volume create practice`
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-    3. In the terminal, run `docker volume inspect practice`
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes, where they live and who
-  mounts them.'
+    docker start ledger
+
+    docker update --restart unless-stopped mailer'
+summary: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+  runs as its non-root user on volume ledger-data; `mailer` restarts by itself after a crash or host reboot.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The ro mount flag
+- Volume files keep their numeric owner
+- How Docker restart policies behave
 environment:
   nodes:
   - role: primary
@@ -83,24 +116,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Docker Volumes (not scored): look at volumes, where they live and
-    who mounts them.'
+  summary: 'docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+    docker start ledger
+
+    docker update --restart unless-stopped mailer'
   files_changed: []
   commands_run:
-  - docker volume ls
-  - docker volume create practice
-  - docker volume inspect practice
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at volumes, where they live and who mounts them:
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker update --restart unless-stopped mailer
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `collector` mounts the host configuration directory read-only. Cause: The bind mount was
+  made without :ro.
 
-  1. In the terminal, run `docker volume ls`
+  docker rm -f collector
 
-  2. In the terminal, run `docker volume create practice`
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-  3. In the terminal, run `docker volume inspect practice`
 
-  Write down your theory and the one output that supports it.'
+  2. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume belong to root, and
+  the application user cannot write them.
+
+  docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+  docker start ledger
+
+
+  3. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
+
+  docker update --restart unless-stopped mailer'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: collector can overwrite host configuration, ledger cannot write its volume and mailer will not
+    come back after a reboot'
+  description: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `ledger`
+    runs as its non-root user on volume ledger-data; `mailer` restarts by itself after a crash or host reboot.'
+  background: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
+
+    2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+    be kept.
+
+    3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

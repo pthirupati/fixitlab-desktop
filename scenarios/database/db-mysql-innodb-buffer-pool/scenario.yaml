@@ -1,120 +1,192 @@
-title: MySQL InnoDB Buffer Pool Too Small
 slug: db-mysql-innodb-buffer-pool
-technology: database
+title: 'MySQL reads everything from disk: tiny buffer pool'
+summary: Give the buffer pool 50-75% of the RAM, in multiple instances
+difficulty: hard
+time_limit: 900
+estimated_minutes: 15
 category: Fix
-difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: MySQL InnoDB Buffer Pool Too Small. A MySQL host with an undersized innodb_buffer_pool_size.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: A dedicated 32 GB server runs a 128M buffer pool; the hit rate is 62%.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Give the buffer pool 50-75% of the RAM, in multiple instances. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm the issue: Low buffer pool hit rate; Apply the documented fix in /etc/my.cnf; Verify
-  the configuration is corrected.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A MySQL host with an undersized innodb_buffer_pool_size.
-objectives: &id001
-- 'Confirm the issue: Low buffer pool hit rate'
-- Apply the documented fix in /etc/my.cnf
-- Verify the configuration is corrected
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Give the buffer pool 50-75% of the RAM, in multiple instances
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: A dedicated 32 GB server runs a 128M buffer pool; the hit rate is 62%.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A MySQL host with an undersized innodb_buffer_pool_size. Look before changing anything.'
+  content: Where to look. The data does not fit in 128M.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/my.cnf`. In the terminal, run `systemctl status
-    mysqld`.
+  content: 'What has to be true when you are done: Give the buffer pool 50-75% of the RAM, in multiple instances.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Low buffer pool hit rate.'
+  content: Approach. On a dedicated server use 50-75% of RAM and several instances for concurrency.
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
+  content: 'Read the failing check names: each states one behaviour that ''MySQL reads everything from disk: tiny
+    buffer pool'' still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. innodb_buffer_pool_size = 22G, instances = 8.
 
-    1. In the terminal, run `cat /etc/my.cnf`
-
-    2. In the terminal, run `systemctl status mysqld`
-
-    3. In the terminal, run `journalctl -u mysqld -n 20`
-
-    4. In the terminal, run `free -h`
-
-    Put this in /etc/my.cnf:
-
-    innodb_buffer_pool_size=4G'
-summary: 'MySQL InnoDB Buffer Pool Too Small (practice, not scored): Confirm the issue: Low buffer pool
-  hit rate; Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    [mysqld]
+    innodb_buffer_pool_size = 22G
+    innodb_buffer_pool_instances = 8
+    """
+what_you_will_learn:
+- size the InnoDB buffer pool on a dedicated server
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Give the buffer pool 50-75% of the RAM, in multiple instances
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Size the InnoDB buffer pool on a dedicated server.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: 'MySQL reads everything from disk: tiny buffer pool'
+  description: Give the buffer pool 50-75% of the RAM, in multiple instances
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Give the buffer pool 50-75% of the RAM, in multiple instances
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Give the buffer pool 50-75% of the RAM, in multiple instances. Edit the CONFIG text in solution.py;
+    the checks apply it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      [mysqld]
+      innodb_buffer_pool_size = 128M
+      innodb_buffer_pool_instances = 1
+      """
+    readonly: false
+  visible_tests:
+  - name: at least half of RAM
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert size('innodb_buffer_pool_size') >= 16 * GB, 'at least half of RAM'
+  hidden_tests:
+  - name: at most three quarters
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert size('innodb_buffer_pool_size') <= 24 * GB, 'at most three quarters'
+  - name: split into instances
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert 4 <= num('innodb_buffer_pool_instances') <= 16, 'split into instances'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'MySQL InnoDB Buffer Pool Too Small (practice, not scored): Confirm the issue: Low buffer pool
-    hit rate; Apply the documented fix in /etc/my.cnf; Verify the configuration is corrected.'
-  files_changed:
-  - /etc/my.cnf
-  commands_run:
-  - cat /etc/my.cnf
-  - systemctl status mysqld
-  - journalctl -u mysqld -n 20
-  - free -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A MySQL host with an undersized innodb_buffer_pool_size.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/my.cnf`
-
-  2. In the terminal, run `systemctl status mysqld`
-
-  3. In the terminal, run `journalctl -u mysqld -n 20`
-
-  4. In the terminal, run `free -h`
-
-
-  Put this in /etc/my.cnf:
-
-  innodb_buffer_pool_size=4G'

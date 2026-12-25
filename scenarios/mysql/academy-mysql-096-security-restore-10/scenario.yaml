@@ -1,106 +1,303 @@
-title: State Restore — Security Lab (set 10)
 slug: academy-mysql-096-security-restore-10
-technology: mysql
-category: Harden
+title: The reading replica stopped applying changes at position 101 / The order replica drifted from its source
+summary: '2 tickets at once: A: Apply the pending changes to readings_replica in order and record the new position
+  B: Make orders_copy identical to orders_source by repairing only the rows that differ, then keep it read-only'
 difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
+category: Harden
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL State Restore: backup files and how they are loaded. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The reading replica stopped applying changes at position 101): readings_replica is behind: readings_changes holds changes up to position 106 but readings_replica_state says 101 is the last one applied.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The order replica drifted from its source): Checksums of orders_source and orders_copy differ: someone wrote on the replica and one replicated row never arrived.
 
+  OBJECTIVE: A: Apply every change of readings_changes with pos greater than readings_replica_state.applied_pos to readings_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data. B: Change orders_copy until it holds exactly the rows of orders_source: remove errant rows, add missing ones, correct changed ones. Do not modify orders_source. Afterwards block further writes on orders_copy with triggers for INSERT, UPDATE and DELETE.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on backup files and how
-  they are loaded.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and how they are loaded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at backup files and how they are loaded.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Apply the pending changes to readings_replica in order and record the new position
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Make orders_copy identical to orders_source by repairing only the rows that differ, then keep it read-only
+initial_state: 'A: readings_replica is behind: readings_changes holds changes up to position 106 but readings_replica_state
+  says 101 is the last one applied. B: Checksums of orders_source and orders_copy differ: someone wrote on the replica
+  and one replicated row never arrived.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and how they
-    are loaded.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    readings_replica_state.applied_pos with MAX(pos) in readings_changes; change 101 is already in the table. Ticket
+    B: SELECT * FROM orders_copy EXCEPT SELECT * FROM orders_source; then the other way round.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Apply the pending changes to readings_replica in order
+    and record the new position (Apply the pending changes to readings_replica in order and record the new position;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Make orders_copy identical
+    to orders_source by repairing only the rows that differ, then keep it read-only (Make orders_copy identical
+    to orders_source by repairing only the rows that differ, then keep it read-only; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Work through positions 102..106 one statement at a time; row 7 is inserted and then
+    updated, so order matters. Ticket B: SELECT * FROM orders_copy EXCEPT SELECT * FROM orders_source; then the
+    other way round.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status mysqld`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Delete ids the source does not have, then copy the source rows that
+    are missing or different. Add the read-only triggers last. Ticket A: Work through positions 102..106 one statement
+    at a time; row 7 is inserted and then updated, so order matters.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Start with DELETE FROM readings_replica WHERE id = 4; (pos 102) and finish with UPDATE readings_replica_state SET applied_pos = 106; Ticket B: DELETE FROM orders_copy WHERE id NOT IN (SELECT id FROM orders_source); INSERT OR REPLACE INTO orders_copy SELECT * FROM orders_source; then three BEFORE triggers with RAISE(ABORT, 'replica is read-only').
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The reading replica stopped applying changes at position 101 =====
+    DELETE FROM readings_replica WHERE id = 4;
+    INSERT INTO readings_replica VALUES (7, 'boiler', 91);
+    UPDATE readings_replica SET amount = 100 WHERE id = 7;
+    INSERT INTO readings_replica VALUES (8, 'boiler', 85);
+    DELETE FROM readings_replica WHERE id = 1;
+    UPDATE readings_replica_state SET applied_pos = 106;
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `systemctl status mysqld`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are loaded.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: The order replica drifted from its source =====
+    DELETE FROM orders_copy WHERE id NOT IN (SELECT id FROM orders_source);
+    INSERT OR REPLACE INTO orders_copy SELECT * FROM orders_source s WHERE NOT EXISTS (SELECT 1 FROM orders_copy d WHERE d.id = s.id AND d.ref = s.ref AND d.amount = s.amount);
+    CREATE TRIGGER orders_copy_ro_insert BEFORE INSERT ON orders_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER orders_copy_ro_update BEFORE UPDATE ON orders_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER orders_copy_ro_delete BEFORE DELETE ON orders_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+what_you_will_learn:
+- apply a change stream in order from the last applied position
+- reconcile a drifted replica and stop it from drifting again
 prerequisites:
-- Basic mysql literacy
+- Basic SQL
+solution:
+  summary: 'A: Apply the pending changes to readings_replica in order and record the new position B: Make orders_copy
+    identical to orders_source by repairing only the rows that differ, then keep it read-only'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The reading replica stopped applying changes at position 101): Replication is replaying the log after the stored position; replaying earlier or out of order diverges.
+
+  Ticket B (The order replica drifted from its source): The source is the truth; fixing only the difference and then refusing writes restores and protects the copy.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The reading replica stopped applying changes at position 101
+  description: Apply the pending changes to readings_replica in order and record the new position
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Apply the pending changes to readings_replica in order and record the new position
+- id: task_2
+  title: The order replica drifted from its source
+  description: Make orders_copy identical to orders_source by repairing only the rows that differ, then keep it
+    read-only
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make orders_copy identical to orders_source by repairing only the rows that differ, then keep
+      it read-only
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_repl_apply_4.sql
+    content: |
+      CREATE TABLE readings_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_replica (id, area, amount) VALUES
+        (1, 'pump', 51),
+        (2, 'pump', 670),
+        (3, 'boiler', 482),
+        (4, 'chiller', 267),
+        (5, 'pump', 385),
+        (6, 'chiller', 310);
+      CREATE TABLE readings_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);
+      INSERT INTO readings_changes (pos, op, id, area, amount) VALUES
+        (101, 'update', 2, NULL, 670),
+        (102, 'delete', 4, NULL, NULL),
+        (103, 'insert', 7, 'boiler', 91),
+        (104, 'update', 7, NULL, 100),
+        (105, 'insert', 8, 'boiler', 85),
+        (106, 'delete', 1, NULL, NULL);
+      CREATE TABLE readings_replica_state (applied_pos INTEGER NOT NULL);
+      INSERT INTO readings_replica_state VALUES (101);
+    readonly: true
+  - path: ticket_b_schema_repl_errant_5.sql
+    content: |
+      CREATE TABLE orders_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_source (id, ref, amount) VALUES
+        (1, 'order-1', 516),
+        (2, 'order-2', 459),
+        (3, 'order-3', 430),
+        (4, 'order-4', 513),
+        (5, 'order-5', 454),
+        (6, 'order-6', 621),
+        (7, 'order-7', 579),
+        (8, 'order-8', 145);
+      CREATE TABLE orders_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_copy (id, ref, amount) VALUES
+        (1, 'order-1', 516),
+        (3, 'order-3', 437),
+        (4, 'order-4', 513),
+        (5, 'order-5', 454),
+        (6, 'order-6', 621),
+        (7, 'order-7', 579),
+        (8, 'order-8', 145),
+        (50, 'order-manual', 1),
+        (51, 'order-test', 2);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The reading replica stopped applying changes at position 101 =====
+      -- The reading replica stopped applying changes at position 101
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The order replica drifted from its source =====
+      -- The order replica drifted from its source
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the applied position caught up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_replica (id, area, amount) VALUES\n  (1, 'pump', 51),\n  (2, 'pump', 670),\n  (3, 'boiler', 482),\n  (4, 'chiller', 267),\n  (5, 'pump', 385),\n  (6, 'chiller', 310);\nCREATE TABLE readings_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO readings_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 670),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'boiler', 91),\n  (104, 'update', 7, NULL, 100),\n  (105, 'insert', 8, 'boiler', 85),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE readings_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO readings_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT applied_pos FROM readings_replica_state') == 106
+  - name: 'B: source and replica match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_source (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (2, 'order-2', 459),\n  (3, 'order-3', 430),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145);\nCREATE TABLE orders_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_copy (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (3, 'order-3', 437),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145),\n  (50, 'order-manual', 1),\n  (51, 'order-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM orders_copy ORDER BY id') == rows('SELECT * FROM orders_source ORDER BY id')
+  hidden_tests:
+  - name: 'A: the replica matches the primary after the whole stream'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_replica (id, area, amount) VALUES\n  (1, 'pump', 51),\n  (2, 'pump', 670),\n  (3, 'boiler', 482),\n  (4, 'chiller', 267),\n  (5, 'pump', 385),\n  (6, 'chiller', 310);\nCREATE TABLE readings_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO readings_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 670),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'boiler', 91),\n  (104, 'update', 7, NULL, 100),\n  (105, 'insert', 8, 'boiler', 85),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE readings_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO readings_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, area, amount FROM readings_replica ORDER BY id') == [(2, 'pump', 670), (3, 'boiler', 482), (5, 'pump', 385), (6, 'chiller', 310), (7, 'boiler', 100), (8, 'boiler', 85)]
+  - name: 'A: the change log was left alone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_replica (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_replica (id, area, amount) VALUES\n  (1, 'pump', 51),\n  (2, 'pump', 670),\n  (3, 'boiler', 482),\n  (4, 'chiller', 267),\n  (5, 'pump', 385),\n  (6, 'chiller', 310);\nCREATE TABLE readings_changes (pos INTEGER PRIMARY KEY, op TEXT NOT NULL, id INTEGER NOT NULL, area TEXT, amount INTEGER);\nINSERT INTO readings_changes (pos, op, id, area, amount) VALUES\n  (101, 'update', 2, NULL, 670),\n  (102, 'delete', 4, NULL, NULL),\n  (103, 'insert', 7, 'boiler', 91),\n  (104, 'update', 7, NULL, 100),\n  (105, 'insert', 8, 'boiler', 85),\n  (106, 'delete', 1, NULL, NULL);\nCREATE TABLE readings_replica_state (applied_pos INTEGER NOT NULL);\nINSERT INTO readings_replica_state VALUES (101);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_changes') == 6
+  - name: 'B: the source was not touched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_source (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (2, 'order-2', 459),\n  (3, 'order-3', 430),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145);\nCREATE TABLE orders_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_copy (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (3, 'order-3', 437),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145),\n  (50, 'order-manual', 1),\n  (51, 'order-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM orders_source ORDER BY id') == orig().execute('SELECT * FROM orders_source ORDER BY id').fetchall()
+  - name: 'B: the replica refuses writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_source (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (2, 'order-2', 459),\n  (3, 'order-3', 430),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145);\nCREATE TABLE orders_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_copy (id, ref, amount) VALUES\n  (1, 'order-1', 516),\n  (3, 'order-3', 437),\n  (4, 'order-4', 513),\n  (5, 'order-5', 454),\n  (6, 'order-6', 621),\n  (7, 'order-7', 579),\n  (8, 'order-8', 145),\n  (50, 'order-manual', 1),\n  (51, 'order-test', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for s in ("INSERT INTO orders_copy VALUES (99, 'x', 1)", "UPDATE orders_copy SET amount = 0 WHERE id = 1", "DELETE FROM orders_copy WHERE id = 1"):
+          assert raises(s), s
+  timeout: 24
+  instructions: |-
+    Ticket A: Apply every change of readings_changes with pos greater than readings_replica_state.applied_pos to readings_replica, in position order, and set applied_pos to the last one. Do not apply a change twice and do not rebuild the replica with different data.
+    Ticket B: Change orders_copy until it holds exactly the rows of orders_source: remove errant rows, add missing ones, correct changed ones. Do not modify orders_source. Afterwards block further writes on orders_copy with triggers for INSERT, UPDATE and DELETE.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are
-    loaded.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql -e "SHOW DATABASES;"
-  - systemctl status mysqld
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and how they are loaded:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `systemctl status mysqld`
-
-  Write down anything you would tighten.'

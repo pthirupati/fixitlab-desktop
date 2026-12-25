@@ -1,133 +1,472 @@
-is_active: false
-title: Restore postgresql caching (lab 38)
+title: 'Users cannot see the order they just placed: route reads to a replica that has applied their write / The
+  app role can read payroll and truncate orders'
 slug: postgresql-lab-38
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL caching: buffer and planner cache settings. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on buffer and planner
-  cache settings.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify buffer and planner cache settings
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at buffer and planner cache settings.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Users cannot see the order they just placed: route reads to a replica that has applied their write): Users cannot see the order they just placed: route reads to a replica that has applied their write. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The router sends every read to the nearest replica. A user who writes on the primary and reads 200 ms later sometimes hits a replica that has not applied the write and sees old data. Some sessions (dashboards) tolerate staleness, others (checkout) do not.
+
+  TICKET B (The app role can read payroll and truncate orders): The app role can read payroll and truncate orders. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted it directly: some of it arrives through a shared group role and some through PUBLIC.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Compute, for each session, the replicas that are healthy, have applied the session's last write (or whose staleness the session tolerates) and are close, and pick the best one.
+  Task: Create a view read_route(user_id, replica): the replica the router should use, or the text 'primary' when no replica qualifies. A replica qualifies for a session when:
+    - it is healthy and in the session's region;
+    - applied_lsn >= last_write_lsn (read-your-writes), unless the session tolerates stale reads, in which case it needs lag_seconds <= 5 instead;
+  Among qualifying replicas choose the lowest lag_seconds (ties by name). One row per session.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Reduce an application role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.
+  Task: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+  In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+    - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+      No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+    - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+    - nobody except dba can read payroll any more.
+  Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: model read-your-writes with a session''s last write position'
+- 'Learn to: trace effective privileges through role membership and PUBLIC'
+initial_state: 'A: The router sends every read to the nearest replica. A user who writes on the primary and reads
+  200 ms later sometimes hits a replica that has not applied the write and sees old data. Some sessions (dashboards)
+  tolerate staleness, others (checkout) do not. solution.sql contains the starting point; the tests fail until you
+  finish it. B: A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted
+  it directly: some of it arrives through a shared group role and some through PUBLIC. solution.sql contains the
+  starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: buffer and planner cache settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Per
+    session the candidate replicas are replicas r JOIN sessions s ON r.region = s.region WHERE r.healthy = 1. The
+    ''read your writes'' rule compares r.applied_lsn with s.last_write_lsn. Ticket B: SELECT * FROM effective_privileges
+    WHERE role = ''app_rw'', then trace each row to grants: is the grantee app_rw itself, a group from role_members,
+    or PUBLIC?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW shared_buffers;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute, for each session, the replicas that are healthy,
+    have applied the session''s last write (or whose staleness the session tolerates) and are close, and pick the
+    best one. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: model read-your-writes with a session''s last write position). Ticket B: Reduce
+    an application role to exactly the privileges it needs through three different leaks, without breaking the ETL
+    or DBA roles. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL
+    against data you have not seen; Learn to: trace effective privileges through role membership and PUBLIC).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW effective_cache_size;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Pick one replica per session with ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER
+    BY r.lag_seconds, r.name) and keep rn = 1. Ticket B: SELECT * FROM effective_privileges WHERE role = ''app_rw'',
+    then trace each row to grants: is the grantee app_rw itself, a group from role_members, or PUBLIC?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s
+    membership instead and give the role its own grants for orders, customers and products. Ticket A: Pick one replica
+    per session with ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY r.lag_seconds, r.name) and keep rn = 1.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Test the boundaries: applied_lsn exactly equal to last_write_lsn qualifies; lag exactly 5 qualifies for a stale-tolerant session; an unhealthy replica never qualifies even with the best lag. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: DELETE FROM role_members WHERE member = 'app_rw'; INSERT app_rw SELECT/INSERT/UPDATE on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE'; DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-    1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Users cannot see the order they just placed: route reads to a replica that has applied their write =====
+    CREATE VIEW read_route AS
+    WITH cand AS (
+      SELECT s.user_id, r.name, ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY r.lag_seconds, r.name) AS rn
+      FROM sessions s JOIN replicas r ON r.region = s.region AND r.healthy = 1
+       AND ((s.tolerates_stale = 0 AND r.applied_lsn >= s.last_write_lsn) OR (s.tolerates_stale = 1 AND r.lag_seconds <= 5))
+    )
+    SELECT s.user_id AS user_id, COALESCE(c.name, 'primary') AS replica FROM sessions s LEFT JOIN cand c ON c.user_id = s.user_id AND c.rn = 1;
 
-    2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
 
-    3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-    Write down what you would save and how you would restore it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: restore caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-estimated_minutes: 20
+    -- ===== Ticket B: The app role can read payroll and truncate orders =====
+    -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+    DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+    INSERT INTO grants VALUES
+     ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+     ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+     ('app_rw','products','SELECT');
+    -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+    DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+    DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+summary: '2 tickets at once: A: Compute, for each session, the replicas that are healthy, have applied the session''s
+  last write (or whose staleness the session tolerates) and are close, and pick the best one. B: Reduce an application
+  role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Model read-your-writes with a session's last write position
+- Treat stale-tolerant and strict sessions differently
+- Rank candidates and fall back to the primary with a LEFT JOIN
+- Trace effective privileges through role membership and PUBLIC
+- Fix leaks at their source instead of patching one role
+- Prove no collateral damage by comparing other roles' effective rights
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification
+  (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Restore postgresql caching (lab 38)
-  description: Restore healthy behavior for Restore postgresql caching (lab 38) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Users cannot see the order they just placed: route reads to a replica that has applied their write'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The app role can read payroll and truncate orders
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW shared_buffers;"
-  - psql -c "SHOW effective_cache_size;"
-  - psql -c "SELECT * FROM pg_stat_database;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at buffer and planner cache settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Users cannot see the order they just placed: route reads to a replica that has applied their write): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+  CREATE VIEW read_route AS
+  WITH cand AS (
+    SELECT s.user_id, r.name, ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY r.lag_seconds, r.name) AS rn
+    FROM sessions s JOIN replicas r ON r.region = s.region AND r.healthy = 1
+     AND ((s.tolerates_stale = 0 AND r.applied_lsn >= s.last_write_lsn) OR (s.tolerates_stale = 1 AND r.lag_seconds <= 5))
+  )
+  SELECT s.user_id AS user_id, COALESCE(c.name, 'primary') AS replica FROM sessions s LEFT JOIN cand c ON c.user_id = s.user_id AND c.rn = 1;
 
-  2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
+  Reference solution (solution.sql):
+  CREATE VIEW read_route AS
+  WITH cand AS (
+    SELECT s.user_id, r.name, ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY r.lag_seconds, r.name) AS rn
+    FROM sessions s JOIN replicas r ON r.region = s.region AND r.healthy = 1
+     AND ((s.tolerates_stale = 0 AND r.applied_lsn >= s.last_write_lsn) OR (s.tolerates_stale = 1 AND r.lag_seconds <= 5))
+  )
+  SELECT s.user_id AS user_id, COALESCE(c.name, 'primary') AS replica FROM sessions s LEFT JOIN cand c ON c.user_id = s.user_id AND c.rn = 1;
 
-  3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  Ticket B (The app role can read payroll and truncate orders): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what you would save and how you would restore it.'
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+
+  Reference solution (solution.sql):
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE replicas (name TEXT PRIMARY KEY, region TEXT NOT NULL, healthy INTEGER NOT NULL, lag_seconds REAL NOT NULL, applied_lsn INTEGER NOT NULL);
+      INSERT INTO replicas VALUES ('r-eu-1', 'eu', 1, 0.4, 9800), ('r-eu-2', 'eu', 1, 7.5, 9100), ('r-us-1', 'us', 1, 0.9, 9850), ('r-us-2', 'us', 0, 0.1, 9900), ('r-ap-1', 'ap', 1, 2.0, 9500);
+      CREATE TABLE sessions (user_id INTEGER PRIMARY KEY, region TEXT NOT NULL, last_write_lsn INTEGER NOT NULL, tolerates_stale INTEGER NOT NULL);
+      INSERT INTO sessions VALUES (1, 'eu', 9700, 0), (2, 'eu', 9850, 0), (3, 'us', 9000, 0), (4, 'ap', 9400, 1), (5, 'ap', 9990, 0), (6, 'eu', 9990, 1);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.
+      CREATE TABLE roles (name TEXT PRIMARY KEY);
+      CREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));
+      CREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');
+      INSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');
+      INSERT INTO grants VALUES
+       ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),
+       ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),
+       ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),
+       ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),
+       ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),
+       ('PUBLIC','payroll','SELECT'),
+       ('app_rw','orders','TRUNCATE');
+      CREATE VIEW effective_privileges AS
+      WITH RECURSIVE member_of(member, role) AS (
+        SELECT name, name FROM roles
+        UNION
+        SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)
+      SELECT DISTINCT m.member AS role, g.object, g.privilege
+      FROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Users cannot see the order they just placed: route reads to a replica that has applied their write =====
+      -- CREATE VIEW read_route AS ...
+
+
+      -- ===== Ticket B: The app role can read payroll and truncate orders =====
+      -- GRANT = INSERT INTO grants, REVOKE = DELETE FROM grants, membership = role_members.
+    readonly: false
+  visible_tests:
+  - name: 'A: the routes for the sample sessions'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT user_id, replica FROM read_route ORDER BY user_id') == [(1,'r-eu-1'),(2,'primary'),(3,'r-us-1'),(4,'r-ap-1'),(5,'primary'),(6,'r-eu-1')]
+  - name: 'B: app_rw has exactly the privileges the application needs'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'app_rw'"))
+      want = sorted([('orders', 'SELECT'), ('orders', 'INSERT'), ('orders', 'UPDATE'), ('customers', 'SELECT'), ('customers', 'INSERT'), ('customers', 'UPDATE'), ('products', 'SELECT')])
+      assert got == want, (got, want)
+  - name: 'B: payroll is not readable by app_rw'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND object = 'payroll'") == []
+  hidden_tests:
+  - name: 'A: one row per session'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM read_route') == 6
+  - name: 'A: an unhealthy replica is never chosen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replicas SET healthy = 1, applied_lsn = 20000, lag_seconds = 0.0 WHERE name = 'r-us-2'")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 3') == [('r-us-2',)]
+      db.execute("UPDATE replicas SET healthy = 0 WHERE name = 'r-us-2'")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 3') == [('r-us-1',)]
+  - name: 'A: strict sessions need the write applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE sessions SET last_write_lsn = 9801 WHERE user_id = 1")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 1') == [('primary',)]
+  - name: 'A: stale-tolerant sessions only need low lag'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replicas SET lag_seconds = 6.0 WHERE name = 'r-ap-1'")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 4') == [('primary',)]
+  - name: 'A: the lowest lag wins among qualifying replicas'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replicas SET applied_lsn = 9990, lag_seconds = 0.2 WHERE name = 'r-eu-2'")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 2') == [('r-eu-2',)]
+  - name: 'A: regions are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE replicas SET applied_lsn = 99999, lag_seconds = 0.0 WHERE name = 'r-us-1'")
+      assert rows('SELECT replica FROM read_route WHERE user_id = 5') == [('primary',)]
+  - name: 'B: etl_reader is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'"))
+      assert got == want and want, (got, want)
+  - name: 'B: dba keeps everything it had on the data tables and payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'"))
+      assert got == want and ('payroll', 'SELECT') in got, (set(want) - set(got))
+  - name: 'B: nobody but dba can read payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows("SELECT DISTINCT role FROM effective_privileges WHERE object = 'payroll' AND privilege = 'SELECT'")]
+      assert sorted(r) == ['dba', 'readwrite_all'], r
+  - name: 'B: app_rw cannot delete or truncate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND privilege IN ('DELETE', 'TRUNCATE')") == []
+  - name: 'B: etl_reader still cannot write'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'etl_reader' AND privilege <> 'SELECT'") == []
+  - name: 'B: the catalog definition and role list were not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM roles') == 5
+      assert 'WITH RECURSIVE member_of' in scalar("SELECT sql FROM sqlite_master WHERE name = 'effective_privileges'")
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view read_route(user_id, replica): the replica the router should use, or the text 'primary' when no replica qualifies. A replica qualifies for a session when:
+      - it is healthy and in the session's region;
+      - applied_lsn >= last_write_lsn (read-your-writes), unless the session tolerates stale reads, in which case it needs lag_seconds <= 5 instead;
+    Among qualifying replicas choose the lowest lag_seconds (ties by name). One row per session.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+    In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+      - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+        No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+      - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+      - nobody except dba can read payroll any more.
+    Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

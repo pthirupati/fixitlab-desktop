@@ -1,4 +1,5 @@
-title: Locality Load Balancing Sends All Traffic Cross-Region
+title: 'Service mesh: the old inventory URL returns 404, invoices routes to a service that does not exist and the
+  staff portal route is not bound to its gateway'
 slug: mesh-locality-lb-drains-region
 technology: service-mesh
 category: Fix
@@ -11,57 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Locality Load Balancing Sends All Traffic Cross-Region. Latency doubled after a
-  config change; all `ratings` traffic now crosses to a remote region. The DestinationRule''s localityLbSetting
-  distribution weights the remote region at 100%, defeating local preference.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: ratings traffic prefers local-region endpoints again; The bad localityLbSetting distribution
-  is confirmed as root cause; Cross-region traffic drops after locality preference is restored.
+  SYMPTOM:
+
+  1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- ratings traffic prefers local-region endpoints again
-- The bad localityLbSetting distribution is confirmed as root cause
-- Cross-region traffic drops after locality preference is restored
-initial_state: Latency doubled after a config change; all `ratings` traffic now crosses to a remote region.
-  The DestinationRule's localityLbSetting distribution weights the remote region at 100%, defeating local
-  preference.
+  OBJECTIVE: Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  Requests to invoices succeed; http://staff.example.com/ answers through the ingress gateway.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Rewrite a request path
+- Fix a route destination
+- Bind a route to a gateway
+initial_state: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+  `/stock`.
+
+  2. Calls to `invoices` (namespace `accounts`) return 503 NR.
+
+  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Latency doubled after a config change; all `ratings` traffic now crosses to a remote
-    region. The DestinationRule''s localityLbSetting distribution weights the remote region at 100%, defeating
-    local preference. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice warehouse
+    -n logistics -o yaml (2) istioctl analyze -n accounts (3) istioctl analyze -n staff
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The route forwards the old path unchanged. (2) The route destination is
+    `invoice`, which is not a service. (3) The VirtualService references a gateway name that does not exist.'
 - order: 3
   cost: 25
-  content: 'First goal: ratings traffic prefers local-region endpoints again.'
+  content: 'How to approach each repair: (1) Add rewrite: {uri: /stock} to the /inventory route. (2) The route destination
+    must be the Kubernetes service name. (3) The gateways field of the VirtualService must name the Gateway.'
 - order: 4
   cost: 40
-  content: 'Then: The bad localityLbSetting distribution is confirmed as root cause; Cross-region traffic
-    drops after locality preference is restored.'
+  content: 'What has to be true when you finish: (1) http://warehouse.logistics/inventory works by being rewritten
+    to /stock. (2) Requests to invoices succeed. (3) http://staff.example.com/ answers through the ingress gateway.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Then: The bad localityLbSetting distribution is confirmed as root cause; Cross-region traffic drops
-    after locality preference is restored.'
-summary: 'Locality Load Balancing Sends All Traffic Cross-Region (practice, not scored): ratings traffic
-  prefers local-region endpoints again; The bad localityLbSetting distribution is confirmed as root cause;
-  Cross-region traffic drops after locality preference is restored.'
+  content: "Full solution:\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n\
+    \    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n\
+    \      uri: /stock\nkubectl apply -f logistics.yaml\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+    \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\nEdit staff.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace:\
+    \ staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
+    \ http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n\
+    \  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f\
+    \ staff.yaml"
+summary: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
+  Requests to invoices succeed; http://staff.example.com/ answers through the ingress gateway.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -72,7 +90,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: kubernetes-deep-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rewrite.uri
+- istioctl analyze
+- The gateways field
 environment:
   nodes:
   - role: primary
@@ -90,33 +111,59 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Locality Load Balancing Sends All Traffic Cross-Region (practice, not scored): ratings traffic
-    prefers local-region endpoints again; The bad localityLbSetting distribution is confirmed as root
-    cause; Cross-region traffic drops after locality preference is restored.'
-  files_changed: []
+  summary: "Edit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n\
+    \        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri:\
+    \ /stock\nkubectl apply -f logistics.yaml\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+    \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\nEdit staff.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace:\
+    \ staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
+    \ http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n\
+    \  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f\
+    \ staff.yaml"
+  files_changed:
+  - logistics.yaml
+  - accounts.yaml
+  - staff.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'Latency doubled after a config change; all `ratings` traffic now crosses to a remote
-  region. The DestinationRule''s localityLbSetting distribution weights the remote region at 100%, defeating
-  local preference.
+  - kubectl apply -f logistics.yaml
+  - kubectl apply -f accounts.yaml
+  - kubectl apply -f staff.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://warehouse.logistics/inventory works by being rewritten to /stock. Cause: The route\
+  \ forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n \
+  \ http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+  \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n2. Requests to invoices succeed. Cause: The\
+  \ route destination is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+  \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\n\n3. http://staff.example.com/\
+  \ answers through the ingress gateway. Cause: The VirtualService references a gateway name that does not exist.\n\
+  Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n\
+  \  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
+  \      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n\
+  \  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml"
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the old inventory URL returns 404, invoices routes to a service that does not exist and
+    the staff portal route is not bound to its gateway'
+  description: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to
+    /stock; Requests to invoices succeed; http://staff.example.com/ answers through the ingress gateway.'
+  background: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
+    `/stock`.
 
+    2. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `kubectl get events -A`
-
-
-  Goals:
-
-  1. ratings traffic prefers local-region endpoints again
-
-  2. The bad localityLbSetting distribution is confirmed as root cause
-
-  3. Cross-region traffic drops after locality preference is restored'
+    3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

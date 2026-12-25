@@ -1,107 +1,183 @@
-title: Harden wireshark logging (lab 14)
+title: A name the resolver fails on, a client that does not trust a certificate and a second DHCP server on the
+  LAN
 slug: wireshark-lab-14
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark logging: keeping a record of a capture session. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The partner VPN client on 10.0.0.29
+  reports a name resolution failure. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on keeping a record of
-  a capture session.
+  SYMPTOM: The partner VPN client on 10.0.0.29 reports a name resolution failure. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the TLS alert of
+  that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record its
+  address.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify keeping a record of a capture session
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at keeping a record of a capture session.
+objectives:
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Leave everything that already works exactly as it was.
+initial_state: The partner VPN client on 10.0.0.29 reports a name resolution failure. A script calling the CRM on
+  10.0.14.10 aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: keeping a record of a capture session.'
+  content: 'Several separate faults are present. Start here: (1) Response code 2 is ''server failure''. (2) Look
+    for the fatal alert right after the handshake starts. (3) Two offers answer one discover. The documented server
+    is 10.0.16.1.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as log.pcap.
-    Read everything it shows.'
+  content: 'What shows each one: (1) a name the resolver fails on: `dns.flags.rcode == 2`. (2) a client that does
+    not trust a certificate: `tls.alert_message`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the capture summary and read duration and packet count.
-    Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The resolver itself fails to resolve the partner''s zone, after a long delay. Still
+    to find after that: a client that does not trust a certificate, a second DHCP server on the LAN.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, note the file name and packet count of the saved capture.
-    Put the three results together.'
+  content: 'All the causes: (1) The resolver itself fails to resolve the partner''s zone, after a long delay. (2)
+    The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) 10.0.16.200 offers
+    leases and, answering first, wins.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as log.pcap
-
-    2. In the Wireshark console, open the capture summary and read duration and packet count
-
-    3. In the Wireshark console, note the file name and packet count of the saved capture
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for logging (not scored): look at keeping a record of a capture session.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+    = vpn.partner.example. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
+    and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
+summary: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the TLS alert of that
+  connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record its address.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- dhcp
+- dns
+- production
+- security
+- tls
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Clients take the first offer, so a rogue server takes over the network settings.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at keeping a record of a capture session.'
+  summary: Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure' = vpn.partner.example.
+    Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address of the rogue
+    DHCP server' = 10.0.16.200.
   files_changed: []
-  commands_run: []
-  console_steps:
-  - capture a few packets and save the capture as log.pcap
-  - open the capture summary and read duration and packet count
-  - note the file name and packet count of the saved capture
+  commands_run:
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at keeping a record of a capture session:
+solution_explanation: '1. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which
+  is different from the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that
+  gets a server failure'' = vpn.partner.example.
 
-  1. In the Wireshark console, capture a few packets and save the capture as log.pcap
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  2. In the Wireshark console, open the capture summary and read duration and packet count
-
-  3. In the Wireshark console, note the file name and packet count of the saved capture
-
-  Write down anything you would tighten.'
+  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-servfail
+    command: '# task:dns-servfail'
+    next_on: task_check
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+  - step: 2
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+  - step: 3
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+tasks:
+- id: task_1
+  title: A name the resolver fails on, a client that does not trust a certificate and a second DHCP server on the
+    LAN
+  description: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the TLS alert
+    of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record
+    its address.
+  background: 3 problems have been reported. (1) The partner VPN client on 10.0.0.29 reports a name resolution failure.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Some PCs on 10.0.16.0/24 get addresses
+    and gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a name the resolver fails on; a client that does not trust a certificate; a second
+      DHCP server on the LAN.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

@@ -1,109 +1,359 @@
-title: Database Indexes — Operate Lab (set 3)
+title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page
+  / Shipment codes do not match because of case and stray spaces'
 slug: academy-database-023-operate-indexes-3
 technology: database
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Database Indexes: indexes on the busy tables and whether queries
-  use them. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even though it is never scanned.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Shipment codes do not match because of case and stray spaces): Lookups on shipments_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares byte by byte.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on indexes on the busy tables
-  and whether queries use them.
+  OBJECTIVE: A: Use scan counts and the index definitions to drop unused and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign key).
+  Task: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+    - uq_customers_email is kept (it enforces uniqueness);
+    - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+    - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+    - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+    - no data changes.
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Trim spaces and upper-case every code in shipments_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes on the busy tables and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at indexes on the busy tables and whether queries
-  use them.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: separate unused, redundant and constraint-enforcing indexes'
+- Normalise the codes and make them unique regardless of case
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned
+  in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even
+  though it is never scanned. solution.sql contains the starting point; the tests fail until you finish it. B: Lookups
+  on shipments_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares
+  byte by byte.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes on the busy tables
-    and whether queries use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM index_usage ORDER BY scans_90d; and PRAGMA index_list(orders). An index with 0 scans costs every INSERT
+    and UPDATE and helps no query. Check each index''s note too. Ticket B: SELECT id, quote(code) FROM shipments_codes
+    shows the hidden spaces.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\di"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Use scan counts and the index definitions to drop unused
+    and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign
+    key). (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: separate unused, redundant and constraint-enforcing indexes). Ticket B: Normalise
+    the codes and make them unique regardless of case (Normalise the codes and make them unique regardless of case;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half
+    the table via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.
+    Ticket B: SELECT id, quote(code) FROM shipments_codes shows the hidden spaces.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\dt"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE
+    fixes the comparison. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half
+    the table via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DROP INDEX idx_customers_region; DROP INDEX idx_orders_customer; DROP INDEX idx_orders_status; DROP INDEX idx_orders_created; DROP INDEX idx_orders_total; Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE shipments_codes SET code = upper(trim(code)); CREATE UNIQUE INDEX ux_shipments_codes_code ON shipments_codes(code COLLATE NOCASE);
 
-    1. In the terminal, run `psql -c "\di"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+    DROP INDEX idx_customers_region;
+    DROP INDEX idx_orders_customer;
+    DROP INDEX idx_orders_status;
+    DROP INDEX idx_orders_created;
+    DROP INDEX idx_orders_total;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
 
-    3. In the terminal, run `psql -c "\dt"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables and
-  whether queries use them.'
-estimated_minutes: 20
+    -- ===== Ticket B: Shipment codes do not match because of case and stray spaces =====
+    UPDATE shipments_codes SET code = upper(trim(code));
+    CREATE UNIQUE INDEX ux_shipments_codes_code ON shipments_codes(code COLLATE NOCASE);
+summary: '2 tickets at once: A: Use scan counts and the index definitions to drop unused and redundant indexes,
+  keeping the unique constraint and the one that serves the busy query (and the foreign key). B: Normalise the codes
+  and make them unique regardless of case'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- indexes
+- index
+- audit
+- write-amplification
+- foreign-keys
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Separate unused, redundant and constraint-enforcing indexes
+- Keep the index that serves both a hot query and the foreign key
+- Verify the plans after dropping
+- choose a collation so equal-looking values compare equal
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history
+    page'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Shipment codes do not match because of case and stray spaces
+  description: Normalise the codes and make them unique regardless of case
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Normalise the codes and make them unique regardless of case
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes on the busy tables
-    and whether queries use them.'
-  files_changed: []
-  commands_run:
-  - psql -c "\di"
-  - psql -c "SELECT * FROM pg_stat_user_indexes;"
-  - psql -c "\dt"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes on the busy tables and whether queries use
-  them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Normalise the codes and make
+    them unique regardless of case'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\di"`
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_user_indexes;"`
+  Reference solution (solution.sql):
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  3. In the terminal, run `psql -c "\dt"`
+  Ticket B (Shipment codes do not match because of case and stray spaces): The collation defines equality; the stored data still has to be trimmed.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL, region TEXT NOT NULL);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'c' || n || '@x.com', 'r' || (n % 5) FROM seq;
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + n % 300, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, '2026-' || substr('0' || (1 + n % 12), -2) || '-01', 100 + n FROM seq;
+      CREATE UNIQUE INDEX uq_customers_email ON customers (email);
+      CREATE INDEX idx_customers_region ON customers (region);
+      CREATE INDEX idx_orders_customer ON orders (customer_id);
+      CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);
+      CREATE INDEX idx_orders_status ON orders (status);
+      CREATE INDEX idx_orders_created ON orders (created_at);
+      CREATE INDEX idx_orders_total ON orders (total_cents);
+      CREATE TABLE index_usage (index_name TEXT PRIMARY KEY, scans_90d INTEGER NOT NULL, note TEXT);
+      INSERT INTO index_usage VALUES
+        ('uq_customers_email', 0, 'enforces uniqueness of email'), ('idx_customers_region', 0, NULL), ('idx_orders_customer', 12, 'prefix of idx_orders_customer_created'),
+        ('idx_orders_customer_created', 48210, 'customer history page'), ('idx_orders_status', 3, 'low selectivity: 2 values'), ('idx_orders_created', 0, NULL), ('idx_orders_total', 0, NULL);
+    readonly: true
+  - path: ticket_b_schema_cs_collation_0.sql
+    content: |
+      CREATE TABLE shipments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
+      INSERT INTO shipments_codes (id, code) VALUES
+        (1, 'SHI-401'),
+        (2, 'SHI-444  '),
+        (3, ' shi-637'),
+        (4, 'shi-111'),
+        (5, 'SHI-675');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+      -- SELECT * FROM index_usage ORDER BY scans_90d;
+      -- DROP INDEX ...;
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: Shipment codes do not match because of case and stray spaces =====
+      -- Shipment codes do not match because of case and stray spaces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the unique index survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'uq_customers_email' in indexes('customers')
+  - name: 'A: the history query still uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at')
+      assert 'idx_orders_customer_created' in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: codes are normalised'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO shipments_codes (id, code) VALUES\n  (1, 'SHI-401'),\n  (2, 'SHI-444  '),\n  (3, ' shi-637'),\n  (4, 'shi-111'),\n  (5, 'SHI-675');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, code FROM shipments_codes ORDER BY id') == [(1, 'SHI-401'), (2, 'SHI-444'), (3, 'SHI-637'), (4, 'SHI-111'), (5, 'SHI-675')]
+  hidden_tests:
+  - name: 'A: exactly the useful indexes remain on orders'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('orders') if 'autoindex' not in i) == ['idx_orders_customer_created']
+  - name: 'A: customers keeps only the unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('customers') if 'autoindex' not in i) == ['uq_customers_email']
+  - name: 'A: uniqueness is still enforced'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers VALUES (9999, 'c1@x.com', 'r1')")
+  - name: 'A: deleting by customer uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('DELETE FROM orders WHERE customer_id = 7')
+      assert 'USING' in p and 'INDEX' in p, p
+  - name: 'A: no data was changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM customers') == 300
+  - name: 'B: a lower-case copy is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO shipments_codes (id, code) VALUES\n  (1, 'SHI-401'),\n  (2, 'SHI-444  '),\n  (3, ' shi-637'),\n  (4, 'shi-111'),\n  (5, 'SHI-675');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO shipments_codes(code) VALUES ('shi-444')"), 'duplicate accepted'
+  - name: 'B: case-insensitive lookup uses the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO shipments_codes (id, code) VALUES\n  (1, 'SHI-401'),\n  (2, 'SHI-444  '),\n  (3, ' shi-637'),\n  (4, 'shi-111'),\n  (5, 'SHI-675');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT id FROM shipments_codes WHERE code = 'shi-401' COLLATE NOCASE")
+      assert 'INDEX' in p, p
+  timeout: 30
+  instructions: |-
+    Ticket A: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+      - uq_customers_email is kept (it enforces uniqueness);
+      - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+      - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+      - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+      - no data changes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Trim spaces and upper-case every code in shipments_codes, then add a unique index on code with the NOCASE collation so later variants are refused.

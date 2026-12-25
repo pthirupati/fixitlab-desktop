@@ -643,6 +643,7 @@ def finish_phase(m: dict, status: str, state: dict | None = None) -> bool:
             marks["deployed"] = seqn
             m["deployed"] = {
                 "os": m["os"], "image": m.get("boot_resource"), "kernel": plan.get("kernel", "ga-22.04"),
+                "source": m.get("deploy_source", ""),
                 "storage": copy.deepcopy(m.get("storage_cfg") or {}),
                 "net": plan.get("net", []), "seq": seqn,
             }
@@ -678,7 +679,7 @@ def finish_phase(m: dict, status: str, state: dict | None = None) -> bool:
 def _fill_inventory(m: dict) -> None:
     from . import baremetal_engine as bm
     host = m.get("hostname") or ""
-    m["pci_devices"] = bm._build_pci_inventory(host)
+    m["pci_devices"] = bm._build_pci_inventory(host, m.get("gpu_key", ""))
     m["usb_devices"] = bm._build_usb_inventory(host)
     m["inventory"] = {"dimms": [d["slot"] for d in m["hw"]["dimms"]], "disks": [d["name"] for d in m["hw"]["disks"]]}
     if not m.get("ip"):

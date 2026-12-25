@@ -10,65 +10,60 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Credential Exposed via docker inspect. The `api` container exposes the production
-  database password as a plaintext environment variable, readable via `docker inspect api` and `docker
-  exec api env`. The service is healthy and must stay that way.
+description: 'CONTEXT: A security review found a plaintext credential.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host managed from the Docker console. No real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: the database password is visible in `docker inspect api`; Mount the existing
-  `api_db_password` secret into the `api` container; Remove `DATABASE_PASSWORD` and `DATABASE_URL` from
-  the container environment; Verify `api` still resolves the credential from `/run/secrets/api_db_password`
-  and is still running.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: The `api` container exposes the production database password as a plaintext environment
-  variable, readable via `docker inspect api` and `docker exec api env`. The service is healthy and must
+  SYMPTOM: The `api` container carries the production database password in its environment (DATABASE_PASSWORD and
+  DATABASE_URL), so anyone with daemon access reads it with `docker inspect api`. The service is healthy and must
   stay that way.
-objectives: &id001
-- 'Confirm the issue: the database password is visible in `docker inspect api`'
-- Mount the existing `api_db_password` secret into the `api` container
-- Remove `DATABASE_PASSWORD` and `DATABASE_URL` from the container environment
-- Verify `api` still resolves the credential from `/run/secrets/api_db_password` and is still running
+
+
+  OBJECTIVE: Mount the existing secret `api_db_password` into `api`, remove DATABASE_PASSWORD and DATABASE_URL from
+  its environment, and keep the container running.
+
+
+  HOW IT IS GRADED: on the live state of the host. The password must not be readable from the environment of `api`,
+  `api` must be running and still resolve the password from /run/secrets/api_db_password.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon. Work in the Docker console, not the shell terminal.'
+initial_state: The `api` container carries the production database password in its environment (DATABASE_PASSWORD
+  and DATABASE_URL), so anyone with daemon access reads it with `docker inspect api`. The service is healthy and
+  must stay that way.
+objectives:
+- Find a credential exposed through docker inspect
+- Deliver a credential as a mounted secret
+- Remove every plaintext copy without breaking the service
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The `api` container exposes the production database password as a plaintext environment
-    variable, readable via `docker inspect api` and `docker exec api env`. The service is healthy and
-    must stay that way. Look before changing anything.'
+  content: Inspect the api container in the Docker console and read its Environment list before changing anything.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker inspect api`. In the terminal, run `docker ps
-    -a`.
+  content: 'The same database password appears twice: once on its own and once inside a connection URL.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: the database password is visible in `docker inspect api`.'
+  content: A secret called api_db_password already exists under Secrets & Configs. Mounting it gives api the value
+    as a file.
 - order: 4
   cost: 40
-  content: 'Then: Mount the existing `api_db_password` secret into the `api` container; Remove `DATABASE_PASSWORD`
-    and `DATABASE_URL` from the container environment; Verify `api` still resolves the credential from
-    `/run/secrets/api_db_password` and is still running.'
+  content: Removing the variables without the mount breaks the service; mounting without removing them leaves the
+    leak. Do both.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker inspect api`
+    1. In the Docker console open Secrets & Configs, choose Mount on api_db_password, select the container api and
+    confirm.
 
-    2. In the terminal, run `docker ps -a`
+    2. Open Containers, expand api and under Environment remove DATABASE_PASSWORD.
 
-    3. In the terminal, run `docker images`
-
-    Then: Mount the existing `api_db_password` secret into the `api` container; Remove `DATABASE_PASSWORD`
-    and `DATABASE_URL` from the container environment; Verify `api` still resolves the credential from
-    `/run/secrets/api_db_password` and is still running.'
-summary: 'Credential Exposed via docker inspect (practice, not scored): Confirm the issue: the database
-  password is visible in `docker inspect api`; Mount the existing `api_db_password` secret into the `api`
-  container; Remove `DATABASE_PASSWORD` and `DATABASE_URL` from the container environment; Verify `api`
-  still resolves the credential from `/run/secrets/api_db_password` and is still running.'
+    3. In the same list remove DATABASE_URL (it embeds the same password).'
+summary: Mount the existing secret `api_db_password` into `api`, remove DATABASE_PASSWORD and DATABASE_URL from
+  its environment, and keep the container running.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -78,7 +73,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Environment variables are visible to anyone who can inspect a container
+- Secrets are mounted as files under /run/secrets
+- A connection URL can leak the same password
 environment:
   nodes:
   - role: primary
@@ -95,40 +93,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Credential Exposed via docker inspect (practice, not scored): Confirm the issue: the database
-    password is visible in `docker inspect api`; Mount the existing `api_db_password` secret into the
-    `api` container; Remove `DATABASE_PASSWORD` and `DATABASE_URL` from the container environment; Verify
-    `api` still resolves the credential from `/run/secrets/api_db_password` and is still running.'
+  summary: '1. In the Docker console open Secrets & Configs, choose Mount on api_db_password, select the container
+    api and confirm.
+
+    2. Open Containers, expand api and under Environment remove DATABASE_PASSWORD.
+
+    3. In the same list remove DATABASE_URL (it embeds the same password).'
   files_changed: []
   commands_run:
-  - docker inspect api
-  - docker ps -a
-  - docker images
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'The `api` container exposes the production database password as a plaintext environment
-  variable, readable via `docker inspect api` and `docker exec api env`. The service is healthy and must
-  stay that way.
+  - 1. In the Docker console open Secrets & Configs, choose Mount on api_db_password, select the container api and
+    confirm.
+  - 2. Open Containers, expand api and under Environment remove DATABASE_PASSWORD.
+  - 3. In the same list remove DATABASE_URL (it embeds the same password).
+  reference_docs: docker-containers-zero-hero
+solution_explanation: 'An environment variable is part of the container configuration, which docker inspect prints.
+  A mounted secret is only readable from inside the container.
 
 
-  Walkthrough:
+  1. In the Docker console open Secrets & Configs, choose Mount on api_db_password, select the container api and
+  confirm.
 
-  1. In the terminal, run `docker inspect api`
+  2. Open Containers, expand api and under Environment remove DATABASE_PASSWORD.
 
-  2. In the terminal, run `docker ps -a`
-
-  3. In the terminal, run `docker images`
-
-
-  Goals:
-
-  1. Confirm the issue: the database password is visible in `docker inspect api`
-
-  2. Mount the existing `api_db_password` secret into the `api` container
-
-  3. Remove `DATABASE_PASSWORD` and `DATABASE_URL` from the container environment
-
-  4. Verify `api` still resolves the credential from `/run/secrets/api_db_password` and is still running'
+  3. In the same list remove DATABASE_URL (it embeds the same password).'
+scenario_type: fix
+consoles:
+- docker
+tasks:
+- id: task_1
+  title: Credential Exposed via docker inspect
+  description: Mount the existing secret `api_db_password` into `api`, remove DATABASE_PASSWORD and DATABASE_URL
+    from its environment, and keep the container running.
+  background: The `api` container carries the production database password in its environment (DATABASE_PASSWORD
+    and DATABASE_URL), so anyone with daemon access reads it with `docker inspect api`. The service is healthy and
+    must stay that way.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The credential is still exposed, or api can no longer resolve it.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours.'

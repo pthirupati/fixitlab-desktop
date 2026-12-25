@@ -1,103 +1,179 @@
-title: Packet Capture — Integration Lab (set 7)
+title: Firewall that blocks DNS, PC with the wrong default gateway and PC that cannot resolve intranet names
 slug: academy-networking-070-integration-packet-capture-7
 technology: networking
-category: Project
+category: Fix
 difficulty: hard
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Networking Packet Capture: traffic on an interface. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
+  but every host name lookup times out. (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3)
+  PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. Fix all of them without breaking or loosening anything
+  that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on traffic on an interface.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-GW (LAN 10.1.0.0/24) cannot reach
+  the core server 10.0.0.10. PC-DNS can ping 10.0.0.10 but `ping intranet` fails there.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify traffic on an interface
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at traffic on an interface.
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-GW reaches SRV1 through
+  the real router of its LAN. PC-DNS resolves the short name `intranet` through the company DNS server.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
+- PC-GW reaches SRV1 through the real router of its LAN.
+- PC-DNS resolves the short name `intranet` through the company DNS server.
+- Leave everything that already works exactly as it was.
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-GW (LAN 10.1.0.0/24) cannot
+  reach the core server 10.0.0.10. PC-DNS can ping 10.0.0.10 but `ping intranet` fails there.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Packet Capture: traffic on an interface.'
+  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
+    access-lists` on R1. (2) On PC-GW compare `ip route` with the address the router holds on that LAN. (3) On PC-DNS
+    read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ip -br addr`. Read everything it shows.'
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) PC with the wrong default
+    gateway: `ip route`. (3) PC that cannot resolve intranet names: `cat /etc/resolv.conf`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ip -s link show`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
+    deny. Still to find after that: PC with the wrong default gateway, PC that cannot resolve intranet names.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -s`. Put the three results together.'
+  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
+    implicit deny. (2) PC-GW''s default route points at an address nobody answers for; the router is 10.1.0.1. (3)
+    The nameserver line points at a server that does not exist and there is no search domain; DNS runs on 10.0.0.10
+    for corp.local.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip -br addr`
-
-    2. In the terminal, run `ip -s link show`
-
-    3. In the terminal, run `ss -s`
-
-    Write down each dependency you can see.'
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On PC-GW: ip route del default; ip route add default via 10.1.0.1.
+    (3) On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
 cross_technology: true
-summary: 'Practice walkthrough for Packet Capture (not scored): look at traffic on an interface.'
-estimated_minutes: 20
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-GW reaches SRV1 through the
+  real router of its LAN. PC-DNS resolves the short name `intranet` through the company DNS server.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- capture
+- dns
+- firewall
 - networking
+- resolution
+- routing
+- security
+- static
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
+- A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
+  it.
+- The resolver asks the configured nameservers in order and appends the search domain to short names.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Packet Capture (not scored): look at traffic on an interface.'
+  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
+    10.0.0.10 eq 53; end. On PC-GW: ip route del default; ip route add default via 10.1.0.1. On PC-DNS: echo ''nameserver
+    10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
   files_changed: []
   commands_run:
-  - ip -br addr
-  - ip -s link show
-  - ss -s
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
+  - PC-GW | ip route del default
+  - PC-GW | ip route add default via 10.1.0.1
+  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
+  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at traffic on an interface:
+solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
+  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
+  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
-  1. In the terminal, run `ip -br addr`
+  2. PC with the wrong default gateway: A host sends everything outside its own subnet to the default gateway; a
+  gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add default via 10.1.0.1.
 
-  2. In the terminal, run `ip -s link show`
-
-  3. In the terminal, run `ss -s`
-
-  Write down each dependency you can see.'
+  3. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
+  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
+  >> /etc/resolv.conf.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall that blocks DNS, PC with the wrong default gateway and PC that cannot resolve intranet names
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-GW reaches SRV1 through
+    the real router of its LAN. PC-DNS resolves the short name `intranet` through the company DNS server.
+  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
+    (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3) PC-DNS can ping 10.0.0.10 but `ping
+    intranet` fails there. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall that blocks DNS; PC with the wrong default gateway; PC that cannot resolve
+      intranet names.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-dns
+    command: '# task:acl-dns'
+    next_on: task_check
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+  - step: 2
+    task: gateway
+    command: '# task:gateway'
+    next_on: task_check
+    title: PC-GW reaches SRV1 through the real router of its LAN
+    instruction: On PC-GW compare `ip route` with the address the router holds on that LAN. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: PC-GW reaches SRV1 through the real router of its LAN
+  - step: 3
+    task: resolver
+    command: '# task:resolver'
+    next_on: task_check
+    title: PC-DNS resolves the short name `intranet` through the company DNS server
+    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server

@@ -1,9 +1,10 @@
-title: Resource Limits — Integration Lab (set 2)
+title: 'Docker: jobrunner can fork without bound, the compose services do not restart and chatty fills the disk
+  with logs'
 slug: academy-docker-020-integration-resource-limits-2
 technology: docker
 category: Build
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +12,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Resource Limits: CPU and memory limits and current use. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on CPU and memory limits and current
-  use.
+  SYMPTOM:
+
+  1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
+
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify CPU and memory limits and current use
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at CPU and memory limits and current use.
+  OBJECTIVE: Resolve every reported problem: `jobrunner` has a process limit of at most 512; Both compose services
+  are running with a restart policy, set in docker-compose.yml; `chatty` rotates its logs (max-size 50m or less,
+  max-file 5 or less) and keeps its restart policy.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Contain fork bombs with a PID limit
+- Declare restart behaviour in the compose file
+- Configure container log rotation
+initial_state: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+  of 512 or lower.
+
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Resource Limits: CPU and memory limits and
-    current use.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.PidsLimit}}'
+    jobrunner (2) docker compose ps; read docker-compose.yml (3) docker inspect -f '{{.HostConfig.LogConfig}}' chatty
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker stats --no-stream`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) `jobrunner` has no PID limit. (2) The compose file sets no restart policy.
+    (3) `chatty` uses json-file logging with no rotation options.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker info`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) docker update --pids-limit 200 jobrunner (2) Add `restart: unless-stopped`
+    under each service and run docker compose up -d. (3) Log options are fixed at creation: docker rm -f chatty,
+    then run it with --log-opt max-size=10m --log-opt max-file=3.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker ps -a`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `jobrunner` has a process limit of at most 512. (2) Both compose
+    services are running with a restart policy, set in docker-compose.yml. (3) `chatty` rotates its logs (max-size
+    50m or less, max-file 5 or less) and keeps its restart policy.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker stats --no-stream`
-
-    2. In the terminal, run `docker info`
-
-    3. In the terminal, run `docker ps -a`
-
-    Write down each dependency you can see.'
+  content: "Full solution:\ndocker update --pids-limit 200 jobrunner\nEdit docker-compose.yml so that it reads:\n\
+    services:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n\
+    \    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d\ndocker rm -f chatty\ndocker\
+    \ run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine"
 cross_technology: true
-summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-  use.'
+summary: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; Both compose services
+  are running with a restart policy, set in docker-compose.yml; `chatty` rotates its logs (max-size 50m or less,
+  max-file 5 or less) and keeps its restart policy.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +87,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The pids cgroup limit
+- Compose service options
+- Log driver options cannot be changed in place
 environment:
   nodes:
   - role: primary
@@ -83,24 +107,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Resource Limits (not scored): look at CPU and memory limits and current
-    use.'
-  files_changed: []
+  summary: "docker update --pids-limit 200 jobrunner\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
+    \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+    \    ports:\n      - \"9492:80\"\ndocker compose up -d\ndocker rm -f chatty\ndocker run -d --name chatty --restart\
+    \ unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker stats --no-stream
-  - docker info
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at CPU and memory limits and current use:
+  - docker update --pids-limit 200 jobrunner
+  - docker compose up -d
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  reference_docs: docker-containers-zero-hero
+solution_explanation: "1. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.\n\
+  docker update --pids-limit 200 jobrunner\n\n2. Both compose services are running with a restart policy, set in\
+  \ docker-compose.yml. Cause: The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\n\
+  services:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n\
+  \    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n3. `chatty` rotates its\
+  \ logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty` uses json-file\
+  \ logging with no rotation options.\ndocker rm -f chatty\ndocker run -d --name chatty --restart unless-stopped\
+  \ --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine"
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: jobrunner can fork without bound, the compose services do not restart and chatty fills the disk
+    with logs'
+  description: 'Resolve every reported problem: `jobrunner` has a process limit of at most 512; Both compose services
+    are running with a restart policy, set in docker-compose.yml; `chatty` rotates its logs (max-size 50m or less,
+    max-file 5 or less) and keeps its restart policy.'
+  background: '1. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling
+    of 512 or lower.
 
-  1. In the terminal, run `docker stats --no-stream`
+    2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  2. In the terminal, run `docker info`
-
-  3. In the terminal, run `docker ps -a`
-
-  Write down each dependency you can see.'
+    3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

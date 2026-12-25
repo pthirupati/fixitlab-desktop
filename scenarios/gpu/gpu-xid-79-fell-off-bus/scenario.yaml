@@ -1,132 +1,136 @@
-title: Xid 79 GPU Lost From the Bus
-slug: gpu-xid-79-fell-off-bus
-technology: gpu
-category: Fix
-difficulty: hard
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1500
+infrastructure_type: docker
 max_score: 100
-is_free: false
-jira_priority: High
-dual_terminal: false
-requires_companion_hosts: false
-description: 'CONTEXT: Xid 79 GPU Lost From the Bus. A node repeatedly logging Xid 79 (GPU has fallen
-  off the bus); the affected GPU disappears from nvidia-smi and the run aborts each time it recurs.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Confirm the Xid 79 events in dmesg and map them to the affected GPU; Investigate the likely
-  cause (power, thermal, or PCIe link) behind the repeated Xid 79; Recover the GPU and confirm no further
-  Xid 79 under load.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A node repeatedly logging Xid 79 (GPU has fallen off the bus); the affected GPU disappears
-  from nvidia-smi and the run aborts each time it recurs.
-objectives: &id001
-- Confirm the Xid 79 events in dmesg and map them to the affected GPU
-- Investigate the likely cause (power, thermal, or PCIe link) behind the repeated Xid 79
-- Recover the GPU and confirm no further Xid 79 under load
-hints:
-- order: 1
-  cost: 0
-  content: 'Symptom: A node repeatedly logging Xid 79 (GPU has fallen off the bus); the affected GPU disappears
-    from nvidia-smi and the run aborts each time it recurs. Look before changing anything.'
-- order: 2
-  cost: 10
-  content: Gather evidence. In the terminal, run `nvidia-smi -q -d ECC`. In the terminal, run `dmesg`.
-- order: 3
-  cost: 25
-  content: 'First goal: Confirm the Xid 79 events in dmesg and map them to the affected GPU.'
-- order: 4
-  cost: 40
-  content: 'Then: Investigate the likely cause (power, thermal, or PCIe link) behind the repeated Xid
-    79; Recover the GPU and confirm no further Xid 79 under load.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi -q -d ECC`
-
-    2. In the terminal, run `dmesg`
-
-    3. In the terminal, run `nvidia-smi -q -d TEMPERATURE`
-
-    4. In the terminal, run `nvidia-smi -q -d POWER`
-
-    Then: Investigate the likely cause (power, thermal, or PCIe link) behind the repeated Xid 79; Recover
-    the GPU and confirm no further Xid 79 under load.'
-summary: 'Xid 79 GPU Lost From the Bus (practice, not scored): Confirm the Xid 79 events in dmesg and
-  map them to the affected GPU; Investigate the likely cause (power, thermal, or PCIe link) behind the
-  repeated Xid 79; Recover the GPU and confirm no further Xid 79 under load.'
-estimated_minutes: 25
-xp_reward: 100
-prerequisites:
-- Basic GPU and Linux troubleshooting literacy
-tags:
-- fix
+consoles:
 - gpu
-- nvidia
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: gpu-node-01
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
-    specs: local offline lab environment (NVIDIA + AMD datacenter GPUs)
+    specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
   - nvidia-smi
-  - dcgmi
-  - rocm-smi
-  - journalctl
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: 'XID 79: A GPU Fell Off the Bus, Drain Then Power-Cycle'
+slug: gpu-xid-79-fell-off-bus
+technology: gpu
+category: Fix
+scenario_type: fix
+difficulty: hard
+time_limit: 1800
+is_free: false
+jira_priority: High
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (XID 79: A GPU Fell Off the Bus, Drain\
+  \ Then Power-Cycle): The platform team has raised a ticket: XID 79: A GPU Fell Off the Bus, Drain Then Power-Cycle.\
+  \ gpu-node-07 logged XID 31 (GPU 1), XID 63 (GPU 4) and XID 79 (GPU 6) within minutes; nvidia-smi now fails with\
+  \ an unknown error. Two production deployments run on the node.\n\nENVIRONMENT: A GPU server you reach through\
+  \ the lab terminal (typed commands, real command grammar) and a Files tab for its configuration files: gpu-node-07,\
+  \ Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a single-node Kubernetes. A live checklist shows\
+  \ each task as the node reaches that state.\n\nOBJECTIVE: A: Triage XID 31, 63 and 79 correctly, drain the node,\
+  \ recover GPU 6 with a power cycle, and return the node to service.\n\nHOW IT IS GRADED: every task in the lab's\
+  \ checklist must be true on the live state of the node and every constraint (production workloads untouched, existing\
+  \ settings kept, nothing hidden) must hold. The checklist updates as you work and each task can be checked on\
+  \ its own; nothing is checked by a marker file, and one-command shortcuts that skip the diagnosis fail a constraint.\n\
+  \nRULES: The check reads the live state.\n\nLIMITATIONS: No GPU exists behind this lab. Every temperature, clock,\
+  \ power, memory, bandwidth and latency figure is computed by a small deterministic model from the node state,\
+  \ never measured; do not use these numbers to size or tune real hardware. XID wording follows the NVIDIA XID catalog\
+  \ names (13, 31, 43, 45, 48, 63, 64, 74, 79, 94, 95); the free-text part of each kernel line is modelled. A single-node\
+  \ cluster: drained pods are recreated Pending and scheduled again after the uncordon."
+initial_state: gpu-node-07 logged XID 31 (GPU 1), XID 63 (GPU 4) and XID 79 (GPU 6) within minutes; nvidia-smi now
+  fails with an unknown error. Two production deployments run on the node.
+objectives:
+- Read the XIDs and see which GPU is unreachable
+- Cordon and drain the node so jobs move off gracefully
+- Recover GPU 6 with a node power cycle, not a GPU reset
+- Uncordon once all eight GPUs are advertised again
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the whole symptom before changing anything. Where to look. dmesg | grep -i xid lists the events.
+    NVIDIA''s XID catalog: 31 is a memory page fault (usually the application), 63 a memory remapping event, 79
+    the GPU falling off the bus.'
+- order: 2
+  cost: 10
+  content: What has to be true when you are done. Triage XID 31, 63 and 79 correctly, drain the node, recover GPU
+    6 with a power cycle, and return the node to service. (Read the XIDs and see which GPU is unreachable; Cordon
+    and drain the node so jobs move off gracefully; Recover GPU 6 with a node power cycle, not a GPU reset; Uncordon
+    once all eight GPUs are advertised again).
+- order: 3
+  cost: 25
+  content: 'Approach. XID 79 is cleared by restarting the machine, and a power cycle must not kill running jobs:
+    move them away first.'
+- order: 4
+  cost: 40
+  content: 'Approach, the other side. XID 79 is cleared by restarting the machine, and a power cycle must not kill
+    running jobs: move them away first.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. ipmitool chassis power cycle, wait for the node, check nvidia-smi -L shows 8 GPUs, then
+    kubectl uncordon gpu-node-07. Actions: dmesg | grep -i xid ; kubectl drain gpu-node-07 --ignore-daemonsets'
+summary: Triage XID 31, 63 and 79 correctly, drain the node, recover GPU 6 with a power cycle, and return the node
+  to service.
+estimated_minutes: 30
+xp_reward: 100
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- xid-79-fell-off-bus
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Triaging XIDs by what they imply
+- Why a drain must precede a power cycle
+- The difference between a GPU reset and a node restart
+tasks:
+- id: task_1
+  title: 'XID 79: A GPU Fell Off the Bus, Drain Then Power-Cycle'
+  description: Triage XID 31, 63 and 79 correctly, drain the node, recover GPU 6 with a power cycle, and return
+    the node to service.
+  background: gpu-node-07 logged XID 31 (GPU 1), XID 63 (GPU 4) and XID 79 (GPU 6) within minutes; nvidia-smi now
+    fails with an unknown error. Two production deployments run on the node.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The node was not drained before the power action, GPU 6 is still gone, or the node is still cordoned.
 solution:
-  summary: 'Xid 79 GPU Lost From the Bus (practice, not scored): Confirm the Xid 79 events in dmesg and
-    map them to the affected GPU; Investigate the likely cause (power, thermal, or PCIe link) behind the
-    repeated Xid 79; Recover the GPU and confirm no further Xid 79 under load.'
+  summary: dmesg | grep -i xid; kubectl drain gpu-node-07 --ignore-daemonsets; ipmitool chassis power cycle; kubectl
+    uncordon gpu-node-07.
   files_changed: []
   commands_run:
-  - nvidia-smi -q -d ECC
-  - dmesg
-  - nvidia-smi -q -d TEMPERATURE
-  - nvidia-smi -q -d POWER
+  - dmesg | grep -i xid
+  - nvidia-smi
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - ipmitool chassis power cycle
+  - nvidia-smi -L
+  - kubectl uncordon gpu-node-07
   reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
-solution_explanation: 'A node repeatedly logging Xid 79 (GPU has fallen off the bus); the affected GPU
-  disappears from nvidia-smi and the run aborts each time it recurs.
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- XID wording follows the NVIDIA XID catalog names (13, 31, 43, 45, 48, 63, 64, 74, 79, 94, 95); the free-text part
+  of each kernel line is modelled.
+- 'A single-node cluster: drained pods are recreated Pending and scheduled again after the uncordon.'
+solution_explanation: |-
+  Reference solution: dmesg | grep -i xid; kubectl drain gpu-node-07 --ignore-daemonsets; ipmitool chassis power cycle; kubectl uncordon gpu-node-07.
 
-
-  Walkthrough:
-
-  1. In the terminal, run `nvidia-smi -q -d ECC`
-
-  2. In the terminal, run `dmesg`
-
-  3. In the terminal, run `nvidia-smi -q -d TEMPERATURE`
-
-  4. In the terminal, run `nvidia-smi -q -d POWER`
-
-
-  Goals:
-
-  1. Confirm the Xid 79 events in dmesg and map them to the affected GPU
-
-  2. Investigate the likely cause (power, thermal, or PCIe link) behind the repeated Xid 79
-
-  3. Recover the GPU and confirm no further Xid 79 under load'
+  Commands:
+  1. dmesg | grep -i xid
+  2. nvidia-smi
+  3. kubectl drain gpu-node-07 --ignore-daemonsets
+  4. ipmitool chassis power cycle
+  5. nvidia-smi -L
+  6. kubectl uncordon gpu-node-07
+graded_family: practice_composite

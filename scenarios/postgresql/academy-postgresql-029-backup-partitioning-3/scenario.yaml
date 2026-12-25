@@ -1,104 +1,328 @@
-title: Partitioning — Backup Lab (set 3)
 slug: academy-postgresql-029-backup-partitioning-3
-technology: postgresql
+title: 'Readings rows piled up in the default partition / Retention for the ticket partitions: drop old months without
+  losing their totals'
+summary: '2 tickets at once: A: Move the stray rows from readings_hist_default into their monthly partitions without
+  losing or copying any B: Summarise, drop and unregister the partitions older than the retention window'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Readings rows piled up in the default partition): The monthly partitions of readings_hist were created late: rows of 2025-02 and 2025-03 sit in readings_hist_default, so reports on the monthly tables miss them.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Retention for the ticket partitions: drop old months without losing their totals): Policy keeps the months 2025-05 and 2025-06 only. Older partitions of tickets still use space, and finance needs their row count and sum.
 
+  OBJECTIVE: A: Move every row of readings_hist_default whose day belongs to readings_hist_2025_02 or readings_hist_2025_03 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice. B: For each partition listed in tickets_parts with month before 2025-05: insert its month, row count and SUM(amount) into tickets_parts_totals, DROP the table and remove its line from tickets_parts. Newer partitions must stay untouched.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Move the stray rows from readings_hist_default into their monthly partitions without losing or copying any
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Summarise, drop and unregister the partitions older than the retention window
+initial_state: 'A: The monthly partitions of readings_hist were created late: rows of 2025-02 and 2025-03 sit in
+  readings_hist_default, so reports on the monthly tables miss them. B: Policy keeps the months 2025-05 and 2025-06
+  only. Older partitions of tickets still use space, and finance needs their row count and sum.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Count
+    the rows of readings_hist_default per substr(day, 1, 7). Ticket B: SELECT * FROM tickets_parts: which months
+    are older than 2025-05?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Move the stray rows from readings_hist_default into
+    their monthly partitions without losing or copying any (Move the stray rows from readings_hist_default into
+    their monthly partitions without losing or copying any; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Summarise, drop and unregister the partitions older than the retention window
+    (Summarise, drop and unregister the partitions older than the retention window; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: For each month: INSERT INTO the partition SELECT the range from the default, then
+    DELETE the same range. Use half-open ranges. Ticket B: SELECT * FROM tickets_parts: which months are older than
+    2025-05?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Order matters: write the summary while the table still exists, then
+    drop it, then delete its registry line. Ticket A: For each month: INSERT INTO the partition SELECT the range
+    from the default, then DELETE the same range. Use half-open ranges.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Start with INSERT INTO readings_hist_2025_02 SELECT * FROM readings_hist_default WHERE day >= '2025-02-01' AND day < '2025-03-01'; and the matching DELETE. Ticket B: For tickets_p202503: INSERT INTO tickets_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM tickets_p202503; DROP TABLE tickets_p202503; DELETE FROM tickets_parts WHERE part = 'tickets_p202503';
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Readings rows piled up in the default partition =====
+    INSERT INTO readings_hist_2025_02 SELECT id, day, amount FROM readings_hist_default WHERE day >= '2025-02-01' AND day < '2025-03-01';
+    DELETE FROM readings_hist_default WHERE day >= '2025-02-01' AND day < '2025-03-01';
+    INSERT INTO readings_hist_2025_03 SELECT id, day, amount FROM readings_hist_default WHERE day >= '2025-03-01' AND day < '2025-04-01';
+    DELETE FROM readings_hist_default WHERE day >= '2025-03-01' AND day < '2025-04-01';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Retention for the ticket partitions: drop old months without losing their totals =====
+    INSERT INTO tickets_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM tickets_p202503;
+    DROP TABLE tickets_p202503;
+    DELETE FROM tickets_parts WHERE part = 'tickets_p202503';
+    INSERT INTO tickets_parts_totals SELECT '2025-04', COUNT(*), SUM(amount) FROM tickets_p202504;
+    DROP TABLE tickets_p202504;
+    DELETE FROM tickets_parts WHERE part = 'tickets_p202504';
+what_you_will_learn:
+- rescue rows from a default partition into range partitions
+- apply retention to partitions by dropping whole tables after summarising them
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Move the stray rows from readings_hist_default into their monthly partitions without losing or copying
+    any B: Summarise, drop and unregister the partitions older than the retention window'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Readings rows piled up in the default partition): Copy and delete use the same predicate, so each row moves exactly once; rows without a month remain visible in the default.
+
+  Ticket B (Retention for the ticket partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Readings rows piled up in the default partition
+  description: Move the stray rows from readings_hist_default into their monthly partitions without losing or copying
+    any
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move the stray rows from readings_hist_default into their monthly partitions without losing or
+      copying any
+- id: task_2
+  title: 'Retention for the ticket partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_default_4.sql
+    content: |
+      CREATE TABLE readings_hist_2025_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-02-01' AND day < '2025-03-01'), amount INTEGER NOT NULL);
+      CREATE TABLE readings_hist_2025_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-03-01' AND day < '2025-04-01'), amount INTEGER NOT NULL);
+      CREATE TABLE readings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_hist_default (id, day, amount) VALUES
+        (10, '2025-02-22', 98),
+        (11, '2025-03-24', 19),
+        (12, '2025-02-16', 55),
+        (13, '2025-03-25', 65),
+        (14, '2025-02-28', 92),
+        (15, '2025-03-10', 41),
+        (16, '2025-02-28', 20),
+        (17, '2025-03-26', 9),
+        (40, '2025-05-04', 7),
+        (41, '2024-12-30', 9);
+    readonly: true
+  - path: ticket_b_schema_part_retention_3.sql
+    content: |
+      CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202503 (id, amount) VALUES
+        (1, 308),
+        (2, 347),
+        (3, 378),
+        (4, 350);
+      CREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202504 (id, amount) VALUES
+        (101, 115),
+        (102, 258),
+        (103, 125),
+        (104, 93),
+        (105, 270);
+      CREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202505 (id, amount) VALUES
+        (201, 320),
+        (202, 53),
+        (203, 144),
+        (204, 301);
+      CREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202506 (id, amount) VALUES
+        (301, 303),
+        (302, 349);
+      CREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO tickets_parts (part, month) VALUES
+        ('tickets_p202503', '2025-03'),
+        ('tickets_p202504', '2025-04'),
+        ('tickets_p202505', '2025-05'),
+        ('tickets_p202506', '2025-06');
+      CREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Readings rows piled up in the default partition =====
+      -- Readings rows piled up in the default partition
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Retention for the ticket partitions: drop old months without losing their totals =====
+      -- Retention for the ticket partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the monthly tables now hold the rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_hist_2025_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-02-01' AND day < '2025-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_2025_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-03-01' AND day < '2025-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_hist_default (id, day, amount) VALUES\n  (10, '2025-02-22', 98),\n  (11, '2025-03-24', 19),\n  (12, '2025-02-16', 55),\n  (13, '2025-03-25', 65),\n  (14, '2025-02-28', 92),\n  (15, '2025-03-10', 41),\n  (16, '2025-02-28', 20),\n  (17, '2025-03-26', 9),\n  (40, '2025-05-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_hist_2025_02') + scalar('SELECT COUNT(*) FROM readings_hist_2025_03') == 8
+  - name: 'B: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'tickets_p202503', 'tickets_p202504'}, tables()
+  hidden_tests:
+  - name: 'A: only the rows without a partition stay behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_hist_2025_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-02-01' AND day < '2025-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_2025_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-03-01' AND day < '2025-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_hist_default (id, day, amount) VALUES\n  (10, '2025-02-22', 98),\n  (11, '2025-03-24', 19),\n  (12, '2025-02-16', 55),\n  (13, '2025-03-25', 65),\n  (14, '2025-02-28', 92),\n  (15, '2025-03-10', 41),\n  (16, '2025-02-28', 20),\n  (17, '2025-03-26', 9),\n  (40, '2025-05-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM readings_hist_default ORDER BY id') == [(40,), (41,)]
+  - name: 'A: every original row exists exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_hist_2025_02 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-02-01' AND day < '2025-03-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_2025_03 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2025-03-01' AND day < '2025-04-01'), amount INTEGER NOT NULL);\nCREATE TABLE readings_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_hist_default (id, day, amount) VALUES\n  (10, '2025-02-22', 98),\n  (11, '2025-03-24', 19),\n  (12, '2025-02-16', 55),\n  (13, '2025-03-25', 65),\n  (14, '2025-02-28', 92),\n  (15, '2025-03-10', 41),\n  (16, '2025-02-28', 20),\n  (17, '2025-03-26', 9),\n  (40, '2025-05-04', 7),\n  (41, '2024-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = sorted(rows('SELECT * FROM readings_hist_2025_02') + rows('SELECT * FROM readings_hist_2025_03') + rows('SELECT * FROM readings_hist_default'))
+      assert got == sorted(orig().execute('SELECT * FROM readings_hist_default').fetchall()), got
+  - name: 'B: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('tickets_p202503', '2025-03'), ('tickets_p202504', '2025-04')]]
+      assert rows('SELECT month, rows_n, amount FROM tickets_parts_totals ORDER BY month') == want
+  - name: 'B: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM tickets_parts ORDER BY month') == [('2025-05',), ('2025-06',)]
+  - name: 'B: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['tickets_p202505', 'tickets_p202506']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  timeout: 24
+  instructions: |-
+    Ticket A: Move every row of readings_hist_default whose day belongs to readings_hist_2025_02 or readings_hist_2025_03 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice.
+    Ticket B: For each partition listed in tickets_parts with month before 2025-05: insert its month, row count and SUM(amount) into tickets_parts_totals, DROP the table and remove its line from tickets_parts. Newer partitions must stay untouched.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'

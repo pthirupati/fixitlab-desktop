@@ -21,6 +21,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from apps.labs.prompt_tasks import check_task
+
 
 # Words that signal the user assigned a ROLE / persona to the assistant.
 # NOTE: matched on WORD BOUNDARIES (see _compile_hints), not raw substrings. The
@@ -220,6 +222,7 @@ def evaluate_prompt(prompt: str, success: dict | None) -> PromptCheck:
       require                    list[list[str]] — each inner list: satisfy ANY
       any_of                     list[list[str]] — each inner list: satisfy ANY
       must_contain_all           list[list[str]] — every inner list must match
+      task                       dict   — task-specific checks (apps.labs.prompt_tasks)
     """
     success = success or {}
     text = _normalize(prompt)
@@ -233,7 +236,10 @@ def evaluate_prompt(prompt: str, success: dict | None) -> PromptCheck:
     def bad(label):
         missing.append(label)
 
-    if success and not success.get("must_contain_all") and _is_keyword_salad(prompt or ""):
+    task = success.get("task")
+    # a Jinja template is code, not prose, so the sentence-shape rule does not apply to it
+    prose = not success.get("must_contain_all") and (task or {}).get("type") != "template"
+    if success and prose and _is_keyword_salad(prompt or ""):
         bad("is written as an instruction, not a list of keywords")
 
     if "min_words" in success:
@@ -284,6 +290,10 @@ def evaluate_prompt(prompt: str, success: dict | None) -> PromptCheck:
     for group in success.get("must_contain_all", []) or []:
         terms = [t.lower() for t in group]
         (ok if all(t in text for t in terms) else bad)(f"contains: {', '.join(group[:3])}")
+
+    if task:
+        for label, good in check_task(prompt or "", task):
+            (ok if good else bad)(label)
 
     total = len(matched) + len(missing)
     score = 100 if total == 0 else round(len(matched) * 100 / total)

@@ -45,6 +45,27 @@ def first_lines(text: str, limit: int = 400) -> str:
     return out if len(out) <= limit else out[:limit].rsplit(" ", 1)[0] + " ..."
 
 
+def readable_case(code: str) -> str:
+    """The first visible check as "call / should give", without the comparison helper around it."""
+    m = (re.search(r"const __got=\((.*)\); assert\(__eq\(__got, \((.*)\)\), ", code, re.S)
+         or re.search(r"\A_got = \((.*)\)\nassert _got == \((.*)\), repr\(_got\)\Z", code.strip(), re.S))
+    return f"{m.group(1)}\nshould give {m.group(2)}" if m else code
+
+
+def pointed_nudge(spec: dict, task: str, fixing: bool, technology: str) -> str:
+    """Hint 3: name the thing to edit and the rule that is easiest to miss."""
+    starter = "\n".join(f.get("content") or "" for f in spec.get("files") or [] if not f.get("readonly"))
+    found = re.search(r"^\s*(?:export\s+)?(?:async\s+)?(?:def|function|class)\s+(\w+)", starter, re.M)
+    name = f"`{found.group(1)}`" if found else "the starter code"
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", " ".join(task.split())) if len(s.strip()) > 20]
+    rule = f" One rule that is easy to miss: {sentences[-1]}" if sentences else ""
+    if fixing:
+        return f"{name} already runs but is wrong: find what disagrees with the task and fix it.{rule}"
+    if technology == "html":
+        return f"The page already has markup: change it until each requirement in the task holds.{rule}"
+    return f"{name} is a stub: write the body so the visible example gives what it expects.{rule}"
+
+
 def changed_files(spec: dict, solved: dict) -> dict:
     starter = {f["path"]: f.get("content") or "" for f in spec.get("files") or []}
     return {p: c for p, c in solved.items() if c.strip() != starter.get(p, "").strip()}
@@ -68,9 +89,9 @@ def coding_lab(data: dict, solved: dict) -> None:
     listing = "\n\n".join(f"{GENERATED} ({path}):\n{content.rstrip()}" for path, content in code.items())
     task = first_lines(spec.get("instructions") or data.get("description", ""))
     visible = spec.get("visible_tests") or []
-    example = str(visible[0].get("code", ""))[:300].strip() if visible else ""
+    example = readable_case(str(visible[0].get("code", "")))[:300].strip() if visible else ""
     hidden = [str(t.get("name", "")).replace("_", " ") for t in spec.get("hidden_tests") or []]
-    hidden = [n for n in hidden if len(n) >= 6 and not re.match(r"s\d+ ", n)][:3]
+    hidden = [n for n in hidden if len(n) >= 6 and not re.match(r"s\d+ |case \d+$", n)][:3]
     fixing = spec.get("kind") == "fix"
     first = str((data.get("hints") or [{}])[0].get("content", ""))
     if first.startswith("Read the task closely:") or any(
@@ -79,9 +100,8 @@ def coding_lab(data: dict, solved: dict) -> None:
             f"Read the task closely:\n{task}",
             (f"Press Run and study the first failing check. A passing answer satisfies:\n{example}" if example else
              "Press Run and study the first failing check before editing."),
-            ("The starter already has code: find the line that disagrees with the example and change only that."
-             if fixing else "The starter is a stub: write the body so the visible example returns what it expects.")
-            + (f" Hidden checks also cover: {', '.join(hidden)}." if hidden else " Think about empty and edge inputs."),
+            pointed_nudge(spec, first_lines(spec.get("instructions") or data.get("description", ""), 10**6), fixing, data["technology"])
+            + (f" Hidden checks also cover: {', '.join(hidden)}." if hidden else ""),
             f"One line of a working answer:\n{key_line(next(iter(code.values())))}",
             listing,
         ])
@@ -252,6 +272,8 @@ def main() -> int:
         if re.search(r"^is_active: false", text, re.M):
             continue
         data = yaml.load(text, Loader=LOADER)
+        if data.get("graded_family"):
+            continue      # written from an engine registry by scripts/practice_*_authoring.py
         for hint in data.get("hints") or []:
             hint["content"] = INTERNAL_NOTE.sub("", str(hint["content"]))
         if data["slug"] in (*aiml_labs_ml.LABS, *aiml_labs_pe.LABS):

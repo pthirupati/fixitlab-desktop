@@ -1,9 +1,10 @@
-title: Kubernetes Services — Operate Lab (set 4)
+title: 'Kubernetes: the portal Ingress points nowhere, avatars pods never become ready and the watcher ServiceAccount
+  is forbidden to list pods'
 slug: academy-kubernetes-033-operate-services-4
 technology: kubernetes
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Services: selectors, endpoints and ports. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on selectors, endpoints and
-  ports.
+  SYMPTOM:
+
+  1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify selectors, endpoints and ports
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at selectors, endpoints and ports.
+  OBJECTIVE: Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+  avatars runs 2 ready replicas and still has a readiness probe; ServiceAccount ops/watcher can get, list and watch
+  pods in ops, and nothing more.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Repair an Ingress backend
+- Repair a readiness probe
+- Grant least-privilege RBAC
+initial_state: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Services: selectors, endpoints
-    and ports.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe ingress web
+    -n portal; kubectl get service -n portal (2) kubectl describe pod -n profile (probe failures in Events) (3)
+    kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get svc -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The backend names Service web-svc on port 80; the Service is web on 8080.
+    (2) The readiness probe requests /redy, which returns 404. (3) No Role or binding grants the ServiceAccount
+    anything.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get endpoints -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Point the backend at service web, port 8080. (2) The application serves
+    /ready: correct the probe path. (3) Create a Role on pods and a RoleBinding to ops:watcher.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe svc kubernetes`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Ingress web routes portal.example.com to Service web on port
+    8080. (2) avatars runs 2 ready replicas and still has a readiness probe. (3) ServiceAccount ops/watcher can
+    get, list and watch pods in ops, and nothing more.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get svc -A`
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    2. In the terminal, run `kubectl get endpoints -A`
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
 
-    3. In the terminal, run `kubectl describe svc kubernetes`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Kubernetes Services (not scored): look at selectors, endpoints and
-  ports.'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+summary: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080; avatars
+  runs 2 ready replicas and still has a readiness probe; ServiceAccount ops/watcher can get, list and watch pods
+  in ops, and nothing more.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ingress rules and Service ports
+- Readiness controls endpoints
+- Role and RoleBinding
 environment:
   nodes:
   - role: primary
@@ -84,24 +114,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Services (not scored): look at selectors, endpoints and
-    ports.'
+  summary: 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  - kubectl describe svc kubernetes
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at selectors, endpoints and ports:
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend
+  names Service web-svc on port 80; the Service is web on 8080.
 
-  1. In the terminal, run `kubectl get svc -A`
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
 
-  2. In the terminal, run `kubectl get endpoints -A`
 
-  3. In the terminal, run `kubectl describe svc kubernetes`
+  2. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
 
-  Write down which values you would watch.'
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]''
+
+
+  3. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
+
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the portal Ingress points nowhere, avatars pods never become ready and the watcher ServiceAccount
+    is forbidden to list pods'
+  description: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+    avatars runs 2 ready replicas and still has a readiness probe; ServiceAccount ops/watcher can get, list and
+    watch pods in ops, and nothing more.'
+  background: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+    2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+
+    3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

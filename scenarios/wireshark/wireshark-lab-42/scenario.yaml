@@ -1,105 +1,187 @@
-title: Refactor wireshark storage (lab 42)
+title: Lookups for a name that does not exist, connection attempts that are never answered and a second machine
+  claiming the gateway address
 slug: wireshark-lab-42
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark storage: capture file size and rotation. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) The reporting job cannot connect to its database and times out. (3) Traffic from the
+  10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Work through the area end to end. Focus on capture file size and rotation.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. The reporting job cannot connect to its database
+  and times out. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the unanswered
+  connection attempts and record the address of the server that never replies. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify capture file size and rotation
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at capture file size and rotation.
+objectives:
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
+- Leave everything that already works exactly as it was.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. The reporting job cannot connect to its database
+  and times out. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: capture file size and rotation.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. (3)
+    Wireshark detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, capture a few packets and save the capture as ring.pcap.
-    Read everything it shows.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) connection
+    attempts that are never answered: `tcp.flags.syn == 1 && tcp.flags.ack == 0`. (3) a second machine claiming
+    the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the capture summary and read the byte count. Compare
-    it with what the first step showed.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: connection
+    attempts that are never answered, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) The SYNs are silently
+    dropped: a filter or a dead host, not a closed port. (3) A host answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, capture a few packets and save the capture as ring.pcap
-
-    2. In the Wireshark console, open the capture summary and read the byte count
-
-    3. In the terminal, run `df -h`
-
-    Write down a short summary of what you found.'
-summary: 'Practice walkthrough for storage (not scored): look at capture file size and rotation.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10. (3) Apply
+    the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address
+    of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the unanswered
+  connection attempts and record the address of the server that never replies. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- backup
+- capture
+- dhcp
+- dns
+- filters
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at capture file size and rotation.'
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.5.10` and record 'Address of the server that never answers' = 10.0.5.10. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - df -h
-  console_steps:
-  - capture a few packets and save the capture as ring.pcap
-  - open the capture summary and read the byte count
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at capture file size and rotation:
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  1. In the Wireshark console, capture a few packets and save the capture as ring.pcap
+  2. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.
 
-  2. In the Wireshark console, open the capture summary and read the byte count
-
-  3. In the terminal, run `df -h`
-
-  Write down a short summary of what you found.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
+    next_on: task_check
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
+  - step: 3
+    task: arp-spoof
+    command: '# task:arp-spoof'
+    next_on: task_check
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
+tasks:
+- id: task_1
+  title: Lookups for a name that does not exist, connection attempts that are never answered and a second machine
+    claiming the gateway address
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the unanswered
+    connection attempts and record the address of the server that never replies. Isolate the conflicting ARP replies
+    and record the hardware address of the impostor.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) The
+    reporting job cannot connect to its database and times out. (3) Traffic from the 10.0.15.0/24 segment is being
+    intercepted. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: lookups for a name that does not exist; connection attempts that are never answered;
+      a second machine claiming the gateway address.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

@@ -1,4 +1,5 @@
-#!/bin/bash
-# Simulation validation: check coredump partition cleared via API
-curl -s -X GET "http://localhost:8000/api/vmware-sim/${SESSION_ID}/validate/" | grep -q "passed" && echo "PASS" && exit 0
-echo "FAIL"; exit 1
+#!/usr/bin/env bash
+# vSphere training-model lab: validation runs in-process through apps.vmware_sim.engine.validate_vmware_lab
+# (vmware_labs.validate), graded on the live inventory: every task true and every constraint holding.
+# This stub only satisfies the scenario file contract.
+exit 0

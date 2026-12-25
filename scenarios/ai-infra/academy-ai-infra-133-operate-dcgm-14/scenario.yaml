@@ -1,95 +1,163 @@
-title: 'AI Infrastructure Engineering: Dcgm — Daily Operations (set 14)'
-slug: academy-ai-infra-133-operate-dcgm-14
-technology: ai-infra
-category: Operations
-difficulty: medium
-scenario_type: do
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Dcgm: GPU health and telemetry as DCGM sees them.
-  Nothing is marked pass or fail, so explore freely.
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: DCGM health watches disabled / GPU close to its retired page limit
+summary: '2 tickets at once: A: `dcgmi health` reports nothing: the watch set in the health job is empty (standard:
+  a, all watches). B: GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job.'
+initial_state: 'A: `dcgmi health` reports nothing: the watch set in the health job is empty (standard: a, all watches).
+  B: GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (DCGM health watches disabled): `dcgmi health` reports nothing: the watch set in the health job is empty (standard: a, all watches).
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (GPU close to its retired page limit): GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job.
 
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on GPU health and telemetry
-  as DCGM sees them.
+  OBJECTIVE: A: Resolved on the running system: DCGM health watches disabled; Survives a restart: DCGM health watches disabled; Confirmed with `dcgmi health --fetch`: DCGM health watches disabled. B: Resolved on the running system: GPU close to its retired page limit; Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit.
 
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify GPU health and telemetry as DCGM sees them
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at GPU health and telemetry as DCGM sees them.
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: DCGM health watches disabled'
+- 'Survives a restart: DCGM health watches disabled'
+- 'Confirmed with `dcgmi health --fetch`: DCGM health watches disabled'
+- 'Resolved on the running system: GPU close to its retired page limit'
+- 'Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dcgm: GPU health and telemetry as DCGM sees
-    them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `dcgmi health --fetch; cat /etc/dcgm/health.conf` and check it against the symptom: `dcgmi health` reports
+    nothing: the watch set in the health job is empty (standard: a, all watches). Ticket B: Start with `nvidia-smi
+    -q -i 1 -d PAGE_RETIREMENT` and check it against the symptom: GPU 1 has 60 retired pages (limit 64); replace
+    it before it fails in a job.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `dcgmi discovery -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: `dcgmi health` reports nothing: the watch set in the
+    health job is empty (standard: a, all watches). (Resolved on the running system: DCGM health watches disabled;
+    Survives a restart: DCGM health watches disabled; Confirmed with `dcgmi health --fetch`: DCGM health watches
+    disabled). Ticket B: GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job. (Resolved on
+    the running system: GPU close to its retired page limit; Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`:
+    GPU close to its retired page limit).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `dcgmi health -c`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For ''`dcgmi health` reports nothing: the watch set in the health job is empty (standard:
+    a, all watches)'': work on the `WATCHES` entry in /etc/dcgm/health.conf. Confirm with `dcgmi health --fetch`.
+    Ticket B: Start with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT` and check it against the symptom: GPU 1 has 60
+    retired pages (limit 64); replace it before it fails in a job.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `dcgmi diag -r 1`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For ''GPU 1 has 60 retired pages (limit 64); replace it before it
+    fails in a job'': work on `kubectl drain gpu-node-07 ...`; `dcops-ticket replace-gpu 1 ...`; `kubectl uncordon
+    gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`. Ticket A: For ''`dcgmi health` reports
+    nothing: the watch set in the health job is empty (standard: a, all watches)'': work on the `WATCHES` entry
+    in /etc/dcgm/health.conf. Confirm with `dcgmi health --fetch`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `dcgmi discovery -l`
-
-    2. In the terminal, run `dcgmi health -c`
-
-    3. In the terminal, run `dcgmi diag -r 1`
-
-    Write down which values you would watch.'
-consoles:
-- terminal
-- baremetal
-- datacenter
-datacenter_link: true
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: linux
-appears_in:
-- terminal
-- baremetal
-- datacenter
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
+  content: 'Near-solution. Ticket A: Commands: sed -i ''s|^WATCHES=none$|WATCHES=a|'' /etc/dcgm/health.conf ; dcgmi
+    health --fetch Ticket B: Commands: kubectl drain gpu-node-07 --ignore-daemonsets ; dcops-ticket replace-gpu
+    1 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+what_you_will_learn:
+- DCGM health watches disabled
+- GPU close to its retired page limit
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health and telemetry as DCGM sees
-    them.'
-  files_changed: []
+  summary: 'A: sed -i ''s|^WATCHES=none$|WATCHES=a|'' /etc/dcgm/health.conf ; dcgmi health --fetch B: kubectl drain
+    gpu-node-07 --ignore-daemonsets ; dcops-ticket replace-gpu 1 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q
+    -i 1 -d PAGE_RETIREMENT'
+  files_changed:
+  - /etc/dcgm/health.conf
   commands_run:
-  - dcgmi discovery -l
-  - dcgmi health -c
-  - dcgmi diag -r 1
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at GPU health and telemetry as DCGM sees them:
+  - sed -i 's|^WATCHES=none$|WATCHES=a|' /etc/dcgm/health.conf
+  - dcgmi health --fetch
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - dcops-ticket replace-gpu 1
+  - kubectl uncordon gpu-node-07
+  - nvidia-smi -q -i 1 -d PAGE_RETIREMENT
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (DCGM health watches disabled): For '`dcgmi health` reports nothing: the watch set in the health job is empty (standard: a, all watches)': work on the `WATCHES` entry in /etc/dcgm/health.conf. Confirm with `dcgmi health --fetch`. Commands, in order: sed -i 's|^WATCHES=none$|WATCHES=a|' /etc/dcgm/health.conf ; dcgmi health --fetch
 
-  1. In the terminal, run `dcgmi discovery -l`
-
-  2. In the terminal, run `dcgmi health -c`
-
-  3. In the terminal, run `dcgmi diag -r 1`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Dcgm (not scored): look at GPU health and telemetry as DCGM sees them.'
+  Ticket B (GPU close to its retired page limit): For 'GPU 1 has 60 retired pages (limit 64); replace it before it fails in a job': work on `kubectl drain gpu-node-07 ...`; `dcops-ticket replace-gpu 1 ...`; `kubectl uncordon gpu-node-07 ...`. Confirm with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`. Commands, in order: kubectl drain gpu-node-07 --ignore-daemonsets ; dcops-ticket replace-gpu 1 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 1 -d PAGE_RETIREMENT
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: DCGM health watches disabled'
+  description: 'Start with: dcgmi health --fetch; cat /etc/dcgm/health.conf'
+  background: DCGM health watches disabled
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: dcgmi health --fetch; cat /etc/dcgm/health.conf'
+- id: task_2
+  title: 'Survives a restart: DCGM health watches disabled'
+  description: Put the correct value in the configuration file.
+  background: DCGM health watches disabled
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `dcgmi health --fetch`: DCGM health watches disabled'
+  description: Run dcgmi health --fetch after the change.
+  background: DCGM health watches disabled
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run dcgmi health --fetch after the change.
+- id: task_4
+  title: 'Resolved on the running system: GPU close to its retired page limit'
+  description: 'Start with: nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+  background: GPU close to its retired page limit
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q -i 1 -d PAGE_RETIREMENT'
+- id: task_5
+  title: 'Confirmed with `nvidia-smi -q -i 1 -d PAGE_RETIREMENT`: GPU close to its retired page limit'
+  description: Run nvidia-smi -q -i 1 -d PAGE_RETIREMENT after the change.
+  background: GPU close to its retired page limit
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi -q -i 1 -d PAGE_RETIREMENT after the change.
+slug: academy-ai-infra-133-operate-dcgm-14
+technology: ai-infra
+category: Operations
+scenario_type: do
+is_free: false
+xp_reward: 220
+linked_tutorial: gpu-nvidia-zero-hero
+tags:
+- fix
+- hands-on
+- ai-infra
+- dcgm
+jira_priority: Medium
+graded_family: practice_composite

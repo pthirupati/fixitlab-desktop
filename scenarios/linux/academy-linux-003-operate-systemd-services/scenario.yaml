@@ -1,106 +1,182 @@
-title: Systemd Services — Operate Lab (set 1)
+title: 'systemd services: forge-gw environment file, default boot target and persistent journal'
 slug: academy-linux-003-operate-systemd-services
 technology: linux
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Systemd Services: unit state, enablement and logs. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-13 was handed over with open items: (1) forge-gw.service fails because its EnvironmentFile
+  /etc/sysconfig/forge-gw is missing; a template is in /usr/share/forge-gw/env.sample and the port must be 8155.
+  (2) The server boots into graphical.target, which this build does not allow. (3) Logs from before the last reboot
+  are gone. They must be kept on disk, using at most 500M.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-13). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on unit state, enablement and
-  logs.
+  SYMPTOM: forge-gw.service fails because its EnvironmentFile /etc/sysconfig/forge-gw is missing; a template is
+  in /usr/share/forge-gw/env.sample and the port must be 8155. The server boots into graphical.target, which this
+  build does not allow. Logs from before the last reboot are gone. They must be kept on disk, using at most 500M.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify unit state, enablement and logs
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at unit state, enablement and logs.
+  OBJECTIVE: Create the environment file and start forge-gw. Set the default target to multi-user.target. Make the
+  journal persistent with a 500M cap.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Create the environment file and start forge-gw
+- Set the default target to multi-user.target
+- Make the journal persistent with a 500M cap
+initial_state: forge-gw.service fails because its EnvironmentFile /etc/sysconfig/forge-gw is missing; a template
+  is in /usr/share/forge-gw/env.sample and the port must be 8155. The server boots into graphical.target, which
+  this build does not allow. Logs from before the last reboot are gone. They must be kept on disk, using at most
+  500M.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Systemd Services: unit state, enablement
-    and logs.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `journalctl -u forge-gw`,
+    `systemctl cat forge-gw`. (2) `systemctl get-default`. (3) `cat /etc/systemd/journald.conf`; there is no /var/log/journal.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl list-units --type=service`. Read everything it shows.'
+  content: (1) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting
+    the line. (2) The default target is what systemd reaches at boot. (3) Storage=persistent and SystemMaxUse= in
+    journald.conf or a drop-in; then restart journald.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status sshd`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) write the file, then systemctl restart unit (2) systemctl set-default multi-user
+    (3) write a drop-in under journald.conf.d; systemctl restart systemd-journald'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: printf ''LISTEN_PORT=8155\nLOG_LEVEL=info\n'' > /etc/sysconfig/forge-gw;
+    systemctl restart forge-gw; systemctl set-default multi-user'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl list-units --type=service`
-
-    2. In the terminal, run `systemctl status sshd`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Systemd Services (not scored): look at unit state, enablement and logs.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: printf ''LISTEN_PORT=8155\nLOG_LEVEL=info\n'' > /etc/sysconfig/forge-gw; systemctl restart
+    forge-gw; systemctl set-default multi-user; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n'' >
+    /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
+summary: Create the environment file and start forge-gw. Set the default target to multi-user.target. Make the journal
+  persistent with a 500M cap.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- journald
+- systemd
+- targets
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Create the environment file and start forge-gw
+- Set the default target to multi-user.target
+- Make the journal persistent with a 500M cap
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-13
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'systemd services: forge-gw environment file, default boot target and persistent journal'
+  description: Create the environment file and start forge-gw. Set the default target to multi-user.target. Make
+    the journal persistent with a 500M cap.
+  background: forge-gw.service fails because its EnvironmentFile /etc/sysconfig/forge-gw is missing; a template
+    is in /usr/share/forge-gw/env.sample and the port must be 8155. The server boots into graphical.target, which
+    this build does not allow. Logs from before the last reboot are gone. They must be kept on disk, using at most
+    500M.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Systemd Services (not scored): look at unit state, enablement and
-    logs.'
+  summary: '(1) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting
+    the line. (2) The default target is what systemd reaches at boot. (3) Storage=persistent and SystemMaxUse= in
+    journald.conf or a drop-in; then restart journald. Commands: printf ''LISTEN_PORT=8155\nLOG_LEVEL=info\n'' >
+    /etc/sysconfig/forge-gw; systemctl restart forge-gw; systemctl set-default multi-user; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
   files_changed: []
   commands_run:
-  - systemctl list-units --type=service
-  - systemctl status sshd
-  - systemctl list-units --failed
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of 4 copies of the same lab with a byte-identical check.sh (systemctl
-  is-active nginx), single-line grader, templated hints. Replaced by the state-graded lx-* labs (lx-unit-bad-execstart,
-  lx-fw-zone-persist, lx-cron-job-not-running, lx-acl-shared-dir) and linux-* storage labs.'
-solution_explanation: 'Work through these, looking at unit state, enablement and logs:
-
-  1. In the terminal, run `systemctl list-units --type=service`
-
-  2. In the terminal, run `systemctl status sshd`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down which values you would watch.'
+  - '(1) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the
+    line. (2) The default target is what systemd reaches at boot. (3) Storage=persistent and SystemMaxUse= in journald.conf
+    or a drop-in; then restart journald. Commands: printf ''LISTEN_PORT=8155\nLOG_LEVEL=info\n'' > /etc/sysconfig/forge-gw;
+    systemctl restart forge-gw; systemctl set-default multi-user; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/sysconfig/forge-gw sets LISTEN_PORT=8155
+    instruction: /etc/sysconfig/forge-gw sets LISTEN_PORT=8155. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/sysconfig/forge-gw sets LISTEN_PORT=8155
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: forge-gw.service is active
+    instruction: forge-gw.service is active. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: forge-gw.service is active
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The default target is multi-user.target
+    instruction: The default target is multi-user.target. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The default target is multi-user.target
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: journald stores logs persistently
+    instruction: journald stores logs persistently. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: journald stores logs persistently
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: The journal is capped at 500M
+    instruction: The journal is capped at 500M. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The journal is capped at 500M
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) A missing EnvironmentFile (without a leading dash) stops the start; create it rather
+  than deleting the line. (2) The default target is what systemd reaches at boot. (3) Storage=persistent and SystemMaxUse=
+  in journald.conf or a drop-in; then restart journald. Commands: printf ''LISTEN_PORT=8155\nLOG_LEVEL=info\n''
+  > /etc/sysconfig/forge-gw; systemctl restart forge-gw; systemctl set-default multi-user; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=500M\n''
+  > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'

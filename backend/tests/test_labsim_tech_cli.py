@@ -124,11 +124,21 @@ class MaasLabTests(SimpleTestCase):
                 yield bm.validate_baremetal_lab(sid, slug)[0]
 
     def test_commission_alone_does_not_pass_a_deploy_lab(self):
-        steps = self.check("ai-infra-maas-commission-mi300x", [("maas_commission", {"machine_id": 1}), ("maas_deploy", {"machine_id": 1})])
-        self.assertEqual(list(steps), [False, True])
+        steps = self.check("ai-infra-maas-commission-mi300x", [
+            ("maas_upload_boot_resource", {"name": "custom/mi300x-jammy", "architecture": "amd64/generic"}),
+            ("maas_commission", {"machine_id": 1}),
+            ("maas_deploy", {"machine_id": 1, "boot_resource": "custom/mi300x-jammy"})])
+        self.assertEqual(list(steps), [False, False, True])
 
     def test_first_commission_lab_passes_at_ready(self):
-        self.assertEqual(list(self.check("academy-ai-infra-001-learn-maas", [("maas_commission", {"machine_id": 1})])), [True])
+        steps = self.check("academy-ai-infra-001-learn-maas", [
+            ("bm_set_power_params", {"machine_id": 6, "power_type": "ipmi", "power_address": "10.20.0.106"}),
+            ("maas_commission", {"machine_id": 6})])
+        self.assertEqual(list(steps), [False, True])
 
     def test_deploy_lab_starts_from_a_ready_node(self):
-        self.assertEqual(list(self.check("academy-ai-infra-011-learn-maas-2", [("maas_deploy", {"machine_id": 1})])), [True])
+        steps = self.check("academy-ai-infra-011-learn-maas-2", [
+            ("maas_unlock", {"machine_id": 1}), ("maas_set_zone", {"machine_id": 1, "zone": "ai-row-a"}),
+            ("maas_deploy", {"machine_id": 1, "boot_resource": "ubuntu/noble", "hwe_kernel": "ga-24.04"}),
+            ("maas_lock", {"machine_id": 1})])
+        self.assertEqual(list(steps), [False, False, False, True])

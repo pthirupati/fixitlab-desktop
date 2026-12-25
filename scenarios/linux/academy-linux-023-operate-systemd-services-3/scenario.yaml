@@ -1,106 +1,186 @@
-title: Systemd Services — Operate Lab (set 3)
+title: 'systemd services: vector-worker service account, zombie workers of forge-pool and broken link chain of harvest'
 slug: academy-linux-023-operate-systemd-services-3
 technology: linux
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Systemd Services: unit state, enablement and logs. Nothing is
-  marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-21 was handed over with open items: (1) vector-worker.service exits with 217/USER: it
+  names an account that does not exist (the provisioned one is vectorsvc). (2) Zombie processes pile up under the
+  service forge-pool. (3) harvest cannot read /opt/harvest/app.conf: the symbolic link chain ends nowhere.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-21). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on unit state, enablement and
-  logs.
+  SYMPTOM: vector-worker.service exits with 217/USER: it names an account that does not exist (the provisioned one
+  is vectorsvc). Zombie processes pile up under the service forge-pool. harvest cannot read /opt/harvest/app.conf:
+  the symbolic link chain ends nowhere.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify unit state, enablement and logs
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at unit state, enablement and logs.
+  OBJECTIVE: Run vector-worker as vectorsvc. Clear the zombies by dealing with their parent. Repair the link chain.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Run vector-worker as vectorsvc
+- Clear the zombies by dealing with their parent
+- Repair the link chain
+initial_state: 'vector-worker.service exits with 217/USER: it names an account that does not exist (the provisioned
+  one is vectorsvc). Zombie processes pile up under the service forge-pool. harvest cannot read /opt/harvest/app.conf:
+  the symbolic link chain ends nowhere.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Systemd Services: unit state, enablement
-    and logs.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl status vector-worker`,
+    `getent passwd vectorsvc`. (2) `ps -eo pid,ppid,stat,cmd`. (3) `ls -l /opt/harvest/app.conf /opt/harvest/current`,
+    `ls /opt/harvest/releases`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl list-units --type=service`. Read everything it shows.'
+  content: (1) 217/USER means User= cannot be resolved; fix the unit, do not fall back to root. (2) A zombie cannot
+    be killed; its parent must wait for it or exit. (3) Each link in the chain must point at something that exists;
+    fix the broken one only.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl status sshd`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) edit User=; daemon-reload; restart (2) ps -ef; systemctl restart PARENT-SERVICE
+    (3) ln -sfn TARGET LINK'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''s/^User=.*/User=vectorsvc/'' /etc/systemd/system/vector-worker.service;
+    systemctl daemon-reload; systemctl restart vector-worker; systemctl restart forge-pool'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl list-units --type=service`
-
-    2. In the terminal, run `systemctl status sshd`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Systemd Services (not scored): look at unit state, enablement and logs.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^User=.*/User=vectorsvc/'' /etc/systemd/system/vector-worker.service; systemctl
+    daemon-reload; systemctl restart vector-worker; systemctl restart forge-pool; ln -sfn /opt/harvest/releases/3.6
+    /opt/harvest/current'
+summary: Run vector-worker as vectorsvc. Clear the zombies by dealing with their parent. Repair the link chain.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- processes
+- symlinks
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Run vector-worker as vectorsvc
+- Clear the zombies by dealing with their parent
+- Repair the link chain
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-21
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'systemd services: vector-worker service account, zombie workers of forge-pool and broken link chain of
+    harvest'
+  description: Run vector-worker as vectorsvc. Clear the zombies by dealing with their parent. Repair the link chain.
+  background: 'vector-worker.service exits with 217/USER: it names an account that does not exist (the provisioned
+    one is vectorsvc). Zombie processes pile up under the service forge-pool. harvest cannot read /opt/harvest/app.conf:
+    the symbolic link chain ends nowhere.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Systemd Services (not scored): look at unit state, enablement and
-    logs.'
+  summary: '(1) 217/USER means User= cannot be resolved; fix the unit, do not fall back to root. (2) A zombie cannot
+    be killed; its parent must wait for it or exit. (3) Each link in the chain must point at something that exists;
+    fix the broken one only. Commands: sed -i ''s/^User=.*/User=vectorsvc/'' /etc/systemd/system/vector-worker.service;
+    systemctl daemon-reload; systemctl restart vector-worker; systemctl restart forge-pool; ln -sfn /opt/harvest/releases/3.6
+    /opt/harvest/current'
   files_changed: []
   commands_run:
-  - systemctl list-units --type=service
-  - systemctl status sshd
-  - systemctl list-units --failed
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of 4 copies of the same lab with a byte-identical check.sh (systemctl
-  is-active nginx), single-line grader, templated hints. Replaced by the state-graded lx-* labs (lx-unit-bad-execstart,
-  lx-fw-zone-persist, lx-cron-job-not-running, lx-acl-shared-dir) and linux-* storage labs.'
-solution_explanation: 'Work through these, looking at unit state, enablement and logs:
-
-  1. In the terminal, run `systemctl list-units --type=service`
-
-  2. In the terminal, run `systemctl status sshd`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down which values you would watch.'
+  - '(1) 217/USER means User= cannot be resolved; fix the unit, do not fall back to root. (2) A zombie cannot be
+    killed; its parent must wait for it or exit. (3) Each link in the chain must point at something that exists;
+    fix the broken one only. Commands: sed -i ''s/^User=.*/User=vectorsvc/'' /etc/systemd/system/vector-worker.service;
+    systemctl daemon-reload; systemctl restart vector-worker; systemctl restart forge-pool; ln -sfn /opt/harvest/releases/3.6
+    /opt/harvest/current'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: vector-worker.service runs as the existing account vectorsvc
+    instruction: vector-worker.service runs as the existing account vectorsvc. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: vector-worker.service runs as the existing account vectorsvc
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: vector-worker.service is active
+    instruction: vector-worker.service is active. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: vector-worker.service is active
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The defunct workers are reaped (their parent was restarted)
+    instruction: The defunct workers are reaped (their parent was restarted). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: The defunct workers are reaped (their parent was restarted)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: forge-pool.service is active again
+    instruction: forge-pool.service is active again. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: forge-pool.service is active again
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /opt/harvest/current points at the installed release 3.6
+    instruction: /opt/harvest/current points at the installed release 3.6. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /opt/harvest/current points at the installed release 3.6
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: /opt/harvest/app.conf resolves through the chain to a real file
+    instruction: /opt/harvest/app.conf resolves through the chain to a real file. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /opt/harvest/app.conf resolves through the chain to a real file
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) 217/USER means User= cannot be resolved; fix the unit, do not fall back to root. (2)
+  A zombie cannot be killed; its parent must wait for it or exit. (3) Each link in the chain must point at something
+  that exists; fix the broken one only. Commands: sed -i ''s/^User=.*/User=vectorsvc/'' /etc/systemd/system/vector-worker.service;
+  systemctl daemon-reload; systemctl restart vector-worker; systemctl restart forge-pool; ln -sfn /opt/harvest/releases/3.6
+  /opt/harvest/current'

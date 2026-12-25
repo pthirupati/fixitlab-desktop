@@ -141,20 +141,7 @@ def _tick(act):
     _engine("baremetal").get_state(act.sid, act.slug)        # machines change state when the console is refreshed
 
 
-_DEPLOY = [("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", {"machine_id": 2})]
 _CUSTOM = {"machine_id": 2, "boot_resource": "custom/h100-jammy"}
-
-
-def _packer_h100(act):
-    """Run the image pipeline to its publish gate, remediating the planted scan finding, then publish."""
-    act("packer_factory_start_pipeline", {"sku": "h100", "force_cve": False, "nvidia_marker": True})
-    engine = _engine("baremetal")
-    for _ in range(30):
-        run_ = engine.apply_action(act.sid, "packer_factory_get_state", {}).get("active_run") or {}
-        if run_.get("publish_enabled"):
-            break
-        engine.apply_action(act.sid, "packer_factory_advance_job", {})
-    act("packer_factory_publish_artifact", {"sku": "h100"})
 
 
 def _packer_matrix(act):
@@ -168,22 +155,7 @@ def _replace_failed_part(act):
     act(f"replace_{'psu' if fault['component'] == 'power' else fault['component']}", {"asset_id": fault["server"]})
 
 
-_PACKER = [_packer_h100, ("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", dict(_CUSTOM))]
-
 BAREMETAL_BY_SLUG = {
-    "maas": (_DEPLOY, "academy-ai-infra-021-learn-maas-3 academy-ai-infra-031-learn-maas-4"),
-    # commission gpu-node-01 to Ready; deploy an already Ready node; commission then deploy a New one
-    "maas-ready": ([("maas_commission", {"machine_id": 1}), _tick], "academy-ai-infra-001-learn-maas"),
-    "maas-deploy": ([("maas_deploy", {"machine_id": 1}), _tick], "academy-ai-infra-011-learn-maas-2"),
-    "maas-new": ([("maas_commission", {"machine_id": 1}), _tick, ("maas_deploy", {"machine_id": 1}), _tick],
-                 "ai-infra-maas-commission-a4000 ai-infra-maas-commission-a6000 ai-infra-maas-commission-b300 "
-                 "ai-infra-maas-commission-h100 ai-infra-maas-commission-h200 ai-infra-maas-commission-mi300x "
-                 "ai-infra-maas-pxe-full-lifecycle"),
-    "lxd": ([("lxd_start", {"name": "batch-job"})],
-            "ai-infra-lxd-cluster-gpu ai-infra-lxd-gpu-passthrough-profile academy-ai-infra-002-build-lxd "
-            "ai-infra-lxd-gpu-passthrough-nvidia-smi"),
-    "packer": (_PACKER, "ai-infra-imagedev-gpu-sanity-suite ai-infra-imagedev-cloud-init-gpu "
-                        "academy-ai-infra-010-integration-packer"),
     "matrix": ([_packer_matrix, ("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", dict(_CUSTOM))],
                "ai-infra-imagedev-matrix-h100-h200-b300-mi300"),
     "pxe-vlan": ([("fix_pxe_vlan", {})], "academy-ai-infra-007-automation-pxe"),
@@ -197,9 +169,7 @@ BAREMETAL_BY_SLUG = {
 }
 BAREMETAL = {slug: steps for steps, slugs in BAREMETAL_BY_SLUG.values() for slug in slugs.split()}
 
-DATACENTER = {slug: [_replace_failed_part] for slug in (
-    "ai-infra-dcops-h100-gpu4-thermal", "ai-infra-sxm-tray-donor-swap", "ai-infra-dcops-badge-dock-rma",
-    "academy-ai-infra-009-backup-chassis")}
+DATACENTER = {"ai-infra-dcops-h100-gpu4-thermal": [_replace_failed_part]}
 
 AWX = {"academy-ai-infra-006-security-awx": [("launch_template", {"template_id": 12})]}
 

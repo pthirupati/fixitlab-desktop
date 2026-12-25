@@ -1,0 +1,159 @@
+title: Warnings Go to the Wrong Place While Pods Are OOM Killed
+slug: xt-mon-k8s-warning-route-oom
+technology: prometheus
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- monitoring
+- k8s
+summary: 'Warnings Go to the Wrong Place While Pods Are OOM Killed: warning alerts go to team-slack; Everything
+  else still goes to the default receiver; The memory limit fits the application (400Mi to 1Gi); aggregator has
+  2 ready replicas.'
+what_you_will_learn:
+- Correct the matcher, reload Alertmanager, then test the route with the alert's labels.
+- Raise the limit (and the request) on the Deployment; do not remove the limit.
+description: 'TICKET: The team never saw the warnings about its own crashing service. Alerts with severity=warning
+  land in the default mailbox instead of team-slack. Fix Alertmanager''s routing and reload it. Pods of aggregator
+  in namespace analytics restart over and over. The application needs about 400Mi; keep a memory limit of at most
+  1Gi.
+
+
+  TOOLS: the Prometheus / Alertmanager console; kubectl in the lab terminal or the Kubernetes console.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) Alerts with severity=warning land in the default mailbox instead of team-slack. Fix Alertmanager's
+  routing and reload it. (2) Pods of aggregator in namespace analytics restart over and over. The application needs
+  about 400Mi; keep a memory limit of at most 1Gi.
+objectives:
+- warning alerts go to team-slack
+- Everything else still goes to the default receiver
+- The memory limit fits the application (400Mi to 1Gi)
+- aggregator has 2 ready replicas
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 2 separate faults, spread over the Prometheus / Alertmanager console and kubectl in the lab
+    terminal or the Kubernetes console. Look before changing anything. (1) /etc/alertmanager/alertmanager.yml and
+    the route tester. (2) `kubectl describe pod` in analytics: look at Last State.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) The route matches severity="warnings", so no alert ever matches it.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (2) The container is OOMKilled: its memory limit is 160Mi, below the 400Mi
+    it uses.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Correct the matcher, reload Alertmanager, then test the route with the alert''s
+    labels. (2) Raise the limit (and the request) on the Deployment; do not remove the limit.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) set the matcher to severity="warning" in alertmanager.yml, reload Alertmanager
+
+    (2) kubectl set resources deployment/aggregator -n analytics --limits=memory=512Mi --requests=memory=256Mi
+
+    Expected afterwards:
+
+    (1) route test with severity=warning -> `team-slack`
+
+    (2) kubectl get pods -n analytics -> the aggregator pods Running and READY 1/1 without new restarts'
+consoles:
+- monitoring
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: monitoring:b1-route
+    command: '# task:monitoring:b1-route'
+    next_on: task_check
+    title: warning alerts go to team-slack
+    instruction: Fix the matcher and reload. Press Check this task when you are done.
+    expected_output: route test with severity=warning -> `team-slack`
+  - step: 2
+    task: monitoring:b1-default
+    command: '# task:monitoring:b1-default'
+    next_on: task_check
+    title: Everything else still goes to the default receiver
+    instruction: Do not change the root route. Press Check this task when you are done.
+    expected_output: route test with severity=warning -> `team-slack`
+  - step: 3
+    task: k8s:b2-limit
+    command: '# task:k8s:b2-limit'
+    next_on: task_check
+    title: The memory limit fits the application (400Mi to 1Gi)
+    instruction: kubectl set resources. Press Check this task when you are done.
+    expected_output: kubectl get pods -n analytics -> the aggregator pods Running and READY 1/1 without new restarts
+  - step: 4
+    task: k8s:b2-ready
+    command: '# task:k8s:b2-ready'
+    next_on: task_check
+    title: aggregator has 2 ready replicas
+    instruction: Watch the rollout. Press Check this task when you are done.
+    expected_output: kubectl get pods -n analytics -> the aggregator pods Running and READY 1/1 without new restarts
+tasks:
+- id: task_1
+  title: Warnings Go to the Wrong Place While Pods Are OOM Killed
+  description: 'Warnings Go to the Wrong Place While Pods Are OOM Killed: warning alerts go to team-slack; Everything
+    else still goes to the default receiver; The memory limit fits the application (400Mi to 1Gi); aggregator has
+    2 ready replicas.'
+  background: The team never saw the warnings about its own crashing service. Alerts with severity=warning land
+    in the default mailbox instead of team-slack. Fix Alertmanager's routing and reload it. Pods of aggregator in
+    namespace analytics restart over and over. The application needs about 400Mi; keep a memory limit of at most
+    1Gi.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) set the matcher to severity="warning" in alertmanager.yml, reload Alertmanager
+
+    (2) kubectl set resources deployment/aggregator -n analytics --limits=memory=512Mi --requests=memory=256Mi'
+  files_changed: []
+  commands_run:
+  - set the matcher to severity="warning" in alertmanager.yml, reload Alertmanager
+  - kubectl set resources deployment/aggregator -n analytics --limits=memory=512Mi --requests=memory=256Mi
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) The route matches severity="warnings", so no alert ever matches it. (2) The container is OOMKilled: its memory
+  limit is 160Mi, below the 400Mi it uses.
+
+
+  Fix:
+
+  (1) set the matcher to severity="warning" in alertmanager.yml, reload Alertmanager
+
+  (2) kubectl set resources deployment/aggregator -n analytics --limits=memory=512Mi --requests=memory=256Mi
+
+
+  Expected output:
+
+  (1) route test with severity=warning -> `team-slack`
+
+  (2) kubectl get pods -n analytics -> the aggregator pods Running and READY 1/1 without new restarts'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

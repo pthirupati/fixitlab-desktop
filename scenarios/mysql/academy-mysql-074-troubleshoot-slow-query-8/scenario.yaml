@@ -1,4 +1,5 @@
-title: Slow Queries — Troubleshoot Lab (set 8)
+title: A 400-byte row is read from disk to return two columns / The reading totals report reads every wide row to
+  add up two columns
 slug: academy-mysql-074-troubleshoot-slow-query-8
 technology: mysql
 category: Fix
@@ -6,103 +7,364 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Slow Queries: the slow log settings and running statements. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (A 400-byte row is read from disk to return two columns): A 400-byte row is read from disk to return two columns. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small columns.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The reading totals report reads every wide row to add up two columns): The facilities dashboard runs SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id; and reads the 200-byte note column of every row although it never asks for it.
 
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on the slow
-  log settings and running statements.
+  OBJECTIVE: A: Build a covering index so the dashboard query is answered from the index alone, without touching the wide table rows.
+  Task: The tile runs exactly:
 
+    SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the slow log settings and running statements
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at the slow log settings and running statements.
+  Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create an index on readings_wide from which this query is answered without touching the table: EXPLAIN QUERY PLAN must say COVERING INDEX. The totals must not change.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the primary key. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read ''USING COVERING INDEX'' in a plan and know what it saves'
+- Make the totals query on readings_wide answer from a covering index alone
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The ''my recent visits'' tile is slow and the buffer pool is churning. EXPLAIN shows the query
+  finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two
+  small columns. solution.sql contains the starting point; the tests fail until you finish it. B: The facilities
+  dashboard runs SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = ''open'' AND owner_id BETWEEN 10
+  AND 20 GROUP BY owner_id; and reads the 200-byte note column of every row although it never asks for it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Slow Queries: the slow log settings and running
-    statements.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    the tile query: idx_pv_user narrows by user_id, then each match is fetched from page_views with its long user_agent
+    and referrer. Which columns does the query really need? Ticket B: Which columns does the query actually read?
+    Count the ones in WHERE, GROUP BY and SUM.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build a covering index so the dashboard query is answered
+    from the index alone, without touching the wide table rows. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read ''USING COVERING
+    INDEX'' in a plan and know what it saves). Ticket B: Make the totals query on readings_wide answer from a covering
+    index alone (Make the totals query on readings_wide answer from a covering index alone; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: The query filters on user_id (equality) and viewed_at (range and ORDER BY) and returns
+    viewed_at and duration_ms. Column order decides whether the range and the sort can use the index. Ticket B:
+    Which columns does the query actually read? Count the ones in WHERE, GROUP BY and SUM.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW PROCESSLIST;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: An index that contains every column the query needs is ''covering'';
+    equality column first, then the range column, then the summed one. Ticket A: The query filters on user_id (equality)
+    and viewed_at (range and ORDER BY) and returns viewed_at and duration_ms. Column order decides whether the range
+    and the sort can use the index.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms); DROP INDEX idx_pv_user; Ticket B: CREATE INDEX ix_readings_wide_cover ON readings_wide(state, owner_id, amount);
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
+    CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+    DROP INDEX idx_pv_user;
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`
 
-    3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Slow Queries (not scored): look at the slow log settings and running
-  statements.'
-estimated_minutes: 20
+    -- ===== Ticket B: The reading totals report reads every wide row to add up two columns =====
+    CREATE INDEX ix_readings_wide_cover ON readings_wide(state, owner_id, amount);
+summary: '2 tickets at once: A: Build a covering index so the dashboard query is answered from the index alone,
+  without touching the wide table rows. B: Make the totals query on readings_wide answer from a covering index alone'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
+- slow-query
+- index
+- covering-index
+- performance
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read 'USING COVERING INDEX' in a plan and know what it saves
+- 'Order index columns: equality, range, then returned columns'
+- Replace a redundant index instead of piling another one on
+- design a covering index so a report never touches the table
+limitations:
+- MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the
+  primary key.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: A 400-byte row is read from disk to return two columns
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The reading totals report reads every wide row to add up two columns
+  description: Make the totals query on readings_wide answer from a covering index alone
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make the totals query on readings_wide answer from a covering index alone
 solution:
-  summary: 'Practice walkthrough for Slow Queries (not scored): look at the slow log settings and running
-    statements.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'slow_query%';"
-  - mysql -e "SHOW VARIABLES LIKE 'long_query_time';"
-  - mysql -e "SHOW PROCESSLIST;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at the slow log settings and running statements:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Make the totals query on readings_wide
+    answer from a covering index alone'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (A 400-byte row is read from disk to return two columns): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''slow_query%'';"`
+  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+  DROP INDEX idx_pv_user;
 
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''long_query_time'';"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+  DROP INDEX idx_pv_user;
 
-  3. In the terminal, run `mysql -e "SHOW PROCESSLIST;"`
+  Ticket B (The reading totals report reads every wide row to add up two columns): With state, owner_id and amount in the index the wide rows are never read.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE page_views (
+        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, url TEXT NOT NULL, viewed_at TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL, user_agent TEXT NOT NULL, referrer TEXT NOT NULL);
+      INSERT INTO page_views WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 5) % 400, '/p/' || (n % 90), datetime('2026-04-01', '+' || n || ' minutes'),
+             50 + (n * 13) % 4000, printf('Mozilla/5.0 %060d', n), printf('https://ref.example/%040d', n) FROM seq;
+      CREATE INDEX idx_pv_user ON page_views(user_id);
+    readonly: true
+  - path: ticket_b_schema_idx_covering_4.sql
+    content: |
+      CREATE TABLE readings_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);
+      INSERT INTO readings_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1249)
+      SELECT n, n % 51, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 16) % 369 + 1,
+             printf('%.200c', 'x') FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
+      -- page_views exists (see schema.sql).
+      -- EXPLAIN QUERY PLAN SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
 
-  Write down your theory and the one output that supports it.'
+
+      -- ===== Ticket B: The reading totals report reads every wide row to add up two columns =====
+      -- The reading totals report reads every wide row to add up two columns
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the query is a covering index lookup'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p, p
+  - name: 'A: no sort is needed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'TEMP B-TREE' not in p, p
+  - name: 'B: the plan uses a covering index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO readings_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1249)\nSELECT n, n % 51, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 16) % 369 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id")
+      assert 'COVERING INDEX' in p, p
+  hidden_tests:
+  - name: 'A: it searches on user and time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'user_id=?' in p and 'viewed_at>?' in p, p
+  - name: 'A: same rows as a table scan'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      want = rows("SELECT viewed_at, duration_ms FROM page_views NOT INDEXED WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert got == want and len(got) > 3, (len(got), len(want))
+  - name: 'A: another user is also covered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 300 AND viewed_at >= '2026-04-12' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('page_views')) <= 2, indexes('page_views')
+  - name: 'A: data untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM page_views') == 30000
+  - name: 'A: a query needing another column is not covered (and still works)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')
+      assert len(r) == 3
+  - name: 'B: the totals are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO readings_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1249)\nSELECT n, n % 51, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 16) % 369 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id") == orig().execute("SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id").fetchall()
+  - name: 'B: the filter is a search, not a walk of the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO readings_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1249)\nSELECT n, n % 51, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 16) % 369 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT owner_id, SUM(amount) FROM readings_wide WHERE state = 'open' AND owner_id BETWEEN 10 AND 20 GROUP BY owner_id")
+      assert 'SEARCH' in p, p
+  - name: 'B: the long column is not copied into the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_wide (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, state TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL);\nINSERT INTO readings_wide WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1249)\nSELECT n, n % 51, CASE WHEN n % 3 = 0 THEN 'closed' ELSE 'open' END, (n * 16) % 369 + 1,\n       printf('%.200c', 'x') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for i in indexes('readings_wide'):
+          cols = [r[2] for r in db.execute('PRAGMA index_info(%s)' % i)]
+          assert 'note' not in cols, cols
+  timeout: 30
+  instructions: |-
+    Ticket A: The tile runs exactly:
+
+      SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+
+    Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create an index on readings_wide from which this query is answered without touching the table: EXPLAIN QUERY PLAN must say COVERING INDEX. The totals must not change.

@@ -26,7 +26,7 @@ exit 0
 
 CANONICAL_NGINX_ROOT_CHECK = """#!/bin/bash
 nginx -t 2>/dev/null
-grep -q 'root /var/www/html' /etc/nginx/sites-enabled/default
+grep -q 'root /var/www/html' /etc/nginx/conf.d/default.conf
 pgrep -x nginx
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:80)
 exit 0
@@ -512,7 +512,7 @@ def _run_line_check(
         return True
 
     if "grep" in stripped and "root /var/www/html" in stripped:
-        sites = state.read_file("/etc/nginx/sites-enabled/default") or ""
+        sites = state.nginx_site_text()
         if "root /var/www/html" not in sites:
             failures.append("nginx document root must be /var/www/html")
         return True
@@ -1275,7 +1275,7 @@ def _curl_http_code(state: RHELOSState) -> str:
     if nginx and nginx.active == "active":
         if not state.firewall.is_port_open(80):
             return "000"
-        sites = state.read_file("/etc/nginx/sites-enabled/default") or ""
+        sites = state.nginx_site_text()
         if "listn" in sites:
             return "502"
         if "root /var/www/wrong" in sites:

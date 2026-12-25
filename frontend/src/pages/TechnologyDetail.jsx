@@ -192,6 +192,10 @@ const AWS_LEARNING_TRACKS = [
   { id: 'troubleshooting', label: 'Troubleshooting' },
 ]
 
+export function scoredProgressPct(stats) {
+  return stats?.total ? Math.round((stats.completed / stats.total) * 100) : 0
+}
+
 export default function TechnologyDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
@@ -301,12 +305,9 @@ export default function TechnologyDetail() {
     return { total: scenarios.length, completed, avg }
   }, [techDetail])
 
-  const progressPct = useMemo(() => {
-    const lp = techDetail?.technology?.learning_path_progress
-    if (lp?.steps_total > 0) return Math.round((lp.steps_completed / lp.steps_total) * 100)
-    if (stats?.total) return Math.round((stats.completed / stats.total) * 100)
-    return 0
-  }, [techDetail, stats])
+  // Both bars that use this are labelled with scored labs, so it must count the same thing
+  // (the guided path has its own, shorter, step list).
+  const progressPct = scoredProgressPct(stats)
 
   const modules = useMemo(() => {
     if (!techDetail?.scenarios?.length) return []
@@ -517,7 +518,7 @@ export default function TechnologyDetail() {
         <ScrollReveal>
           <FxPanel padding="p-6">
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-              <h3 className="font-display font-bold text-base text-white m-0">Start here — guided path</h3>
+              <h2 className="font-display font-bold text-base text-white m-0">Start here — guided path</h2>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/25">
                 {curatedSteps.length} steps
               </span>
@@ -569,7 +570,7 @@ export default function TechnologyDetail() {
         <ScrollReveal>
           <FxPanel padding="p-6">
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-              <h3 className="font-display font-bold text-base text-white m-0">Tutorials & courses</h3>
+              <h2 className="font-display font-bold text-base text-white m-0">Tutorials & courses</h2>
               <Link to="/tutorials" className="text-xs font-semibold text-accent-cyan hover:underline">
                 All tutorials
               </Link>
@@ -610,7 +611,7 @@ export default function TechnologyDetail() {
       {modules.length > 0 && (
         <ScrollReveal>
           <FxPanel padding="p-6">
-            <h3 className="font-display font-bold text-base text-white m-0 mb-4">Learning path</h3>
+            <h2 className="font-display font-bold text-base text-white m-0 mb-4">Learning path</h2>
             <div className="flex flex-col gap-3">
               {modules.map((mod, idx) => (
                 <motion.div
@@ -704,9 +705,9 @@ export default function TechnologyDetail() {
 
           <div className="flex flex-col gap-[22px]">
             <FxPanel padding="p-[22px]">
-              <h3 className="font-display font-bold text-[15px] text-white m-0 mb-1.5 flex items-center gap-2">
+              <h2 className="font-display font-bold text-[15px] text-white m-0 mb-1.5 flex items-center gap-2">
                 <Award size={16} className="text-accent-amber" /> Certification
-              </h3>
+              </h2>
               {certTracks.length > 0 ? (
                 <>
                   <p className="text-[12.5px] text-surface-400 m-0 mb-3 leading-relaxed">

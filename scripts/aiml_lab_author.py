@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Write the AI/ML + prompt-engineering coding labs to scenarios/ and retire the template clones they replace.
+"""Write the AI/ML + prompt-engineering coding labs to scenarios/ and retire the AI/ML template clones they replace.
 
-  python3 scripts/aiml_lab_author.py            # write labs + retire clones
+  python3 scripts/aiml_lab_author.py            # write labs + retire AI/ML clones
   python3 scripts/aiml_lab_author.py --dry-run
 
 Labs: scripts/aiml_labs_ml.py (`ml-*`, technology ai-ml) and scripts/aiml_labs_pe.py (`pe-*`, technology prompt-engineering).
@@ -34,12 +34,6 @@ PRIORITY = {"easy": "Low", "medium": "Medium", "hard": "High"}
 RETIRED_ML = ("Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs), which has nothing to do "
               "with ML, so 100 titles taught one skill; replaced by the ml-* labs that run the learner's code against deterministic "
               "datasets and stub models, see docs/implementation-progress.md")
-RETIRED_PE = ("Template clone: 100 academy-prompt-engineering labs share 10 lexical rule-sets (a role word, a length word, a minimum "
-              "word count) that a keyword list satisfies without a working prompt; one representative per template stays, the rest "
-              "are replaced by pe-* labs that run the prompt against a deterministic stub model and grade the output, see "
-              "docs/implementation-progress.md")
-
-
 def description(spec: dict) -> str:
     limits = " ".join(spec["limits"])
     return (
@@ -68,7 +62,8 @@ def solution_summary(spec: dict) -> str:
     tree = ast.parse(A.compose_file(spec, "ref").split(A.WORLD_MARK)[0])
     nodes = [n for top in tree.body for n in (top.body if isinstance(top, ast.ClassDef) else [top])]
     names = [n.name for n in nodes if isinstance(n, ast.FunctionDef) and not n.name.startswith("__")]
-    return f"{spec['explanation']} Fix is in: {', '.join(dict.fromkeys(names))}."
+    where = ", ".join(dict.fromkeys(names)) or "the PROMPT text in solution.py"
+    return f"{spec['explanation']} Fix is in: {where}."
 
 
 def scenario(spec: dict) -> dict:
@@ -164,17 +159,6 @@ def retire(tech: str, keep: set[str], reason: str, dry_run: bool) -> int:
     return n
 
 
-def representative_per_title(tech: str) -> set[str]:
-    keep, seen = set(), set()
-    for f in sorted((SCEN / tech).glob("academy-*/scenario.yaml")):
-        data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-        title = str(data.get("title"))
-        if title not in seen and data.get("is_active") is not False:
-            seen.add(title)
-            keep.add(f.parent.name)
-    return keep
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -184,9 +168,7 @@ def main() -> None:
         print("lab ", write_lab(spec, args.dry_run).relative_to(ROOT))
     # ai-ml: keep academy-ai-ml-001 (a hand-written lab graded on real service state, see test_ai_onramp_learn_labs.py)
     print("retired academy-ai-ml-*:", retire("ai-ml", {"academy-ai-ml-001-learn-dataset"}, RETIRED_ML, args.dry_run))
-    # prompt-engineering: one representative per distinct template stays active
-    print("retired academy-prompt-engineering-*:",
-          retire("prompt-engineering", representative_per_title("prompt-engineering"), RETIRED_PE, args.dry_run))
+    # academy-prompt-engineering-011..100 are no longer retired: scripts/prompt_lab_author.py owns them
 
 
 if __name__ == "__main__":

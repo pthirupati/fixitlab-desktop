@@ -1,9 +1,10 @@
-title: Network Policies — Backup Lab (set 2)
+title: 'Kubernetes: keeper is cut off by a network policy, the journal volume claim stays Pending and encoder matches
+  no node'
 slug: academy-kubernetes-019-backup-networkpolicy-2
 technology: kubernetes
 category: Fix
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 1200
@@ -11,52 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Network Policies: which traffic each namespace allows. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on which traffic
-  each namespace allows.
+  SYMPTOM:
+
+  1. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
+
+  2. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  3. `encoder` pods in namespace `media` are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which traffic each namespace allows
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at which traffic each namespace allows.
+  OBJECTIVE: Resolve every reported problem: The toolbox pod can call http://keeper.vault:8080/ through an additional,
+  specific allow policy; PersistentVolumeClaim journal (5Gi) in namespace books is Bound; encoder in namespace media
+  runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Open exactly one path through a default deny
+- Bind a volume claim
+- Fix a node selector
+initial_state: '1. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be
+  allowed in.
+
+  2. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  3. `encoder` pods in namespace `media` are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Network Policies: which traffic each namespace
-    allows.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get networkpolicy -n
+    vault -o yaml (2) kubectl describe pvc journal -n books; kubectl get storageclass (3) kubectl describe pod -n
+    media; kubectl get nodes --show-labels
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get networkpolicies -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) A default-deny ingress policy selects keeper and nothing allows the caller.
+    (2) It asks for StorageClass gold, which does not exist. (3) The pods require the label accel=fast, which no
+    node has.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -A --show-labels`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) Apply a NetworkPolicy that selects app=keeper and allows ingress from
+    app=toolbox on TCP 8080. Leave default-deny in place. (2) The class of a claim cannot be edited: delete it and
+    create it again with an existing StorageClass such as fast-ssd. (3) No node is labelled accel=fast. Remove the
+    nodeSelector (or label a worker).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get ns --show-labels`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The toolbox pod can call http://keeper.vault:8080/ through
+    an additional, specific allow policy. (2) PersistentVolumeClaim journal (5Gi) in namespace books is Bound. (3)
+    encoder in namespace media runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get networkpolicies -A`
-
-    2. In the terminal, run `kubectl get pods -A --show-labels`
-
-    3. In the terminal, run `kubectl get ns --show-labels`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Network Policies (not scored): look at which traffic each namespace
-  allows.'
+  content: "Full solution:\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n\
+    \  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n\
+    \  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app:\
+    \ toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF\nkubectl delete pvc journal -n books\nkubectl\
+    \ apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\n\
+    spec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage:\
+    \ 5Gi\nEOF\nkubectl patch deployment encoder -n media --type=json -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/nodeSelector\"\
+    }]'"
+summary: 'Resolve every reported problem: The toolbox pod can call http://keeper.vault:8080/ through an additional,
+  specific allow policy; PersistentVolumeClaim journal (5Gi) in namespace books is Bound; encoder in namespace media
+  runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Network policies are additive
+- StorageClasses
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -84,24 +114,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Network Policies (not scored): look at which traffic each namespace
-    allows.'
+  summary: "kubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name:\
+    \ keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n\
+    \  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n\
+    \    - port: 8080\n      protocol: TCP\nEOF\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\n\
+    apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n\
+    \  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl\
+    \ patch deployment encoder -n media --type=json -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/nodeSelector\"\
+    }]'"
   files_changed: []
   commands_run:
-  - kubectl get networkpolicies -A
-  - kubectl get pods -A --show-labels
-  - kubectl get ns --show-labels
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at which traffic each namespace allows:
+  - "kubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n\
+    \  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n\
+    \  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    -\
+    \ port: 8080\n      protocol: TCP\nEOF"
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow\
+  \ policy. Cause: A default-deny ingress policy selects keeper and nothing allows the caller.\nkubectl apply -f\
+  \ - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace:\
+  \ vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n\
+  \  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    - port: 8080\n \
+  \     protocol: TCP\nEOF\n\n2. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks\
+  \ for StorageClass gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\n\
+  apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n\
+  \  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n3. encoder\
+  \ in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node has.\n\
+  kubectl patch deployment encoder -n media --type=json -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/nodeSelector\"\
+  }]'"
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: keeper is cut off by a network policy, the journal volume claim stays Pending and encoder
+    matches no node'
+  description: 'Resolve every reported problem: The toolbox pod can call http://keeper.vault:8080/ through an additional,
+    specific allow policy; PersistentVolumeClaim journal (5Gi) in namespace books is Bound; encoder in namespace
+    media runs 2 ready replicas.'
+  background: '1. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be
+    allowed in.
 
-  1. In the terminal, run `kubectl get networkpolicies -A`
+    2. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. In the terminal, run `kubectl get pods -A --show-labels`
-
-  3. In the terminal, run `kubectl get ns --show-labels`
-
-  Write down what you would save and how you would restore it.'
+    3. `encoder` pods in namespace `media` are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

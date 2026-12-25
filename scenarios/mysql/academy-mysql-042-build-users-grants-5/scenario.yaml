@@ -1,104 +1,386 @@
-title: Users And Grants — Build Lab (set 5)
+title: The app works from a laptop but not from the app servers / The loan service accounts can read payroll and
+  delete data
 slug: academy-mysql-042-build-users-grants-5
 technology: mysql
 category: Build
-difficulty: easy
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on MySQL Users And Grants: accounts and their privileges. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The app works from a laptop but not from the app servers): The app works from a laptop but not from the app servers. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts fail with 'command denied' only from the 10.0.x.x app servers, yet the same user works from a laptop. The analytics user lost access to the shop schema after someone created a subnet account for it.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The loan service accounts can read payroll and delete data): loans_grants is the catalogue of granted privileges. The application needs SELECT, INSERT, UPDATE on loans; the reporting login only SELECT on loans.
 
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on accounts and their privileges.
+  OBJECTIVE: A: Untangle MySQL's 'most specific host wins, privileges are not merged' rule: fix two shadowed accounts and close an over-broad one.
+  Task: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
 
+  Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+    - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+    - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+    - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+    - backup@localhost is unchanged.
+  Do not edit the connection_privileges view.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify accounts and their privileges
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at accounts and their privileges.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit loans_grants(grantee, object, privilege) so that loan_app has SELECT, INSERT, UPDATE on loans, loan_report has SELECT on loans, and nobody else has anything. Add what is missing and revoke everything beyond that.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: explain how MySQL selects one account per connection'
+- Reduce the grants to exactly what each login needs
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: Inserts fail with ''command denied'' only from the 10.0.x.x app servers, yet the same user works
+  from a laptop. The analytics user lost access to the shop schema after someone created a subnet account for it.
+  solution.sql contains the starting point; the tests fail until you finish it. B: loans_grants is the catalogue
+  of granted privileges. The application needs SELECT, INSERT, UPDATE on loans; the reporting login only SELECT
+  on loans.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Users And Grants: accounts and their privileges.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM connection_privileges WHERE user = ''app''. Compare 10.0.3.7 with 192.168.1.9: why does the same user
+    name get different rights? Ticket B: SELECT * FROM loans_grants ORDER BY grantee; mark each line needed or not.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Untangle MySQL''s ''most specific host wins, privileges
+    are not merged'' rule: fix two shadowed accounts and close an over-broad one. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    explain how MySQL selects one account per connection). Ticket B: Reduce the grants to exactly what each login
+    needs (Reduce the grants to exactly what each login needs; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW GRANTS;"`. Compare it with what the first step
-    showed.'
+  content: 'Approach. Ticket A: Put the rights on the account that is actually used: add INSERT and UPDATE on shop
+    to ''app''@''10.0.%'' (GRANT is modelled as INSERT INTO db_grants). Ticket B: SELECT * FROM loans_grants ORDER
+    BY grantee; mark each line needed or not.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SELECT CURRENT_USER();"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Revoking is not enough: check that every needed line is actually
+    there. Ticket A: Put the rights on the account that is actually used: add INSERT and UPDATE on shop to ''app''@''10.0.%''
+    (GRANT is modelled as INSERT INTO db_grants).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE'), ('report','10.0.5.%','shop','SELECT'); DELETE FROM db_grants WHERE user = 'app' AND host = '%'; DELETE FROM accounts WHERE user = 'app' AND host = '%'; Ticket B: DELETE the rows outside the two allowed sets, then INSERT OR IGNORE the reporting SELECT for loan_report.
 
-    1. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The app works from a laptop but not from the app servers =====
+    -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+    INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+    DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+    DELETE FROM accounts WHERE user = 'app' AND host = '%';
+    -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+    INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
 
-    2. In the terminal, run `mysql -e "SHOW GRANTS;"`
 
-    3. In the terminal, run `mysql -e "SELECT CURRENT_USER();"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Users And Grants (not scored): look at accounts and their privileges.'
-estimated_minutes: 15
+    -- ===== Ticket B: The loan service accounts can read payroll and delete data =====
+    DELETE FROM loans_grants WHERE NOT ((grantee = 'loan_app' AND object = 'loans' AND privilege IN ('SELECT','INSERT','UPDATE')) OR (grantee = 'loan_report' AND object = 'loans' AND privilege = 'SELECT'));
+    INSERT OR IGNORE INTO loans_grants VALUES ('loan_report', 'loans', 'SELECT');
+summary: '2 tickets at once: A: Untangle MySQL''s ''most specific host wins, privileges are not merged'' rule: fix
+  two shadowed accounts and close an over-broad one. B: Reduce the grants to exactly what each login needs'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- users-grants
+- security
+- grants
+- accounts
+- least-privilege
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Explain how MySQL selects one account per connection
+- Find privileges hidden by a more specific host pattern
+- Fix the account that is used and remove the over-broad one
+- apply least privilege by comparing what is granted with what is needed
+limitations:
+- The grant tables are a modelled subset (schema-level privileges, LIKE-style host patterns, specificity by literal
+  length). Real MySQL sorts by host then user and also handles roles, table/column grants and skip_name_resolve.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: The app works from a laptop but not from the app servers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The loan service accounts can read payroll and delete data
+  description: Reduce the grants to exactly what each login needs
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Reduce the grants to exactly what each login needs
 solution:
-  summary: 'Practice walkthrough for Users And Grants (not scored): look at accounts and their privileges.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT user, host FROM mysql.user;"
-  - mysql -e "SHOW GRANTS;"
-  - mysql -e "SELECT CURRENT_USER();"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at accounts and their privileges:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reduce the grants to exactly
+    what each login needs'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The app works from a laptop but not from the app servers): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SELECT user, host FROM mysql.user;"`
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
 
-  2. In the terminal, run `mysql -e "SHOW GRANTS;"`
+  Reference solution (solution.sql):
+  -- app: the subnet account shadows 'app'@'%', so give it the write privileges and remove the world-open account.
+  INSERT INTO db_grants VALUES ('app','10.0.%','shop','INSERT'), ('app','10.0.%','shop','UPDATE');
+  DELETE FROM db_grants WHERE user = 'app' AND host = '%';
+  DELETE FROM accounts WHERE user = 'app' AND host = '%';
+  -- report: the specific account shadows 'report'@'%' as well, so it needs shop access itself.
+  INSERT INTO db_grants VALUES ('report','10.0.5.%','shop','SELECT');
 
-  3. In the terminal, run `mysql -e "SELECT CURRENT_USER();"`
+  Ticket B (The loan service accounts can read payroll and delete data): Least privilege means no extra grant and no missing one.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      -- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.
+      CREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));
+      CREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));
+      CREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));
+      INSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');
+      INSERT INTO db_grants VALUES
+       ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),
+       ('app','10.0.%','shop','SELECT'),
+       ('report','%','shop','SELECT'),
+       ('report','10.0.5.%','analytics','SELECT'),
+       ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');
+      INSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');
+      -- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.
+      CREATE VIEW connection_privileges AS
+      WITH match AS (
+        SELECT c.user, c.client_host, a.host,
+               ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn
+        FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)
+      SELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;
+    readonly: true
+  - path: ticket_b_schema_grant_least_8.sql
+    content: |
+      CREATE TABLE loans_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO loans_grants (grantee, object, privilege) VALUES
+        ('loan_app', 'loans', 'SELECT'),
+        ('loan_app', 'loans', 'INSERT'),
+        ('loan_app', 'loans', 'UPDATE'),
+        ('loan_app', 'loans', 'DELETE'),
+        ('loan_app', 'payroll', 'SELECT'),
+        ('loan_report', 'loans', 'UPDATE'),
+        ('loan_report', 'payroll', 'SELECT'),
+        ('public', 'payroll', 'SELECT'),
+        ('intern', 'loans', 'DELETE');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The app works from a laptop but not from the app servers =====
+      -- GRANT = INSERT INTO db_grants(user, host, db, priv); REVOKE = DELETE FROM db_grants.
 
-  Write down the pieces you would add.'
+
+      -- ===== Ticket B: The loan service accounts can read payroll and delete data =====
+      -- The loan service accounts can read payroll and delete data
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the app servers can read and write shop'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'app' AND client_host = '10.0.3.7'"))
+      assert got == [('shop', 'INSERT'), ('shop', 'SELECT'), ('shop', 'UPDATE')], got
+  - name: 'A: a client outside the subnet gets nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE client_host = '192.168.1.9'") == []
+  - name: 'B: nobody can touch payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO loans_grants (grantee, object, privilege) VALUES\n  ('loan_app', 'loans', 'SELECT'),\n  ('loan_app', 'loans', 'INSERT'),\n  ('loan_app', 'loans', 'UPDATE'),\n  ('loan_app', 'loans', 'DELETE'),\n  ('loan_app', 'payroll', 'SELECT'),\n  ('loan_report', 'loans', 'UPDATE'),\n  ('loan_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'loans', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows("SELECT * FROM loans_grants WHERE object = 'payroll'") == []
+  hidden_tests:
+  - name: 'A: report keeps shop and gains analytics in the subnet'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '10.0.5.20'"))
+      assert got == [('analytics', 'SELECT'), ('shop', 'SELECT')], got
+  - name: 'A: report from elsewhere is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'report' AND client_host = '172.16.0.4'"))
+      assert got == [('shop', 'SELECT')], got
+  - name: 'A: backup is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED: mysql.user host patterns, schema-level grants, and who connects from where.\nCREATE TABLE accounts (user TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (user, host));\nCREATE TABLE db_grants (user TEXT NOT NULL, host TEXT NOT NULL, db TEXT NOT NULL, priv TEXT NOT NULL, PRIMARY KEY (user, host, db, priv));\nCREATE TABLE clients (user TEXT NOT NULL, client_host TEXT NOT NULL, PRIMARY KEY (user, client_host));\nINSERT INTO accounts VALUES ('app','%'), ('app','10.0.%'), ('report','%'), ('report','10.0.5.%'), ('backup','localhost');\nINSERT INTO db_grants VALUES\n ('app','%','shop','SELECT'), ('app','%','shop','INSERT'), ('app','%','shop','UPDATE'), ('app','%','shop','DELETE'),\n ('app','10.0.%','shop','SELECT'),\n ('report','%','shop','SELECT'),\n ('report','10.0.5.%','analytics','SELECT'),\n ('backup','localhost','shop','SELECT'), ('backup','localhost','shop','LOCK TABLES');\nINSERT INTO clients VALUES ('app','10.0.3.7'), ('app','192.168.1.9'), ('report','10.0.5.20'), ('report','172.16.0.4'), ('backup','localhost');\n-- MySQL picks ONE account per connection (the most specific host pattern that matches) and uses only that account's privileges.\nCREATE VIEW connection_privileges AS\nWITH match AS (\n  SELECT c.user, c.client_host, a.host,\n         ROW_NUMBER() OVER (PARTITION BY c.user, c.client_host ORDER BY LENGTH(REPLACE(a.host, '%', '')) DESC, a.host) AS rn\n  FROM clients c JOIN accounts a ON a.user = c.user AND c.client_host LIKE a.host)\nSELECT m.user, m.client_host, g.db, g.priv FROM match m JOIN db_grants g ON g.user = m.user AND g.host = m.host WHERE m.rn = 1;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT db, priv FROM connection_privileges WHERE user = 'backup'").fetchall())
+      assert sorted(rows("SELECT db, priv FROM connection_privileges WHERE user = 'backup'")) == want and want, want
+  - name: 'A: there is no world-open app account'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM accounts WHERE user = 'app' AND host = '%'") == []
+      assert rows("SELECT 1 FROM db_grants WHERE user = 'app' AND host = '%'") == []
+  - name: 'A: app cannot delete anywhere'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM connection_privileges WHERE user = 'app' AND priv = 'DELETE'") == []
+  - name: 'A: nothing was granted to the whole world'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM db_grants WHERE host = '%' AND priv NOT IN ('SELECT')") == []
+  - name: 'A: the view that models the server was not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'ROW_NUMBER() OVER' in scalar("SELECT sql FROM sqlite_master WHERE name = 'connection_privileges'")
+      assert scalar('SELECT COUNT(*) FROM clients') == 5
+  - name: 'B: the grants are exactly the required set'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE loans_grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO loans_grants (grantee, object, privilege) VALUES\n  ('loan_app', 'loans', 'SELECT'),\n  ('loan_app', 'loans', 'INSERT'),\n  ('loan_app', 'loans', 'UPDATE'),\n  ('loan_app', 'loans', 'DELETE'),\n  ('loan_app', 'payroll', 'SELECT'),\n  ('loan_report', 'loans', 'UPDATE'),\n  ('loan_report', 'payroll', 'SELECT'),\n  ('public', 'payroll', 'SELECT'),\n  ('intern', 'loans', 'DELETE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM loans_grants')) == [('loan_app', 'loans', 'INSERT'), ('loan_app', 'loans', 'SELECT'), ('loan_app', 'loans', 'UPDATE'), ('loan_report', 'loans', 'SELECT')]
+  timeout: 30
+  instructions: |-
+    Ticket A: accounts, db_grants and clients are a MODELLED copy of MySQL's grant tables. connection_privileges shows, for every client, the privileges it actually gets: MySQL picks ONE account per connection (the most specific matching host pattern) and uses only that account's privileges. 'app'@'10.0.%' therefore hides everything granted to 'app'@'%'.
+
+    Fix it with INSERT/DELETE statements in solution.sql (GRANT = INSERT INTO db_grants, REVOKE = DELETE FROM db_grants; accounts are rows in accounts) so that:
+      - app connecting from 10.0.3.7 has exactly SELECT, INSERT, UPDATE on shop (no DELETE);
+      - app connecting from outside the subnet (192.168.1.9) can do nothing: there must be no 'app'@'%' account at all;
+      - report from 10.0.5.20 has SELECT on shop AND analytics; report from 172.16.0.4 keeps SELECT on shop;
+      - backup@localhost is unchanged.
+    Do not edit the connection_privileges view.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Edit loans_grants(grantee, object, privilege) so that loan_app has SELECT, INSERT, UPDATE on loans, loan_report has SELECT on loans, and nobody else has anything. Add what is missing and revoke everything beyond that.

@@ -59,13 +59,14 @@ export default function VoicePackCard({ language, onStatus }) {
     <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-100 space-y-1.5" data-testid="voice-pack">
       <p>
         {language === 'en'
-          ? 'Get the natural interviewer voice. Without it your computer\'s system voice is used.'
+          ? 'Get the natural interviewer voice. Without it you hear the voice you already have, or your computer\'s system voice.'
           : `${NAMES[language]} needs a one-time download for the interviewer voice and for understanding your answers.`}
         {' '}It is {mb(status.download_bytes)}, stays on this computer and works offline afterwards.
       </p>
       <p className="text-surface-400">
         The interviewer&apos;s voice is computer-generated. The voice models are free but come with their own licences
-        {language !== 'te' && ' (the English and Hindi voice forbids harmful or deceptive use, under BigScience Open RAIL-M)'};
+        {language === 'en' && ' (the English voice is CC BY 4.0, trained on the SYSPIN recordings of the Indian Institute of Science)'}
+        {language === 'hi' && ' (the Hindi voice forbids harmful or deceptive use, under BigScience Open RAIL-M)'};
         downloading means you accept them.
       </p>
       {active ? (

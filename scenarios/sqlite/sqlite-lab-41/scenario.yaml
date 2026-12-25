@@ -1,134 +1,485 @@
-is_active: false
-title: Secure sqlite permissions (lab 41)
+title: Two teams booked the same meeting room at the same time / When can each task finish? A dependency graph needs
+  a recursive query, not a loop in the app
 slug: sqlite-lab-41
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite permissions: owner and mode of the database and its directory.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on owner and mode of
-  the database and its directory.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify owner and mode of the database and its directory
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at owner and mode of the database and its directory.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Two teams booked the same meeting room at the same time): Two teams booked the same meeting room at the same time. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Two teams turned up for room 1 at 10:00. The booking form checked availability and then inserted; a second request slipped in between the check and the insert.
+
+  TICKET B (When can each task finish? A dependency graph needs a recursive query, not a loop in the app): When can each task finish? A dependency graph needs a recursive query, not a loop in the app. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The release planner computes finish dates in application code with N+1 queries and gets 'integration' wrong when two predecessors finish on different days. The graph is stored as tasks (with a duration in days) and depends_on (task needs another task finished first).
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Make overlapping reservations of the same room impossible in the database, for inserts and for moves, with back-to-back bookings allowed.
+  Task: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+    - ends_at must be later than starts_at;
+    - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+    - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+    - different rooms never conflict, and existing rows are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Compute every task's earliest finish day over a dependency graph with a recursive CTE (longest path), and the project length.
+  Task: Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second view project_length(days) with one row: the day the last task finishes.
+
+  Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project length 16).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking protocol. Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: state the interval-overlap test precisely (half-open intervals)'
+- 'Learn to: write a recursive CTE over a dependency graph'
+initial_state: 'A: Two teams turned up for room 1 at 10:00. The booking form checked availability and then inserted;
+  a second request slipped in between the check and the insert. solution.sql contains the starting point; the tests
+  fail until you finish it. B: The release planner computes finish dates in application code with N+1 queries and
+  gets ''integration'' wrong when two predecessors finish on different days. The graph is stored as tasks (with
+  a duration in days) and depends_on (task needs another task finished first). solution.sql contains the starting
+  point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: owner and mode of the database
-    and its directory.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    booking form checks and then inserts, leaving a window between the two. The rule has to be checked by the database
+    as part of the write to reservations. Which writes can create a clash? Ticket B: A task''s finish depends on
+    the finish of its prerequisites, which depend on theirs: that is a recursion over depends_on. Start from tasks
+    with no prerequisite.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l app.db`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Make overlapping reservations of the same room impossible
+    in the database, for inserts and for moves, with back-to-back bookings allowed. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    state the interval-overlap test precisely (half-open intervals)). Ticket B: Compute every task''s earliest finish
+    day over a dependency graph with a recursive CTE (longest path), and the project length. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: write a recursive CTE over a dependency graph).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ls -ld .`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: A BEFORE INSERT trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS (an overlapping
+    row with room_id = NEW.room_id). Add a separate guard for ends_at <= starts_at. Ticket B: A task''s finish depends
+    on the finish of its prerequisites, which depend on theirs: that is a recursion over depends_on. Start from
+    tasks with no prerequisite.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `stat app.db`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: That produces one row per PATH to a task (integration has several).
+    The earliest finish of a task is the LONGEST path to it: GROUP BY task_id with MAX(finish_day). Ticket A: A
+    BEFORE INSERT trigger can SELECT RAISE(ABORT, ...) WHERE EXISTS (an overlapping row with room_id = NEW.room_id).
+    Add a separate guard for ends_at <= starts_at.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create reservations_valid_insert (BEFORE INSERT) and reservations_valid_update (BEFORE UPDATE), each with two statements: RAISE when NEW.ends_at <= NEW.starts_at, and RAISE when EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at), adding r.id <> OLD.id in the update trigger. Ticket B: project_length: SELECT MAX(finish_day) AS days FROM earliest_finish; (a view over the first view). Check design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `ls -l app.db`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two teams booked the same meeting room at the same time =====
+    CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
 
-    2. In the terminal, run `ls -ld .`
+    CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+    BEGIN
+      SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+      SELECT RAISE(ABORT, 'room already booked in that period')
+      WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+    END;
 
-    3. In the terminal, run `stat app.db`
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: secure permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at owner and mode of the database and
-  its directory.'
-estimated_minutes: 20
+    -- ===== Ticket B: When can each task finish? A dependency graph needs a recursive query, not a loop in the app =====
+    CREATE VIEW earliest_finish AS
+    WITH RECURSIVE path(task_id, finish_day) AS (
+      SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+      UNION ALL
+      SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+    )
+    SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
+
+    CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+summary: '2 tickets at once: A: Make overlapping reservations of the same room impossible in the database, for inserts
+  and for moves, with back-to-back bookings allowed. B: Compute every task''s earliest finish day over a dependency
+  graph with a recursive CTE (longest path), and the project length.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- State the interval-overlap test precisely (half-open intervals)
+- Enforce a cross-row rule with triggers on every write path
+- Exclude the row itself when validating an update
+- Write a recursive CTE over a dependency graph
+- Reduce many paths to the longest one with GROUP BY and MAX
+- Build views that follow the data instead of hard-coding results
+limitations:
+- PostgreSQL has EXCLUDE constraints with range types for exactly this; SQLite and MySQL need triggers or a locking
+  protocol.
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Secure sqlite permissions (lab 41)
-  description: Restore healthy behavior for Secure sqlite permissions (lab 41) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Two teams booked the same meeting room at the same time
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: When can each task finish? A dependency graph needs a recursive query, not a loop in the app
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at owner and mode of the database
-    and its directory.'
-  files_changed: []
-  commands_run:
-  - ls -l app.db
-  - ls -ld .
-  - stat app.db
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at owner and mode of the database and its directory:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Two teams booked the same meeting room at the same time): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `ls -l app.db`
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  2. In the terminal, run `ls -ld .`
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  3. In the terminal, run `stat app.db`
+  Reference solution (solution.sql):
+  CREATE TRIGGER reservations_valid_insert BEFORE INSERT ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
 
-  Write down anything you would tighten.'
+  CREATE TRIGGER reservations_valid_update BEFORE UPDATE ON reservations
+  BEGIN
+    SELECT RAISE(ABORT, 'a reservation must end after it starts') WHERE NEW.ends_at <= NEW.starts_at;
+    SELECT RAISE(ABORT, 'room already booked in that period')
+    WHERE EXISTS (SELECT 1 FROM reservations r WHERE r.id <> OLD.id AND r.room_id = NEW.room_id AND r.starts_at < NEW.ends_at AND r.ends_at > NEW.starts_at);
+  END;
+
+  Ticket B (When can each task finish? A dependency graph needs a recursive query, not a loop in the app): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW earliest_finish AS
+  WITH RECURSIVE path(task_id, finish_day) AS (
+    SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+    UNION ALL
+    SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+  )
+  SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
+
+  CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+
+  Reference solution (solution.sql):
+  CREATE VIEW earliest_finish AS
+  WITH RECURSIVE path(task_id, finish_day) AS (
+    SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
+    UNION ALL
+    SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
+  )
+  SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
+
+  CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE reservations (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, booked_by TEXT NOT NULL);
+      INSERT INTO reservations VALUES
+       (1, 1, '2026-06-01 09:00', '2026-06-01 10:00', 'ana'),
+       (2, 1, '2026-06-01 10:00', '2026-06-01 11:30', 'ben'),
+       (3, 2, '2026-06-01 09:30', '2026-06-01 10:30', 'cat');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE tasks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, days INTEGER NOT NULL);
+      CREATE TABLE depends_on (task_id INTEGER NOT NULL, needs_id INTEGER NOT NULL, PRIMARY KEY (task_id, needs_id));
+      INSERT INTO tasks VALUES (1,'design',3),(2,'schema',2),(3,'api',5),(4,'ui',4),(5,'integration',3),(6,'load test',2),(7,'release',1);
+      INSERT INTO depends_on VALUES (2,1),(3,1),(3,2),(4,1),(5,3),(5,4),(6,5),(7,6),(7,5);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two teams booked the same meeting room at the same time =====
+      -- reservations exists (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: When can each task finish? A dependency graph needs a recursive query, not a loop in the app =====
+      -- CREATE VIEW earliest_finish AS WITH RECURSIVE ...
+      -- CREATE VIEW project_length AS SELECT ...
+    readonly: false
+  visible_tests:
+  - name: 'A: an overlapping booking is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:30', '2026-06-01 10:30', 'x')")
+  - name: 'A: back-to-back bookings are allowed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 11:30', '2026-06-01 12:00', 'x')")
+  - name: 'B: each task appears once with its earliest finish'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT task_id, finish_day FROM earliest_finish ORDER BY task_id') == [(1,3),(2,5),(3,10),(4,7),(5,13),(6,15),(7,16)]
+  - name: 'B: the project length'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT days FROM project_length') == [(16,)]
+  hidden_tests:
+  - name: 'A: the same room, a booking inside an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 09:15', '2026-06-01 09:45', 'x')")
+  - name: 'A: the same room, a booking that swallows an existing one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 12:00', 'x')")
+  - name: 'A: a booking that ends exactly when another starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (1, '2026-06-01 08:00', '2026-06-01 09:00', 'x')")
+  - name: 'A: a different room is independent'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (3, '2026-06-01 09:00', '2026-06-01 10:00', 'x')")
+      db.execute("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (2, '2026-06-01 10:30', '2026-06-01 11:00', 'x')")
+  - name: 'A: ends must be after starts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 10:00', 'x')")
+      assert raises("INSERT INTO reservations(room_id, starts_at, ends_at, booked_by) VALUES (4, '2026-06-02 10:00', '2026-06-02 09:00', 'x')")
+  - name: 'A: lengthening a booking into its neighbour is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET ends_at = '2026-06-01 10:30' WHERE id = 1")
+      assert scalar('SELECT ends_at FROM reservations WHERE id = 1') == '2026-06-01 10:00'
+  - name: 'A: moving a booking to a free slot works and does not clash with itself'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE reservations SET starts_at = '2026-06-01 09:10', ends_at = '2026-06-01 09:50' WHERE id = 1")
+      assert rows('SELECT starts_at, ends_at FROM reservations WHERE id = 1') == [('2026-06-01 09:10', '2026-06-01 09:50')]
+  - name: 'A: moving a booking to another room''s busy slot is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE reservations SET room_id = 2 WHERE id = 1")
+  - name: 'A: the existing reservations are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM reservations') == 3
+  - name: 'B: a task with two paths takes the slowest one'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5') == [(13,)]
+  - name: 'B: the views follow the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE tasks SET days = 9 WHERE id = 4')
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5')[0][0] == 15
+      assert rows('SELECT days FROM project_length')[0][0] == 18
+  - name: 'B: a new independent task is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO tasks VALUES (8, 'docs', 20)")
+      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 8') == [(20,)]
+      assert rows('SELECT days FROM project_length') == [(20,)]
+  - name: 'B: no duplicate rows per task'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM earliest_finish') == scalar('SELECT COUNT(DISTINCT task_id) FROM earliest_finish') == 7
+  - name: 'B: base tables untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM depends_on') == 9 and scalar('SELECT COUNT(*) FROM tasks') == 7
+  timeout: 30
+  instructions: |
+    Ticket A: reservations(id, room_id, starts_at, ends_at, booked_by) uses text timestamps that compare correctly as text ('YYYY-MM-DD HH:MM'). Enforce in the database, with triggers in solution.sql:
+
+      - ends_at must be later than starts_at;
+      - two reservations of the SAME room must not overlap. Intervals are half-open: a booking that ends at 10:00 and another that starts at 10:00 do not overlap;
+      - the rule holds for INSERT and for UPDATE (moving or lengthening a booking); an update must not conflict with the row itself;
+      - different rooms never conflict, and existing rows are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second view project_length(days) with one row: the day the last task finishes.
+
+    Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project length 16).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

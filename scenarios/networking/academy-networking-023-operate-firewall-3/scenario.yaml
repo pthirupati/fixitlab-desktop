@@ -1,103 +1,187 @@
-title: Host Firewall — Operate Lab (set 3)
+title: Firewall that blocks DNS, BGP peer configured with the wrong AS number and static route with the wrong next
+  hop
 slug: academy-networking-023-operate-firewall-3
 technology: networking
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Networking Host Firewall: rules that are actually loaded. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
+  but every host name lookup times out. (2) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes.
+  (3) The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office. Fix all of them without breaking
+  or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on rules that are actually
-  loaded.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. The BGP session from R1 to provider
+  ISP-A (198.51.23.2) never establishes. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify rules that are actually loaded
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at rules that are actually loaded.
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2
+  is Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
+- The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
+- R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+- Leave everything that already works exactly as it was.
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. The BGP session from R1 to provider
+  ISP-A (198.51.23.2) never establishes. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Firewall: rules that are actually loaded.'
+  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
+    access-lists` on R1. (2) `show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A
+    is AS 64523. (3) Check `show ip route` on R1 and `show ip route static` against the addresses on the link to
+    BR-ST.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `firewall-cmd --list-all`. Read everything it shows.'
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) BGP peer configured with
+    the wrong AS number: `show ip bgp summary`. (3) static route with the wrong next hop: `show ip route`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `iptables -L -n`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
+    deny. Still to find after that: BGP peer configured with the wrong AS number, static route with the wrong next
+    hop.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
+    implicit deny. (2) R1 declares 198.51.23.2 as AS 64532; the provider is AS 64523. (3) R1''s static route names
+    next hop 10.255.15.9, which is not BR-ST (10.255.15.2).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `firewall-cmd --list-all`
-
-    2. In the terminal, run `iptables -L -n`
-
-    3. In the terminal, run `ss -tlnp`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Host Firewall (not scored): look at rules that are actually loaded.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as
+    64523; end. (3) On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
+    255.255.255.0 10.255.15.2; end.'
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2 is
+  Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- bgp
+- capture
+- dns
+- firewall
 - networking
+- routing
+- security
+- static
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
+- Each side checks the AS number in the peer's OPEN message against its own neighbour statement.
+- A static route is only usable if its next hop is a neighbour that actually forwards the traffic.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Host Firewall (not scored): look at rules that are actually loaded.'
+  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
+    10.0.0.10 eq 53; end. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523; end.
+    On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0 255.255.255.0
+    10.255.15.2; end.'
   files_changed: []
   commands_run:
-  - firewall-cmd --list-all
-  - iptables -L -n
-  - ss -tlnp
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | neighbor 198.51.23.2 remote-as 64523
+  - R1 | end
+  - R1 | configure terminal
+  - R1 | no ip route 10.15.0.0 255.255.255.0 10.255.15.9
+  - R1 | ip route 10.15.0.0 255.255.255.0 10.255.15.2
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at rules that are actually loaded:
+solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
+  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
+  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
-  1. In the terminal, run `firewall-cmd --list-all`
+  2. BGP peer configured with the wrong AS number: Each side checks the AS number in the peer''s OPEN message against
+  its own neighbour statement. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523;
+  end.
 
-  2. In the terminal, run `iptables -L -n`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down which values you would watch.'
+  3. Static route with the wrong next hop: A static route is only usable if its next hop is a neighbour that actually
+  forwards the traffic. On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
+  255.255.255.0 10.255.15.2; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall that blocks DNS, BGP peer configured with the wrong AS number and static route with the wrong
+    next hop
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2
+    is Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
+    (2) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes. (3) The branch LAN 10.15.0.0/24
+    behind BR-ST is unreachable from head office. Fix all of them without breaking or loosening anything that works
+    today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall that blocks DNS; BGP peer configured with the wrong AS number; static
+      route with the wrong next hop.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-dns
+    command: '# task:acl-dns'
+    next_on: task_check
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+  - step: 2
+    task: bgp-as
+    command: '# task:bgp-as'
+    next_on: task_check
+    title: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
+    instruction: '`show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A is AS 64523.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
+  - step: 3
+    task: static-nexthop
+    command: '# task:static-nexthop'
+    next_on: task_check
+    title: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
+    instruction: Check `show ip route` on R1 and `show ip route static` against the addresses on the link to BR-ST.
+      Press Check this task when you are done; the check reads the live state.
+    expected_output: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1

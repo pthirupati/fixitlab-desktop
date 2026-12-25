@@ -32,21 +32,27 @@ initial_state: Nobody can say who changed a loan's status, and deleted loans are
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — A trigger runs SQL automatically when a row is inserted, updated or deleted.
+  content: 'ORIENT — Two events on loans need a permanent record: a loan changing status (into loans_audit) and
+    a loan being deleted (into loans_archive). Both tables already exist; read their columns first.'
 - order: 2
   cost: 10
-  content: APPROACH — AFTER UPDATE OF status fires only when the status column is in the UPDATE.
+  content: APPROACH — Use one AFTER UPDATE OF status trigger on loans. Changing amount, or writing 'open' over 'open',
+    must leave loans_audit empty, so compare OLD and NEW in a WHEN clause.
 - order: 3
   cost: 25
-  content: WHICH TOOL — OLD.col / NEW.col give the row before / after. WHEN OLD.status IS NOT NEW.status
-    skips no-ops.
+  content: WHICH TOOL — The audit row is (loan_id, old_status, new_status, changed_at) taken from OLD.id, OLD.status,
+    NEW.status; changed_at is NOT NULL, so supply CURRENT_TIMESTAMP.
 - order: 4
   cost: 40
-  content: NARROW DOWN — AFTER DELETE ... INSERT INTO archive VALUES (OLD.id, OLD.x, ...).
+  content: NARROW DOWN — The second trigger is AFTER DELETE ON loans and copies the whole OLD row of the loan, member_id
+    included, plus deleted_at. It fires once per row, so deleting all loans at once archives each of them.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Use CURRENT_TIMESTAMP for the time columns.
-summary: Complete the triggers — backup lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE TRIGGER ... AFTER UPDATE OF status ON loans WHEN OLD.status
+    IS NOT NEW.status BEGIN INSERT INTO loans_audit(...) VALUES (...); END; and CREATE TRIGGER ... AFTER DELETE
+    ON loans BEGIN INSERT INTO loans_archive(id, member_id, amount, status, created_at, deleted_at) VALUES (OLD.id,
+    OLD.member_id, ..., CURRENT_TIMESTAMP); END;'
+summary: Add triggers that audit loan status changes and archive deleted loans.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -57,9 +63,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Backup coverage for triggers is complete and restorable
-- Retention and encryption meet the stated policy
-- A restore drill proves data integrity
+- Record real status changes of a loan using OLD and NEW
+- Skip no-op updates with a WHEN clause on loans
+- Archive every deleted loan before it is gone
 environment:
   nodes:
   - role: primary

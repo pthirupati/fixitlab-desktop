@@ -1,103 +1,187 @@
-title: Dns — Build Lab (set 4)
+title: DHCP pool handing out a wrong gateway, router subinterface tagging the wrong VLAN and BGP neighbour left
+  administratively down
 slug: academy-networking-032-build-dns-4
 technology: networking
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 900
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Networking Dns: resolver settings and lookups. Nothing is marked pass
-  or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Every client of the 10.31.0.0/24
+  pool, like PC-PL, gets a gateway that does not exist. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
+  (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all of them without
+  breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on resolver settings and
-  lookups.
+  SYMPTOM: Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. PC-SUB in VLAN
+  90 cannot reach its gateway on R1 (router-on-a-stick). The session to provider ISP-C (198.51.25.2) was shut for
+  maintenance and never restored.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify resolver settings and lookups
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at resolver settings and lookups.
+  OBJECTIVE: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. R1 subinterface Gi0/9.90
+  tags VLAN 90 and PC-SUB reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+- The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+- Leave everything that already works exactly as it was.
+initial_state: Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. PC-SUB in
+  VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). The session to provider ISP-C (198.51.25.2) was shut
+  for maintenance and never restored.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Dns: resolver settings and lookups.'
+  content: 'Several separate faults are present. Start here: (1) `ip route` on PC-PL, then `show running-config`
+    for the DHCP pool on R1. (2) On R1 read `show running-config` for interface Gi0/9.90. (3) `show ip bgp summary`
+    marks the neighbour `Idle (Admin)`.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `cat /etc/resolv.conf`. Read everything it shows.'
+  content: 'What shows each one: (1) DHCP pool handing out a wrong gateway: `show ip dhcp pool`. (2) router subinterface
+    tagging the wrong VLAN: `show running-config`. (3) BGP neighbour left administratively down: `show ip bgp summary`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `dig localhost`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps
+    the old lease until it renews. Still to find after that: router subinterface tagging the wrong VLAN, BGP neighbour
+    left administratively down.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent hosts localhost`. Put the three results together.'
+  content: 'All the causes: (1) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client
+    keeps the old lease until it renews. (2) The subinterface is configured with `encapsulation dot1q 19`, so VLAN
+    90 frames are never accepted. (3) R1 still has `neighbor 198.51.25.2 shutdown`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/resolv.conf`
-
-    2. In the terminal, run `dig localhost`
-
-    3. In the terminal, run `getent hosts localhost`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Dns (not scored): look at resolver settings and lookups.'
-estimated_minutes: 15
+  content: 'Full fix: (1) On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL:
+    dhclient -v eth0. (2) On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. (3) On R1:
+    configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+summary: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. R1 subinterface Gi0/9.90
+  tags VLAN 90 and PC-SUB reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- backup
+- bgp
+- dhcp
+- dns
 - networking
+- production
+- routing
+- troubleshoot
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- DHCP options only reach a client when it obtains or renews a lease.
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
+- '`neighbor shutdown` keeps the configuration but stops the session.'
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Dns (not scored): look at resolver settings and lookups.'
+  summary: 'On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v
+    eth0. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. On R1: configure terminal;
+    router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
   files_changed: []
   commands_run:
-  - cat /etc/resolv.conf
-  - dig localhost
-  - getent hosts localhost
+  - R1 | configure terminal
+  - R1 | ip dhcp pool LAN31
+  - R1 | default-router 10.31.0.1
+  - R1 | end
+  - PC-PL | dhclient -v eth0
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
+  - R1 | configure terminal
+  - R1 | router bgp 65001
+  - R1 | no neighbor 198.51.25.2 shutdown
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at resolver settings and lookups:
+solution_explanation: '1. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains
+  or renews a lease. On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient
+  -v eth0.
 
-  1. In the terminal, run `cat /etc/resolv.conf`
+  2. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
+  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.
 
-  2. In the terminal, run `dig localhost`
-
-  3. In the terminal, run `getent hosts localhost`
-
-  Write down the pieces you would add.'
+  3. BGP neighbour left administratively down: `neighbor shutdown` keeps the configuration but stops the session.
+  On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: DHCP pool handing out a wrong gateway, router subinterface tagging the wrong VLAN and BGP neighbour left
+    administratively down
+  description: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1. R1 subinterface
+    Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+  background: 3 problems have been reported. (1) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway
+    that does not exist. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). (3) The session
+    to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all of them without breaking
+    or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: DHCP pool handing out a wrong gateway; router subinterface tagging the wrong
+      VLAN; BGP neighbour left administratively down.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dhcp-gateway
+    command: '# task:dhcp-gateway'
+    next_on: task_check
+    title: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+    instruction: '`ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+  - step: 2
+    task: subif-tag
+    command: '# task:subif-tag'
+    next_on: task_check
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+  - step: 3
+    task: bgp-shutdown
+    command: '# task:bgp-shutdown'
+    next_on: task_check
+    title: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1
+    instruction: '`show ip bgp summary` marks the neighbour `Idle (Admin)`. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1

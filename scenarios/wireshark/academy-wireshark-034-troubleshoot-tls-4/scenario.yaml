@@ -1,106 +1,180 @@
-title: Tls Configuration — Troubleshoot Lab (set 4)
+title: A client that does not trust a certificate, a second DHCP server on the LAN and connections refused by a
+  server
 slug: academy-wireshark-034-troubleshoot-tls-4
 technology: wireshark
 category: Fix
 difficulty: medium
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Wireshark Tls Configuration: the TLS handshake and certificate. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A script calling the CRM on
+  10.0.14.10 aborts during the handshake. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+  (3) A client of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on the TLS
-  handshake and certificate.
+  SYMPTOM: A script calling the CRM on 10.0.14.10 aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses
+  and gateways nobody planned. A client of app-04 (10.0.4.10) reports ''connection refused''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the TLS handshake and certificate
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at the TLS handshake and certificate.
+  OBJECTIVE: Isolate the TLS alert of that connection and record its alert number. Isolate the offer of the unauthorised
+  DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Leave everything that already works exactly as it was.
+initial_state: A script calling the CRM on 10.0.14.10 aborts during the handshake. Some PCs on 10.0.16.0/24 get
+  addresses and gateways nobody planned. A client of app-04 (10.0.4.10) reports 'connection refused'.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tls Configuration: the TLS handshake and
-    certificate.'
+  content: 'Several separate faults are present. Start here: (1) Look for the fatal alert right after the handshake
+    starts. (2) Two offers answer one discover. The documented server is 10.0.16.1. (3) A refused connection is
+    a SYN answered by a reset. Filter on the reset flag.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `tls.handshake`. Read everything
-    it shows.'
+  content: 'What shows each one: (1) a client that does not trust a certificate: `tls.alert_message`. (2) a second
+    DHCP server on the LAN: `dhcp.option.dhcp == 2`. (3) connections refused by a server: `tcp.flags.reset == 1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `openssl s_client -connect localhost:443`. Compare it with what
-    the first step showed.'
+  content: 'Cause of fault 1: The handshake ends with alert 48: the certificate chain leads to an unknown authority.
+    Still to find after that: a second DHCP server on the LAN, connections refused by a server.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -vI https://localhost`. Put the three results together.'
+  content: 'All the causes: (1) The handshake ends with alert 48: the certificate chain leads to an unknown authority.
+    (2) 10.0.16.200 offers leases and, answering first, wins. (3) Nothing is listening on the port the client uses.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `tls.handshake`
-
-    2. In the terminal, run `openssl s_client -connect localhost:443`
-
-    3. In the terminal, run `curl -vI https://localhost`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Tls Configuration (not scored): look at the TLS handshake and certificate.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert
+    description number'' = 48. (2) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and
+    record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the display filter `tcp.flags.reset ==
+    1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
+summary: Isolate the TLS alert of that connection and record its alert number. Isolate the offer of the unauthorised
+  DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- build
+- dhcp
+- production
+- security
+- tcp
+- tls
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Clients take the first offer, so a rogue server takes over the network settings.
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Tls Configuration (not scored): look at the TLS handshake and certificate.'
+  summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address of the rogue
+    DHCP server' = 10.0.16.200. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
+    'TCP port that refuses the connection' = 8443.
   files_changed: []
   commands_run:
-  - openssl s_client -connect localhost:443
-  - curl -vI https://localhost
-  console_steps:
-  - apply the display filter `tls.handshake`
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the TLS handshake and certificate:
+solution_explanation: '1. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing
+  intermediate or an untrusted issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and
+  record ''Alert description number'' = 48.
 
-  1. In the Wireshark console, apply the display filter `tls.handshake`
+  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.
 
-  2. In the terminal, run `openssl s_client -connect localhost:443`
-
-  3. In the terminal, run `curl -vI https://localhost`
-
-  Write down your theory and the one output that supports it.'
+  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+  - step: 2
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 3
+    task: tcp-refused
+    command: '# task:tcp-refused'
+    next_on: task_check
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+tasks:
+- id: task_1
+  title: A client that does not trust a certificate, a second DHCP server on the LAN and connections refused by
+    a server
+  description: Isolate the TLS alert of that connection and record its alert number. Isolate the offer of the unauthorised
+    DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+  background: 3 problems have been reported. (1) A script calling the CRM on 10.0.14.10 aborts during the handshake.
+    (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) A client of app-04 (10.0.4.10) reports
+    'connection refused'. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a client that does not trust a certificate; a second DHCP server on the LAN;
+      connections refused by a server.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

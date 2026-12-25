@@ -1,135 +1,554 @@
-is_active: false
-title: Repair sqlite scheduling (lab 49)
+title: 'The org-chart budget rollup never finishes: someone created a loop / Customer spend double-counts orders
+  and takes seconds'
 slug: sqlite-lab-49
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite scheduling: jobs that back up and vacuum the file. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on jobs that
-  back up and vacuum the file.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify jobs that back up and vacuum the file
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at jobs that back up and vacuum the file.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The org-chart budget rollup never finishes: someone created a loop): The org-chart budget rollup never finishes: someone created a loop. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive query keeps going round it.
+
+  TICKET B (Customer spend double-counts orders and takes seconds): Customer spend double-counts orders and takes seconds. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The spend report shows too many orders for customers with several items, omits customers who never ordered, and its plan scans order_items for every customer.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Sum budgets over each department's whole subtree with a recursive query that terminates even when the data contains a cycle.
+  Task: departments(id, parent_id, name, budget_cents) is a hierarchy (parent_id NULL is the top). Create the view
+
+      dept_rollup(dept_id, name, subtree_budget_cents, descendants)
+
+  with one row per department: subtree_budget_cents is its own budget plus the budget of every department below it, any depth; descendants is how many other departments are below it. Each department is counted once per subtree even if the data loops back (the legacy loop 20 -> 21 -> 22 -> 20 must terminate: every member of a loop has all the other members below it, and each one's subtree includes itself exactly once).
+
+  The checks add departments (deeper chains, new loops) afterwards.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Fix a three-table report that inflates counts, hides customers and scans tables, by correcting the joins and indexing the foreign keys.
+  Task: solution.sql defines the view customer_spend(customer_id, name, orders, items, spend_cents):
+
+    orders       how many DISTINCT orders the customer placed (0 when none)
+    items        total quantity ordered (0 when none)
+    spend_cents  sum of qty * unit_cents (0 when none)
+
+  Every customer appears exactly once, including customers with no orders and orders with no items. The starter view uses inner joins and counts one row per item.
+
+  Then make a lookup of ONE customer cheap: EXPLAIN QUERY PLAN for  SELECT * FROM customer_spend WHERE customer_id = 17  must not contain a table SCAN (other than the single-row primary-key lookup) and must not build an AUTOMATIC index on the fly: add the indexes the foreign keys need.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut used here. Plan text is SQLite's; MySQL shows type=ALL/ref and PostgreSQL shows Seq Scan/Index Scan, the rule (index the join column) is identical.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: roll up a tree of any depth with a recursive CTE'
+- 'Learn to: recognise join fan-out and fix it with DISTINCT or pre-aggregation'
+initial_state: 'A: The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive
+  query keeps going round it. solution.sql contains the starting point; the tests fail until you finish it. B: The
+  spend report shows too many orders for customers with several items, omits customers who never ordered, and its
+  plan scans order_items for every customer. solution.sql contains the starting point; the tests fail until you
+  finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: jobs that back up and vacuum
-    the file.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    starter view only looks one level down. Work out Engineering by hand (itself, Platform, Apps and SRE under Platform)
+    and then follow parent_id from department 20: what happens with 20, 21 and 22? Ticket B: Compare customer_spend
+    for one customer with a hand count from orders and order_items. Is the error in which customers appear, in the
+    order count, or both?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Sum budgets over each department''s whole subtree with
+    a recursive query that terminates even when the data contains a cycle. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: roll up
+    a tree of any depth with a recursive CTE). Ticket B: Fix a three-table report that inflates counts, hides customers
+    and scans tables, by correcting the joins and indexing the foreign keys. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    join fan-out and fix it with DISTINCT or pre-aggregation).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: tree(root_id, node_id): the anchor is SELECT id, id FROM departments; the recursive
+    part joins departments d ON d.parent_id = tree.node_id and carries root_id along. Ticket B: Compare customer_spend
+    for one customer with a hand count from orders and order_items. Is the error in which customers appear, in the
+    order count, or both?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Use LEFT JOIN from customers to orders to order_items, COUNT(DISTINCT
+    o.id) for orders, and COALESCE(..., 0) around both sums so they are never NULL. Ticket A: tree(root_id, node_id):
+    the anchor is SELECT id, id FROM departments; the recursive part joins departments d ON d.parent_id = tree.node_id
+    and carries root_id along.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql define dept_rollup over that tree: join departments once as the root (name) and once as the node (budget), GROUP BY the root, take SUM(node.budget_cents) as subtree_budget_cents and COUNT(*) - 1 as descendants. Ticket B: In solution.sql: CREATE INDEX idx_orders_customer ON orders(customer_id); CREATE INDEX idx_items_order ON order_items(order_id); then the view with c.id AS customer_id, c.name, COUNT(DISTINCT o.id), COALESCE(SUM(i.qty), 0), COALESCE(SUM(i.qty * i.unit_cents), 0), GROUP BY c.id, c.name.
 
-    1. In the terminal, run `crontab -l`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The org-chart budget rollup never finishes: someone created a loop =====
+    CREATE VIEW dept_rollup AS
+    WITH RECURSIVE tree(root_id, node_id) AS (
+      SELECT id, id FROM departments
+      UNION
+      SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+    SELECT r.id AS dept_id, r.name,
+           SUM(n.budget_cents) AS subtree_budget_cents,
+           COUNT(*) - 1 AS descendants
+    FROM tree t
+    JOIN departments r ON r.id = t.root_id
+    JOIN departments n ON n.id = t.node_id
+    GROUP BY r.id, r.name;
 
-    2. In the terminal, run `systemctl list-timers --all`
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`
+    -- ===== Ticket B: Customer spend double-counts orders and takes seconds =====
+    CREATE INDEX idx_orders_customer ON orders(customer_id);
+    CREATE INDEX idx_items_order ON order_items(order_id);
 
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: repair scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at jobs that back up and vacuum the file.'
-estimated_minutes: 20
+    CREATE VIEW customer_spend AS
+    SELECT c.id AS customer_id, c.name,
+           COUNT(DISTINCT o.id) AS orders,
+           COALESCE(SUM(i.qty), 0) AS items,
+           COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    LEFT JOIN order_items i ON i.order_id = o.id
+    GROUP BY c.id, c.name;
+summary: '2 tickets at once: A: Sum budgets over each department''s whole subtree with a recursive query that terminates
+  even when the data contains a cycle. B: Fix a three-table report that inflates counts, hides customers and scans
+  tables, by correcting the joins and indexing the foreign keys.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Roll up a tree of any depth with a recursive CTE
+- Make recursion terminate on cyclic data by using UNION set semantics
+- Verify against an independent traversal
+- Recognise join fan-out and fix it with DISTINCT or pre-aggregation
+- Choose LEFT JOIN where absence is meaningful
+- Index foreign keys and read the plan to prove it
+limitations:
+- PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut
+  used here.
+- Plan text is SQLite's; MySQL shows type=ALL/ref and PostgreSQL shows Seq Scan/Index Scan, the rule (index the
+  join column) is identical.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Repair sqlite scheduling (lab 49)
-  description: Restore healthy behavior for Repair sqlite scheduling (lab 49) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'The org-chart budget rollup never finishes: someone created a loop'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Customer spend double-counts orders and takes seconds
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at jobs that back up and vacuum the
-    file.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - sqlite3 app.db "PRAGMA auto_vacuum;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at jobs that back up and vacuum the file:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The org-chart budget rollup never finishes: someone created a loop): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `crontab -l`
+  CREATE VIEW dept_rollup AS
+  WITH RECURSIVE tree(root_id, node_id) AS (
+    SELECT id, id FROM departments
+    UNION
+    SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+  SELECT r.id AS dept_id, r.name,
+         SUM(n.budget_cents) AS subtree_budget_cents,
+         COUNT(*) - 1 AS descendants
+  FROM tree t
+  JOIN departments r ON r.id = t.root_id
+  JOIN departments n ON n.id = t.node_id
+  GROUP BY r.id, r.name;
 
-  2. In the terminal, run `systemctl list-timers --all`
+  Reference solution (solution.sql):
+  CREATE VIEW dept_rollup AS
+  WITH RECURSIVE tree(root_id, node_id) AS (
+    SELECT id, id FROM departments
+    UNION
+    SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+  SELECT r.id AS dept_id, r.name,
+         SUM(n.budget_cents) AS subtree_budget_cents,
+         COUNT(*) - 1 AS descendants
+  FROM tree t
+  JOIN departments r ON r.id = t.root_id
+  JOIN departments n ON n.id = t.node_id
+  GROUP BY r.id, r.name;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA auto_vacuum;"`
+  Ticket B (Customer spend double-counts orders and takes seconds): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down your theory and the one output that supports it.'
+  CREATE INDEX idx_orders_customer ON orders(customer_id);
+  CREATE INDEX idx_items_order ON order_items(order_id);
+
+  CREATE VIEW customer_spend AS
+  SELECT c.id AS customer_id, c.name,
+         COUNT(DISTINCT o.id) AS orders,
+         COALESCE(SUM(i.qty), 0) AS items,
+         COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+  FROM customers c
+  LEFT JOIN orders o ON o.customer_id = c.id
+  LEFT JOIN order_items i ON i.order_id = o.id
+  GROUP BY c.id, c.name;
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_orders_customer ON orders(customer_id);
+  CREATE INDEX idx_items_order ON order_items(order_id);
+
+  CREATE VIEW customer_spend AS
+  SELECT c.id AS customer_id, c.name,
+         COUNT(DISTINCT o.id) AS orders,
+         COALESCE(SUM(i.qty), 0) AS items,
+         COALESCE(SUM(i.qty * i.unit_cents), 0) AS spend_cents
+  FROM customers c
+  LEFT JOIN orders o ON o.customer_id = c.id
+  LEFT JOIN order_items i ON i.order_id = o.id
+  GROUP BY c.id, c.name;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE departments (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, budget_cents INTEGER NOT NULL);
+      INSERT INTO departments VALUES
+       (1, NULL, 'Company', 1000), (2, 1, 'Engineering', 5000), (3, 2, 'Platform', 3000), (4, 2, 'Apps', 2000), (5, 3, 'SRE', 700),
+       (6, 1, 'Sales', 4000), (7, 6, 'EMEA', 1500), (8, 6, 'APAC', 1200),
+       (20, 21, 'Legacy A', 100), (21, 22, 'Legacy B', 200), (22, 20, 'Legacy C', 400);   -- someone created a loop in the legacy data
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'Customer ' || n FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, placed_at TEXT NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + (n * 13) % 250, datetime('2026-03-01', '+' || n || ' minutes') FROM seq;
+      CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, sku TEXT NOT NULL, qty INTEGER NOT NULL, unit_cents INTEGER NOT NULL);
+      INSERT INTO order_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 9000) SELECT n, 1 + (n * 7) % 2900, 'SKU' || (n % 40), 1 + n % 4, 199 + (n * 11) % 1500 FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The org-chart budget rollup never finishes: someone created a loop =====
+      -- Broken: only the direct children, and no recursion.
+      CREATE VIEW dept_rollup AS
+      SELECT d.id AS dept_id, d.name, d.budget_cents + COALESCE((SELECT SUM(c.budget_cents) FROM departments c WHERE c.parent_id = d.id), 0) AS subtree_budget_cents,
+             (SELECT COUNT(*) FROM departments c WHERE c.parent_id = d.id) AS descendants
+      FROM departments d;
+
+
+      -- ===== Ticket B: Customer spend double-counts orders and takes seconds =====
+      -- Broken: inner joins drop customers, COUNT(o.id) counts one row per item.
+      CREATE VIEW customer_spend AS
+      SELECT c.id AS customer_id, c.name, COUNT(o.id) AS orders, SUM(i.qty) AS items,
+             SUM(i.qty * i.unit_cents) AS spend_cents
+      FROM customers c
+      JOIN orders o ON o.customer_id = c.id
+      JOIN order_items i ON i.order_id = o.id
+      GROUP BY c.id, c.name;
+    readonly: false
+  visible_tests:
+  - name: 'A: the whole company rolls up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 1')
+      assert r == [(1000 + 5000 + 3000 + 2000 + 700 + 4000 + 1500 + 1200, 7)], r
+  - name: 'A: a leaf is just its own budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 5') == [(700, 0)]
+  - name: 'B: every customer appears once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customer_spend') == 300, scalar('SELECT COUNT(*) FROM customer_spend')
+  - name: 'B: orders are counted once each'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT orders FROM customer_spend WHERE customer_id = 17')
+      want = scalar('SELECT COUNT(*) FROM orders WHERE customer_id = 17')
+      assert r == [(want,)], (r, want)
+  hidden_tests:
+  - name: 'A: every department matches an independent traversal'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup(), {k: (got.get(k), v) for k, v in expected_rollup().items() if got.get(k) != v}
+  - name: 'A: the loop terminates and counts each member once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id IN (20, 21, 22) ORDER BY dept_id')
+      assert r == [(20, 700, 2), (21, 700, 2), (22, 700, 2)], r
+  - name: 'A: a deeper chain is followed to the bottom'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("INSERT INTO departments VALUES (30, 5, 'a', 10), (31, 30, 'b', 20), (32, 31, 'c', 30), (33, 32, 'd', 40)")
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup() and got[5] == (700 + 100, 4), got[5]
+  - name: 'A: a newly introduced loop is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("UPDATE departments SET parent_id = 5 WHERE id = 1")   # company now reports to SRE, which reports up to the company
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup()
+  - name: 'A: every department appears exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM dept_rollup') == scalar('SELECT COUNT(*) FROM departments') == scalar('SELECT COUNT(DISTINCT dept_id) FROM dept_rollup')
+  - name: 'A: a department with no budget row changes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO departments VALUES (50, 8, 'zero', 0)")
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 8') == [(1200, 1)]
+  - name: 'B: totals match an independent calculation for every customer'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = {}
+      for cid, name in rows('SELECT id, name FROM customers'):
+          n = scalar('SELECT COUNT(*) FROM orders WHERE customer_id = ?', (cid,))
+          items = scalar('SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ?)', (cid,))
+          spend = scalar('SELECT COALESCE(SUM(qty * unit_cents), 0) FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE customer_id = ?)', (cid,))
+          want[cid] = (name, n, items, spend)
+      got = {r[0]: r[1:] for r in rows('SELECT customer_id, name, orders, items, spend_cents FROM customer_spend')}
+      bad = [k for k in want if got.get(k) != want[k]]
+      assert not bad, (bad[:3], got.get(bad[0]) if bad else None, want.get(bad[0]) if bad else None)
+  - name: 'B: customers without orders show zeros, not NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT orders, items, spend_cents FROM customer_spend WHERE customer_id = 300')
+      assert r == [(0, 0, 0)], r
+  - name: 'B: an order without items still counts as an order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders(id, customer_id, placed_at) VALUES (99999, 300, '2027-01-01')")
+      assert rows('SELECT orders, items, spend_cents FROM customer_spend WHERE customer_id = 300') == [(1, 0, 0)]
+  - name: 'B: a customer lookup does not scan or build an automatic index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM customer_spend WHERE customer_id = 17')
+      assert 'AUTOMATIC' not in p, p
+      scans = [seg for seg in p.split(' | ') if seg.strip().startswith('SCAN') and 'customer_spend' not in seg]
+      assert not scans, p
+  - name: 'B: the foreign-key columns are indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any(r[0] == 'orders' for r in rows("SELECT tbl_name FROM sqlite_master WHERE type='index' AND tbl_name='orders' AND sql LIKE '%customer_id%'"))
+      assert any(r[0] == 'order_items' for r in rows("SELECT tbl_name FROM sqlite_master WHERE type='index' AND tbl_name='order_items' AND sql LIKE '%order_id%'"))
+  - name: 'B: no rows were deleted to make the numbers match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM order_items') == 9000
+      assert scalar('SELECT COUNT(*) FROM customers') == 300
+  timeout: 30
+  instructions: |
+    Ticket A: departments(id, parent_id, name, budget_cents) is a hierarchy (parent_id NULL is the top). Create the view
+
+        dept_rollup(dept_id, name, subtree_budget_cents, descendants)
+
+    with one row per department: subtree_budget_cents is its own budget plus the budget of every department below it, any depth; descendants is how many other departments are below it. Each department is counted once per subtree even if the data loops back (the legacy loop 20 -> 21 -> 22 -> 20 must terminate: every member of a loop has all the other members below it, and each one's subtree includes itself exactly once).
+
+    The checks add departments (deeper chains, new loops) afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: solution.sql defines the view customer_spend(customer_id, name, orders, items, spend_cents):
+
+      orders       how many DISTINCT orders the customer placed (0 when none)
+      items        total quantity ordered (0 when none)
+      spend_cents  sum of qty * unit_cents (0 when none)
+
+    Every customer appears exactly once, including customers with no orders and orders with no items. The starter view uses inner joins and counts one row per item.
+
+    Then make a lookup of ONE customer cheap: EXPLAIN QUERY PLAN for  SELECT * FROM customer_spend WHERE customer_id = 17  must not contain a table SCAN (other than the single-row primary-key lookup) and must not build an AUTOMATIC index on the fly: add the indexes the foreign keys need.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

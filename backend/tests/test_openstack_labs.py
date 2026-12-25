@@ -171,7 +171,9 @@ class OpenStackLabBase(SimpleTestCase):
 class EveryLabTests(OpenStackLabBase):
     def test_all_labs_registered_with_three_or_more_tasks(self):
         labs.LABS._load()
-        self.assertEqual(set(labs.LABS.labs), set(FIXES))
+        from apps.vmware_sim.openstack_practice_map import MAP
+
+        self.assertEqual(set(labs.LABS.labs), set(FIXES) | set(MAP))  # MAP labs are solved in test_cloud_practice_labs
         for slug, lab in labs.LABS.labs.items():
             self.assertGreaterEqual(len(lab["tasks"]), 2 if slug == "openstack-attach-cinder-volume" else 3, slug)
 

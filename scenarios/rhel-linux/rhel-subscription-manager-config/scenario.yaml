@@ -3,107 +3,161 @@ slug: rhel-subscription-manager-config
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL Subscription Repo Misconfigured. A RHEL host whose repository configuration
-  is broken, so dnf cannot fetch updates.
+description: 'CONTEXT: rhel-10 was handed over with open items: (1) dnf has no repositories: the host is unregistered
+  (organisation and activation key are in /root/BUILD-HOST-TICKET.txt) and rhsm points at a retired proxy. (2) harbor-agent
+  is required but harbor-url-repo points at the retired server repo-old.corp.example (the new one is repo.corp.example).
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-10). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm dnf can''t resolve packages; Correct the repo/subscription config; Verify the repo
-  config is corrected.
+  SYMPTOM: dnf has no repositories: the host is unregistered (organisation and activation key are in /root/BUILD-HOST-TICKET.txt)
+  and rhsm points at a retired proxy. harbor-agent is required but harbor-url-repo points at the retired server
+  repo-old.corp.example (the new one is repo.corp.example).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host whose repository configuration is broken, so dnf cannot fetch updates.
-objectives: &id001
-- Confirm dnf can't resolve packages
-- Correct the repo/subscription config
-- Verify the repo config is corrected
+  OBJECTIVE: Register the host with the activation key. Repair harbor-url-repo and install harbor-agent.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Register the host with the activation key
+- Repair harbor-url-repo and install harbor-agent
+- Verify the result on the live host before closing the ticket
+initial_state: 'dnf has no repositories: the host is unregistered (organisation and activation key are in /root/BUILD-HOST-TICKET.txt)
+  and rhsm points at a retired proxy. harbor-agent is required but harbor-url-repo points at the retired server
+  repo-old.corp.example (the new one is repo.corp.example).'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host whose repository configuration is broken, so dnf cannot fetch updates.
-    Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `subscription-manager status`,
+    /var/log/rhsm/rhsm.log. (2) `dnf repolist all`, `cat /etc/yum.repos.d/harbor-url-repo.repo`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `dnf repolist`. In the terminal, run `rpm -qa`.
+  content: (1) Fix the proxy in rhsm.conf, then register with --org and --activationkey. (2) A 404 for repomd.xml
+    means the baseurl is wrong.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm dnf can''t resolve packages.'
+  content: 'Commands to work with: (1) subscription-manager config --server.proxy_hostname=H; subscription-manager
+    register --org=N --activationkey=K (2) edit the .repo file; dnf install -y PKG'
 - order: 4
   cost: 40
-  content: 'Then: Correct the repo/subscription config; Verify the repo config is corrected.'
+  content: 'Exact commands for the first part: subscription-manager config --server.proxy_hostname=proxy.corp.example;
+    subscription-manager register --org=7004218 --activationkey=rhel9-ember'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `dnf repolist`
-
-    2. In the terminal, run `rpm -qa`
-
-    Then: Correct the repo/subscription config; Verify the repo config is corrected.'
-summary: 'RHEL Subscription Repo Misconfigured (practice, not scored): Confirm dnf can''t resolve packages;
-  Correct the repo/subscription config; Verify the repo config is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: subscription-manager config --server.proxy_hostname=proxy.corp.example; subscription-manager
+    register --org=7004218 --activationkey=rhel9-ember; sed -i ''s/repo-old.corp.example/repo.corp.example/'' /etc/yum.repos.d/harbor-url-repo.repo;
+    dnf install -y harbor-agent'
+summary: Register the host with the activation key. Repair harbor-url-repo and install harbor-agent.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- dnf
+- repositories
+- subscription-manager
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Register the host with the activation key
+- Repair harbor-url-repo and install harbor-agent
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-10
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL Subscription Repo Misconfigured
+  description: Register the host with the activation key. Repair harbor-url-repo and install harbor-agent.
+  background: 'dnf has no repositories: the host is unregistered (organisation and activation key are in /root/BUILD-HOST-TICKET.txt)
+    and rhsm points at a retired proxy. harbor-agent is required but harbor-url-repo points at the retired server
+    repo-old.corp.example (the new one is repo.corp.example).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL Subscription Repo Misconfigured (practice, not scored): Confirm dnf can''t resolve packages;
-    Correct the repo/subscription config; Verify the repo config is corrected.'
+  summary: '(1) Fix the proxy in rhsm.conf, then register with --org and --activationkey. (2) A 404 for repomd.xml
+    means the baseurl is wrong. Commands: subscription-manager config --server.proxy_hostname=proxy.corp.example;
+    subscription-manager register --org=7004218 --activationkey=rhel9-ember; sed -i ''s/repo-old.corp.example/repo.corp.example/''
+    /etc/yum.repos.d/harbor-url-repo.repo; dnf install -y harbor-agent'
   files_changed: []
   commands_run:
-  - dnf repolist
-  - rpm -qa
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Graded by the FIXED-OK marker in /etc/yum.repos.d/redhat.repo: appending FIXED-OK passes
-  without repairing the repo (probe confirmed). Replaced by lx-dnf-repo-gpg (linux).'
-solution_explanation: 'A RHEL host whose repository configuration is broken, so dnf cannot fetch updates.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `dnf repolist`
-
-  2. In the terminal, run `rpm -qa`
-
-
-  Goals:
-
-  1. Confirm dnf can''t resolve packages
-
-  2. Correct the repo/subscription config
-
-  3. Verify the repo config is corrected'
+  - '(1) Fix the proxy in rhsm.conf, then register with --org and --activationkey. (2) A 404 for repomd.xml means
+    the baseurl is wrong. Commands: subscription-manager config --server.proxy_hostname=proxy.corp.example; subscription-manager
+    register --org=7004218 --activationkey=rhel9-ember; sed -i ''s/repo-old.corp.example/repo.corp.example/'' /etc/yum.repos.d/harbor-url-repo.repo;
+    dnf install -y harbor-agent'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: rhsm uses the working proxy proxy.corp.example
+    instruction: rhsm uses the working proxy proxy.corp.example. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: rhsm uses the working proxy proxy.corp.example
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The host is registered to organisation 7004218
+    instruction: The host is registered to organisation 7004218. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The host is registered to organisation 7004218
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: dnf can read the harbor-url-repo metadata (correct baseurl)
+    instruction: dnf can read the harbor-url-repo metadata (correct baseurl). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: dnf can read the harbor-url-repo metadata (correct baseurl)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: harbor-agent is installed from it with signature checking on
+    instruction: harbor-agent is installed from it with signature checking on. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: harbor-agent is installed from it with signature checking on
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Fix the proxy in rhsm.conf, then register with --org and --activationkey. (2) A 404 for
+  repomd.xml means the baseurl is wrong. Commands: subscription-manager config --server.proxy_hostname=proxy.corp.example;
+  subscription-manager register --org=7004218 --activationkey=rhel9-ember; sed -i ''s/repo-old.corp.example/repo.corp.example/''
+  /etc/yum.repos.d/harbor-url-repo.repo; dnf install -y harbor-agent'

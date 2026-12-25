@@ -1,134 +1,493 @@
-is_active: false
-title: Tune postgresql connectivity (lab 40)
+title: 'Who changed the price? Nobody knows, and the log can be edited / pg_promote() returns false: the standby''s
+  WAL replay was paused for maintenance'
 slug: postgresql-lab-40
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL connectivity: listen address, port and service state. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on listen address, port and
-  service state.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify listen address, port and service state
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at listen address, port and service state.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Who changed the price? Nobody knows, and the log can be edited): Who changed the price? Nobody knows, and the log can be edited. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what the old value was or who made the change. The audit table exists but nothing writes to it.
+
+  TICKET B (pg_promote() returns false: the standby's WAL replay was paused for maintenance): pg_promote() returns false: the standby's WAL replay was paused for maintenance. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22 MB received but not replayed.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Record every real price change (insert, update, delete) in an audit table automatically, and make the audit table append-only.
+  Task: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
+
+    - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+    - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+    - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+    - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Promote a standby without losing the WAL it already received: resume replay, confirm it caught up, then promote.
+  Task: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
+
+  After your script:
+    - the server is promoted: it is no longer in recovery;
+    - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+    - replay is no longer paused and the server log shows the new timeline.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different syntax (NEW/OLD are the same idea). This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: capture insert, update and delete history with triggers'
+- 'Learn to: read the recovery state: paused, received vs replayed LSN'
+initial_state: 'A: A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what
+  the old value was or who made the change. The audit table exists but nothing writes to it. solution.sql contains
+  the starting point; the tests fail until you finish it. B: The primary is gone. SELECT pg_promote(); returns false
+  and a warning says the server did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is
+  0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22 MB received but not replayed. solution.sql contains
+  the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: listen address, port and service
-    state.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: price_history
+    exists but nothing writes to it. List the events on prices that must leave a row there, and decide what old_cents,
+    new_cents and changed_by should hold for each. Ticket B: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+    says recovery with replay paused: someone ran pg_wal_replay_pause() during maintenance. A paused standby will
+    not complete a promotion.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Record every real price change (insert, update, delete)
+    in an audit table automatically, and make the audit table append-only. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: capture
+    insert, update and delete history with triggers). Ticket B: Promote a standby without losing the WAL it already
+    received: resume replay, confirm it caught up, then promote. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read the recovery state:
+    paused, received vs replayed LSN).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tlnp`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: An UPDATE that writes the same price, or only changes updated_by, must log nothing:
+    AFTER UPDATE OF price_cents ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per
+    changed row of a bulk update. Ticket B: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(); says recovery
+    with replay paused: someone ran pg_wal_replay_pause() during maintenance. A paused standby will not complete
+    a promotion.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW listen_addresses;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Resume replay first: SELECT pg_wal_replay_resume(); then check that
+    pg_last_wal_replay_lsn() has reached pg_last_wal_receive_lsn(). Ticket A: An UPDATE that writes the same price,
+    or only changes updated_by, must log nothing: AFTER UPDATE OF price_cents ON prices with WHEN OLD.price_cents
+    IS NOT NEW.price_cents handles both, once per changed row of a bulk update.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create five triggers: prices insert -> (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by); the guarded price update -> (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by); delete -> (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by); plus the two RAISE triggers on price_history. Ticket B: Verify with SELECT pg_is_in_recovery(); (false) and \! tail -n 5 /var/log/postgresql/postgresql-16-main.log for 'selected new timeline'. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+    CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+    END;
 
-    2. In the terminal, run `ss -tlnp`
+    CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+    WHEN OLD.price_cents IS NOT NEW.price_cents
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+    END;
 
-    3. In the terminal, run `psql -c "SHOW listen_addresses;"`
+    CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+    END;
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: tune connectivity on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-  state.'
-estimated_minutes: 20
+    CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+    CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+
+    -- ===== Ticket B: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+    SELECT pg_wal_replay_resume();
+    SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    SELECT pg_promote();
+summary: '2 tickets at once: A: Record every real price change (insert, update, delete) in an audit table automatically,
+  and make the audit table append-only. B: Promote a standby without losing the WAL it already received: resume
+  replay, confirm it caught up, then promote.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Capture insert, update and delete history with triggers
+- 'Avoid noise: only real changes are logged'
+- Protect the audit trail from modification
+- 'Read the recovery state: paused, received vs replayed LSN'
+- Resume replay before promoting so received WAL is not discarded
+- Confirm the promotion from the server and its log
+limitations:
+- Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different
+  syntax (NEW/OLD are the same idea).
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Tune postgresql connectivity (lab 40)
-  description: Restore healthy behavior for Tune postgresql connectivity (lab 40) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Who changed the price? Nobody knows, and the log can be edited
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'pg_promote() returns false: the standby''s WAL replay was paused for maintenance'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at listen address, port and service
-    state.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - ss -tlnp
-  - psql -c "SHOW listen_addresses;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at listen address, port and service state:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Who changed the price? Nobody knows, and the log can be edited): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
 
-  2. In the terminal, run `ss -tlnp`
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
 
-  3. In the terminal, run `psql -c "SHOW listen_addresses;"`
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
 
-  Write down which values you would watch.'
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
+
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Ticket B (pg_promote() returns false: the standby's WAL replay was paused for maintenance): One correct solution (others pass too: the grader tests behaviour):
+
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
+
+  Reference solution (solution.sql):
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE prices (sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, updated_by TEXT NOT NULL);
+      CREATE TABLE price_history (id INTEGER PRIMARY KEY, sku TEXT NOT NULL, action TEXT NOT NULL, old_cents INTEGER, new_cents INTEGER, changed_by TEXT, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO prices VALUES ('A-1', 1000, 'seed'), ('B-2', 2500, 'seed'), ('C-3', 99, 'seed');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
+      INSERT INTO heartbeat VALUES (1, 'last replayed row');
+      UPDATE __lab.server_state SET v = 't' WHERE k = 'in_recovery';
+      INSERT INTO __lab.server_state VALUES ('replay_paused', 't'), ('receive_lsn', '0/5000000'), ('replay_lsn', '0/3A00000');
+      LAB LOG 'LOG:  recovery has paused';
+      LAB LOG 'HINT:  Execute pg_wal_replay_resume() to continue.';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+      -- prices and price_history exist (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+      -- SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+      -- SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    readonly: false
+  visible_tests:
+  - name: 'A: a price change is recorded with old and new value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1200, updated_by = 'dana' WHERE sku = 'A-1'")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'A-1'") == [('update', 1000, 1200, 'dana')]
+  - name: 'A: the history cannot be rewritten'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1 WHERE sku = 'A-1'")
+      assert raises("UPDATE price_history SET new_cents = 1000")
+      assert raises('DELETE FROM price_history')
+  - name: 'B: the server left recovery'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT pg_is_in_recovery()')[0][0] in (0, False, 'f'), sql('SELECT pg_is_in_recovery()')
+  hidden_tests:
+  - name: 'A: inserts are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO prices VALUES ('D-4', 700, 'erin')")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'D-4'") == [('insert', None, 700, 'erin')]
+  - name: 'A: deletes are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("DELETE FROM prices WHERE sku = 'B-2'")
+      assert rows("SELECT action, old_cents, new_cents FROM price_history WHERE sku = 'B-2'") == [('delete', 2500, None)]
+  - name: 'A: a no-op update writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1000 WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: changing only another column writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET updated_by = 'zed' WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: a bulk update writes one row per changed row'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE prices SET price_cents = price_cents + 1')
+      r = rows('SELECT sku, old_cents, new_cents FROM price_history ORDER BY sku')
+      assert r == [('A-1', 1000, 1001), ('B-2', 2500, 2501), ('C-3', 99, 100)], r
+  - name: 'A: a bulk update that changes only some rows records only those'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 99 WHERE sku IN ('A-1', 'C-3')")
+      assert rows('SELECT sku FROM price_history') == [('A-1',)]
+  - name: 'A: history keeps its timestamps'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 5 WHERE sku = 'A-1'")
+      assert scalar('SELECT changed_at FROM price_history') is not None
+  - name: 'A: the prices themselves were not changed by the setup'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT sku, price_cents FROM prices ORDER BY sku') == [('A-1', 1000), ('B-2', 2500), ('C-3', 99)]
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'B: replay caught up with what was received'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_lsn') == engine._state('receive_lsn') == '0/5000000', (engine._state('replay_lsn'), engine._state('receive_lsn'))
+  - name: 'B: replay is not paused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_paused') == 'f'
+  - name: 'B: a new timeline was selected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('new timeline' in l for l in engine.log), engine.log
+  - name: 'B: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM heartbeat')[0][0] == 1
+  - name: 'B: the standby was resumed before it was promoted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      h = [x.lower() for x in engine.history]
+      i = [k for k, x in enumerate(h) if 'pg_wal_replay_resume' in x]
+      j = [k for k, x in enumerate(h) if 'pg_promote' in x]
+      assert i and j and i[0] < [k for k in j if k > i[0]][0], h[-6:]
+  timeout: 30
+  dialect: postgresql
+  instructions: |
+    Ticket A: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
+
+      - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+      - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+      - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+      - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
+
+    After your script:
+      - the server is promoted: it is no longer in recovery;
+      - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+      - replay is no longer paused and the server log shows the new timeline.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

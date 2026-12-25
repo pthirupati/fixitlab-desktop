@@ -1,121 +1,189 @@
-title: NTP Sync Blocked by Egress Firewall
+title: Firewall that blocks DNS, DHCP pool handing out a wrong gateway and access switch acting as spanning-tree
+  root
 slug: networking-ntp-iburst-firewall
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-lab_mode: simulation
 simulation_type: networking
 time_limit: 1500
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: NTP Sync Blocked by Egress Firewall. A host whose NTP egress is firewalled, so
-  chrony stays unsynchronized.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
+  but every host name lookup times out. (2) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that
+  does not exist. (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all
+  of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm the issue: chronyc tracking shows not synchronised; Apply the documented fix; Verify
-  the network is healthy.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. Every client of the 10.31.0.0/24 pool,
+  like PC-PL, gets a gateway that does not exist. Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose NTP egress is firewalled, so chrony stays unsynchronized.
-objectives: &id001
-- 'Confirm the issue: chronyc tracking shows not synchronised.'
-- Apply the documented fix
-- Verify the network is healthy
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The pool on R1 offers 10.31.0.1
+  and PC-PL has renewed its lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. Every client of the 10.31.0.0/24
+  pool, like PC-PL, gets a gateway that does not exist. Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
+objectives:
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
+- The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
+- CORE-S is the spanning-tree root bridge for VLAN 100.
+- Leave everything that already works exactly as it was.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose NTP egress is firewalled, so chrony stays unsynchronized. Look before
-    changing anything.'
+  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
+    access-lists` on R1. (2) `ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. (3) `show
+    spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `timedatectl`. In the terminal, run `journalctl -n 30`.
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) DHCP pool handing out
+    a wrong gateway: `show ip dhcp pool`. (3) access switch acting as spanning-tree root: `show spanning-tree vlan
+    100`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: chronyc tracking shows not synchronised.'
+  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
+    deny. Still to find after that: DHCP pool handing out a wrong gateway, access switch acting as spanning-tree
+    root.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix; Verify the network is healthy.'
+  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
+    implicit deny. (2) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps the
+    old lease until it renews. (3) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN
+    100.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `timedatectl`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    3. In the terminal, run `iptables -L -n`
-
-    4. In the terminal, run `ss -tlnp`
-
-    Then: Apply the documented fix; Verify the network is healthy.'
-summary: 'NTP Sync Blocked by Egress Firewall (practice, not scored): Confirm the issue: chronyc tracking
-  shows not synchronised; Apply the documented fix; Verify the network is healthy.'
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1;
+    end. On PC-PL: dhclient -v eth0. (3) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The pool on R1 offers 10.31.0.1
+  and PC-PL has renewed its lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- backup
+- capture
+- dhcp
+- dns
+- firewall
+- harden
 - networking
+- production
+- security
+- switching
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
+- DHCP options only reach a client when it obtains or renews a lease.
+- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'NTP Sync Blocked by Egress Firewall (practice, not scored): Confirm the issue: chronyc tracking
-    shows not synchronised; Apply the documented fix; Verify the network is healthy.'
+  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
+    10.0.0.10 eq 53; end. On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL:
+    dhclient -v eth0. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
-  - timedatectl
-  - journalctl -n 30
-  - iptables -L -n
-  - ss -tlnp
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
+  - R1 | configure terminal
+  - R1 | ip dhcp pool LAN31
+  - R1 | default-router 10.31.0.1
+  - R1 | end
+  - PC-PL | dhclient -v eth0
+  - CORE-S | configure terminal
+  - CORE-S | spanning-tree vlan 100 priority 0
+  - CORE-S | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader is one shared predicate for the whole BGP/NTP/MTU family:
-  it cannot tell this scenario''s fault from any other. Replaced by the 13 graded net-* labs that run
-  on the network simulator and are graded on computed reachability plus configuration constraints; see
-  docs/implementation-progress.md.'
-solution_explanation: 'A host whose NTP egress is firewalled, so chrony stays unsynchronized.
+solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
+  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
+  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
+  2. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains or renews a lease.
+  On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.
 
-  Walkthrough:
-
-  1. In the terminal, run `timedatectl`
-
-  2. In the terminal, run `journalctl -n 30`
-
-  3. In the terminal, run `iptables -L -n`
-
-  4. In the terminal, run `ss -tlnp`
-
-
-  Goals:
-
-  1. Confirm the issue: chronyc tracking shows not synchronised.
-
-  2. Apply the documented fix
-
-  3. Verify the network is healthy'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall that blocks DNS, DHCP pool handing out a wrong gateway and access switch acting as spanning-tree
+    root
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The pool on R1 offers 10.31.0.1
+    and PC-PL has renewed its lease and reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
+    (2) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. (3) Monitoring shows
+    the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening
+    anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall that blocks DNS; DHCP pool handing out a wrong gateway; access switch
+      acting as spanning-tree root.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-dns
+    command: '# task:acl-dns'
+    next_on: task_check
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+  - step: 2
+    task: dhcp-gateway
+    command: '# task:dhcp-gateway'
+    next_on: task_check
+    title: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+    instruction: '`ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
+  - step: 3
+    task: stp-root
+    command: '# task:stp-root'
+    next_on: task_check
+    title: CORE-S is the spanning-tree root bridge for VLAN 100
+    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100

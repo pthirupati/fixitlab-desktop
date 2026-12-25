@@ -1,130 +1,594 @@
-is_active: false
-title: Secure postgresql permissions (lab 41)
+title: 'Migrating to PostgreSQL: the MySQL install script fails on its first line / Which transactions are deadlocked,
+  and which one do we kill?'
 slug: postgresql-lab-41
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL permissions: roles and table privileges. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on roles and table privileges.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify roles and table privileges
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at roles and table privileges.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Migrating to PostgreSQL: the MySQL install script fails on its first line): Migrating to PostgreSQL: the MySQL install script fails on its first line. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The team is moving the product catalogue from MySQL to PostgreSQL. The install script in solution.sql fails with ERROR: syntax error at or near "`". Every construct that is MySQL-only has to be rewritten, not just the first one.
+
+  TICKET B (Which transactions are deadlocked, and which one do we kill?): Which transactions are deadlocked, and which one do we kill?. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The database log shows 'deadlock detected' storms and long lock waits. Eight sessions are blocked right now; some are in real cycles and some are just queued behind a cycle.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer on SQLite (a stand-in, not a PostgreSQL server): PostgreSQL syntax (SERIAL, ::casts, ILIKE, RETURNING, ON CONFLICT, string_agg) is accepted and translated; MySQL syntax (backticks, AUTO_INCREMENT, IFNULL, ON DUPLICATE KEY, GROUP_CONCAT) is rejected with PostgreSQL's own syntax error. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Rewrite a MySQL schema-and-data script in PostgreSQL syntax: identity column, quoting, upsert, COALESCE, LIMIT/OFFSET and string_agg.
+  Task: The starter solution.sql is the MySQL script (it is not valid PostgreSQL). Port it so that, on PostgreSQL, it produces the same result:
+    - table products with an auto-generated integer id, unique sku, name and price_cents;
+    - the three products, with sku A1 upserted to name 'Widget v2' and price 1100 (so 3 rows);
+    - view catalogue(sku, label, price_cents): the 2 most expensive products (offset 0, limit 2) with COALESCE for a missing name;
+    - view sku_list with one column skus: 'A1,B2,C3' (an aggregated, ordered list).
+  Run it in the Console first: every error you get is PostgreSQL's real syntax error for that construct.
+
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: From a snapshot of who-waits-for-whom, find the transactions inside a deadlock cycle and choose the cheapest victim of each.
+  Task: lock_waits(waiter, holder, resource) is a MODELLED snapshot in the shape of pg_locks: waiter is blocked until holder finishes. txns(txn, app, rows_changed) says how much work each transaction has done.
+
+  Create two views in solution.sql:
+
+    deadlocked(txn)                  every transaction that is part of a wait cycle. A transaction that is only waiting behind a cycle (it can never be reached again by following its own waits) is blocked, not deadlocked.
+    deadlock_victims(deadlock_id, victim)
+                                     one row per separate deadlock. deadlock_id is the lowest txn id in that cycle; victim is the member with the fewest rows_changed (cheapest to roll back), lowest txn id on a tie.
+
+  Cycles can be any length and the checks add more waits after your script ran: do not hard-code ids.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a dialect layer on SQLite, not the real server: types, the optimizer and many functions are not modelled; unsupported statements fail with the real server's error text. Only syntax listed in the lab is translated; anything else the real server would accept may be rejected here. lock_waits and txns are a fixed written snapshot, not a live pg_locks. PostgreSQL's real deadlock detector picks the victim itself (the session whose deadlock_timeout fires); the cheapest-victim policy here is the operator's decision when killing sessions.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise the MySQL-only constructs and their PostgreSQL equivalents'
+- 'Learn to: model blocking as a graph and find cycles with a recursive CTE'
+initial_state: 'A: The team is moving the product catalogue from MySQL to PostgreSQL. The install script in solution.sql
+  fails with ERROR: syntax error at or near "`". Every construct that is MySQL-only has to be rewritten, not just
+  the first one. solution.sql contains the starting point; the tests fail until you finish it. B: The database log
+  shows ''deadlock detected'' storms and long lock waits. Eight sessions are blocked right now; some are in real
+  cycles and some are just queued behind a cycle. solution.sql contains the starting point; the tests fail until
+  you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: roles and table privileges.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the starter in the Console: ERROR:  syntax error at or near "`". PostgreSQL quotes identifiers with double quotes
+    (or not at all); backticks are MySQL only. Dropping the quotes is simplest here. Ticket B: Draw an arrow waiter
+    -> holder for every lock_waits row. Which sessions lie on a loop, and which (look at 401, 301, 302) only queue
+    behind one?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\du"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a MySQL schema-and-data script in PostgreSQL
+    syntax: identity column, quoting, upsert, COALESCE, LIMIT/OFFSET and string_agg. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    recognise the MySQL-only constructs and their PostgreSQL equivalents). Ticket B: From a snapshot of who-waits-for-whom,
+    find the transactions inside a deadlock cycle and choose the cheapest victim of each. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: model blocking as a graph and find cycles with a recursive CTE).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "\dp"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: INSERT ... ON DUPLICATE KEY UPDATE x = VALUES(x) becomes INSERT ... ON CONFLICT
+    (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents. Ticket B: Draw an arrow waiter
+    -> holder for every lock_waits row. Which sessions lie on a loop, and which (look at 401, 301, 302) only queue
+    behind one?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib/pgsql/data`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: reach(src, cur) starts from lock_waits (waiter, holder) and extends
+    cur to that transaction''s holder; UNION stops repeats. deadlocked is every src with a row where cur = src.
+    Ticket A: INSERT ... ON DUPLICATE KEY UPDATE x = VALUES(x) becomes INSERT ... ON CONFLICT (sku) DO UPDATE SET
+    name = EXCLUDED.name, price_cents = EXCLUDED.price_cents.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: GROUP_CONCAT(sku ORDER BY sku SEPARATOR ',') is string_agg(sku, ',' ORDER BY sku) in PostgreSQL (the stand-in accepts string_agg(sku, ',') over an ordered subquery). Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE VIEW deadlocked over the recursive reach; then deadlock_victims(deadlock_id, victim) repeating the CTE, grouping mutually reachable members, MIN as deadlock_id, and a LIMIT 1 subquery on txns ORDER BY rows_changed, txn.
 
-    1. In the terminal, run `psql -c "\du"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Migrating to PostgreSQL: the MySQL install script fails on its first line =====
+    CREATE TABLE products (
+      id SERIAL PRIMARY KEY,
+      sku VARCHAR(20) NOT NULL UNIQUE,
+      name VARCHAR(80) NOT NULL,
+      price_cents INT NOT NULL
+    );
 
-    2. In the terminal, run `psql -c "\dp"`
+    INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
 
-    3. In the terminal, run `ls -ld /var/lib/pgsql/data`
+    INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+      ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: secure permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-estimated_minutes: 20
+    CREATE VIEW catalogue AS
+      SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+    CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+
+    -- ===== Ticket B: Which transactions are deadlocked, and which one do we kill? =====
+    -- Transactions that can reach themselves by following waits are inside a deadlock.
+    CREATE VIEW deadlocked AS
+    WITH RECURSIVE reach(src, cur, depth) AS (
+      SELECT waiter, holder, 1 FROM lock_waits
+      UNION
+      SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50)
+    SELECT DISTINCT src AS txn FROM reach WHERE cur = src;
+
+    -- Members of one deadlock reach each other. Roll back the cheapest member of each (fewest rows changed, then lowest id).
+    CREATE VIEW deadlock_victims AS
+    WITH RECURSIVE reach(src, cur, depth) AS (
+      SELECT waiter, holder, 1 FROM lock_waits
+      UNION
+      SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50),
+    cyc AS (SELECT DISTINCT src AS txn FROM reach WHERE cur = src),
+    grp AS (
+      SELECT a.txn, MIN(b.txn) AS deadlock_id
+      FROM cyc a JOIN cyc b
+        ON EXISTS (SELECT 1 FROM reach WHERE src = a.txn AND cur = b.txn)
+       AND EXISTS (SELECT 1 FROM reach WHERE src = b.txn AND cur = a.txn)
+      GROUP BY a.txn)
+    SELECT g.deadlock_id,
+           (SELECT t.txn FROM grp g2 JOIN txns t ON t.txn = g2.txn
+            WHERE g2.deadlock_id = g.deadlock_id ORDER BY t.rows_changed, t.txn LIMIT 1) AS victim
+    FROM (SELECT DISTINCT deadlock_id FROM grp) g;
+summary: '2 tickets at once: A: Rewrite a MySQL schema-and-data script in PostgreSQL syntax: identity column, quoting,
+  upsert, COALESCE, LIMIT/OFFSET and string_agg. B: From a snapshot of who-waits-for-whom, find the transactions
+  inside a deadlock cycle and choose the cheapest victim of each.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise the MySQL-only constructs and their PostgreSQL equivalents
+- Rewrite identity columns, upserts, NULL handling, paging and string aggregation
+- Use the engine's own syntax errors to find what is left
+- Model blocking as a graph and find cycles with a recursive CTE
+- Tell a deadlock from a queue behind one
+- Pick the cheapest victim deterministically
+limitations:
+- 'This is a dialect layer on SQLite, not the real server: types, the optimizer and many functions are not modelled;
+  unsupported statements fail with the real server''s error text.'
+- Only syntax listed in the lab is translated; anything else the real server would accept may be rejected here.
+- lock_waits and txns are a fixed written snapshot, not a live pg_locks. PostgreSQL's real deadlock detector picks
+  the victim itself (the session whose deadlock_timeout fires); the cheapest-victim policy here is the operator's
+  decision when killing sessions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Secure postgresql permissions (lab 41)
-  description: Restore healthy behavior for Secure postgresql permissions (lab 41) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Migrating to PostgreSQL: the MySQL install script fails on its first line'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Which transactions are deadlocked, and which one do we kill?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at roles and table privileges.'
-  files_changed: []
-  commands_run:
-  - psql -c "\du"
-  - psql -c "\dp"
-  - ls -ld /var/lib/pgsql/data
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at roles and table privileges:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Migrating to PostgreSQL: the MySQL install script fails on its first line): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\du"`
+  CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    sku VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    price_cents INT NOT NULL
+  );
 
-  2. In the terminal, run `psql -c "\dp"`
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
 
-  3. In the terminal, run `ls -ld /var/lib/pgsql/data`
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+    ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
 
-  Write down anything you would tighten.'
+  CREATE VIEW catalogue AS
+    SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+  CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+  Reference solution (solution.sql):
+  CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    sku VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    price_cents INT NOT NULL
+  );
+
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
+
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+    ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
+
+  CREATE VIEW catalogue AS
+    SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+  CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+  Ticket B (Which transactions are deadlocked, and which one do we kill?): One correct solution (others pass too: the grader tests behaviour):
+
+  -- Transactions that can reach themselves by following waits are inside a deadlock.
+  CREATE VIEW deadlocked AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50)
+  SELECT DISTINCT src AS txn FROM reach WHERE cur = src;
+
+  -- Members of one deadlock reach each other. Roll back the cheapest member of each (fewest rows changed, then lowest id).
+  CREATE VIEW deadlock_victims AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50),
+  cyc AS (SELECT DISTINCT src AS txn FROM reach WHERE cur = src),
+  grp AS (
+    SELECT a.txn, MIN(b.txn) AS deadlock_id
+    FROM cyc a JOIN cyc b
+      ON EXISTS (SELECT 1 FROM reach WHERE src = a.txn AND cur = b.txn)
+     AND EXISTS (SELECT 1 FROM reach WHERE src = b.txn AND cur = a.txn)
+    GROUP BY a.txn)
+  SELECT g.deadlock_id,
+         (SELECT t.txn FROM grp g2 JOIN txns t ON t.txn = g2.txn
+          WHERE g2.deadlock_id = g.deadlock_id ORDER BY t.rows_changed, t.txn LIMIT 1) AS victim
+  FROM (SELECT DISTINCT deadlock_id FROM grp) g;
+
+  Reference solution (solution.sql):
+  -- Transactions that can reach themselves by following waits are inside a deadlock.
+  CREATE VIEW deadlocked AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50)
+  SELECT DISTINCT src AS txn FROM reach WHERE cur = src;
+
+  -- Members of one deadlock reach each other. Roll back the cheapest member of each (fewest rows changed, then lowest id).
+  CREATE VIEW deadlock_victims AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50),
+  cyc AS (SELECT DISTINCT src AS txn FROM reach WHERE cur = src),
+  grp AS (
+    SELECT a.txn, MIN(b.txn) AS deadlock_id
+    FROM cyc a JOIN cyc b
+      ON EXISTS (SELECT 1 FROM reach WHERE src = a.txn AND cur = b.txn)
+     AND EXISTS (SELECT 1 FROM reach WHERE src = b.txn AND cur = a.txn)
+    GROUP BY a.txn)
+  SELECT g.deadlock_id,
+         (SELECT t.txn FROM grp g2 JOIN txns t ON t.txn = g2.txn
+          WHERE g2.deadlock_id = g.deadlock_id ORDER BY t.rows_changed, t.txn LIMIT 1) AS victim
+  FROM (SELECT DISTINCT deadlock_id FROM grp) g;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED snapshot shaped like pg_locks / pg_stat_activity: who waits for whom.
+      CREATE TABLE txns (txn INTEGER PRIMARY KEY, app TEXT NOT NULL, rows_changed INTEGER NOT NULL);
+      CREATE TABLE lock_waits (waiter INTEGER NOT NULL, holder INTEGER NOT NULL, resource TEXT NOT NULL);
+      INSERT INTO txns VALUES (101,'billing',40),(102,'billing',12),(201,'orders',500),(202,'orders',90),(203,'orders',90),(301,'report',0),(302,'report',3),(401,'etl',7);
+      INSERT INTO lock_waits VALUES
+       (101,102,'invoice:7'),(102,101,'invoice:9'),
+       (201,202,'order:1'),(202,203,'order:2'),(203,201,'order:3'),
+       (301,302,'stock:5'),(302,201,'order:1'),
+       (401,301,'stock:5');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Migrating to PostgreSQL: the MySQL install script fails on its first line =====
+      CREATE TABLE `products` (
+        `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        `sku` VARCHAR(20) NOT NULL,
+        `name` VARCHAR(80) NOT NULL,
+        `price_cents` INT NOT NULL,
+        UNIQUE KEY `uq_sku` (`sku`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+      INSERT INTO `products` (`sku`, `name`, `price_cents`) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
+
+      INSERT INTO `products` (`sku`, `name`, `price_cents`) VALUES ('A1', 'Widget v2', 1100)
+        ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `price_cents` = VALUES(`price_cents`);
+
+      CREATE VIEW `catalogue` AS
+        SELECT `sku`, IFNULL(`name`, 'unnamed') AS `label`, `price_cents` FROM `products` ORDER BY `price_cents` DESC LIMIT 0, 2;
+
+      CREATE VIEW `sku_list` AS SELECT GROUP_CONCAT(`sku` ORDER BY `sku` SEPARATOR ',') AS skus FROM `products`;
+
+
+      -- ===== Ticket B: Which transactions are deadlocked, and which one do we kill? =====
+      -- Broken: lists every transaction that waits for anything, not only those in a cycle.
+      CREATE VIEW deadlocked AS SELECT DISTINCT waiter AS txn FROM lock_waits;
+      CREATE VIEW deadlock_victims AS SELECT MIN(waiter) AS deadlock_id, MIN(waiter) AS victim FROM lock_waits;
+    readonly: false
+  visible_tests:
+  - name: 'A: the script runs and creates 3 products'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM products')[0][0] == 3
+  - name: 'A: A1 was upserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT name, price_cents FROM products WHERE sku = 'A1'") == [('Widget v2', 1100)]
+  - name: 'B: the transactions inside cycles'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')]
+      assert r == [101, 102, 201, 202, 203], r
+  - name: 'B: queued-behind sessions are not deadlocked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT txn FROM deadlocked')]
+      assert not ({301, 302, 401} & set(r)), r
+  hidden_tests:
+  - name: 'A: catalogue lists the two most expensive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT sku, label, price_cents FROM catalogue ORDER BY price_cents DESC') == [('B2','Gadget',2500),('A1','Widget v2',1100)]
+  - name: 'A: sku_list aggregates in order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT skus FROM sku_list') == [('A1,B2,C3',)]
+  - name: 'A: the id is generated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql("INSERT INTO products (sku, name, price_cents) VALUES ('D4', 'Thing', 1)")
+      assert rows("SELECT id FROM products WHERE sku = 'D4'")[0][0] == 4
+  - name: 'A: sku stays unique'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      e = sql_err("INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'dup', 1)")
+      assert e and 'duplicate key' in e, e
+  - name: 'A: it is PostgreSQL syntax, not MySQL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      script = '\n'.join(engine.history)
+      assert '`' not in script and 'AUTO_INCREMENT' not in script.upper() and 'IFNULL' not in script.upper() and 'ON DUPLICATE KEY' not in script.upper() and 'GROUP_CONCAT' not in script.upper()
+  - name: 'B: one victim per deadlock, cheapest first'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == [(101, 102), (201, 202)], rows('SELECT deadlock_id, victim FROM deadlock_victims')
+  - name: 'B: a new two-session cycle is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected():
+          waits = rows('SELECT waiter, holder FROM lock_waits')
+          nodes = set(a for a, b in waits) | set(b for a, b in waits)
+          reach = {n: set() for n in nodes}
+          for a, b in waits: reach[a].add(b)
+          changed = True
+          while changed:
+              changed = False
+              for n in nodes:
+                  new = set().union(*[reach[m] for m in reach[n]]) if reach[n] else set()
+                  if not new <= reach[n]:
+                      reach[n] |= new; changed = True
+          cyc = sorted(n for n in nodes if n in reach[n])
+          cost = dict(rows('SELECT txn, rows_changed FROM txns'))
+          groups = {}
+          for n in cyc:
+              g = min(m for m in cyc if m in reach[n] and n in reach[m])
+              groups.setdefault(g, []).append(n)
+          victims = sorted((g, min(ms, key=lambda t: (cost[t], t))) for g, ms in groups.items())
+          return cyc, victims
+      db.execute("INSERT INTO lock_waits VALUES (302, 301, 'stock:9')")   # 301 -> 302 and 302 -> 301
+      cyc, victims = expected()
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == cyc, (cyc, rows('SELECT txn FROM deadlocked'))
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == victims, victims
+  - name: 'B: breaking a cycle clears it'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM lock_waits WHERE waiter = 203')
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == [101, 102]
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims') == [(101, 102)]
+  - name: 'B: a long cycle is found and the graph matches an independent solver'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected():
+          waits = rows('SELECT waiter, holder FROM lock_waits')
+          nodes = set(a for a, b in waits) | set(b for a, b in waits)
+          reach = {n: set() for n in nodes}
+          for a, b in waits: reach[a].add(b)
+          changed = True
+          while changed:
+              changed = False
+              for n in nodes:
+                  new = set().union(*[reach[m] for m in reach[n]]) if reach[n] else set()
+                  if not new <= reach[n]:
+                      reach[n] |= new; changed = True
+          cyc = sorted(n for n in nodes if n in reach[n])
+          cost = dict(rows('SELECT txn, rows_changed FROM txns'))
+          groups = {}
+          for n in cyc:
+              g = min(m for m in cyc if m in reach[n] and n in reach[m])
+              groups.setdefault(g, []).append(n)
+          victims = sorted((g, min(ms, key=lambda t: (cost[t], t))) for g, ms in groups.items())
+          return cyc, victims
+      db.execute('DELETE FROM lock_waits')
+      chain = [(10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (15, 10), (20, 21), (21, 22), (22, 20), (30, 10)]
+      for a, b in chain: db.execute('INSERT INTO lock_waits VALUES (?, ?, ?)', (a, b, 'r'))
+      for t in (10, 11, 12, 13, 14, 15, 20, 21, 22, 30):
+          db.execute('INSERT OR IGNORE INTO txns VALUES (?, ?, ?)', (t, 'x', (t * 7) % 11))
+      cyc, victims = expected()
+      assert 30 not in cyc and len(cyc) == 9
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == cyc
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == victims, (victims, rows('SELECT * FROM deadlock_victims'))
+  - name: 'B: no waits means no deadlocks'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM lock_waits')
+      assert rows('SELECT * FROM deadlocked') == [] and rows('SELECT * FROM deadlock_victims') == []
+  - name: 'B: the snapshot tables were not edited'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM txns') == 8 and scalar('SELECT COUNT(*) FROM lock_waits') == 8
+  timeout: 30
+  instructions: |
+    Ticket A: The starter solution.sql is the MySQL script (it is not valid PostgreSQL). Port it so that, on PostgreSQL, it produces the same result:
+      - table products with an auto-generated integer id, unique sku, name and price_cents;
+      - the three products, with sku A1 upserted to name 'Widget v2' and price 1100 (so 3 rows);
+      - view catalogue(sku, label, price_cents): the 2 most expensive products (offset 0, limit 2) with COALESCE for a missing name;
+      - view sku_list with one column skus: 'A1,B2,C3' (an aggregated, ordered list).
+    Run it in the Console first: every error you get is PostgreSQL's real syntax error for that construct.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: lock_waits(waiter, holder, resource) is a MODELLED snapshot in the shape of pg_locks: waiter is blocked until holder finishes. txns(txn, app, rows_changed) says how much work each transaction has done.
+
+    Create two views in solution.sql:
+
+      deadlocked(txn)                  every transaction that is part of a wait cycle. A transaction that is only waiting behind a cycle (it can never be reached again by following its own waits) is blocked, not deadlocked.
+      deadlock_victims(deadlock_id, victim)
+                                       one row per separate deadlock. deadlock_id is the lowest txn id in that cycle; victim is the member with the fewest rows_changed (cheapest to roll back), lowest txn id on a tie.
+
+    Cycles can be any length and the checks add more waits after your script ran: do not hard-code ids.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

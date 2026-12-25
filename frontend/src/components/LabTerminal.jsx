@@ -3,32 +3,17 @@ import {
   Download, Maximize2, Minimize2, Minus, Plus, Columns2, Terminal as TerminalIcon, X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
+import { refreshSession } from '../api/client'
 
 const WS_NO_RECONNECT = new Set([1000, 4001, 4003, 4004, 4005, 4008, 4500])
 
-// Refresh the in-memory JWT used to authenticate the terminal WebSocket. The
-// socket reads useAuthStore.accessToken at connect time, but (unlike the axios
-// client) it never refreshes on its own — so an expired access token closes the
-// socket with 4001 and the user is stuck. We attempt a single silent refresh
-// (cookie- or body-based) and let the caller reconnect on success.
+// The socket reads useAuthStore.accessToken at connect time and, unlike an axios request,
+// is not retried on 401: refresh through the shared call and let the caller reconnect.
 async function refreshAuthToken() {
   try {
-    const { refreshToken, user, setAuth } = useAuthStore.getState()
-    const res = await fetch('/api/auth/refresh/', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-      body: JSON.stringify(refreshToken ? { refresh: refreshToken } : {}),
-    })
-    if (!res.ok) return false
-    const data = await res.json()
-    if (data?.access) {
-      setAuth(user, data.access, data.refresh || refreshToken)
-      return true
-    }
+    if (await refreshSession()) return true
     // Cookie-only session: middleware accepts httpOnly cookie even without body token.
-    if (useAuthStore.getState().isAuthenticated) return true
-    return false
+    return useAuthStore.getState().isAuthenticated
   } catch {
     return false
   }

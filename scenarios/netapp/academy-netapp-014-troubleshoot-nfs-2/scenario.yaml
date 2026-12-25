@@ -1,81 +1,166 @@
-title: 'NetApp ONTAP Storage: Nfs — Troubleshooting Drill (set 2)'
+title: 'Access Denied When app01 Mounts vol_db_data / Writes from 10.0.53.23 fail on vol_nfs_data: the export rule
+  is read-only'
 slug: academy-netapp-014-troubleshoot-nfs-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Troubleshooting
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 1800
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Nfs: NFS service and export policies. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Grant one NFS client access to a volume without opening it to the world. B: 10.0.53.23
+  has read-write access through pol_data without opening it to everyone.'
+estimated_minutes: 30
+xp_reward: 150
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- export-policy
+- fix
+- foundations
+- netapp
+- nfs
+- security
+what_you_will_learn:
+- Matching a client address against an export rule
+- Least-privilege export scoping
+- Verifying access from the client
+- rorule and rwrule are decided separately
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (Access Denied When app01 Mounts vol_db_data): Ticket STG-2057: after a network renumbering, app01 (10.0.20.15) is refused when it mounts vol_db_data over NFS. The storage VM and the volume are healthy and other clients are unaffected. The application server cannot reach its data. Security has asked that the fix does not widen access beyond what the client needs. The mount from app01 fails with 'access denied by server'. Other clients mount normally and the dashboard shows no storage alert.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (Writes from 10.0.53.23 fail on vol_nfs_data: the export rule is read-only): 10.0.53.23 mounts vol_nfs_data but every write returns 'Read-only file system'.
 
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data, vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP System Manager or the clustershell terminal (type 'help'). Nothing here touches real storage. The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on NFS service
-  and export policies.
+  OBJECTIVE: A: app01 mounts vol_db_data, and no export rule is open to the world. B: 10.0.53.23 has read-write access through pol_data without opening it to everyone.
 
+  RULES: A: Keep every export rule scoped. A match of the whole internet (0.0.0.0/0) or any very broad range is not an acceptable fix. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify NFS service and export policies
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at NFS service and export policies.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are modelled state, not real data paths. `mount-test` / the 'Test mount' button stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Export rules are per volume here; real ONTAP attaches export policies (with ordered rules) to volumes and qtrees. Superuser/ro/rw per-protocol options are not modelled. A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The mount from app01 fails with ''access denied by server''. Other clients mount normally and
+  the dashboard shows no storage alert. B: 10.0.53.23 mounts vol_nfs_data but every write returns ''Read-only file
+  system''.'
+objectives:
+- The reason app01 is denied has been read from a mount test
+- app01 (10.0.20.15) is granted access by a scoped export rule, not a world-open one
+- app01 can mount vol_db_data
+- 10.0.53.23 may write to vol_nfs_data
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nfs: NFS service and export policies.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the mount test and read why it was denied. Open the exports table. Which client match does vol_db_data have,
+    and is 10.0.20.15 inside it? Ticket B: Read rwrule and rorule of the rule that matches 10.0.53.23.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Grant one NFS client access to a volume without opening
+    it to the world. (The reason app01 is denied has been read from a mount test; app01 (10.0.20.15) is granted
+    access by a scoped export rule, not a world-open one; app01 can mount vol_db_data). Ticket B: 10.0.53.23 has
+    read-write access through pol_data without opening it to everyone. (10.0.53.23 may write to vol_nfs_data).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Export policies and read the rules. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: You need a rule for the client''s address (10.0.20.15) or its subnet (10.0.20.0/24).
+    0.0.0.0/0 would make the mount work, but the objective says not to open the volume to everyone — the grader
+    rejects it. Ticket B: Read rwrule and rorule of the rule that matches 10.0.53.23.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction
-    path. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Change only the access mode of that rule. Ticket A: You need a rule
+    for the client''s address (10.0.20.15) or its subnet (10.0.20.0/24). 0.0.0.0/0 would make the mount work, but
+    the objective says not to open the volume to everyone — the grader rejects it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-    2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-    Write down your theory and the one output that supports it.'
+  content: 'Near-solution. Ticket A: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the
+    mount test. CLI: export-policy rule create -volume vol_db_data -clientmatch 10.0.20.15, then mount-test -host
+    app01 -volume vol_db_data. Ticket B: Export policies -> pol_data -> rule 1 -> rwrule sys. CLI: vserver export-policy
+    rule modify -policyname pol_data -ruleindex 1 -rwrule sys.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The reason app01 is denied has been read from a mount test
+  description: Run a mount test of vol_db_data from app01 and read the denial
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_2
+  title: app01 (10.0.20.15) is granted access by a scoped export rule, not a world-open one
+  description: Add an export rule that covers 10.0.20.15 (the client or its subnet) without opening the volume to
+    the world
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_3
+  title: app01 can mount vol_db_data
+  description: 'Prove it: app01 mounts vol_db_data'
+  background: Grant one NFS client access to a volume without opening it to the world.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a client-scoped export rule for app01 and run a successful mount test; do not use a world-open
+      match.
+- id: task_4
+  title: 10.0.53.23 may write to vol_nfs_data
+  description: Make the rule read-write
+  background: rorule and rwrule are decided separately
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make the rule read-write
 solution:
-  summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  summary: 'A: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test. B: Export
+    policies -> pol_data -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_data -ruleindex
+    1 -rwrule sys.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Storage VMs and check which serve NFS
-  - open Storage > Export policies and read the rules
-  - open Storage > Volumes and read each volume's junction path
+  commands_run:
+  - Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
+  - 'Export policies -> pol_data -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_data
+    -ruleindex 1 -rwrule sys.'
   reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at NFS service and export policies:
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Export rules are per volume here; real ONTAP attaches export policies (with ordered rules) to volumes and qtrees.
+  Superuser/ro/rw per-protocol options are not modelled.
+solution_explanation: |-
+  Ticket A (Access Denied When app01 Mounts vol_db_data): Reference solution: Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
 
-  1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
+  Commands:
+  1. Add an export rule for 10.0.20.15 (or 10.0.20.0/24) on vol_db_data; run the mount test.
 
-  2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  Ticket B (Writes from 10.0.53.23 fail on vol_nfs_data: the export rule is read-only): Change only the access mode of that rule. Export policies -> pol_data -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_data -ruleindex 1 -rwrule sys.
+graded_family: practice_composite

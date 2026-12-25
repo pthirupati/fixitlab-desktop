@@ -81,5 +81,9 @@ class ForgedMarkerTest(SimpleTestCase):
         for slug in ("baremetal-aspm-power-save", "gitops-app-of-apps-misconfig"):
             tech = slug.split("-")[0]
             y = yaml.safe_load((ROOT / "scenarios" / tech / slug / "scenario.yaml").read_text())
+            if y.get("graded_family"):  # since rebuilt as a lab graded on state: the planted-marker check must be gone
+                check = (ROOT / "scenarios" / tech / slug / "check.sh").read_text()
+                self.assertNotIn("FIXED", check, slug)
+                continue
             self.assertIs(y["is_active"], False, slug)
             self.assertIn("D-001", y["retired_reason"])

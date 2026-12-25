@@ -11,7 +11,9 @@ import { interviewsApi } from '../api/interviews'
 import { useAuthStore } from '../store/authStore'
 import { greetingName } from '../utils/constants'
 import { LEVELS, loadLearnerPrefs } from '../desktop/learnerProfile'
-import { PageHeader } from '../components/design'
+import { HomeHero, TechMarquee } from '../desktop/home/HomeHero'
+import HomeSections from '../desktop/home/HomeSections'
+import GpuAcademyCard from '../desktop/GpuAcademyCard'
 import { listLocalContinue } from '../utils/tutorialProgress'
 import { usePageTitle } from '../hooks/usePageTitle'
 
@@ -103,6 +105,7 @@ export default function Home() {
   const [counts, setCounts] = useState({})
   const [resume, setResume] = useState(null)
   const [recs, setRecs] = useState(null)
+  const [techs, setTechs] = useState([])
 
   useEffect(() => {
     let active = true
@@ -112,6 +115,9 @@ export default function Home() {
         .catch(() => { if (active) setCounts((c) => ({ ...c, [key]: null })) })
     })
     loadContinue().then((r) => { if (active) setResume(r) })
+    scenarioApi.getTechnologies()
+      .then((d) => { if (active) setTechs(asList(d, 'technologies').filter((t) => !t.coming_soon)) })
+      .catch(() => {}) // the count tile already says when this failed
 
     ;(async () => {
       try {
@@ -133,12 +139,10 @@ export default function Home() {
 
   return (
     <div className="flex flex-col gap-6 w-full animate-fade-in">
-      <PageHeader
-        eyebrow="Home"
-        title={name ? `Welcome, ${name}` : 'Welcome'}
-        subtitle="Break things, fix them, and learn. Everything runs on this computer."
-        actions={<Link to="/dashboard" className="btn-secondary text-sm">View dashboard</Link>}
-      />
+      <div className="fx-marketing-page home-showcase !min-h-0 rounded-2xl">
+        <HomeHero name={name} counts={counts} resume={resume?.items[0]} />
+        <TechMarquee technologies={techs} />
+      </div>
 
       <nav aria-label="Explore" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {SECTIONS.map(({ key, to, label, icon: Icon, unit }) => (
@@ -186,6 +190,9 @@ export default function Home() {
           </ul>
         </section>
       </div>
+
+      <HomeSections />
+      <GpuAcademyCard />
 
       <p className="text-xs text-surface-500 m-0">
         Something not working? <Link to="/support" className="text-accent-cyan">Contact support</Link>.

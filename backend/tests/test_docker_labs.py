@@ -10,6 +10,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
 from apps.vmware_sim import docker_engine as de
+from apps.vmware_sim import practice_docker
 from apps.vmware_sim import docker_labs as dl
 from apps.vmware_sim import docker_rt as rtm
 
@@ -324,7 +325,7 @@ class DockerLabTests(SimpleTestCase):
         for f in SCEN.glob("dock-*/scenario.yaml"):
             d = yaml.safe_load(f.read_text())
             found[d["slug"]] = d
-        self.assertEqual(sorted(found), sorted(dl.LABS.labs))
+        self.assertEqual(sorted(found), sorted(set(dl.LABS.labs) - set(practice_docker.PLAN)))
         for slug, d in found.items():
             self.assertEqual(d["simulation_type"], "docker")
             self.assertGreaterEqual(len(d["objectives"]), 3)
@@ -332,11 +333,12 @@ class DockerLabTests(SimpleTestCase):
             self.assertEqual([s["task"] for s in d["guided_mode"]["steps"]], [t[0] for t in dl.LABS.labs[slug]["tasks"]])
             self.assertTrue(d["limitations"])
 
-    def test_all_academy_docker_clones_are_retired(self):
+    def test_no_academy_docker_clone_is_left_unmodelled(self):
         active = []
         for f in SCEN.glob("academy-docker-*/scenario.yaml"):
             d = yaml.safe_load(f.read_text())
-            if d.get("is_active") is not False or not d.get("retired_reason"):
+            retired = d.get("is_active") is False and d.get("retired_reason")
+            if not retired and not (d.get("graded_family") == "docker-practice" and d["slug"] in practice_docker.PLAN):
                 active.append(d["slug"])
         self.assertEqual(active, [])
 

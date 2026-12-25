@@ -6,64 +6,65 @@ difficulty: medium
 time_limit: 900
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: RabbitMQ Consumer Stuck — Unacked Messages Pile Up. Consumer config at /app/src/main/resources/application.yml
-  uses manual acks but never acks, has no prefetch, and no DLQ; unacked messages pile up.
+description: 'CONTEXT: RabbitMQ Consumer Stuck — Unacked Messages Pile Up.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Confirm messages are stuck in unacked and the consumer is blocked; Set a sane prefetch (basic.qos)
-  so one consumer cannot hog the channel; Acknowledge or reject messages correctly (no infinite redelivery);
-  Route poison messages to a DLQ and confirm the queue drains.
+  TICKET: The orders queue shows thousands of unacked messages: the listener runs with manual acknowledgement and
+  never acknowledges. Acknowledge processed messages, take at most 10 to 250 at a time, and send failures to the
+  exchange orders.dlx instead of redelivering them for ever.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm messages are stuck in unacked and the consumer is blocked
-- Set a sane prefetch (basic.qos) so one consumer cannot hog the channel
-- Acknowledge or reject messages correctly (no infinite redelivery)
-- Route poison messages to a DLQ and confirm the queue drains
-initial_state: 'Consumer config at /app/src/main/resources/application.yml uses manual acks but never
-  acks, has no prefetch, and no DLQ; unacked messages pile up.
+  OBJECTIVE: Processed messages are acknowledged; The consumer prefetches between 10 and 250 messages; Failed messages
+  go to orders.dlx and are not requeued.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Processed messages are acknowledged
+- The consumer prefetches between 10 and 250 messages
+- Failed messages go to orders.dlx and are not requeued
+initial_state: 'The orders queue shows thousands of unacked messages: the listener runs with manual acknowledgement
+  and never acknowledges. Acknowledge processed messages, take at most 10 to 250 at a time, and send failures to
+  the exchange orders.dlx instead of redelivering them for ever.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Consumer config at /app/src/main/resources/application.yml uses manual acks but never
-    acks, has no prefetch, and no DLQ; unacked messages pile up. Look before changing anything.'
+  content: 'RabbitMQ Consumer Stuck — Unacked Messages Pile Up: 3 requirements, listed in README.md; the first is
+    "Processed messages are acknowledged". The evidence in logs/rabbitmqctl.txt includes: name    messages_ready  messages_unacknowledged  consumers
+    Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ss -tlnp`. In the terminal, run `journalctl -n 30`.
+  content: 'Where to look. In src/main/resources/application.yml, check who acknowledges: the container (auto) or
+    your code (manual). In src/main/resources/application.yml, check spring.rabbitmq.listener.simple.prefetch. In
+    src/main/java/com/example/messaging/QueueConfig.java, check the queue declaration and default-requeue-rejected.'
 - order: 3
-  cost: 25
-  content: 'First goal: Confirm messages are stuck in unacked and the consumer is blocked.'
+  cost: 20
+  content: Background. Unacknowledged messages stay with the consumer. A poison message needs a dead-letter destination,
+    not endless redelivery.
 - order: 4
-  cost: 40
-  content: 'Then: Set a sane prefetch (basic.qos) so one consumer cannot hog the channel; Acknowledge
-    or reject messages correctly (no infinite redelivery); Route poison messages to a DLQ and confirm
-    the queue drains.'
+  cost: 35
+  content: 'Start with src/main/resources/application.yml: set acknowledge-mode: auto. Then apply the same care
+    to: The consumer prefetches between 10 and 250 messages; Failed messages go to orders.dlx and are not requeued.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ss -tlnp`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Set a sane prefetch (basic.qos) so one consumer cannot hog the channel; Acknowledge or reject
-    messages correctly (no infinite redelivery); Route poison messages to a DLQ and confirm the queue
-    drains.'
-summary: 'RabbitMQ Consumer Stuck — Unacked Messages Pile Up (practice, not scored): Confirm messages
-  are stuck in unacked and the consumer is blocked; Set a sane prefetch (basic.qos) so one consumer cannot
-  hog the channel; Acknowledge or reject messages correctly (no infinite redelivery); Route poison messages
-  to a DLQ and confirm the queue drains.'
+  cost: 50
+  content: "Full solution. (1) src/main/resources/application.yml: set acknowledge-mode: auto. (2) src/main/resources/application.yml:
+    add prefetch: 50. (3) src/main/java/com/example/messaging/QueueConfig.java: declare .deadLetterExchange(\"orders.dlx\")
+    and set default-requeue-rejected: false.\n\nComplete corrected src/main/resources/application.yml:\nspring:\n
+    \ rabbitmq:\n    listener:\n      simple:\n        acknowledge-mode: auto\n        prefetch: 50\n        default-requeue-rejected:
+    false\n\nComplete corrected src/main/java/com/example/messaging/QueueConfig.java:\npackage com.example.messaging;\n\n@Configuration\npublic
+    class QueueConfig {\n    @Bean\n    Queue orders() {\n        return QueueBuilder.durable(\"orders\").deadLetterExchange(\"orders.dlx\").build();\n
+    \   }\n}\n\nRun `review` until every line passes, then press Check."
+summary: Processed messages are acknowledged; The consumer prefetches between 10 and 250 messages; Failed messages
+  go to orders.dlx and are not requeued.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -73,55 +74,83 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Unacknowledged messages stay with the consumer. A poison message needs a dead-letter destination, not endless
+  redelivery.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'RabbitMQ Consumer Stuck — Unacked Messages Pile Up (practice, not scored): Confirm messages
-    are stuck in unacked and the consumer is blocked; Set a sane prefetch (basic.qos) so one consumer
-    cannot hog the channel; Acknowledge or reject messages correctly (no infinite redelivery); Route poison
-    messages to a DLQ and confirm the queue drains.'
-  files_changed: []
+  summary: 'src/main/resources/application.yml: set acknowledge-mode: auto. src/main/resources/application.yml:
+    add prefetch: 50. src/main/java/com/example/messaging/QueueConfig.java: declare .deadLetterExchange("orders.dlx")
+    and set default-requeue-rejected: false.'
+  files_changed:
+  - src/main/resources/application.yml
+  - src/main/java/com/example/messaging/QueueConfig.java
   commands_run:
-  - ss -tlnp
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Consumer config at /app/src/main/resources/application.yml uses manual acks but
-  never acks, has no prefetch, and no DLQ; unacked messages pile up.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/resources/application.yml: set acknowledge-mode: auto.
+
+  2. src/main/resources/application.yml: add prefetch: 50.
+
+  3. src/main/java/com/example/messaging/QueueConfig.java: declare .deadLetterExchange("orders.dlx") and set default-requeue-rejected:
+  false.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ss -tlnp`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm messages are stuck in unacked and the consumer is blocked
-
-  2. Set a sane prefetch (basic.qos) so one consumer cannot hog the channel
-
-  3. Acknowledge or reject messages correctly (no infinite redelivery)
-
-  4. Route poison messages to a DLQ and confirm the queue drains'
+  Why: Unacknowledged messages stay with the consumer. A poison message needs a dead-letter destination, not endless
+  redelivery.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Processed messages are acknowledged
+    instruction: 'Edit src/main/resources/application.yml: who acknowledges: the container (auto) or your code (manual).
+      Press Check this task when you are done.'
+    expected_output: Processed messages are acknowledged
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The consumer prefetches between 10 and 250 messages
+    instruction: 'Edit src/main/resources/application.yml: spring.rabbitmq.listener.simple.prefetch. Press Check
+      this task when you are done.'
+    expected_output: The consumer prefetches between 10 and 250 messages
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Failed messages go to orders.dlx and are not requeued
+    instruction: 'Edit src/main/java/com/example/messaging/QueueConfig.java: the queue declaration and default-requeue-rejected.
+      Press Check this task when you are done.'
+    expected_output: Failed messages go to orders.dlx and are not requeued
+tasks:
+- id: task_1
+  title: RabbitMQ Consumer Stuck — Unacked Messages Pile Up
+  description: Processed messages are acknowledged; The consumer prefetches between 10 and 250 messages; Failed
+    messages go to orders.dlx and are not requeued.
+  background: 'The orders queue shows thousands of unacked messages: the listener runs with manual acknowledgement
+    and never acknowledges. Acknowledge processed messages, take at most 10 to 250 at a time, and send failures
+    to the exchange orders.dlx instead of redelivering them for ever.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

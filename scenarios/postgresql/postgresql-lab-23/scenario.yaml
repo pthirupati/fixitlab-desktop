@@ -1,130 +1,488 @@
-is_active: false
-title: Migrate postgresql storage (lab 23)
+title: 'The org-chart budget rollup never finishes: someone created a loop / pg_promote() returns false: the standby''s
+  WAL replay was paused for maintenance'
 slug: postgresql-lab-23
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL storage: database size and free disk. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Work through the area end to end. Focus on database size and free disk.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify database size and free disk
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at database size and free disk.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (The org-chart budget rollup never finishes: someone created a loop): The org-chart budget rollup never finishes: someone created a loop. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive query keeps going round it.
+
+  TICKET B (pg_promote() returns false: the standby's WAL replay was paused for maintenance): pg_promote() returns false: the standby's WAL replay was paused for maintenance. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22 MB received but not replayed.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Sum budgets over each department's whole subtree with a recursive query that terminates even when the data contains a cycle.
+  Task: departments(id, parent_id, name, budget_cents) is a hierarchy (parent_id NULL is the top). Create the view
+
+      dept_rollup(dept_id, name, subtree_budget_cents, descendants)
+
+  with one row per department: subtree_budget_cents is its own budget plus the budget of every department below it, any depth; descendants is how many other departments are below it. Each department is counted once per subtree even if the data loops back (the legacy loop 20 -> 21 -> 22 -> 20 must terminate: every member of a loop has all the other members below it, and each one's subtree includes itself exactly once).
+
+  The checks add departments (deeper chains, new loops) afterwards.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Promote a standby without losing the WAL it already received: resume replay, confirm it caught up, then promote.
+  Task: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
+
+  After your script:
+    - the server is promoted: it is no longer in recovery;
+    - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+    - replay is no longer paused and the server log shows the new timeline.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut used here. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: roll up a tree of any depth with a recursive CTE'
+- 'Learn to: read the recovery state: paused, received vs replayed LSN'
+initial_state: 'A: The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive
+  query keeps going round it. solution.sql contains the starting point; the tests fail until you finish it. B: The
+  primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote. The standby
+  is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22
+  MB received but not replayed. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about storage: database size and free disk.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    starter view only looks one level down. Work out Engineering by hand (itself, Platform, Apps and SRE under Platform)
+    and then follow parent_id from department 20: what happens with 20, 21 and 22? Ticket B: SELECT pg_is_in_recovery(),
+    pg_is_wal_replay_paused(); says recovery with replay paused: someone ran pg_wal_replay_pause() during maintenance.
+    A paused standby will not complete a promotion.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\l+"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Sum budgets over each department''s whole subtree with
+    a recursive query that terminates even when the data contains a cycle. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: roll up
+    a tree of any depth with a recursive CTE). Ticket B: Promote a standby without losing the WAL it already received:
+    resume replay, confirm it caught up, then promote. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: read the recovery state: paused,
+    received vs replayed LSN).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `df -h`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: tree(root_id, node_id): the anchor is SELECT id, id FROM departments; the recursive
+    part joins departments d ON d.parent_id = tree.node_id and carries root_id along. Ticket B: SELECT pg_is_in_recovery(),
+    pg_is_wal_replay_paused(); says recovery with replay paused: someone ran pg_wal_replay_pause() during maintenance.
+    A paused standby will not complete a promotion.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `du -sh /var/lib/pgsql`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Resume replay first: SELECT pg_wal_replay_resume(); then check that
+    pg_last_wal_replay_lsn() has reached pg_last_wal_receive_lsn(). Ticket A: tree(root_id, node_id): the anchor
+    is SELECT id, id FROM departments; the recursive part joins departments d ON d.parent_id = tree.node_id and
+    carries root_id along.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql define dept_rollup over that tree: join departments once as the root (name) and once as the node (budget), GROUP BY the root, take SUM(node.budget_cents) as subtree_budget_cents and COUNT(*) - 1 as descendants. Ticket B: Verify with SELECT pg_is_in_recovery(); (false) and \! tail -n 5 /var/log/postgresql/postgresql-16-main.log for 'selected new timeline'. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `psql -c "\l+"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The org-chart budget rollup never finishes: someone created a loop =====
+    CREATE VIEW dept_rollup AS
+    WITH RECURSIVE tree(root_id, node_id) AS (
+      SELECT id, id FROM departments
+      UNION
+      SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+    SELECT r.id AS dept_id, r.name,
+           SUM(n.budget_cents) AS subtree_budget_cents,
+           COUNT(*) - 1 AS descendants
+    FROM tree t
+    JOIN departments r ON r.id = t.root_id
+    JOIN departments n ON n.id = t.node_id
+    GROUP BY r.id, r.name;
 
-    2. In the terminal, run `df -h`
 
-    3. In the terminal, run `du -sh /var/lib/pgsql`
-
-    Write down a short summary of what you found.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: migrate storage on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for storage (not scored): look at database size and free disk.'
-estimated_minutes: 20
+    -- ===== Ticket B: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+    SELECT pg_wal_replay_resume();
+    SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    SELECT pg_promote();
+summary: '2 tickets at once: A: Sum budgets over each department''s whole subtree with a recursive query that terminates
+  even when the data contains a cycle. B: Promote a standby without losing the WAL it already received: resume replay,
+  confirm it caught up, then promote.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Roll up a tree of any depth with a recursive CTE
+- Make recursion terminate on cyclic data by using UNION set semantics
+- Verify against an independent traversal
+- 'Read the recovery state: paused, received vs replayed LSN'
+- Resume replay before promoting so received WAL is not discarded
+- Confirm the promotion from the server and its log
+limitations:
+- PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut
+  used here.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Migrate postgresql storage (lab 23)
-  description: Restore healthy behavior for Migrate postgresql storage (lab 23) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'The org-chart budget rollup never finishes: someone created a loop'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'pg_promote() returns false: the standby''s WAL replay was paused for maintenance'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for storage (not scored): look at database size and free disk.'
-  files_changed: []
-  commands_run:
-  - psql -c "\l+"
-  - df -h
-  - du -sh /var/lib/pgsql
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at database size and free disk:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The org-chart budget rollup never finishes: someone created a loop): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "\l+"`
+  CREATE VIEW dept_rollup AS
+  WITH RECURSIVE tree(root_id, node_id) AS (
+    SELECT id, id FROM departments
+    UNION
+    SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+  SELECT r.id AS dept_id, r.name,
+         SUM(n.budget_cents) AS subtree_budget_cents,
+         COUNT(*) - 1 AS descendants
+  FROM tree t
+  JOIN departments r ON r.id = t.root_id
+  JOIN departments n ON n.id = t.node_id
+  GROUP BY r.id, r.name;
 
-  2. In the terminal, run `df -h`
+  Reference solution (solution.sql):
+  CREATE VIEW dept_rollup AS
+  WITH RECURSIVE tree(root_id, node_id) AS (
+    SELECT id, id FROM departments
+    UNION
+    SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+  SELECT r.id AS dept_id, r.name,
+         SUM(n.budget_cents) AS subtree_budget_cents,
+         COUNT(*) - 1 AS descendants
+  FROM tree t
+  JOIN departments r ON r.id = t.root_id
+  JOIN departments n ON n.id = t.node_id
+  GROUP BY r.id, r.name;
 
-  3. In the terminal, run `du -sh /var/lib/pgsql`
+  Ticket B (pg_promote() returns false: the standby's WAL replay was paused for maintenance): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down a short summary of what you found.'
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
+
+  Reference solution (solution.sql):
+  SELECT pg_wal_replay_resume();
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+  SELECT pg_promote();
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE departments (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, budget_cents INTEGER NOT NULL);
+      INSERT INTO departments VALUES
+       (1, NULL, 'Company', 1000), (2, 1, 'Engineering', 5000), (3, 2, 'Platform', 3000), (4, 2, 'Apps', 2000), (5, 3, 'SRE', 700),
+       (6, 1, 'Sales', 4000), (7, 6, 'EMEA', 1500), (8, 6, 'APAC', 1200),
+       (20, 21, 'Legacy A', 100), (21, 22, 'Legacy B', 200), (22, 20, 'Legacy C', 400);   -- someone created a loop in the legacy data
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
+      INSERT INTO heartbeat VALUES (1, 'last replayed row');
+      UPDATE __lab.server_state SET v = 't' WHERE k = 'in_recovery';
+      INSERT INTO __lab.server_state VALUES ('replay_paused', 't'), ('receive_lsn', '0/5000000'), ('replay_lsn', '0/3A00000');
+      LAB LOG 'LOG:  recovery has paused';
+      LAB LOG 'HINT:  Execute pg_wal_replay_resume() to continue.';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The org-chart budget rollup never finishes: someone created a loop =====
+      -- Broken: only the direct children, and no recursion.
+      CREATE VIEW dept_rollup AS
+      SELECT d.id AS dept_id, d.name, d.budget_cents + COALESCE((SELECT SUM(c.budget_cents) FROM departments c WHERE c.parent_id = d.id), 0) AS subtree_budget_cents,
+             (SELECT COUNT(*) FROM departments c WHERE c.parent_id = d.id) AS descendants
+      FROM departments d;
+
+
+      -- ===== Ticket B: pg_promote() returns false: the standby's WAL replay was paused for maintenance =====
+      -- SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+      -- SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    readonly: false
+  visible_tests:
+  - name: 'A: the whole company rolls up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 1')
+      assert r == [(1000 + 5000 + 3000 + 2000 + 700 + 4000 + 1500 + 1200, 7)], r
+  - name: 'A: a leaf is just its own budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 5') == [(700, 0)]
+  - name: 'B: the server left recovery'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT pg_is_in_recovery()')[0][0] in (0, False, 'f'), sql('SELECT pg_is_in_recovery()')
+  hidden_tests:
+  - name: 'A: every department matches an independent traversal'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup(), {k: (got.get(k), v) for k, v in expected_rollup().items() if got.get(k) != v}
+  - name: 'A: the loop terminates and counts each member once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id IN (20, 21, 22) ORDER BY dept_id')
+      assert r == [(20, 700, 2), (21, 700, 2), (22, 700, 2)], r
+  - name: 'A: a deeper chain is followed to the bottom'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("INSERT INTO departments VALUES (30, 5, 'a', 10), (31, 30, 'b', 20), (32, 31, 'c', 30), (33, 32, 'd', 40)")
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup() and got[5] == (700 + 100, 4), got[5]
+  - name: 'A: a newly introduced loop is handled'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("UPDATE departments SET parent_id = 5 WHERE id = 1")   # company now reports to SRE, which reports up to the company
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup()
+  - name: 'A: every department appears exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM dept_rollup') == scalar('SELECT COUNT(*) FROM departments') == scalar('SELECT COUNT(DISTINCT dept_id) FROM dept_rollup')
+  - name: 'A: a department with no budget row changes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO departments VALUES (50, 8, 'zero', 0)")
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 8') == [(1200, 1)]
+  - name: 'B: replay caught up with what was received'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_lsn') == engine._state('receive_lsn') == '0/5000000', (engine._state('replay_lsn'), engine._state('receive_lsn'))
+  - name: 'B: replay is not paused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine._state('replay_paused') == 'f'
+  - name: 'B: a new timeline was selected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('new timeline' in l for l in engine.log), engine.log
+  - name: 'B: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM heartbeat')[0][0] == 1
+  - name: 'B: the standby was resumed before it was promoted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      h = [x.lower() for x in engine.history]
+      i = [k for k, x in enumerate(h) if 'pg_wal_replay_resume' in x]
+      j = [k for k, x in enumerate(h) if 'pg_promote' in x]
+      assert i and j and i[0] < [k for k in j if k > i[0]][0], h[-6:]
+  timeout: 30
+  dialect: postgresql
+  instructions: |
+    Ticket A: departments(id, parent_id, name, budget_cents) is a hierarchy (parent_id NULL is the top). Create the view
+
+        dept_rollup(dept_id, name, subtree_budget_cents, descendants)
+
+    with one row per department: subtree_budget_cents is its own budget plus the budget of every department below it, any depth; descendants is how many other departments are below it. Each department is counted once per subtree even if the data loops back (the legacy loop 20 -> 21 -> 22 -> 20 must terminate: every member of a loop has all the other members below it, and each one's subtree includes itself exactly once).
+
+    The checks add departments (deeper chains, new loops) afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
+
+    After your script:
+      - the server is promoted: it is no longer in recovery;
+      - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
+      - replay is no longer paused and the server log shows the new timeline.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

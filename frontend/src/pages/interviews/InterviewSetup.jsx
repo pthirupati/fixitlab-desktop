@@ -9,6 +9,33 @@ import ResumeScoreCard from '../../components/interviews/ResumeScoreCard'
 import { useFetch } from '../../hooks/useFetch'
 import { IS_DESKTOP } from '../../desktop/env'
 
+const RESUME_TYPES = /\.(pdf|docx?|txt)$/i
+const RESUME_MAX_BYTES = 5 * 1024 * 1024
+
+/** What is wrong on one step of the form: {field: message}. Checked before leaving that step. */
+export function stepErrors(step, form, resumeFile) {
+  const errors = {}
+  if (step === 0 && resumeFile) {
+    if (!RESUME_TYPES.test(resumeFile.name)) errors.resume = 'Choose a PDF, DOC, DOCX or TXT file.'
+    else if (resumeFile.size > RESUME_MAX_BYTES) errors.resume = 'The file is larger than 5 MB.'
+    else if (!resumeFile.size) errors.resume = 'The file is empty.'
+  }
+  if (step === 1) {
+    if (!form.target_role?.trim() && !form.primary_technology) errors.target_role = 'Add a target role or choose a primary technology.'
+    const years = Number(form.years_experience)
+    if (!Number.isInteger(years) || years < 0 || years > 40) errors.years_experience = 'Enter whole years from 0 to 40.'
+    const lpa = String(form.current_package_lpa ?? '').trim()
+    if (lpa && !/^\d{1,4}(\.\d{1,2})?$/.test(lpa)) errors.current_package_lpa = 'Enter a number such as 18 or 24.5.'
+    const notice = String(form.notice_period_days ?? '').trim()
+    if (notice && !(/^\d{1,3}$/.test(notice) && Number(notice) <= 365)) errors.notice_period_days = 'Enter days from 0 to 365.'
+  }
+  return errors
+}
+
+function FieldError({ text }) {
+  return text ? <span role="alert" className="block text-xs text-amber-300 mt-1">{text}</span> : null
+}
+
 const LEVELS = [
   { id: 'junior', label: 'Junior (0–2 yrs)' },
   { id: 'mid', label: 'Mid (3–5 yrs)' },
@@ -21,6 +48,7 @@ export default function InterviewSetup() {
   const [searchParams] = useSearchParams()
   const techParam = searchParams.get('tech') || ''
   const [step, setStep] = useState(0)
+  const [checked, setChecked] = useState(false)   // errors show once the learner has tried to move on
   const { data: techData } = useFetch('/technologies/', { initialData: [] })
   const technologies = Array.isArray(techData) ? techData : []
   const [resumeFile, setResumeFile] = useState(null)
@@ -52,7 +80,7 @@ export default function InterviewSetup() {
     const match = technologies.find(
       t => (t.slug || '').toLowerCase() === want || (t.name || '').toLowerCase() === want,
     )
-    if (match) setForm(f => ({ ...f, primary_technology: match.name }))
+    if (match) setForm(f => ({ ...f, primary_technology: match.id }))
   }, [techParam, technologies])
 
   useEffect(() => {
@@ -171,10 +199,20 @@ export default function InterviewSetup() {
     }
   }
 
+  const errors = checked ? stepErrors(step, form, resumeFile) : {}
+
+  const next = async () => {
+    if (Object.keys(stepErrors(step, form, resumeFile)).length) { setChecked(true); return }
+    // A resume the server refuses keeps the learner on this step, where they can change it.
+    if (step === 0 && resumeFile && !(await saveProfile())) return
+    if (step === 0 && !resumeFile) await saveProfile()
+    setChecked(false)
+    setStep(s => s + 1)
+  }
+
   const launch = async () => {
-    if (!form.target_role?.trim() && !form.primary_technology) {
-      toast.error('Add a target role or primary technology to personalize questions')
-      return
+    for (const earlier of [0, 1]) {
+      if (Object.keys(stepErrors(earlier, form, resumeFile)).length) { setStep(earlier); setChecked(true); return }
     }
     if (!(await saveProfile())) return
     try {
@@ -222,6 +260,7 @@ export default function InterviewSetup() {
               onChange={e => { setResumeFile(e.target.files?.[0] || null); setResumeScore(null) }}
               className="text-sm text-surface-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-500/20 file:text-indigo-300"
             />
+            <FieldError text={stepErrors(0, form, resumeFile).resume} />
           </div>
           <p className="text-xs text-surface-500">
             Without a resume we analyze your role, experience level, and technology picks to tailor questions. Your resume stays on this computer.
@@ -291,6 +330,7 @@ export default function InterviewSetup() {
                 placeholder="e.g. Senior DevOps Engineer"
                 className="input-field mt-1 w-full"
               />
+              <FieldError text={errors.target_role} />
             </label>
             <label className="block">
               <LabelWithHint
@@ -339,6 +379,7 @@ export default function InterviewSetup() {
                 onChange={e => set('years_experience', +e.target.value)}
                 className="input-field mt-1 w-full"
               />
+              <FieldError text={errors.years_experience} />
             </label>
             <label className="block">
               <span className="text-xs text-surface-400">Current company</span>
@@ -360,6 +401,7 @@ export default function InterviewSetup() {
                 placeholder="e.g. 18"
                 className="input-field mt-1 w-full"
               />
+              <FieldError text={errors.current_package_lpa} />
             </label>
             <label className="block">
               <LabelWithHint
@@ -372,6 +414,7 @@ export default function InterviewSetup() {
                 onChange={e => set('notice_period_days', e.target.value)}
                 className="input-field mt-1 w-full"
               />
+              <FieldError text={errors.notice_period_days} />
             </label>
           </div>
           <div>
@@ -473,7 +516,7 @@ export default function InterviewSetup() {
         <button
           type="button"
           disabled={step === 0}
-          onClick={() => setStep(s => s - 1)}
+          onClick={() => { setChecked(false); setStep(s => s - 1) }}
           className="btn-secondary text-sm inline-flex items-center gap-1 disabled:opacity-40"
         >
           <ChevronLeft size={16} /> Back
@@ -481,10 +524,8 @@ export default function InterviewSetup() {
         {step < 2 ? (
           <button
             type="button"
-            onClick={async () => {
-              if (step === 0) await saveProfile()
-              setStep(s => s + 1)
-            }}
+            disabled={saving}
+            onClick={next}
             className="btn-primary text-sm inline-flex items-center gap-1"
           >
             Next <ChevronRight size={16} />

@@ -9,6 +9,7 @@ from apps.jira_integration.team_bots import (
     parse_team_mentions,
     resolve_team_actions,
 )
+from tests.engine_fixture import use_engine_preset
 
 
 class TeamMentionTests(SimpleTestCase):
@@ -172,6 +173,7 @@ class TeamReplyDeliveryTests(TestCase):
         )
 
     def test_storage_disk_action_applied_to_snapshot(self):
+        use_engine_preset(self, "sim-rhel-lvm-extend")
         from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
         from apps.labs.provisioner.simulation.sim_persistence import (
             snapshot_engine, restore_engine,
@@ -199,6 +201,7 @@ class TeamReplyDeliveryTests(TestCase):
 
     def test_storage_disk_added_reveals_hidden_device_for_lsblk(self):
         """Direct ops action: hidden /dev/sdb becomes visible to lsblk."""
+        use_engine_preset(self, "sim-rhel-lvm-extend")
         from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
         from apps.labs.provisioner.simulation.ops_state import apply_team_ops_action
 

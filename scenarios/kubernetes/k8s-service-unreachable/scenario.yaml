@@ -1,0 +1,158 @@
+title: 'Kubernetes: the journal volume claim stays Pending, relay is restarted by its liveness probe and parser
+  may run as root'
+slug: k8s-service-unreachable
+difficulty: medium
+category: Fix
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; relay
+  runs 2 ready replicas and keeps a liveness probe; parser enforces a non-root user and runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.'
+objectives:
+- Bind a volume claim
+- Repair a liveness probe
+- Enforce a non-root security context
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 900
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n stream (3) kubectl get deploy parser -n intake
+    -o yaml
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) The liveness
+    probe checks port 9999, where nothing listens. (3) No securityContext is set.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) The application listens on 8080: point the liveness probe
+    there. (3) Add securityContext with runAsNonRoot: true and runAsUser: 10001 to the pod template.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) relay runs 2 ready replicas and keeps a liveness probe. (3) parser enforces a non-root user and runs 2 ready
+    replicas.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch deployment\
+    \ relay -n stream --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+    , \"value\": 8080}]'\nkubectl patch deployment parser -n intake --type=merge -p '{\"spec\": {\"template\": {\"\
+    spec\": {\"securityContext\": {\"runAsNonRoot\": true, \"runAsUser\": 10001}}}}}'"
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Medium
+technology: kubernetes
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; relay
+  runs 2 ready replicas and keeps a liveness probe; parser enforces a non-root user and runs 2 ready replicas.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- StorageClasses
+- Liveness failures restart containers
+- runAsNonRoot
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch deployment relay -n stream --type=json\
+    \ -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\", \"value\"\
+    : 8080}]'\nkubectl patch deployment parser -n intake --type=merge -p '{\"spec\": {\"template\": {\"spec\": {\"\
+    securityContext\": {\"runAsNonRoot\": true, \"runAsUser\": 10001}}}}}'"
+  files_changed: []
+  commands_run:
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. relay runs 2 ready replicas\
+  \ and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing listens.\nkubectl patch\
+  \ deployment relay -n stream --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+  , \"value\": 8080}]'\n\n3. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext\
+  \ is set.\nkubectl patch deployment parser -n intake --type=merge -p '{\"spec\": {\"template\": {\"spec\": {\"\
+  securityContext\": {\"runAsNonRoot\": true, \"runAsUser\": 10001}}}}}'"
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the journal volume claim stays Pending, relay is restarted by its liveness probe and parser
+    may run as root'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    relay runs 2 ready replicas and keeps a liveness probe; parser enforces a non-root user and runs 2 ready replicas.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
+
+    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+    3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

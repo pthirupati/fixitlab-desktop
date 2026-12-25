@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
+from tests.composite_labs import composites
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.question_bank.scenario_copy import public_objectives
@@ -124,8 +125,8 @@ class DellSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="dellemc", is_active=True).values_list("slug", flat=True))
         self.assertEqual(active, set(LABS))
         retired = Scenario.objects.filter(technology__slug="dellemc", is_active=False)
-        self.assertEqual(retired.count(), 149)
-        self.assertTrue(all(s.slug.startswith("academy-dellemc-") for s in retired))
+        self.assertEqual(retired.count(), 0)
+        self.assertEqual(len(composites("dellemc")), 149)
         self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 180)
         guided = Scenario.objects.get(slug="dellemc-port-offline").guided_mode
         self.assertTrue(guided["authored"])
@@ -139,13 +140,14 @@ class DellScenarioFilesTests(SimpleTestCase):
         import yaml
         from django.conf import settings
         root = Path(settings.BASE_DIR).parent / "scenarios" / "dellemc"
-        for slug in LABS:
+        for slug in sorted(set(LABS) - composites("dellemc")):
             yield slug, yaml.safe_load((root / slug / "scenario.yaml").read_text(encoding="utf-8"))
 
     def test_copy_exists_for_every_lab_and_is_symptom_and_outcome_shaped(self):
-        self.assertEqual(set(TITLES), set(LABS))
-        self.assertEqual(set(SYMPTOMS), set(LABS))
-        self.assertEqual(set(OBJECTIVES), set(LABS))
+        hand_written = set(LABS) - composites("dellemc")
+        self.assertEqual(set(TITLES), hand_written)
+        self.assertEqual(set(SYMPTOMS), hand_written)
+        self.assertEqual(set(OBJECTIVES), hand_written)
         self.assertEqual(len(set(TITLES.values())), len(TITLES))
         for slug, text in OBJECTIVES.items():
             self.assertEqual(public_objectives([text]), [text], f"{slug}: objective reads like a fix instruction")

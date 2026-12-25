@@ -28,6 +28,7 @@ GRADED_REFUSAL = ("This lab is graded on the real state of the environment. One-
 class LabSet:
     def __init__(self, key: str, families: tuple[str, ...] = ()) -> None:
         self.key, self.families, self.labs = key, families, {}
+        self.cross: dict[str, dict] = {}
         self._loaded = False
 
     def register(self, slug: str, *, title: str, ticket: str, setup: Callable[[dict], None],
@@ -41,6 +42,19 @@ class LabSet:
         self.labs[slug] = {"title": title, "ticket": ticket, "setup": setup, "tasks": tasks,
                            "constraints": list(constraints or []), "limitations": list(limitations or [])}
 
+    def register_cross(self, slug: str, **spec) -> None:
+        """A side of a cross-technology lab (apps.labs.crosstech). Kept out of `labs` so this technology's own catalog and
+        pinned lab lists are unchanged; every per-slug lookup below still finds it."""
+        hidden, self.labs = self.labs, self.cross
+        try:
+            self.register(slug, **spec)
+        finally:
+            self.labs = hidden
+
+    def get(self, slug: str | None) -> dict | None:
+        key = (slug or "").lower()
+        return self.labs.get(key) or self.cross.get(key)
+
     def _load(self) -> None:
         if self._loaded:
             return
@@ -51,14 +65,16 @@ class LabSet:
             except ModuleNotFoundError as exc:
                 if exc.name != f"apps.vmware_sim.{name}":
                     raise
+        from . import practice_composites
+        practice_composites.labset(self)
 
     def has_lab(self, slug: str | None) -> bool:
         self._load()
-        return (slug or "").lower() in self.labs
+        return self.get(slug) is not None
 
     def setup_lab(self, state: dict, slug: str) -> None:
         self._load()
-        lab = self.labs[slug.lower()]
+        lab = self.get(slug)
         lab["setup"](state)
         state["graded"], state["lab_slug"] = True, slug.lower()
         state["goal"] = {"title": lab["title"], "objective": lab["ticket"]}
@@ -73,7 +89,7 @@ class LabSet:
 
     def task_results(self, state: dict, slug: str) -> list[dict] | None:
         self._load()
-        lab = self.labs.get((slug or "").lower())
+        lab = self.get(slug)
         if lab is None:
             return None
         out = []
@@ -90,7 +106,7 @@ class LabSet:
 
     def validate(self, state: dict, slug: str) -> tuple[bool, str] | None:
         self._load()
-        lab = self.labs.get((slug or "").lower())
+        lab = self.get(slug)
         if lab is None:
             return None
         for res in self.task_results(state, slug) or []:

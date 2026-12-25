@@ -2,10 +2,12 @@ import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'r
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import { detectWebGL } from './webglSupport'
 import { useGlRecovery } from './glRecovery'
-import { AREA_LABEL, FLOOR_H, ROOMS, WALLS, areaAt, levelOf } from './aiHallLayout'
+import { AREA_LABEL, FLOOR_H, ROOMS, WALLS, areaAt, deviceCenter, levelOf } from './aiHallLayout'
 import { DeviceDetail, Overview } from './aiHallPanels'
 import { Workstation } from './aiHallWorkstation'
-import { createHallAudio } from './hallAudio'
+import { createHallAudio, serverSound } from './hallAudio'
+import { arSupported, vrSupported } from './hallVr'
+import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import './AiHall.css'
 
 const LazyScene = lazyWithRetry(() => import('./AiHallScene'))
@@ -13,14 +15,21 @@ const LOW_KEY = 'fixitlab.dc.aihall.low'
 const MUTE_KEY = 'fixitlab.dc.aihall.muted'
 const ON_FLOOR = ['hall', 'hot', 'network', 'noc']
 
-class SceneBoundary extends Component {
+export class SceneBoundary extends Component {
   state = { failed: false }
 
   static getDerivedStateFromError() { return { failed: true } }
 
   render() {
     if (this.state.failed) {
-      return <div className="aih-fallback" role="alert">The 3D view could not load. Everything can still be done from the panel on the right.</div>
+      return (
+        <div className="aih-fallback" role="alert">
+          <div>
+            The 3D view could not load. Everything can still be done from the panel on the right.
+            <div className="aih-row aih-center"><button type="button" onClick={() => { this.setState({ failed: false }); this.props.onRetry?.() }}>Try the 3D view again</button></div>
+          </div>
+        </div>
+      )
     }
     return this.props.children
   }
@@ -57,23 +66,30 @@ function MiniMap({ player }) {
 }
 
 /** Walkable AI datacenter: 3D building, service panel and workstation over the server-side hall model. */
-export default function AiHall({ hall, onAction, onClose }) {
+export default function AiHall({ hall, onAction, onClose, lab = null, goal = null, startTab = 'shift' }) {
   const [selection, select] = useState(null)
   const [view, setView] = useState('walk')
-  const [tab, setTab] = useState('shift')
+  const [tab, setTab] = useState(startTab)
+  const [carrying, setCarrying] = useState(null)
+  const [tasksOpen, setTasksOpen] = useState(true)
+  const [retry, setRetry] = useState(0)
+  const [ar, setAr] = useState(false)
   const [deskOpen, setDeskOpen] = useState(false)
   const [session, setSession] = useState({ host: 'workstation', lines: ['Workstation ready. Type help.'], history: [] })
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
   const [low, setLow] = useState(() => readFlag(LOW_KEY))
   const [muted, setMuted] = useState(() => readFlag(MUTE_KEY))
-  const [fps, setFps] = useState(0)
+  const fpsRef = useRef(null)
+  const setFps = useCallback((n) => { if (fpsRef.current) fpsRef.current.textContent = n ? `· ${n} FPS` : '' }, [])
   const [area, setArea] = useState('entrance')
   const [hover, setHover] = useState('')
   const [locked, setLocked] = useState(false)
   const [riding, setRiding] = useState(false)
   const [acked, setAcked] = useState('')
   const [webgl] = useState(() => detectWebGL())
+  const [headset, setHeadset] = useState(false)
+  const vr = useRef({})
   const [audio] = useState(() => createHallAudio())
   const player = useRef(null)
   if (!player.current) player.current = startPose('entrance')
@@ -119,13 +135,26 @@ export default function AiHall({ hall, onAction, onClose }) {
     Object.assign(player.current, startPose(room))
     setArea(areaAt(player.current.x, player.current.z, player.current.y))
   }
+  // The 3D view calls these through a ref, so it need not re-render when the business changes.
+  const latest = useRef({})
+  latest.current = { hall, carrying }
   const onSceneSelect = useCallback((sel) => {
+    if (sel.bay || sel.item) {
+      const colo = latest.current.hall.colo
+      const held = latest.current.carrying
+      select(null)
+      setView('walk')
+      setTab('build')
+      if (sel.bay && colo && !colo.racks[sel.bay] && colo.items.some((i) => i.item === 'rack')) act('aihall_build_rack', { bay: sel.bay })
+      else if (sel.bay && colo?.racks[sel.bay] && held) { act('aihall_build_mount', { id: held, bay: sel.bay }); setCarrying(null) }
+      return
+    }
     if (sel.unit) { select(sel); setView('walk'); setTab('plant'); return }
     select(sel)
     // Clicking a closed device from across the room brings it out; parts and cables keep the current view.
     if (!sel.part && !sel.cable) setView((v) => (v === 'walk' ? 'service' : v))
     else if (sel.cable) setView((v) => (v === 'walk' ? 'rear' : v))
-  }, [])
+  }, [act])
   const openDesk = useCallback(() => { setDeskOpen(true); setView('walk') }, [])
   const closeDesk = useCallback(() => setDeskOpen(false), [])
   const onBadge = useCallback(() => { if (!hall.badge) act('aihall_badge', {}); else say('You already have your badge.') }, [hall.badge, act, say])
@@ -173,6 +202,12 @@ export default function AiHall({ hall, onAction, onClose }) {
   }, [audio])
   useEffect(() => { audio.setMuted(muted) }, [audio, muted])
   useEffect(() => { audio.setArea(area) }, [audio, area])
+  useEffect(() => {
+    const update = () => audio.setServers?.(serverSound(hall, player.current, deviceCenter))
+    update()
+    const t = setInterval(update, 400)
+    return () => clearInterval(t)
+  }, [audio, hall])
 
   const alarmKey = hall.issues.map((i) => `${i.device}:${i.text}`).join('|')
   const critical = hall.issues.some((i) => i.severity === 'critical')
@@ -185,8 +220,8 @@ export default function AiHall({ hall, onAction, onClose }) {
     return () => clearInterval(t)
   }, [sounding, critical, audio])
 
-  // Deliveries are timed on the server: ask again while one is on its way.
-  const inTransit = hall.tickets.some((t) => t.status === 'shipped')
+  // Deliveries, batteries, heat and billing are timed on the server: ask again while any of them is running.
+  const inTransit = Boolean(hall.ticking || hall.colo?.busy || hall.tickets.some((t) => t.status === 'shipped' || t.status === 'triage'))
   useEffect(() => {
     if (!inTransit) return undefined
     const t = setInterval(() => { if (!busyRef.current) onAction('aihall_tick', {}) }, 3000)
@@ -200,6 +235,16 @@ export default function AiHall({ hall, onAction, onClose }) {
     document.addEventListener('pointerlockchange', onLock)
     return () => document.removeEventListener('pointerlockchange', onLock)
   }, [])
+
+  // The button only appears when the browser reports a headset it can drive.
+  useEffect(() => {
+    let open = true
+    vrSupported().then((ok) => { if (open) setHeadset(ok) })
+    arSupported().then((ok) => { if (open) setAr(ok) })
+    return () => { open = false }
+  }, [])
+  const enterVr = () => Promise.resolve(vr.current.enter?.()).catch(() => say('The headset session could not start.', false))
+  const enterAr = () => Promise.resolve(vr.current.enter?.('immersive-ar')).catch(() => say('The AR session could not start.', false))
 
   const device = hall.devices.find((d) => d.id === selection?.device)
   const level = levelOf(player.current.y)
@@ -218,6 +263,8 @@ export default function AiHall({ hall, onAction, onClose }) {
         <button type="button" aria-pressed={!muted} onClick={toggleMuted}>Sound {muted ? 'off' : 'on'}</button>
         <button type="button" onClick={fullScreen}>Full screen</button>
         <button type="button" aria-pressed={low} onClick={toggleLow}>Low graphics</button>
+        {headset && webgl.ok && <button type="button" onClick={enterVr}>Enter VR (experimental)</button>}
+        {ar && webgl.ok && <button type="button" onClick={enterAr}>Enter AR (experimental)</button>}
       </header>
       <div className="aih-main">
         <div className="aih-view" onContextMenu={(e) => e.preventDefault()}>
@@ -226,13 +273,14 @@ export default function AiHall({ hall, onAction, onClose }) {
           ) : glLost === 'failed' ? (
             <div className="aih-fallback" role="alert">The graphics device keeps resetting. Your lab is safe: carry on from the panel on the right.</div>
           ) : (
-            <SceneBoundary>
+            <SceneBoundary key={retry} onRetry={() => setRetry((n) => n + 1)}>
               <Suspense fallback={<div className="aih-fallback">Loading the building…</div>}>
                 <LazyScene hall={hall} player={player} lift={lift} selection={selection} view={view} low={low}
                   walking={!deskOpen} glKey={glGeneration} onSelect={onSceneSelect} onExitFocus={onExitFocus}
                   onBadge={onBadge} onDesk={openDesk} onStore={openStore} onTickets={openCases} onLift={onLift}
                   onLiftDone={onLiftDone} onPlace={setArea} onHover={setHover} onStep={onStep} onDoor={onDoor}
-                  onContextLost={onContextLost} onContextRestored={onContextRestored} onFps={setFps} />
+                  onContextLost={onContextLost} onContextRestored={onContextRestored} onFps={setFps} vr={vr}
+                  carrying={hall.colo?.items.find((i) => i.id === carrying) || null} onAct={act} />
               </Suspense>
             </SceneBoundary>
           )}
@@ -240,7 +288,8 @@ export default function AiHall({ hall, onAction, onClose }) {
           <div className="aih-hud" data-testid="aih-hud">
             <b>Floor {level + 1} · {AREA_LABEL[area]}</b>
             <span>Badge {hall.badge ? 'issued' : 'not issued'} · ESD {hall.esd ? 'on' : 'off'}</span>
-            <span className="aih-coins" data-testid="aih-score">● {hall.score} points</span>
+            <span className="aih-coins" data-testid="aih-score">● {hall.score} points{hall.colo ? ` · ${hall.colo.coins} coins` : ''}</span>
+            {hall.power_source && hall.power_source !== 'utility' && <span className="aih-error">Power from {hall.power_source} · battery {hall.battery_s} s</span>}
             {hall.issues.length > 0 && (
               <span className={`aih-alarm ${critical ? 'critical' : ''}`}>
                 {hall.issues.length} alarm{hall.issues.length > 1 ? 's' : ''}
@@ -249,11 +298,19 @@ export default function AiHall({ hall, onAction, onClose }) {
             )}
           </div>
           <MiniMap player={player} />
+          {carrying != null && <div className="aih-carry" role="status">Carrying {hall.colo?.items.find((i) => i.id === carrying)?.name} · click a rack to fit it</div>}
+          {lab && (
+            <div className="aih-tasks">
+              {tasksOpen
+                ? <SimLabTasksPanel lab={lab} title={goal?.title} testPrefix="dc" accent="#c2410c" border="#e7d5c8" ink="#1c1917" onCollapse={() => setTasksOpen(false)} />
+                : <button type="button" onClick={() => setTasksOpen(true)}>Lab tasks {lab.done}/{lab.total}</button>}
+            </div>
+          )}
           {locked && <div className="aih-crosshair" aria-hidden="true" />}
           {hover && !deskOpen && <div className="aih-target">{locked ? 'E / click · ' : ''}{hover}</div>}
           {riding && <div className="aih-overlay-note" role="status">Lift moving…</div>}
           <div className="aih-help">
-            WASD walk · click to look (Esc frees the mouse) · E use · Shift run <span data-testid="aih-fps">{fps ? `· ${fps} FPS` : ''}</span>
+            WASD walk · click to look (Esc frees the mouse) · E use · Shift run <span data-testid="aih-fps" ref={fpsRef} />
           </div>
           {notice?.text && <div className={`aih-notice ${notice.ok ? '' : 'bad'}`} role="status">{notice.text}</div>}
           {deskOpen && <Workstation hall={hall} exec={exec} act={act} busy={busy} session={session} setSession={setSession} onClose={closeDesk} />}
@@ -267,8 +324,9 @@ export default function AiHall({ hall, onAction, onClose }) {
           )}
           {device
             ? <DeviceDetail hall={hall} device={device} selection={selection} select={select} view={view} setView={setView} act={act} busy={busy} />
-            : <Overview hall={hall} tab={tab} setTab={setTab} select={select} setView={setView} act={act} busy={busy} selection={selection} />}
-          <p className="aih-hint">Training simulation with generic hardware and a simplified shell, BMC and vendor process. Nothing here talks to real equipment, and it is not graded.</p>
+            : <Overview hall={hall} tab={tab} setTab={setTab} select={select} setView={setView} act={act} busy={busy} selection={selection}
+                carrying={carrying} setCarrying={setCarrying} />}
+          <p className="aih-hint">Training simulation with generic hardware and a simplified shell, BMC and vendor process. Nothing here talks to real equipment{lab ? ', and this lab is graded on the hall\'s state.' : '. Labs named "AI hall" are graded here.'}</p>
         </aside>
       </div>
     </div>

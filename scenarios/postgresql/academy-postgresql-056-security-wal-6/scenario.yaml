@@ -1,104 +1,333 @@
-title: Write-Ahead Log — Security Lab (set 6)
 slug: academy-postgresql-056-security-wal-6
-technology: postgresql
+title: 'The order restore stops early: WAL segments are missing from the archive / I/O stalls every few seconds:
+  reading checkpoints are forced by WAL volume'
+summary: '2 tickets at once: A: Find the missing segments and the last segment recovery can reach B: Make checkpoints
+  time-driven and spread out'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Harden
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Write-Ahead Log: WAL settings and position. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The order restore stops early: WAL segments are missing from the archive): orders_segments lists archived segment numbers. Recovery halts at the first hole, long before the target time.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (I/O stalls every few seconds: reading checkpoints are forced by WAL volume): The server writes 10 MB of WAL per second and logs 'checkpoints are occurring too frequently'.
 
+  OBJECTIVE: A: Create view v_missing_orders_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_orders_segments(seg) with the last segment of the unbroken run starting at the first one. B: Edit reading_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 10 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on WAL settings and position.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify WAL settings and position
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at WAL settings and position.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Find the missing segments and the last segment recovery can reach
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Make checkpoints time-driven and spread out
+initial_state: 'A: orders_segments lists archived segment numbers. Recovery halts at the first hole, long before
+  the target time. B: The server writes 10 MB of WAL per second and logs ''checkpoints are occurring too frequently''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Write-Ahead Log: WAL settings and position.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Generate
+    the full range from MIN to MAX and subtract what you have. Ticket B: A checkpoint starts after checkpoint_timeout
+    or when max_wal_size is reached, whichever comes first.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW wal_level;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the missing segments and the last segment recovery
+    can reach (Find the missing segments and the last segment recovery can reach; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Make checkpoints time-driven and spread out (Make checkpoints
+    time-driven and spread out; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW max_wal_size;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: A recursive CTE builds the number series; the reachable segment is just before the
+    first gap. Ticket B: A checkpoint starts after checkpoint_timeout or when max_wal_size is reached, whichever
+    comes first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: WAL in one interval = 10 MB/s x 60 x minutes. Ticket A: A recursive
+    CTE builds the number series; the reachable segment is just before the first gap.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: v_reach_orders_segments: COALESCE((SELECT MIN(seg) - 1 FROM v_missing_orders_segments), (SELECT MAX(seg) FROM orders_segments)). Ticket B: For example checkpoint_timeout = 15min, max_wal_size = 20GB, checkpoint_completion_target = 0.9 in reading_checkpoint.conf.
 
-    1. In the terminal, run `psql -c "SHOW wal_level;"`
+    Reference solution (reading_checkpoint.conf):
+    max_wal_size = 20GB
+    checkpoint_timeout = 15min
+    checkpoint_completion_target = 0.9
 
-    2. In the terminal, run `psql -c "SHOW max_wal_size;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The order restore stops early: WAL segments are missing from the archive =====
+    CREATE VIEW v_missing_orders_segments AS WITH RECURSIVE s(seg) AS (SELECT MIN(seg) FROM orders_segments UNION ALL SELECT seg + 1 FROM s WHERE seg < (SELECT MAX(seg) FROM orders_segments))
+    SELECT seg FROM s WHERE seg NOT IN (SELECT seg FROM orders_segments);
+    CREATE VIEW v_reach_orders_segments AS SELECT COALESCE((SELECT MIN(seg) - 1 FROM v_missing_orders_segments), (SELECT MAX(seg) FROM orders_segments)) AS seg;
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: I/O stalls every few seconds: reading checkpoints are forced by WAL volume =====
+    -- I/O stalls every few seconds: reading checkpoints are forced by WAL volume
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- detect gaps in a WAL archive
+- size max_wal_size from the WAL rate
 prerequisites:
-- Basic postgresql literacy
+- Basic SQL
+solution:
+  summary: 'A: Find the missing segments and the last segment recovery can reach B: Make checkpoints time-driven
+    and spread out'
+  files_changed:
+  - solution.sql
+  - reading_checkpoint.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The order restore stops early: WAL segments are missing from the archive): Replay is strictly sequential, so one missing segment ends recovery.
+
+  Ticket B (I/O stalls every few seconds: reading checkpoints are forced by WAL volume): Frequent forced checkpoints flush everything at once and amplify full-page writes.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: 'The order restore stops early: WAL segments are missing from the archive'
+  description: Find the missing segments and the last segment recovery can reach
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Find the missing segments and the last segment recovery can reach
+- id: task_2
+  title: 'I/O stalls every few seconds: reading checkpoints are forced by WAL volume'
+  description: Make checkpoints time-driven and spread out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make checkpoints time-driven and spread out
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
+linked_tutorial: postgresql-dba-zero-hero
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
-linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+- wal
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_wal_gap_5.sql
+    content: |
+      CREATE TABLE orders_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);
+      INSERT INTO orders_segments (seg, mb) VALUES
+        (492, 16),
+        (493, 16),
+        (494, 16),
+        (495, 16),
+        (496, 16),
+        (498, 16),
+        (499, 16),
+        (500, 16),
+        (501, 16),
+        (502, 16),
+        (503, 16),
+        (504, 16),
+        (506, 16),
+        (507, 16),
+        (509, 16),
+        (510, 16),
+        (511, 16),
+        (512, 16),
+        (513, 16),
+        (514, 16);
+    readonly: true
+  - path: ticket_b_schema_wal_checkpoint_4.sql
+    content: |
+      CREATE TABLE readings_wal_rate (mb_per_s INTEGER);
+      INSERT INTO readings_wal_rate VALUES (10);
+    readonly: true
+  - path: reading_checkpoint.conf
+    content: |
+      max_wal_size = 1GB
+      checkpoint_timeout = 5min
+      checkpoint_completion_target = 0.3
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The order restore stops early: WAL segments are missing from the archive =====
+      -- The order restore stops early: WAL segments are missing from the archive
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: I/O stalls every few seconds: reading checkpoints are forced by WAL volume =====
+      -- I/O stalls every few seconds: reading checkpoints are forced by WAL volume
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the holes are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO orders_segments (seg, mb) VALUES\n  (492, 16),\n  (493, 16),\n  (494, 16),\n  (495, 16),\n  (496, 16),\n  (498, 16),\n  (499, 16),\n  (500, 16),\n  (501, 16),\n  (502, 16),\n  (503, 16),\n  (504, 16),\n  (506, 16),\n  (507, 16),\n  (509, 16),\n  (510, 16),\n  (511, 16),\n  (512, 16),\n  (513, 16),\n  (514, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT seg FROM v_missing_orders_segments')) == [(497,), (505,), (508,)]
+  - name: 'B: checkpoints are spaced out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_wal_rate (mb_per_s INTEGER);\nINSERT INTO readings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('checkpoint_timeout').replace('min', '')) >= 15
+  hidden_tests:
+  - name: 'A: recovery reaches the segment before the first hole'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO orders_segments (seg, mb) VALUES\n  (492, 16),\n  (493, 16),\n  (494, 16),\n  (495, 16),\n  (496, 16),\n  (498, 16),\n  (499, 16),\n  (500, 16),\n  (501, 16),\n  (502, 16),\n  (503, 16),\n  (504, 16),\n  (506, 16),\n  (507, 16),\n  (509, 16),\n  (510, 16),\n  (511, 16),\n  (512, 16),\n  (513, 16),\n  (514, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT seg FROM v_reach_orders_segments') == 496
+  - name: 'A: with no holes recovery reaches the end'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE orders_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO orders_segments (seg, mb) VALUES\n  (492, 16),\n  (493, 16),\n  (494, 16),\n  (495, 16),\n  (496, 16),\n  (498, 16),\n  (499, 16),\n  (500, 16),\n  (501, 16),\n  (502, 16),\n  (503, 16),\n  (504, 16),\n  (506, 16),\n  (507, 16),\n  (509, 16),\n  (510, 16),\n  (511, 16),\n  (512, 16),\n  (513, 16),\n  (514, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.executemany('INSERT INTO orders_segments VALUES (?, 16)', [(x,) for x in [497, 505, 508]])
+      assert rows('SELECT * FROM v_missing_orders_segments') == []
+      assert scalar('SELECT seg FROM v_reach_orders_segments') == 514
+  - name: 'B: WAL volume does not force an early checkpoint'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_wal_rate (mb_per_s INTEGER);\nINSERT INTO readings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      t = int(cfg('checkpoint_timeout').replace('min', ''))
+      assert size(cfg('max_wal_size')) >= 10 * 60 * t * 1024 ** 2
+  - name: 'B: writes are spread over the interval'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE readings_wal_rate (mb_per_s INTEGER);\nINSERT INTO readings_wal_rate VALUES (10);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['reading_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert 0.7 <= float(cfg('checkpoint_completion_target')) <= 0.9
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_missing_orders_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_orders_segments(seg) with the last segment of the unbroken run starting at the first one.
+    Ticket B: Edit reading_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 10 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW wal_level;"
-  - psql -c "SHOW max_wal_size;"
-  - psql -c "SELECT pg_current_wal_lsn();"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at WAL settings and position:
-
-  1. In the terminal, run `psql -c "SHOW wal_level;"`
-
-  2. In the terminal, run `psql -c "SHOW max_wal_size;"`
-
-  3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
-
-  Write down anything you would tighten.'

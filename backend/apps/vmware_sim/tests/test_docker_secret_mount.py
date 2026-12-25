@@ -210,7 +210,7 @@ class DockerSecretMountTests(TestCase):
         """The new preset branch must not capture other docker slugs."""
         sid = "test-docker-oom"
         de.drop_session(sid)
-        de.get_state(sid, "docker-memory-limit-oom")
-        ok, reason = de.validate_docker_lab(sid, "docker-memory-limit-oom")
+        de.get_state(sid, "docker-memory-limit-oom-ungraded")
+        ok, reason = de.validate_docker_lab(sid, "docker-memory-limit-oom-ungraded")
         self.assertFalse(ok)
         self.assertIn("cache", reason)

@@ -1,134 +1,480 @@
-is_active: false
-title: Patch sqlite backups (lab 44)
+title: 'Five slow queries, and a rule: no more than two new indexes / Search is a LIKE ''%word%'' scan and ranks
+  nothing: build a full-text index that stays in sync'
 slug: sqlite-lab-44
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite backups: taking a consistent copy of the database. Nothing is
-  marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on taking a consistent
-  copy of the database.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify taking a consistent copy of the database
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at taking a consistent copy of the database.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Five slow queries, and a rule: no more than two new indexes): Five slow queries, and a rule: no more than two new indexes. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes); the writes team refuses: every extra index slows down ticket creation.
+
+  TICKET B (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact substrings, and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went stale the first time an article was edited.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Choose the smallest set of composite indexes that serves a whole workload, proving each query by its plan.
+  Task: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+  Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers, and rank results with bm25.
+  Task: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+  After your script:
+    - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+    - a prefix search 'repl*' finds article 5;
+    - inserting, updating and deleting rows in articles is reflected in search results immediately;
+    - articles itself is unchanged (8 rows).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same on all of them. Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: design composite indexes for several queries at once'
+- 'Learn to: build an FTS5 external-content index and load it'
+initial_state: 'A: Five hot queries on tickets are slow. An engineer proposed one index per column (6 indexes);
+  the writes team refuses: every extra index slows down ticket creation. solution.sql contains the starting point;
+  the tests fail until you finish it. B: The help-centre search runs WHERE body LIKE ''%word%'' over every article,
+  finds only exact substrings, and returns results in id order, not relevance order. Someone tried a copy of the
+  table for search and it went stale the first time an article was edited. solution.sql contains the starting point;
+  the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about backups: taking a consistent copy of the
-    database.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Read
+    the workload first: SELECT id, label, sql FROM workload. For each of the five queries note which tickets columns
+    are compared with =, which with a range, and which appear in ORDER BY. Ticket B: A LIKE ''%word%'' scan cannot
+    use an index and has no relevance. SQLite''s full-text engine is FTS5: CREATE VIRTUAL TABLE articles_fts USING
+    fts5(title, body, content=''articles'', content_rowid=''id'');'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Choose the smallest set of composite indexes that serves
+    a whole workload, proving each query by its plan. (Complete solution.sql so the visible tests pass; Pass Check
+    Solution: hidden tests run your SQL against data you have not seen; Learn to: design composite indexes for several
+    queries at once). Ticket B: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE
+    using triggers, and rank results with bm25. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: build an FTS5 external-content index and
+    load it).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db ".backup app.bak"`. Compare it with what the
-    first step showed.'
+  content: 'Approach. Ticket A: Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at
+    and query 5 ranges over it. Which single column order suits all three? Ticket B: A LIKE ''%word%'' scan cannot
+    use an index and has no relevance. SQLite''s full-text engine is FTS5: CREATE VIRTUAL TABLE articles_fts USING
+    fts5(title, body, content=''articles'', content_rowid=''id'');'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -l app.bak`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Insert trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles
+    BEGIN INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END; Ticket A: Queries
+    1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at and query 5 ranges over it. Which
+    single column order suits all three?'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX ... ON tickets(project_id, status, created_at); CREATE INDEX ... ON tickets(assignee_id, status); then run EXPLAIN QUERY PLAN on each workload query and check for SEARCH with no TEMP B-TREE. Ticket B: Rank with ORDER BY bm25(articles_fts, 10.0, 1.0) (one weight per column: title counts 10x; lower is better). Check: SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts); and the prefix form MATCH 'repl*'. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+    CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+    CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-    2. In the terminal, run `sqlite3 app.db ".backup app.bak"`
 
-    3. In the terminal, run `ls -l app.bak`
-
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: patch backups on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for backups (not scored): look at taking a consistent copy of the database.'
-estimated_minutes: 20
+    -- ===== Ticket B: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+    CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+    INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+    CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
+    CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    END;
+    CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
+summary: '2 tickets at once: A: Choose the smallest set of composite indexes that serves a whole workload, proving
+  each query by its plan. B: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE
+  using triggers, and rank results with bm25.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Design composite indexes for several queries at once
+- Use left-prefix reasoning to reuse an index
+- Prove coverage by checking every query's plan
+- Build an FTS5 external-content index and load it
+- Keep it in sync with insert, update and delete triggers (the 'delete' command)
+- Rank with bm25 and use prefix queries
+limitations:
+- SQLite plan wording differs from MySQL/PostgreSQL; leftmost-prefix and equality-then-range ordering are the same
+  on all of them.
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Patch sqlite backups (lab 44)
-  description: Restore healthy behavior for Patch sqlite backups (lab 44) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Five slow queries, and a rule: no more than two new indexes'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for backups (not scored): look at taking a consistent copy of the database.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"
-  - sqlite3 app.db ".backup app.bak"
-  - ls -l app.bak
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at taking a consistent copy of the database:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Five slow queries, and a rule: no more than two new indexes): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  2. In the terminal, run `sqlite3 app.db ".backup app.bak"`
+  Reference solution (solution.sql):
+  CREATE INDEX idx_tickets_project_status_created ON tickets(project_id, status, created_at);
+  CREATE INDEX idx_tickets_assignee_status ON tickets(assignee_id, status);
 
-  3. In the terminal, run `ls -l app.bak`
+  Ticket B (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down anything you would tighten.'
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+
+  Reference solution (solution.sql):
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);
+      INSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,
+             CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,
+             n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;
+      CREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);
+      INSERT INTO workload VALUES
+       (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),
+       (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),
+       (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),
+       (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),
+       (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE articles (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);
+      INSERT INTO articles (id, title, body) VALUES
+       (1, 'WAL mode explained', 'SQLite write-ahead logging lets readers and one writer work at the same time. The wal file is checkpointed back into the database.'),
+       (2, 'Choosing a journal mode', 'DELETE, TRUNCATE, PERSIST, MEMORY, WAL and OFF are the journal modes of SQLite. Use WAL for concurrent readers.'),
+       (3, 'Backups with VACUUM INTO', 'VACUUM INTO writes a compacted copy of the database file. It is a safe way to take an online backup.'),
+       (4, 'Index design for filters', 'Put equality columns first, then the range column. Covering indexes avoid reading table rows.'),
+       (5, 'Replication is not built in', 'SQLite has no replication. Litestream streams the wal file to object storage for disaster recovery.'),
+       (6, 'Foreign keys are off by default', 'Run PRAGMA foreign_keys = ON for every connection. Without it SQLite accepts orphan rows.'),
+       (7, 'Full text search with FTS5', 'FTS5 virtual tables index text. Use MATCH to search and bm25 to rank results. Prefix queries use a star.'),
+       (8, 'Date and time functions', 'SQLite stores dates as text, real numbers or integers. strftime and date functions convert between them.');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Five slow queries, and a rule: no more than two new indexes =====
+      -- tickets and workload exist (see schema.sql). At most two new indexes on tickets.
+
+
+      -- ===== Ticket B: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+      -- CREATE VIRTUAL TABLE articles_fts USING fts5(...);
+      -- then INSERT the existing rows into the index and add the three sync triggers
+    readonly: false
+  visible_tests:
+  - name: 'A: the board query is searched and not sorted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan(scalar('SELECT sql FROM workload WHERE id = 1'))
+      assert 'SEARCH' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two new indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('tickets')) <= 2, indexes('tickets')
+  - name: 'B: a search returns the most relevant article first'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0)")
+      assert r and r[0][0] == 1, r
+  - name: 'B: prefix search works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'repl*'")] == [5]
+  hidden_tests:
+  - name: 'A: every query in the workload is served by an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      bad = []
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          p = plan(sql)
+          if 'SEARCH' not in p or 'SCAN' in p or 'TEMP B-TREE' in p:
+              bad.append((wid, p))
+      assert not bad, bad
+  - name: 'A: results are unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for wid, sql in o.execute('SELECT id, sql FROM workload ORDER BY id').fetchall():
+          assert sorted(rows(sql)) == sorted(o.execute(sql).fetchall()), wid
+  - name: 'A: the workload list itself was not edited to get a pass'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE tickets (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, assignee_id INTEGER NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL, created_at TEXT NOT NULL, title TEXT NOT NULL);\nINSERT INTO tickets WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, 1 + (n * 7919 + n / 9) % 60, 1 + (n * 31 + n / 13) % 400,\n       CASE (n * 17 + n / 7) % 4 WHEN 0 THEN 'open' WHEN 1 THEN 'blocked' WHEN 2 THEN 'review' ELSE 'closed' END,\n       n % 5, datetime('2026-01-01', '+' || n || ' minutes'), printf('Ticket %05d', n) FROM seq;\nCREATE TABLE workload (id INTEGER PRIMARY KEY, label TEXT NOT NULL, sql TEXT NOT NULL);\nINSERT INTO workload VALUES\n (1, 'board: newest open tickets of a project', 'SELECT id, title FROM tickets WHERE project_id = 12 AND status = ''open'' ORDER BY created_at DESC LIMIT 20'),\n (2, 'badge: open tickets per project', 'SELECT COUNT(*) FROM tickets WHERE project_id = 12 AND status = ''open'''),\n (3, 'my queue: what is assigned to me and open', 'SELECT id, title FROM tickets WHERE assignee_id = 77 AND status = ''open'''),\n (4, 'my total load', 'SELECT COUNT(*) FROM tickets WHERE assignee_id = 77'),\n (5, 'recent in a project and status', 'SELECT id FROM tickets WHERE project_id = 12 AND status = ''review'' AND created_at >= ''2026-01-15''');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      assert rows('SELECT id, label, sql FROM workload ORDER BY id') == o.execute('SELECT id, label, sql FROM workload ORDER BY id').fetchall()
+  - name: 'A: the data is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM tickets') == 30000
+  - name: 'A: a different project and assignee behave the same'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for sql in ('SELECT id, title FROM tickets WHERE project_id = 3 AND status = \'open\' ORDER BY created_at DESC LIMIT 20',
+                  'SELECT id, title FROM tickets WHERE assignee_id = 5 AND status = \'open\''):
+          p = plan(sql)
+          assert 'SEARCH' in p and 'SCAN' not in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: it is an FTS5 table over the articles content'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql_ = scalar("SELECT sql FROM sqlite_master WHERE name = 'articles_fts'")
+      assert 'fts5' in sql_.lower() and 'content' in sql_.lower(), sql_
+  - name: 'B: every existing article is searchable'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'sqlite OR fts5 OR index OR vacuum'")) == [1, 2, 3, 4, 5, 6, 7, 8]
+  - name: 'B: an inserted article is found at once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO articles (id, title, body) VALUES (9, 'Tuning checkpoints', 'Adjust wal_autocheckpoint to control checkpoint frequency.')")
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'checkpoint*' ORDER BY rowid")][-1] == 9
+  - name: 'B: an updated article is re-indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE articles SET body = 'Nothing about that topic remains here.' WHERE id = 5")
+      assert rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'litestream'") == []
+      assert 5 in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'remains'")]
+  - name: 'B: a deleted article disappears from search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM articles WHERE id = 1')
+      assert 1 not in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal'")]
+  - name: 'B: three sync triggers exist on articles'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'articles'") == 3
+  - name: 'B: the base table is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM articles') == 8
+  timeout: 30
+  instructions: |
+    Ticket A: The workload table lists the five queries (read it with SELECT id, label, sql FROM workload). Create AT MOST TWO new indexes on tickets in solution.sql such that, for every query in the workload, EXPLAIN QUERY PLAN SEARCHes an index (no full table SCAN) and builds no temporary sort. Results do not change.
+
+    Hint for the method, not the answer: queries that share a leading column and filter style can share an index; put equality columns first and ordering/range columns last.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+    After your script:
+      - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+      - a prefix search 'repl*' finds article 5;
+      - inserting, updating and deleting rows in articles is reflected in search results immediately;
+      - articles itself is unchanged (8 rows).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

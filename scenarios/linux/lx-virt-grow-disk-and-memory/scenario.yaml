@@ -1,0 +1,282 @@
+title: Grow a guest's root disk and memory
+slug: lx-virt-grow-disk-and-memory
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: app01 is out of disk and memory. The change window is open: give it a 40 GiB root disk and
+  8 GiB of RAM.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: app01 has a 10 GiB disk and 2 GiB of memory.
+
+
+  OBJECTIVE: Give app01 a 40 GiB root filesystem and 8 GiB of memory
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Give app01 a 40 GiB root filesystem and 8 GiB of memory
+- Resize the image safely
+- Make the memory change persistent
+initial_state: app01 has a 10 GiB disk and 2 GiB of memory.
+hints:
+- order: 1
+  cost: 0
+  content: Start with `virsh dominfo app01` and `qemu-img info -U` on its disk.
+- order: 2
+  cost: 10
+  content: 'Try `qemu-img resize` while the guest runs and read the error: the image is locked by the running qemu.'
+- order: 3
+  cost: 25
+  content: '`virsh shutdown app01`, then `qemu-img resize <disk> 40G`. The guest''s cloud-init grows the root filesystem
+    at boot.'
+- order: 4
+  cost: 40
+  content: 'Memory has a maximum and a current value: `virsh setmaxmem app01 8G --config` first, then `virsh setmem
+    app01 8G --config`.'
+- order: 5
+  cost: 60
+  content: shutdown; `qemu-img resize /var/lib/libvirt/images/app01.qcow2 40G`; setmaxmem 8G --config; setmem 8G
+    --config; `virsh start app01`.
+summary: Give app01 a 40 GiB root filesystem and 8 GiB of memory
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- resize
+- memory
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Offline image resize
+- memory versus currentMemory
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Grow a guest's root disk and memory
+  description: Give app01 a 40 GiB root filesystem and 8 GiB of memory
+  background: app01 has a 10 GiB disk and 2 GiB of memory.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Shut the guest down, resize the qcow2 to 40G, raise max and current memory in the persistent definition,
+    start it.
+  files_changed: []
+  commands_run:
+  - virsh shutdown app01
+  - qemu-img resize /var/lib/libvirt/images/app01.qcow2 40G
+  - virsh setmaxmem app01 8G --config
+  - virsh setmem app01 8G --config
+  - virsh start app01
+  reference_docs: linux-zero-hero
+  expected_output: '# virsh dominfo app01
+
+    Id:             2
+
+    Name:           app01
+
+    State:          running
+
+    CPU(s):         2
+
+    Max memory:     8388608 KiB
+
+    Used memory:    8388608 KiB
+
+    Persistent:     yes
+
+    Autostart:      enable
+
+    # virsh console app01
+
+    Connected to domain ''app01''
+
+    Escape character is ^] (Ctrl + ])
+
+
+    SeaBIOS (version 1.16.3)
+
+    Booting from Hard Disk...
+
+    cloud-init[612]: DataSourceNone: no datasource found; used fallback datasource
+
+    XFS (vda1): Ending clean mount; root filesystem 40G
+
+
+    app01 login:
+
+
+    (console closed)'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: app01's disk image is at least 40 GiB
+    instruction: app01's disk image is at least 40 GiB. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: app01's disk image is at least 40 GiB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The guest booted and its root filesystem is at least 40 GiB
+    instruction: The guest booted and its root filesystem is at least 40 GiB. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: The guest booted and its root filesystem is at least 40 GiB
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: app01 runs with 8 GiB and keeps it
+    instruction: app01 runs with 8 GiB and keeps it. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: 'app01 runs with 8 GiB and keeps it
+
+      # virsh dominfo app01
+
+      Id:             2
+
+      Name:           app01
+
+      State:          running
+
+      CPU(s):         2
+
+      Max memory:     8388608 KiB
+
+      Used memory:    8388608 KiB
+
+      Persistent:     yes
+
+      Autostart:      enable
+
+      # virsh console app01
+
+      Connected to domain ''app01''
+
+      Escape character is ^] (Ctrl + ])
+
+
+      SeaBIOS (version 1.16.3)
+
+      Booting from Hard Disk...
+
+      cloud-init[612]: DataSourceNone: no datasource found; used fallback datasource
+
+      XFS (vda1): Ending clean mount; root filesystem 40G
+
+
+      app01 login:
+
+
+      (console closed)'
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: 'Shut the guest down, resize the qcow2 to 40G, raise max and current memory in the persistent
+  definition, start it.
+
+
+  Commands:
+
+  virsh shutdown app01
+
+  qemu-img resize /var/lib/libvirt/images/app01.qcow2 40G
+
+  virsh setmaxmem app01 8G --config
+
+  virsh setmem app01 8G --config
+
+  virsh start app01
+
+
+  Expected output afterwards:
+
+  # virsh dominfo app01
+
+  Id:             2
+
+  Name:           app01
+
+  State:          running
+
+  CPU(s):         2
+
+  Max memory:     8388608 KiB
+
+  Used memory:    8388608 KiB
+
+  Persistent:     yes
+
+  Autostart:      enable
+
+  # virsh console app01
+
+  Connected to domain ''app01''
+
+  Escape character is ^] (Ctrl + ])
+
+
+  SeaBIOS (version 1.16.3)
+
+  Booting from Hard Disk...
+
+  cloud-init[612]: DataSourceNone: no datasource found; used fallback datasource
+
+  XFS (vda1): Ending clean mount; root filesystem 40G
+
+
+  app01 login:
+
+
+  (console closed)'

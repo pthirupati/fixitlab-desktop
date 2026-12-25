@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowRight, Play, Terminal, BookOpen, Sparkles, Award, Mic2, Server, Layers, Zap, Wrench, LineChart,
-  Cpu, Boxes, Thermometer, Cable, Gauge, Shield, Clock, Trophy, Monitor, CheckCircle2, Ticket, Bot, Hammer, Gift, ArrowUpRight, Video,
+  Bug, Lightbulb, MessageSquare, LifeBuoy, FlaskConical, Cpu, Boxes, Thermometer, Cable, Gauge, Shield, Clock, Trophy, Monitor, CheckCircle2, Ticket, Bot, Hammer, Gift, ArrowUpRight, Video,
 } from 'lucide-react'
 import Page from '../components/Chrome'
 import DownloadCards, { primaryDownload } from '../components/Downloads'
@@ -12,10 +12,9 @@ import TechCardGrid from '../components/TechCardGrid'
 import InterviewShowcase from '../components/InterviewShowcase'
 import VMwareShowcase from '../components/VMwareShowcase'
 import DatacenterWalkAnimation from '../components/DatacenterWalkAnimation'
-import Reach from '../components/Reach'
 import { catalogEntryForTech } from '../techCatalog'
 import { fadeUp, fadeLeft, fadeRight, scaleIn, blurIn, staggerContainer, viewportOnce } from '../motion'
-import { Link, num, useData, useRelease } from '../lib'
+import { Link, countsNote, num, useData, useRelease } from '../lib'
 
 const reveal = (variants) => ({ initial: 'hidden', whileInView: 'visible', viewport: viewportOnce, variants })
 
@@ -45,7 +44,7 @@ function Orb({ className, parallax, size, color, opacity = 0.1 }) {
 }
 
 /* ── Hero ─────────────────────────────────────────────── */
-function Hero({ stats, download }) {
+function Hero({ stats, download, release }) {
   const orbs = [
     { top: '-180px', left: '8%', width: 560, height: 560, c: '--fx-ac3', opacity: 0.3, animation: 'fxFloat 13s ease-in-out infinite' },
     { top: 80, right: -100, width: 520, height: 520, c: '--fx-ac2', opacity: 0.26, animation: 'fxFloatX 16s ease-in-out infinite' },
@@ -92,13 +91,14 @@ function Hero({ stats, download }) {
           </motion.div>
           <motion.p className="text-sm text-white/55 -mt-2 mb-6 min-h-[1.4em]" variants={fadeUp}>{download.note}</motion.p>
           <motion.div className="fx-hero-stats" variants={fadeUp}>
-            {[['technologies', 'Technologies'], ['scenarios', 'Hands-on labs'], ['scored', 'Auto-scored labs'], ['tutorials', 'Tutorials']].map(([key, label]) => (
+            {[['technologies', 'Technologies'], ['scored', 'Auto-scored labs'], ['tutorials', 'Tutorials'], ['projects', 'Guided projects']].map(([key, label]) => (
               <div key={key}>
                 <div className="fx-hero-stat-val">{num(stats?.[key])}</div>
                 <div className="fx-hero-stat-label">{label}</div>
               </div>
             ))}
           </motion.div>
+          <p className="text-xs text-amber-300/90 mt-3 mb-0">{countsNote(stats, release)}</p>
         </div>
         <motion.div variants={fadeUp} className="order-first lg:order-none">
           <HeroShowcase />
@@ -299,7 +299,7 @@ function Certifications({ paths }) {
 
 /* ── Interview studio ─────────────────────────────────── */
 const INTERVIEW_BULLETS = [
-  { icon: Mic2, title: 'Spoken, in your language', desc: 'From version 0.1.5, interviews are held by voice in English, Hindi or Telugu: you listen and answer out loud, with no typing.' },
+  { icon: Mic2, title: 'Spoken, in your language', desc: 'From version 0.1.5, interviews are held by voice in English, Hindi or Telugu: you listen and answer out loud.' },
   { icon: Video, title: 'Camera is your choice', desc: 'Every join starts with camera and microphone off. You turn on the microphone to answer; the camera is optional.' },
   { icon: Award, title: 'STAR scoring engine', desc: 'Answers are scored on Situation, Task, Action and Result coverage, with feedback after the round.' },
   { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Voices are downloaded once (English about 400 MB, Hindi 537 MB, Telugu 265 MB, all about 800 MB). Optional local AI through Ollama runs on your machine.' },
@@ -315,7 +315,7 @@ function Interview() {
           <Eyebrow rgb="178,102,224" color="#d6a8ee" center={false}>AI Interview Studio</Eyebrow>
           <h2 className="fx-home-title">Get ready with face-to-face AI interviews</h2>
           <p className="fx-home-sub !mb-9">
-            Talk with an AI interviewer in a video-call style room, in English, Hindi or Telugu. Technical, behavioural and system-design rounds with STAR scoring and actionable feedback. The interviewer’s voice is computer-generated.
+            Talk with an AI interviewer in a video-call style room, in English, Hindi or Telugu. Technical, Techno-Manager, HR, Deep Dive and Leadership rounds with STAR scoring and actionable feedback. The interviewer’s voice is computer-generated.
           </p>
           <div className="flex flex-col gap-5 mb-10">
             {INTERVIEW_BULLETS.map(({ icon: Icon, title, desc }) => (
@@ -330,9 +330,12 @@ function Interview() {
               </div>
             ))}
           </div>
-          <Link to="/download" data-magnetic className="fx-btn-primary" style={{ background: 'linear-gradient(135deg, var(--fx-ac2), var(--fx-ac))', boxShadow: '0 10px 34px rgba(178,102,224,.38)' }}>
-            Download to practise <ArrowRight size={16} />
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link to="/download" data-magnetic className="fx-btn-primary" style={{ background: 'linear-gradient(135deg, var(--fx-ac2), var(--fx-ac))', boxShadow: '0 10px 34px rgba(178,102,224,.38)' }}>
+              Download to practise <ArrowRight size={16} />
+            </Link>
+            <Link to="/mock-interviews" className="fx-btn-secondary">How mock interviews work</Link>
+          </div>
         </motion.div>
         <motion.div {...reveal(fadeRight)}>
           <InterviewShowcase />
@@ -431,7 +434,7 @@ const COLORS = {
 const FEATURES = [
   [Terminal, 'cyan', 'Terminal & Technology Labs', 'A lab terminal plus Grafana, AWX, VMware vCenter, Terraform and Windows Server style consoles. Built-in simulator, with real containers for supported labs if you run Docker.'],
   [Ticket, 'amber', 'Jira & ITSM Workflow', 'Scenarios open with a realistic ticket — incident narrative, priority, environment state and resolution criteria. Practise the way platform teams work.'],
-  [Mic2, 'purple', 'AI Interview Studio', 'Voice interviews in English, Hindi and Telugu: technical, behavioural, system design and hands-on rounds with resume-aware questions and STAR scoring.'],
+  [Mic2, 'purple', 'AI Interview Studio', 'Voice interviews in English, Hindi and Telugu: technical, manager, HR, deep-dive and leadership rounds with resume-aware questions and STAR scoring.'],
   [Shield, 'purple', 'Private by Design', 'No account and no telemetry. Your progress and answers stay on your computer.'],
   [Clock, 'amber', 'Timed Incident Response', 'Race the clock like a real on-call page — the same pressure you face in production.'],
   [Zap, 'cyan', 'Instant Validation', 'Click "Check Solution" and the grader inspects your lab to verify the fix.'],
@@ -461,33 +464,175 @@ function Features() {
   )
 }
 
+const STAGES = [
+  ['Read the ticket', 'What is broken, who is affected, and what "resolved" has to look like.'],
+  ['Investigate', 'Logs, status commands and consoles in the simulated environment. Change nothing yet.'],
+  ['Name the cause', 'Say what you think is wrong. If you are stuck, take one hint, not the whole answer.'],
+  ['Fix it', 'Apply the change. Break something else? Reset the lab and try again.'],
+  ['Check Solution', 'The grader inspects the state of your lab, so you know whether it really works.'],
+  ['Explain it', 'Retell the incident out loud in a mock interview.'],
+]
+
 function HowItWorks() {
-  const steps = [
-    ['01', BookOpen, '73,181,255', '#49b5ff', 'Pick a ticket', 'Choose a scenario. Each one opens with a realistic incident ticket — priority, environment and what "resolved" looks like.'],
-    ['02', Monitor, '178,102,224', '#d6a8ee', 'Launch your lab', 'The lab starts on your own computer. Break it as much as you like, then reset it.'],
-    ['03', CheckCircle2, '86,224,176', '#56e0b0', 'Fix, validate, level up', 'Diagnose and repair, click "Check Solution" for instant grading, then practise an interview.'],
-  ]
+  const bubble = 'rounded-xl px-4 py-3 text-sm leading-relaxed'
   return (
-    <section id="how" className="fx-home-section overflow-hidden" style={{ paddingTop: 0 }}>
-      <div className="fx-home-section-inner max-w-[1100px]">
-        <Heading eyebrow="How it works" rgb="254,177,85" color="#feb155" title="Install once, then just practise" className="mb-16">
-          No SSH keys. No VMs to configure. No cloud bill. Just open and fix.
-        </Heading>
-        <motion.div className="fx-how-grid" {...reveal(staggerContainer)}>
-          <div className="fx-how-line" aria-hidden="true" />
-          {steps.map(([step, Icon, rgb, color, title, desc], i) => (
-            <motion.div key={step} className="fx-how-step text-center relative z-[1]" variants={fadeUp}>
-              <div className="fx-how-step-icon" style={{ background: `rgba(${rgb},.18)`, border: `1px solid rgba(${rgb},.25)`, color, animationDelay: `${i * 1.2}s` }}>
-                <Icon size={30} strokeWidth={1.6} />
-              </div>
-              <div className="fx-how-step-pill" style={{ color, background: `rgba(${rgb},.18)`, borderColor: `rgba(${rgb},.25)` }}>Step {step}</div>
-              <h3>{title}</h3>
-              <p>{desc}</p>
-            </motion.div>
-          ))}
-        </motion.div>
+    <section id="how" className="fx-home-section overflow-hidden">
+      <div className="fx-home-section-inner max-w-[1100px] grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
+        <div>
+          <Eyebrow rgb="254,177,85" color="#feb155" center={false}>How a lab works</Eyebrow>
+          <h2 className="fx-home-title">You do the fixing. The app checks it.</h2>
+          <p className="fx-home-sub !mb-8">Watching someone else solve an outage feels like learning. Solving one yourself is.</p>
+          <ol className="list-none p-0 m-0">
+            {STAGES.map(([title, desc], i) => (
+              <li key={title} className="flex gap-4 py-3 border-b border-white/10">
+                <span className="font-mono text-xs text-[#feb155] pt-1">{String(i + 1).padStart(2, '0')}</span>
+                <span>
+                  <b className="block text-white">{title}</b>
+                  <span className="text-sm text-white/60">{desc}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <figure className="m-0 rounded-2xl border border-white/10 bg-[#0d1022] p-5 lg:sticky lg:top-24">
+          <figcaption className="text-xs uppercase tracking-wider text-white/55 mb-4">Illustration of a lab session</figcaption>
+          <div className="flex flex-col gap-3">
+            <p className={`${bubble} m-0 bg-amber-500/10 border border-amber-500/25 text-white/80`}><b className="text-amber-300">Ticket:</b> The web page is down. It must answer on port 80 again.</p>
+            <pre className={`${bubble} m-0 bg-black/40 border border-white/10 text-emerald-300 overflow-x-auto`}>{'$ systemctl status nginx\n  Active: failed\n$ nginx -t\n  [emerg] unexpected "}" in nginx.conf\n$ vi /etc/nginx/nginx.conf\n$ systemctl restart nginx'}</pre>
+            <p className={`${bubble} m-0 bg-emerald-500/10 border border-emerald-500/25 text-white/80`}><b className="text-emerald-300">Check Solution:</b> passed.</p>
+          </div>
+        </figure>
       </div>
     </section>
+  )
+}
+
+/* ── What is in the app ───────────────────────────────── */
+const WAYS = [
+  [Terminal, 'Break-fix labs', 'Tickets, a lab terminal, simulated consoles and an instant check.', '/technologies', 'Browse the labs'],
+  [BookOpen, 'Tutorials', 'Lessons with diagrams and a short quiz, readable here and offline in the app.', '/tutorials', 'Read the tutorials'],
+  [Mic2, 'Mock interviews', 'Spoken rounds in English, Hindi or Telugu with a report afterwards.', '/mock-interviews', 'See how they work'],
+  [FlaskConical, 'Projects and playgrounds', 'Longer guided builds, plus scratch space for commands, SQL and code.', '/projects', 'See the projects'],
+]
+
+function FourWays() {
+  return (
+    <section id="app" className="fx-home-section">
+      <div className="fx-home-section-inner max-w-[1100px]">
+        <Heading eyebrow="One app" rgb="109,120,255" color="#aeb4ff" title="Four ways to get better" className="mb-10">
+          Learn it, practise it, build with it and talk about it, without moving between sites.
+        </Heading>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {WAYS.map(([Icon, title, desc, to, cta]) => (
+            <Link key={title} to={to} className={`${card} no-underline hover:bg-white/5`} style={cardStyle}>
+              <Icon size={22} className="text-[#aeb4ff] mb-3" />
+              <h3 className="text-base font-bold text-white mb-1.5">{title}</h3>
+              <p className="text-sm text-white/60 leading-relaxed flex-1 m-0">{desc}</p>
+              <span className="mt-4 text-sm font-semibold text-[#aeb4ff]">{cta} <ArrowRight size={14} className="inline" /></span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ── First launch, under the download cards ───────────── */
+const FIRST_LAUNCH = [
+  ['macOS', 'Drag the app to Applications, Control-click it, choose Open. On macOS 15 use System Settings, Privacy & Security, Open Anyway.'],
+  ['Windows', 'In "Windows protected your PC", click More info, then Run anyway. JavaScript, HTML, Python and shell code labs do not run on Windows yet.'],
+  ['Linux', 'Make the AppImage executable and run it. Install bubblewrap to run code labs.'],
+]
+
+function FirstLaunch() {
+  return (
+    <>
+      <aside id="first-launch" className="mt-8 rounded-2xl p-6 border border-amber-500/30 bg-amber-500/5">
+        <h3 className="text-lg font-bold text-white mb-1">Your system will warn you the first time</h3>
+        <p className="text-sm text-white/65 mb-4">The installers are not code-signed, so your system asks you to confirm once.</p>
+        <div className="grid md:grid-cols-3 gap-4">
+          {FIRST_LAUNCH.map(([os, text]) => (
+            <p key={os} className="m-0 text-sm text-white/65 leading-relaxed"><b className="block text-white mb-1">{os}</b>{text}</p>
+          ))}
+        </div>
+        <p className="text-sm mt-4 mb-0"><Link to="/download#install" className="text-[#aeb4ff]">Full first launch and checksum steps</Link></p>
+      </aside>
+      <ol className="grid sm:grid-cols-3 gap-4 list-none p-0 mt-6 mb-0">
+        {[['Install', 'Open the app. No account to create.'], ['Pick a model (optional)', 'Setup can install Ollama for interview wording. A separate, large download.'], ['Start', 'Open an easy lab and fix it.']].map(([title, text], i) => (
+          <li key={title} className={card} style={cardStyle}>
+            <span className="font-mono text-xs text-[#aeb4ff]">Step {i + 1}</span>
+            <b className="text-white mt-1">{title}</b>
+            <span className="text-sm text-white/60">{text}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}
+
+/* ── Release notes ────────────────────────────────────── */
+function WhatsNew({ release }) {
+  const body = useRef(null)
+  useEffect(() => {
+    if (!body.current || !release?.notes) return
+    body.current.textContent = ''
+    window.FXL_MD(body.current, release.notes)
+  }, [release])
+  return (
+    <section id="whats-new" className="fx-home-section" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner max-w-[820px]">
+        <Heading eyebrow="What's new" rgb="86,224,176" color="#56e0b0" title={release?.version ? `Version ${release.version}` : 'Latest release'} className="mb-8">
+          {release?.date ? `Released ${release.date}.` : 'Release notes are published with every version.'}
+        </Heading>
+        {release?.notes && <div ref={body} className="max-h-72 overflow-y-auto rounded-2xl p-6 text-sm text-white/65 [&_h2]:text-white [&_h2]:font-bold [&_h3]:text-white [&_h3]:font-bold [&_h2]:mt-3 [&_h3]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" style={cardStyle} tabIndex={0} />}
+        <p className="text-center text-sm mt-5 mb-0">
+          <Link to="/changelog" className="text-[#aeb4ff]">Full changelog</Link> · <Link to="/releases" className="text-[#aeb4ff]">All versions</Link>
+        </p>
+      </div>
+    </section>
+  )
+}
+
+/* ── Support and the closing call ─────────────────────── */
+const HELP = [
+  [Bug, 'Report a bug', 'Something fails or grades wrongly.', '/contact#bug'],
+  [Lightbulb, 'Request a feature', 'A lab, topic or option you miss.', '/contact#feature'],
+  [MessageSquare, 'Send feedback', 'What helped and what got in the way.', '/contact#feedback'],
+  [LifeBuoy, 'Troubleshooting', 'First launch, sandbox, voices and updates.', '/contact#troubleshooting'],
+]
+
+function Support({ download }) {
+  return (
+    <>
+      <section id="support" className="fx-home-section" style={{ paddingTop: 0 }}>
+        <div className="fx-home-section-inner max-w-[1100px]">
+          <Heading eyebrow="Support" rgb="73,181,255" color="#7cc6ff" title="Stuck, or found a problem?" className="mb-8">
+            Messages open in your own email app or on the public issue tracker.
+          </Heading>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {HELP.map(([Icon, title, desc, to]) => (
+              <Link key={title} to={to} className={`${card} no-underline hover:bg-white/5`} style={cardStyle}>
+                <Icon size={22} className="text-[#7cc6ff] mb-3" />
+                <h3 className="text-base font-bold text-white mb-1">{title}</h3>
+                <p className="text-sm text-white/60 m-0">{desc}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section className="fx-home-section" style={{ paddingTop: 0 }}>
+        <div className="fx-home-section-inner max-w-[1100px]">
+          <div className="fx-cta-strip">
+            <div className="fx-cta-strip-glow" aria-hidden="true" />
+            <div className="relative">
+              <h2>Break something on purpose today</h2>
+              <p>Free for macOS, Windows and Linux. No account.</p>
+            </div>
+            <a href={download.href} className="fx-btn-primary relative shrink-0">{download.label} <ArrowRight size={15} /></a>
+          </div>
+        </div>
+      </section>
+    </>
   )
 }
 
@@ -577,28 +722,31 @@ export default function Home() {
 
   return (
     <Page>
-      <Hero stats={stats} download={download} />
+      <Hero stats={stats} download={download} release={system.release} />
+      <Marquee technologies={technologies} />
+      <FourWays />
+      <HowItWorks />
       <section id="get" className="fx-home-section">
         <div className="fx-home-section-inner max-w-[1100px]">
           <Heading eyebrow="Download" rgb="109,120,255" color="#aeb4ff" title="Download and start fixing" className="mb-10">
             Free installers for macOS, Windows and Linux. No account.
           </Heading>
           <DownloadCards platform={system.platform} release={system.release} />
+          <FirstLaunch />
         </div>
       </section>
-      <Reach />
-      <Marquee technologies={technologies} />
+      <WhatsNew release={system.release} />
       <Onboarding />
       <ChallengeModes stats={stats} />
       <Technologies technologies={technologies} />
-      <Certifications paths={paths} />
       <Interview />
       <VMware />
       <Datacenter />
+      <Certifications paths={paths} />
       <Features />
-      <HowItWorks />
       <Learn stats={stats} />
       <AboutAndHelp />
+      <Support download={download} />
     </Page>
   )
 }

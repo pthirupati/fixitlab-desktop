@@ -1,4 +1,5 @@
-title: 'Service Mesh: Circuit Breaker — Security Practice (set 8)'
+title: 'Service mesh: one bad geo pod keeps receiving requests, the uploads circuit breaker rejects normal load
+  and a deny rule blocks reads'
 slug: academy-service-mesh-076-security-circuit-breaker-8
 technology: service-mesh
 category: Security
@@ -11,70 +12,133 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Circuit Breaker: connection limits and outlier detection.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on connection limits
-  and outlier detection.
+  SYMPTOM:
+
+  1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify connection limits and outlier detection
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at connection limits and outlier detection.
+  OBJECTIVE: Resolve every reported problem: The failing geo pod is ejected by outlier detection; 20 concurrent
+  requests to uploads succeed with a circuit breaker still in place; documents can be read (GET) but DELETE is refused.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Eject unhealthy endpoints
+- Size a circuit breaker
+- Narrow a DENY policy
+initial_state: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
+
+  2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
+
+  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Circuit Breaker: connection limits and outlier
-    detection.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl logs on the geo pods;
+    kubectl get destinationrule -n atlas (2) kubectl get destinationrule uploads -n files -o yaml (3) kubectl get
+    authorizationpolicy -n library -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get destinationrules -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Nothing removes the unhealthy endpoint from load balancing. (2) The connection
+    pool allows one connection and one pending request. (3) The DENY rule also lists GET.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `istioctl analyze`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Add a DestinationRule with outlierDetection (consecutive5xxErrors:
+    1, maxEjectionPercent: 50). (2) Raise maxConnections and http1MaxPendingRequests (for example to 50). (3) The
+    DENY rule should list only DELETE.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The failing geo pod is ejected by outlier detection. (2) 20
+    concurrent requests to uploads succeed with a circuit breaker still in place. (3) documents can be read (GET)
+    but DELETE is refused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get destinationrules -A`
-
-    2. In the terminal, run `istioctl analyze`
-
-    3. In the terminal, run `kubectl get pods -A`
-
-    Write down anything you would tighten.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
+    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit files.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: uploads\n  namespace: files\nspec:\n  host: uploads\n  trafficPolicy:\n    connectionPool:\n\
+    \      tcp:\n        maxConnections: 50\n      http:\n        http1MaxPendingRequests: 50\nkubectl apply -f\
+    \ files.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+    \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml"
 solution:
-  summary: 'Practice walkthrough for Circuit Breaker (not scored): look at connection limits and outlier
-    detection.'
-  files_changed: []
+  summary: "Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n      \
+    \  host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit files.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: uploads\n  namespace: files\nspec:\n  host: uploads\n  trafficPolicy:\n    connectionPool:\n\
+    \      tcp:\n        maxConnections: 50\n      http:\n        http1MaxPendingRequests: 50\nkubectl apply -f\
+    \ files.yaml\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+    \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+  files_changed:
+  - atlas.yaml
+  - files.yaml
+  - library.yaml
   commands_run:
-  - kubectl get destinationrules -A
-  - istioctl analyze
-  - kubectl get pods -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at connection limits and outlier detection:
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f files.yaml
+  - kubectl apply -f library.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. The failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy\
+  \ endpoint from load balancing.\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+  \ VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+  \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n\
+  \      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+  kubectl apply -f atlas.yaml\n\n2. 20 concurrent requests to uploads succeed with a circuit breaker still in place.\
+  \ Cause: The connection pool allows one connection and one pending request.\nEdit files.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: uploads\n  namespace: files\nspec:\n\
+  \  host: uploads\n  trafficPolicy:\n    connectionPool:\n      tcp:\n        maxConnections: 50\n      http:\n\
+  \        http1MaxPendingRequests: 50\nkubectl apply -f files.yaml\n\n3. documents can be read (GET) but DELETE\
+  \ is refused. Cause: The DENY rule also lists GET.\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n\
+  \      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\n\
+  kubectl apply -f library.yaml"
+what_you_will_learn:
+- outlierDetection
+- connectionPool and the UO flag
+- DENY is evaluated before ALLOW
+summary: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; 20 concurrent requests
+  to uploads succeed with a circuit breaker still in place; documents can be read (GET) but DELETE is refused.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: one bad geo pod keeps receiving requests, the uploads circuit breaker rejects normal load
+    and a deny rule blocks reads'
+  description: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; 20 concurrent
+    requests to uploads succeed with a circuit breaker still in place; documents can be read (GET) but DELETE is
+    refused.'
+  background: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  1. In the terminal, run `kubectl get destinationrules -A`
+    2. Under 20 parallel requests `uploads` (namespace `files`) answers 503 UO.
 
-  2. In the terminal, run `istioctl analyze`
-
-  3. In the terminal, run `kubectl get pods -A`
-
-  Write down anything you would tighten.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Circuit Breaker (not scored): look at connection limits and outlier
-  detection.'
+    3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

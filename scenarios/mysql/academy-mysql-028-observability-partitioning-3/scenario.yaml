@@ -1,104 +1,291 @@
-title: Partitioning — Observability Lab (set 3)
 slug: academy-mysql-028-observability-partitioning-3
-technology: mysql
-category: Optimize
+title: Shipments rows piled up in the default partition / Invoice rows sit in the wrong range partition after a
+  routing bug
+summary: '2 tickets at once: A: Move the stray rows from shipments_hist_default into their monthly partitions without
+  losing or copying any B: Put every row of invoices_range on the right side of the boundary 1000'
 difficulty: medium
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Optimize
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Partitioning: how large tables are split. Nothing is marked pass
-  or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Shipments rows piled up in the default partition): The monthly partitions of shipments_hist were created late: rows of 2024-06 and 2024-07 sit in shipments_hist_default, so reports on the monthly tables miss them.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Invoice rows sit in the wrong range partition after a routing bug): invoices_range_low must hold k < 1000 and invoices_range_high k >= 1000. A bug used <= and reversed some writes, so queries that prune to one partition miss rows.
 
+  OBJECTIVE: A: Move every row of shipments_hist_default whose day belongs to shipments_hist_2024_06 or shipments_hist_2024_07 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice. B: Move rows between invoices_range_low and invoices_range_high until invoices_range_low holds only k < 1000 and invoices_range_high only k >= 1000. Lose nothing and copy nothing twice.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how large tables are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Move the stray rows from shipments_hist_default into their monthly partitions without losing or copying any
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Put every row of invoices_range on the right side of the boundary 1000
+initial_state: 'A: The monthly partitions of shipments_hist were created late: rows of 2024-06 and 2024-07 sit in
+  shipments_hist_default, so reports on the monthly tables miss them. B: invoices_range_low must hold k < 1000 and
+  invoices_range_high k >= 1000. A bug used <= and reversed some writes, so queries that prune to one partition
+  miss rows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Count
+    the rows of shipments_hist_default per substr(day, 1, 7). Ticket B: SELECT MAX(k) FROM invoices_range_low; SELECT
+    MIN(k) FROM invoices_range_high: compare both with 1000.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Move the stray rows from shipments_hist_default into
+    their monthly partitions without losing or copying any (Move the stray rows from shipments_hist_default into
+    their monthly partitions without losing or copying any; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Put every row of invoices_range on the right side of the boundary 1000 (Put every
+    row of invoices_range on the right side of the boundary 1000; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: For each month: INSERT INTO the partition SELECT the range from the default, then
+    DELETE the same range. Use half-open ranges. Ticket B: SELECT MAX(k) FROM invoices_range_low; SELECT MIN(k)
+    FROM invoices_range_high: compare both with 1000.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move in both directions: insert into the right partition, then delete
+    from the wrong one with the same condition. The boundary belongs to the high side. Ticket A: For each month:
+    INSERT INTO the partition SELECT the range from the default, then DELETE the same range. Use half-open ranges.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Start with INSERT INTO shipments_hist_2024_06 SELECT * FROM shipments_hist_default WHERE day >= '2024-06-01' AND day < '2024-07-01'; and the matching DELETE. Ticket B: INSERT INTO invoices_range_high SELECT * FROM invoices_range_low WHERE k >= 1000; DELETE FROM invoices_range_low WHERE k >= 1000; and the mirror image.
 
-    1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Shipments rows piled up in the default partition =====
+    INSERT INTO shipments_hist_2024_06 SELECT id, day, amount FROM shipments_hist_default WHERE day >= '2024-06-01' AND day < '2024-07-01';
+    DELETE FROM shipments_hist_default WHERE day >= '2024-06-01' AND day < '2024-07-01';
+    INSERT INTO shipments_hist_2024_07 SELECT id, day, amount FROM shipments_hist_default WHERE day >= '2024-07-01' AND day < '2024-08-01';
+    DELETE FROM shipments_hist_default WHERE day >= '2024-07-01' AND day < '2024-08-01';
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Invoice rows sit in the wrong range partition after a routing bug =====
+    INSERT INTO invoices_range_high SELECT * FROM invoices_range_low WHERE k >= 1000;
+    DELETE FROM invoices_range_low WHERE k >= 1000;
+    INSERT INTO invoices_range_low SELECT * FROM invoices_range_high WHERE k < 1000;
+    DELETE FROM invoices_range_high WHERE k < 1000;
+what_you_will_learn:
+- rescue rows from a default partition into range partitions
+- repair rows that violate a range partition boundary
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Move the stray rows from shipments_hist_default into their monthly partitions without losing or copying
+    any B: Put every row of invoices_range on the right side of the boundary 1000'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Shipments rows piled up in the default partition): Copy and delete use the same predicate, so each row moves exactly once; rows without a month remain visible in the default.
+
+  Ticket B (Invoice rows sit in the wrong range partition after a routing bug): Pruning trusts the boundary, so a misplaced row is invisible to queries.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Shipments rows piled up in the default partition
+  description: Move the stray rows from shipments_hist_default into their monthly partitions without losing or copying
+    any
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move the stray rows from shipments_hist_default into their monthly partitions without losing
+      or copying any
+- id: task_2
+  title: Invoice rows sit in the wrong range partition after a routing bug
+  description: Put every row of invoices_range on the right side of the boundary 1000
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Put every row of invoices_range on the right side of the boundary 1000
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_part_default_0.sql
+    content: |
+      CREATE TABLE shipments_hist_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);
+      CREATE TABLE shipments_hist_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);
+      CREATE TABLE shipments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_hist_default (id, day, amount) VALUES
+        (10, '2024-06-21', 69),
+        (11, '2024-07-05', 27),
+        (12, '2024-06-19', 43),
+        (13, '2024-07-04', 31),
+        (14, '2024-06-15', 2),
+        (15, '2024-07-11', 24),
+        (40, '2024-09-04', 7),
+        (41, '2023-12-30', 9);
+    readonly: true
+  - path: ticket_b_schema_part_boundary_1.sql
+    content: |
+      CREATE TABLE invoices_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_range_low (k, amount) VALUES
+        (181, 55),
+        (225, 93),
+        (357, 23),
+        (628, 52),
+        (894, 38),
+        (1000, 4),
+        (1062, 49);
+      CREATE TABLE invoices_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO invoices_range_high (k, amount) VALUES
+        (893, 98),
+        (1205, 91),
+        (1548, 51),
+        (1643, 13),
+        (1899, 5);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Shipments rows piled up in the default partition =====
+      -- Shipments rows piled up in the default partition
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Invoice rows sit in the wrong range partition after a routing bug =====
+      -- Invoice rows sit in the wrong range partition after a routing bug
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the monthly tables now hold the rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_hist_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_hist_default (id, day, amount) VALUES\n  (10, '2024-06-21', 69),\n  (11, '2024-07-05', 27),\n  (12, '2024-06-19', 43),\n  (13, '2024-07-04', 31),\n  (14, '2024-06-15', 2),\n  (15, '2024-07-11', 24),\n  (40, '2024-09-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM shipments_hist_2024_06') + scalar('SELECT COUNT(*) FROM shipments_hist_2024_07') == 6
+  - name: 'B: the low partition holds only low keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_low (k, amount) VALUES\n  (181, 55),\n  (225, 93),\n  (357, 23),\n  (628, 52),\n  (894, 38),\n  (1000, 4),\n  (1062, 49);\nCREATE TABLE invoices_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_high (k, amount) VALUES\n  (893, 98),\n  (1205, 91),\n  (1548, 51),\n  (1643, 13),\n  (1899, 5);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_range_low WHERE k >= 1000') == 0
+  hidden_tests:
+  - name: 'A: only the rows without a partition stay behind'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_hist_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_hist_default (id, day, amount) VALUES\n  (10, '2024-06-21', 69),\n  (11, '2024-07-05', 27),\n  (12, '2024-06-19', 43),\n  (13, '2024-07-04', 31),\n  (14, '2024-06-15', 2),\n  (15, '2024-07-11', 24),\n  (40, '2024-09-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM shipments_hist_default ORDER BY id') == [(40,), (41,)]
+  - name: 'A: every original row exists exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_hist_2024_06 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-06-01' AND day < '2024-07-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_2024_07 (id INTEGER PRIMARY KEY, day TEXT NOT NULL CHECK (day >= '2024-07-01' AND day < '2024-08-01'), amount INTEGER NOT NULL);\nCREATE TABLE shipments_hist_default (id INTEGER PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_hist_default (id, day, amount) VALUES\n  (10, '2024-06-21', 69),\n  (11, '2024-07-05', 27),\n  (12, '2024-06-19', 43),\n  (13, '2024-07-04', 31),\n  (14, '2024-06-15', 2),\n  (15, '2024-07-11', 24),\n  (40, '2024-09-04', 7),\n  (41, '2023-12-30', 9);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = sorted(rows('SELECT * FROM shipments_hist_2024_06') + rows('SELECT * FROM shipments_hist_2024_07') + rows('SELECT * FROM shipments_hist_default'))
+      assert got == sorted(orig().execute('SELECT * FROM shipments_hist_default').fetchall()), got
+  - name: 'B: the high partition holds only high keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_low (k, amount) VALUES\n  (181, 55),\n  (225, 93),\n  (357, 23),\n  (628, 52),\n  (894, 38),\n  (1000, 4),\n  (1062, 49);\nCREATE TABLE invoices_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_high (k, amount) VALUES\n  (893, 98),\n  (1205, 91),\n  (1548, 51),\n  (1643, 13),\n  (1899, 5);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_range_high WHERE k < 1000') == 0
+  - name: 'B: every row survived exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_range_low (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_low (k, amount) VALUES\n  (181, 55),\n  (225, 93),\n  (357, 23),\n  (628, 52),\n  (894, 38),\n  (1000, 4),\n  (1062, 49);\nCREATE TABLE invoices_range_high (k INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO invoices_range_high (k, amount) VALUES\n  (893, 98),\n  (1205, 91),\n  (1548, 51),\n  (1643, 13),\n  (1899, 5);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM invoices_range_low') + rows('SELECT * FROM invoices_range_high')) == [(181, 55), (225, 93), (357, 23), (628, 52), (893, 98), (894, 38), (1000, 4), (1062, 49), (1205, 91), (1548, 51), (1643, 13), (1899, 5)]
+  timeout: 24
+  instructions: |-
+    Ticket A: Move every row of shipments_hist_default whose day belongs to shipments_hist_2024_06 or shipments_hist_2024_07 into that table. Rows that belong to neither month stay in the default. No row may be lost or exist twice.
+    Ticket B: Move rows between invoices_range_low and invoices_range_high until invoices_range_low holds only k < 1000 and invoices_range_high only k >= 1000. Lose nothing and copy nothing twice.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"
-  - mysql -e "SHOW DATABASES;"
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `mysql -e "SELECT TABLE_NAME, PARTITION_NAME FROM information_schema.PARTITIONS;"`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down the signal and threshold you would use.'

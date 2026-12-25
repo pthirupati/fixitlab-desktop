@@ -1,9 +1,9 @@
-title: Kubernetes Pods — Learn Lab (set 6)
+title: 'Kubernetes: encoder matches no node, cruncher cannot use its dedicated node and the doorman rollout is paused'
 slug: academy-kubernetes-051-learn-pods-6
 technology: kubernetes
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,50 +11,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Kubernetes Pods: pod phase, restarts and events. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on pod phase, restarts and events.
+  SYMPTOM:
+
+  1. `encoder` pods in namespace `media` are Pending.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify pod phase, restarts and events
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at pod phase, restarts and events.
+  OBJECTIVE: Resolve every reported problem: encoder in namespace media runs 2 ready replicas; cruncher runs on
+  the dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Fix a node selector
+- Tolerate a taint instead of removing it
+- Resume a paused rollout
+initial_state: '1. `encoder` pods in namespace `media` are Pending.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Pods: pod phase, restarts and
-    events.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n media;
+    kubectl get nodes --show-labels (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl
+    rollout status deployment/doorman -n gate
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A -o wide`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The pods require the label accel=fast, which no node has. (2) The node
+    is tainted dedicated=batch and the pods do not tolerate it. (3) The Deployment rollout is paused.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) No node is labelled accel=fast. Remove the nodeSelector (or label a
+    worker). (2) Add a toleration for dedicated=batch:NoSchedule to the pod template. (3) kubectl rollout resume
+    deployment/doorman -n gate'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl describe pods`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) encoder in namespace media runs 2 ready replicas. (2) cruncher
+    runs on the dedicated node batch-1, which keeps its taint. (3) doorman has rolled out release 1.1 on all replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-    3. In the terminal, run `kubectl describe pods`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+    kubectl rollout resume deployment/doorman -n gate'
+summary: 'Resolve every reported problem: encoder in namespace media runs 2 ready replicas; cruncher runs on the
+  dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all replicas.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -64,7 +86,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- nodeSelector and labels
+- Taints and tolerations
+- rollout pause and resume
 environment:
   nodes:
   - role: primary
@@ -82,23 +107,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Kubernetes Pods (not scored): look at pod phase, restarts and events.'
+  summary: 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl rollout resume deployment/doorman -n gate'
   files_changed: []
   commands_run:
-  - kubectl get pods -A -o wide
-  - kubectl get events -A
-  - kubectl describe pods
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at pod phase, restarts and events:
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - kubectl rollout resume deployment/doorman -n gate
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast,
+  which no node has.
 
-  1. In the terminal, run `kubectl get pods -A -o wide`
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]''
 
-  2. In the terminal, run `kubectl get events -A`
 
-  3. In the terminal, run `kubectl describe pods`
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  Write down what normal looks like.'
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+
+  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+
+  kubectl rollout resume deployment/doorman -n gate'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: encoder matches no node, cruncher cannot use its dedicated node and the doorman rollout is
+    paused'
+  description: 'Resolve every reported problem: encoder in namespace media runs 2 ready replicas; cruncher runs
+    on the dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all replicas.'
+  background: '1. `encoder` pods in namespace `media` are Pending.
+
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -1,9 +1,10 @@
-title: Exporters — Integration Lab (set 5)
+title: 'Prometheus: latency percentile without buckets, database-down alert watching no job and gateway alert without
+  severity'
 slug: academy-prometheus-050-integration-exporters-5
 technology: prometheus
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,50 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Exporters: whether targets expose metrics. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on whether targets expose metrics.
+  SYMPTOM:
+
+  1. The recorded p95 latency of catalog returns nothing.
+
+  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether targets expose metrics
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at whether targets expose metrics.
+  OBJECTIVE: Resolve every reported problem: job:request_seconds:p95 returns a real percentile; DatabaseDown would
+  fire if pg-1 stopped answering; GatewaySaturated is labelled severity=critical.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Query percentiles from histograms
+- Test that an alert can actually fire
+- Label alerts for routing
+initial_state: '1. The recorded p95 latency of catalog returns nothing.
+
+  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Exporters: whether targets expose metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the job:request_seconds:p95
+    rule (2) the matcher in DatabaseDown (3) the labels of GatewaySaturated
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9100/metrics`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) the aggregation drops le. (2) the rule selects a job name that does not
+    exist. (3) the rule has no severity label, so no route matches it.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) histogram_quantile needs the le label. (2) Compare the job matcher
+    of the rule with the job name on the Targets page. (3) Routing decides by labels; give the rule a severity label.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status node_exporter`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) job:request_seconds:p95 returns a real percentile. (2) DatabaseDown
+    would fire if pg-1 stopped answering. (3) GatewaySaturated is labelled severity=critical.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9100/metrics`
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Match job="payments-db" in DatabaseDown, then reload.
 
-    3. In the terminal, run `systemctl status node_exporter`
-
-    Write down each dependency you can see.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
 cross_technology: true
-summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+summary: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; DatabaseDown would
+  fire if pg-1 stopped answering; GatewaySaturated is labelled severity=critical.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- histogram_quantile and le
+- label matchers
+- alert labels
 environment:
   nodes:
   - role: primary
@@ -82,23 +106,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Exporters (not scored): look at whether targets expose metrics.'
+  summary: 'Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+    Match job="payments-db" in DatabaseDown, then reload.
+
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9100/metrics
-  - curl -s http://localhost:9090/api/v1/targets
-  - systemctl status node_exporter
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Match job="payments-db" in DatabaseDown, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether targets expose metrics:
+solution_explanation: '1. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  1. In the terminal, run `curl -s http://localhost:9100/metrics`
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  3. In the terminal, run `systemctl status node_exporter`
+  2. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
 
-  Write down each dependency you can see.'
+  Match job="payments-db" in DatabaseDown, then reload.
+
+
+  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
+
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: latency percentile without buckets, database-down alert watching no job and gateway alert
+    without severity'
+  description: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; DatabaseDown
+    would fire if pg-1 stopped answering; GatewaySaturated is labelled severity=critical.'
+  background: '1. The recorded p95 latency of catalog returns nothing.
+
+    2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+
+    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

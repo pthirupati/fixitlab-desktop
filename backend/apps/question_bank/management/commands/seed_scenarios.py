@@ -66,8 +66,15 @@ TECH_META = {
 }
 
 
+# The libyaml loader is the same safe subset and about ten times faster; a refresh reads every lab file twice.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 class Command(BaseCommand):
     help = "Seed the database with scenario definitions from YAML files"
+
+    # Optional call_command(progress=fn): fn(labs_read, total) for a progress bar.
+    stealth_options = ("progress",)
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -91,7 +98,7 @@ class Command(BaseCommand):
         meta = dict(TECH_META.get(tech_dir, {}))
         if os.path.isfile(meta_path):
             with open(meta_path) as f:
-                file_meta = yaml.safe_load(f) or {}
+                file_meta = yaml.load(f, Loader=_YAML_LOADER) or {}
                 meta.update(file_meta)
 
         name = meta.get("name") or tech_dir.replace("-", " ").title()
@@ -154,7 +161,7 @@ class Command(BaseCommand):
                     continue
                 try:
                     with open(yaml_path) as f:
-                        data = yaml.safe_load(f)
+                        data = yaml.load(f, Loader=_YAML_LOADER)
                 except yaml.YAMLError:
                     # Malformed YAML is reported (and skipped) by the write loop;
                     # don't crash the guard on it.
@@ -210,6 +217,11 @@ class Command(BaseCommand):
         # and FAIL LOUDLY instead of losing scenarios.
         self._assert_no_duplicate_slugs(scenarios_dir, tech_filter)
 
+        progress, seen = options.get("progress"), 0
+        total = sum(os.path.isfile(os.path.join(scenarios_dir, t, d, "scenario.yaml"))
+                    for t in os.listdir(scenarios_dir) if os.path.isdir(os.path.join(scenarios_dir, t))
+                    for d in os.listdir(os.path.join(scenarios_dir, t))) if progress else 0
+
         count = 0
         for tech_dir in sorted(os.listdir(scenarios_dir)):
             tech_path = os.path.join(scenarios_dir, tech_dir)
@@ -229,9 +241,13 @@ class Command(BaseCommand):
                 if not os.path.isfile(yaml_path):
                     continue
 
+                if progress:
+                    seen += 1
+                    progress(seen, total)
+
                 with open(yaml_path) as f:
                     try:
-                        data = yaml.safe_load(f)
+                        data = yaml.load(f, Loader=_YAML_LOADER)
                     except yaml.YAMLError as exc:
                         self.stderr.write(self.style.ERROR(f"Invalid YAML in {yaml_path}: {exc}"))
                         continue

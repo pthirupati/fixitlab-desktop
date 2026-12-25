@@ -1,83 +1,168 @@
-title: 'Dell EMC Unisphere / PowerMax: Host Mapping — Production Readiness (set 4)'
+title: db01's Initiator Is Not Recognised / new34 is zoned and logged in but has no masking view
 slug: academy-dellemc-035-production-host-mapping-4
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Production
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2100
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Dell EMC PowerMax Host Mapping: masking views that map storage to hosts.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator,
+  rescan db01. B: A masking view presents SG_new34 to new34 through PG_new34.'
+estimated_minutes: 35
+xp_reward: 250
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- dellemc
+- host-connectivity
+- hosts
+- initiator
+- powermax
+- fix
+- host-mapping
+what_you_will_learn:
+- One initiator, one host
+- Cleaning up stale hosts
+- Order of changes with masking views
+- Masking view = storage group + host + port group
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (db01's Initiator Is Not Recognised): Ticket STG-5130: db01 was rebuilt and its HBA WWPN is 10:00:00:00:c9:aa:bb:02. The array's db01 entry holds a different initiator, and the correct one appears to belong to something called db01_old. db01 cannot reach its data until the array knows its real initiator. db01 sees no disk after a rebuild. The ticket gives its HBA WWPN as 10:00:00:00:c9:aa:bb:02, but the array's db01 entry shows a different initiator.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (new34 is zoned and logged in but has no masking view): new34 logs in to the array yet sees nothing. SG_new34 holds its volume and PG_new34 its ports; no masking view joins them.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage. The training Dell EMC estate (PowerMax array, DR array, PowerStore, Data Domain). Work in the Unisphere console.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on masking views that map storage to hosts.
+  OBJECTIVE: A: db01 holds its real initiator and sees LUN 0003. B: A masking view presents SG_new34 to new34 through PG_new34.
 
+  RULES: A: Do not change web01. Leave no initiator registered to a host that no longer exists. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify masking views that map storage to hosts
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at masking views that map storage to hosts.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled. A training model of Dell EMC management consoles (PowerMax, PowerStore, Data Domain), not Dell software: nothing was compared with a live array.
+initial_state: 'A: db01 sees no disk after a rebuild. The ticket gives its HBA WWPN as 10:00:00:00:c9:aa:bb:02,
+  but the array''s db01 entry shows a different initiator. B: new34 logs in to the array yet sees nothing. SG_new34
+  holds its volume and PG_new34 its ports; no masking view joins them.'
+objectives:
+- db01 holds its real initiator and not the mistyped one
+- No other host still owns that initiator
+- db01 has discovered LUN 0003
+- SG_new34 is masked to new34 on PG_new34
+- new34 has discovered volume 7D04
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Mapping: masking views that map storage
-    to hosts.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Hosts and compare the initiators of db01 and db01_old with the WWPN in the ticket. An initiator can belong to
+    only one host, so it cannot simply be added to db01 while db01_old owns it. Ticket B: Search the masking views
+    for new34.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open Host connectivity > Masking views. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01,
+    remove the mistyped initiator, rescan db01. (db01 holds its real initiator and not the mistyped one; No other
+    host still owns that initiator; db01 has discovered LUN 0003). Ticket B: A masking view presents SG_new34 to
+    new34 through PG_new34. (SG_new34 is masked to new34 on PG_new34; new34 has discovered volume 7D04).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Storage > Storage groups. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: The stale host db01_old is not in any masking view. Delete host db01_old, add the
+    real initiator to db01, then remove the mistyped one (10:00:00:00:c9:aa:bb:20) and rescan. Ticket B: Search
+    the masking views for new34.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Host connectivity > Port groups. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Bind storage group, host and port group with a masking view. Ticket
+    A: The stale host db01_old is not in any masking view. Delete host db01_old, add the real initiator to db01,
+    then remove the mistyped one (10:00:00:00:c9:aa:bb:20) and rescan.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open Host connectivity > Masking views
-
-    2. In the Dell EMC PowerMax console, open Storage > Storage groups
-
-    3. In the Dell EMC PowerMax console, open Host connectivity > Port groups
-
-    Write down what is missing before you would sign off.'
+  content: 'Near-solution. Ticket A: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator,
+    rescan db01. A host''s last initiator cannot be removed while it is in a masking view, so add the new one first.
+    Ticket B: Create masking view MV_new34 = SG_new34 + host new34 + PG_new34, then rescan.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: db01 holds its real initiator and not the mistyped one
+  description: Give db01 its real initiator 10:00:00:00:c9:aa:bb:02 and remove the mistyped one
+  background: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01 holds its real initiator and not the mistyped one.'
+- id: task_2
+  title: No other host still owns that initiator
+  description: Clean up the stale host that used to own the initiator
+  background: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: No other host still owns that initiator.'
+- id: task_3
+  title: db01 has discovered LUN 0003
+  description: Rescan db01
+  background: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01 has discovered LUN 0003.'
+- id: task_4
+  title: SG_new34 is masked to new34 on PG_new34
+  description: Create the masking view
+  background: Masking view = storage group + host + port group
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Create the masking view
+- id: task_5
+  title: new34 has discovered volume 7D04
+  description: Rescan new34 to close this ticket
+  background: Masking view = storage group + host + port group
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Rescan new34 to close this ticket
 solution:
-  summary: 'Practice walkthrough for Host Mapping (not scored): look at masking views that map storage
-    to hosts.'
+  summary: 'A: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
+    B: Create masking view MV_new34 = SG_new34 + host new34 + PG_new34, then rescan.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Host connectivity > Masking views
-  - open Storage > Storage groups
-  - open Host connectivity > Port groups
+  commands_run:
+  - Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
+  - Create masking view MV_new34 = SG_new34 + host new34 + PG_new34, then rescan.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at masking views that map storage to hosts:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (db01's Initiator Is Not Recognised): Reference solution: Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
 
-  1. In the Dell EMC PowerMax console, open Host connectivity > Masking views
+  Commands:
+  1. Delete db01_old, add 10:00:00:00:c9:aa:bb:02 to db01, remove the mistyped initiator, rescan db01.
 
-  2. In the Dell EMC PowerMax console, open Storage > Storage groups
-
-  3. In the Dell EMC PowerMax console, open Host connectivity > Port groups
-
-  Write down what is missing before you would sign off.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Host Mapping (not scored): look at masking views that map storage to
-  hosts.'
+  Ticket B (new34 is zoned and logged in but has no masking view): Bind storage group, host and port group with a masking view. Create masking view MV_new34 = SG_new34 + host new34 + PG_new34, then rescan.
+graded_family: practice_composite

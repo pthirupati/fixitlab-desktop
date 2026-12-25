@@ -1,68 +1,123 @@
-title: NVIDIA Device Plugin CrashLoop on GPU Worker
-slug: ai-infra-k8s-device-plugin
-technology: ai-infra
-category: Troubleshoot
-difficulty: medium
-scenario_type: fix
 lab_mode: simulation
-simulation_type: baremetal
-time_limit: 1500
-max_score: 100
-is_free: false
+simulation_type: gpu
 infrastructure_type: docker
-jira_priority: High
-description: 'CONTEXT: AI Infra Engineering — after MAAS deployed an ImageDev H100 image and kubeadm joined
-  the node, the NVIDIA device-plugin DaemonSet is CrashLooping on a broken image tag. Nodes do not advertise
-  nvidia.com/gpu, so inference pods stay Pending.
-
-  ENVIRONMENT: Lab Terminal (kubectl + nvidia-smi) + Bare Metal + Datacenter twin. Cross-tech consoles
-  for MAAS and Datacenter available from the lab strip.
-
-  SYMPTOM: nvidia-device-plugin pods CrashLoopBackOff; kubectl custom-columns show GPU as <none>.
-
-  OBJECTIVE: Confirm host GPUs with nvidia-smi; repair/apply a healthy NVIDIA device-plugin DaemonSet;
-  verify allocatable nvidia.com/gpu is non-zero.'
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: NVIDIA device plugin CrashLoops
+summary: 'The device plugin pod restarts with ''could not load NVML library'': it runs without the nvidia runtime
+  class.'
+initial_state: 'The device plugin pod restarts with ''could not load NVML library'': it runs without the nvidia
+  runtime class.'
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (NVIDIA device plugin CrashLoops):\
+  \ The device plugin pod restarts with 'could not load NVML library': it runs without the nvidia runtime class.\n\
+  \nENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands)\
+  \ and a Files tab.\n\nOBJECTIVE: A: Resolved on the running system: NVIDIA device plugin CrashLoops; Survives\
+  \ a restart: NVIDIA device plugin CrashLoops; Confirmed with `kubectl apply -f /opt/k8s/device-plugin.yaml`: NVIDIA\
+  \ device plugin CrashLoops.\n\nRULES: A: Change only what the fault needs and keep the rest of each configuration\
+  \ file. The check reads the live state.\n\nLIMITATIONS: A training model of a Linux server: only the commands\
+  \ and options the lab needs are implemented, and no hardware is touched."
 objectives:
-- Confirm host GPUs with nvidia-smi -L
-- Repair the NVIDIA device-plugin DaemonSet image
-- Verify nvidia.com/gpu is allocatable on the GPU worker
-initial_state: Device plugin CrashLooping; nvidia.com/gpu not allocatable.
+- 'Resolved on the running system: NVIDIA device plugin CrashLoops'
+- 'Survives a restart: NVIDIA device plugin CrashLoops'
+- 'Confirmed with `kubectl apply -f /opt/k8s/device-plugin.yaml`: NVIDIA device plugin CrashLoops'
+difficulty: medium
+time_limit: 900
+estimated_minutes: 10
 hints:
 - order: 1
   cost: 0
-  content: Run nvidia-smi -L then kubectl -n gpu-operator get pods and kubectl get nodes -o custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu
+  content: 'Read the whole symptom before changing anything. Where to look. Start with `kubectl apply -f /opt/k8s/device-plugin.yaml`
+    and check it against the symptom: The device plugin pod restarts with ''could not load NVML library'': it runs
+    without the nvidia runtime class.'
 - order: 2
-  cost: 20
-  content: Apply a DaemonSet (or patch) using nvcr.io/nvidia/k8s-device-plugin:v0.14.1 without the broken
-    tag.
+  cost: 10
+  content: 'What has to be true when you are done. The device plugin pod restarts with ''could not load NVML library'':
+    it runs without the nvidia runtime class. (Resolved on the running system: NVIDIA device plugin CrashLoops;
+    Survives a restart: NVIDIA device plugin CrashLoops; Confirmed with `kubectl apply -f /opt/k8s/device-plugin.yaml`:
+    NVIDIA device plugin CrashLoops).'
 - order: 3
+  cost: 25
+  content: 'Approach. For ''The device plugin pod restarts with ''could not load NVML library'': it runs without
+    the nvidia runtime class'': work on the `runtimeClassName` entry in /opt/k8s/device-plugin.yaml. Confirm with
+    `kubectl apply -f /opt/k8s/device-plugin.yaml`.'
+- order: 4
   cost: 40
-  content: Re-check custom-columns — GPU worker must show a non-zero allocatable count.
-consoles:
-- terminal
-- baremetal
-- datacenter
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: baremetal
-  appears_in:
-  - terminal
-  - baremetal
-  - datacenter
-is_active: false
-retired_reason: Template clone whose grader ignores the lab's title (it tests one fixed fault that is
-  not what the title names); replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure) labs,
-  see docs/implementation-progress.md
+  content: 'Approach, the other side. For ''The device plugin pod restarts with ''could not load NVML library'':
+    it runs without the nvidia runtime class'': work on the `runtimeClassName` entry in /opt/k8s/device-plugin.yaml.
+    Confirm with `kubectl apply -f /opt/k8s/device-plugin.yaml`.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Commands: sed -i ''s|^\ \ \ \ \ \ runtimeClassName:\ runc$|      runtimeClassName: nvidia|''
+    /opt/k8s/device-plugin.yaml ; kubectl apply -f /opt/k8s/device-plugin.yaml'
+what_you_will_learn:
+- NVIDIA device plugin CrashLoops
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: Practice walkthrough for NVIDIA Device Plugin CrashLoop on GPU Worker; not scored.
-  files_changed: []
-  commands_run: []
-solution_explanation: '1. Run nvidia-smi -L then kubectl -n gpu-operator get pods and kubectl get nodes
-  -o custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu
-
-  2. Apply a DaemonSet (or patch) using nvcr.io/nvidia/k8s-device-plugin:v0.14.1 without the broken tag.
-
-  3. Re-check custom-columns — GPU worker must show a non-zero allocatable count.'
+  summary: 'sed -i ''s|^\ \ \ \ \ \ runtimeClassName:\ runc$|      runtimeClassName: nvidia|'' /opt/k8s/device-plugin.yaml
+    ; kubectl apply -f /opt/k8s/device-plugin.yaml'
+  files_changed:
+  - /opt/k8s/device-plugin.yaml
+  commands_run:
+  - 'sed -i ''s|^\ \ \ \ \ \ runtimeClassName:\ runc$|      runtimeClassName: nvidia|'' /opt/k8s/device-plugin.yaml'
+  - kubectl apply -f /opt/k8s/device-plugin.yaml
+  reference_docs: ''
+solution_explanation: 'For ''The device plugin pod restarts with ''could not load NVML library'': it runs without
+  the nvidia runtime class'': work on the `runtimeClassName` entry in /opt/k8s/device-plugin.yaml. Confirm with
+  `kubectl apply -f /opt/k8s/device-plugin.yaml`. Commands, in order: sed -i ''s|^\ \ \ \ \ \ runtimeClassName:\
+  runc$|      runtimeClassName: nvidia|'' /opt/k8s/device-plugin.yaml ; kubectl apply -f /opt/k8s/device-plugin.yaml'
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: NVIDIA device plugin CrashLoops'
+  description: 'Start with: kubectl apply -f /opt/k8s/device-plugin.yaml'
+  background: NVIDIA device plugin CrashLoops
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: kubectl apply -f /opt/k8s/device-plugin.yaml'
+- id: task_2
+  title: 'Survives a restart: NVIDIA device plugin CrashLoops'
+  description: Put the correct value in the configuration file.
+  background: NVIDIA device plugin CrashLoops
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Put the correct value in the configuration file.
+- id: task_3
+  title: 'Confirmed with `kubectl apply -f /opt/k8s/device-plugin.yaml`: NVIDIA device plugin CrashLoops'
+  description: Run kubectl apply -f /opt/k8s/device-plugin.yaml after the change.
+  background: NVIDIA device plugin CrashLoops
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run kubectl apply -f /opt/k8s/device-plugin.yaml after the change.
+slug: ai-infra-k8s-device-plugin
+technology: ai-infra
+category: Troubleshoot
+scenario_type: fix
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- infra-k8s-device-plugin
+jira_priority: High
+graded_family: practice_composite

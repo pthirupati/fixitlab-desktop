@@ -3,115 +3,178 @@ slug: shell-eval-injection
 technology: shell-script
 category: Fix
 difficulty: hard
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Uses Dangerous eval. An ops script with an unsafe eval on input.
+description: 'CONTEXT: The team script eval_injection.sh has defects reported by its users. `setting`: a crafted
+  name runs commands. `serve`: long options are silently ignored. `wrap`: arguments with spaces arrive split.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: Untrusted input reaches eval; Apply the documented fix in /opt/scripts/parse.sh;
-  Verify the configuration is corrected.
+  SYMPTOM: `setting`: a crafted name runs commands. `serve`: long options are silently ignored. `wrap`: arguments
+  with spaces arrive split.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops script with an unsafe eval on input.
-objectives: &id001
-- 'Confirm the issue: Untrusted input reaches eval'
-- Apply the documented fix in /opt/scripts/parse.sh
-- Verify the configuration is corrected
+  OBJECTIVE: Repair the subcommands `setting`, `serve`, `wrap` of eval_injection.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'setting: print the value of NAME from settings.env (lines NAME=VALUE). Unknown or malformed names exit 1. Input
+  is never executed.'
+- 'serve: print `port=N debug=0|1` (port 8080 by default); any other option exits 64.'
+- 'wrap: call `bin/show` with exactly the arguments received (show prints each in <>).'
+initial_state: '`setting`: a crafted name runs commands. `serve`: long options are silently ignored. `wrap`: arguments
+  with spaces arrive split.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops script with an unsafe eval on input. Look before changing anything.'
+  content: Read README.txt, then try `setting`, `serve`, `wrap` of eval_injection.sh by hand with awkward input
+    (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/scripts/parse.sh`. In the terminal, run `bash
-    -n /opt/scripts/parse.sh`.
+  content: 'setting: eval runs whatever the text contains; look the key up as data. serve: getopts has no long options;
+    loop over $1 with case and shift. wrap: "$@" preserves every argument; $* and unquoted $@ do not.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Untrusted input reaches eval.'
+  content: 'Constructs to use in eval_injection.sh: setting: awk -F= -v k="$1" ''$1 == k { sub(/^[^=]*=/, ""); print;
+    f=1 } END { exit !f }''  serve: while [ $# -gt 0 ]; do case $1 in --port) port=$2; shift 2;; --port=*) port=${1#*=};
+    shift;; ...  wrap: bash bin/show "$@"'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/scripts/parse.sh; Verify the configuration is corrected.'
+  content: "A correct version of the `setting` part of eval_injection.sh:\nsetting_cmd() {\n  awk -F= -v k=\"$1\"\
+    \ '$1 == k { sub(/^[^=]*=/, \"\"); print; f = 1 } END { exit !f }' settings.env\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /opt/scripts/parse.sh`
-
-    2. In the terminal, run `bash -n /opt/scripts/parse.sh`
-
-    3. In the terminal, run `ls -l /opt`
-
-    4. In the terminal, run `bash --version`
-
-    Put this in /opt/scripts/parse.sh:
-
-    replace `eval` with `read -r -a parts <<< "$line"`'
-summary: 'Script Uses Dangerous eval (practice, not scored): Confirm the issue: Untrusted input reaches
-  eval; Apply the documented fix in /opt/scripts/parse.sh; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of eval_injection.sh:\nserve_cmd() {\n  local port=8080 debug=0\n\
+    \  while [ $# -gt 0 ]; do\n    case $1 in\n      --port) port=$2; shift 2 ;;\n      --port=*) port=${1#*=};\
+    \ shift ;;\n      --debug) debug=1; shift ;;\n      *) return 64 ;;\n    esac\n  done\n  echo \"port=$port debug=$debug\"\
+    \n}\nwrap_cmd() {\n  bash bin/show \"$@\"\n}"
+summary: Repair the subcommands `setting`, `serve`, `wrap` of eval_injection.sh so each behaves as README.txt says.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- setting
+- serve
+- wrap
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'removing eval: eval runs whatever the text contains; look the key up as data.'
+- 'long options: getopts has no long options; loop over $1 with case and shift.'
+- 'passing arguments through: "$@" preserves every argument; $* and unquoted $@ do not.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Uses Dangerous eval
+  description: Repair the subcommands `setting`, `serve`, `wrap` of eval_injection.sh so each behaves as README.txt
+    says.
+  background: '`setting`: a crafted name runs commands. `serve`: long options are silently ignored. `wrap`: arguments
+    with spaces arrive split.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Uses Dangerous eval (practice, not scored): Confirm the issue: Untrusted input reaches
-    eval; Apply the documented fix in /opt/scripts/parse.sh; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/scripts/parse.sh
+  summary: "setting: eval runs whatever the text contains; look the key up as data. serve: getopts has no long options;\
+    \ loop over $1 with case and shift. wrap: \"$@\" preserves every argument; $* and unquoted $@ do not.\n\n#!/usr/bin/env\
+    \ bash\n# eval_injection.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nsetting_cmd()\
+    \ {\n  awk -F= -v k=\"$1\" '$1 == k { sub(/^[^=]*=/, \"\"); print; f = 1 } END { exit !f }' settings.env\n}\n\
+    \nserve_cmd() {\n  local port=8080 debug=0\n  while [ $# -gt 0 ]; do\n    case $1 in\n      --port) port=$2;\
+    \ shift 2 ;;\n      --port=*) port=${1#*=}; shift ;;\n      --debug) debug=1; shift ;;\n      *) return 64 ;;\n\
+    \    esac\n  done\n  echo \"port=$port debug=$debug\"\n}\n\nwrap_cmd() {\n  bash bin/show \"$@\"\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    setting) setting_cmd \"$@\" ;;\n    serve)\
+    \ serve_cmd \"$@\" ;;\n    wrap) wrap_cmd \"$@\" ;;\n    *) echo \"usage: eval_injection.sh {setting|serve|wrap}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  files_changed: []
   commands_run:
-  - cat /opt/scripts/parse.sh
-  - bash -n /opt/scripts/parse.sh
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops script with an unsafe eval on input.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /opt/scripts/parse.sh`
-
-  2. In the terminal, run `bash -n /opt/scripts/parse.sh`
-
-  3. In the terminal, run `ls -l /opt`
-
-  4. In the terminal, run `bash --version`
-
-
-  Put this in /opt/scripts/parse.sh:
-
-  replace `eval` with `read -r -a parts <<< "$line"`'
+  - "setting: eval runs whatever the text contains; look the key up as data. serve: getopts has no long options;\
+    \ loop over $1 with case and shift. wrap: \"$@\" preserves every argument; $* and unquoted $@ do not.\n\n#!/usr/bin/env\
+    \ bash\n# eval_injection.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\nsetting_cmd()\
+    \ {\n  awk -F= -v k=\"$1\" '$1 == k { sub(/^[^=]*=/, \"\"); print; f = 1 } END { exit !f }' settings.env\n}\n\
+    \nserve_cmd() {\n  local port=8080 debug=0\n  while [ $# -gt 0 ]; do\n    case $1 in\n      --port) port=$2;\
+    \ shift 2 ;;\n      --port=*) port=${1#*=}; shift ;;\n      --debug) debug=1; shift ;;\n      *) return 64 ;;\n\
+    \    esac\n  done\n  echo \"port=$port debug=$debug\"\n}\n\nwrap_cmd() {\n  bash bin/show \"$@\"\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    setting) setting_cmd \"$@\" ;;\n    serve)\
+    \ serve_cmd \"$@\" ;;\n    wrap) wrap_cmd \"$@\" ;;\n    *) echo \"usage: eval_injection.sh {setting|serve|wrap}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`setting` behaves as described (removing eval)'
+    instruction: '`setting` behaves as described (removing eval). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`setting` behaves as described (removing eval)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`serve` behaves as described (long options)'
+    instruction: '`serve` behaves as described (long options). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`serve` behaves as described (long options)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`wrap` behaves as described (passing arguments through)'
+    instruction: '`wrap` behaves as described (passing arguments through). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`wrap` behaves as described (passing arguments through)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "setting: eval runs whatever the text contains; look the key up as data. serve: getopts has\
+  \ no long options; loop over $1 with case and shift. wrap: \"$@\" preserves every argument; $* and unquoted $@\
+  \ do not.\n\n#!/usr/bin/env bash\n# eval_injection.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand\
+  \ is in README.txt)\n\nsetting_cmd() {\n  awk -F= -v k=\"$1\" '$1 == k { sub(/^[^=]*=/, \"\"); print; f = 1 }\
+  \ END { exit !f }' settings.env\n}\n\nserve_cmd() {\n  local port=8080 debug=0\n  while [ $# -gt 0 ]; do\n   \
+  \ case $1 in\n      --port) port=$2; shift 2 ;;\n      --port=*) port=${1#*=}; shift ;;\n      --debug) debug=1;\
+  \ shift ;;\n      *) return 64 ;;\n    esac\n  done\n  echo \"port=$port debug=$debug\"\n}\n\nwrap_cmd() {\n \
+  \ bash bin/show \"$@\"\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    setting)\
+  \ setting_cmd \"$@\" ;;\n    serve) serve_cmd \"$@\" ;;\n    wrap) wrap_cmd \"$@\" ;;\n    *) echo \"usage: eval_injection.sh\
+  \ {setting|serve|wrap} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

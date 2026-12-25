@@ -242,20 +242,13 @@ class ScenarioFileTests(SimpleTestCase):
 
 
 class RetiredCloneTests(SimpleTestCase):
-    def test_retired_clones_stay_on_disk_inactive_with_a_reason(self):
-        for tech, prefix, kept in (("ai-ml", "academy-ai-ml-", 1), ("prompt-engineering", "academy-prompt-engineering-", 10)):
-            active, retired = [], []
-            for f in (ROOT / "scenarios" / tech).glob("academy-*/scenario.yaml"):
-                data = yaml.safe_load(f.read_text(encoding="utf-8"))
-                if data.get("is_active") is False:
-                    self.assertTrue(data.get("retired_reason"), f.parent.name)
-                    retired.append(f.parent.name)
-                else:
-                    active.append(f.parent.name)
-            self.assertEqual(len(active), kept, (tech, active))
-            self.assertEqual(len(active) + len(retired), 100)
+    def test_every_former_clone_is_active_and_prompt_titles_stay_distinct(self):
+        for tech in ("ai-ml", "prompt-engineering"):
+            files = list((ROOT / "scenarios" / tech).glob("academy-*/scenario.yaml"))
+            self.assertEqual(len(files), 100)
+            inactive = [f.parent.name for f in files if yaml.safe_load(f.read_text(encoding="utf-8")).get("is_active") is False]
+            self.assertEqual(inactive, [], tech)
 
-    def test_the_kept_ai_ml_academy_lab_is_the_hand_written_one(self):
         f = ROOT / "scenarios" / "ai-ml" / "academy-ai-ml-001-learn-dataset" / "scenario.yaml"
         self.assertIsNot(yaml.safe_load(f.read_text(encoding="utf-8")).get("is_active"), False)
 

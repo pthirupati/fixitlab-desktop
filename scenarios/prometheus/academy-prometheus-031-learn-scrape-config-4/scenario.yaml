@@ -1,9 +1,10 @@
-title: Scrape Config — Learn Lab (set 4)
+title: 'Prometheus: alert reading a misnamed recording, critical route shadowed and redis exporter on the wrong
+  port'
 slug: academy-prometheus-031-learn-scrape-config-4
 technology: prometheus
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,46 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Scrape Config: jobs, intervals and target health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on jobs, intervals and target health.
+  SYMPTOM:
+
+  1. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  2. Critical platform alerts only reach chat.
+
+  3. The redis job has been DOWN since it was added.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify jobs, intervals and target health
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at jobs, intervals and target health.
+  OBJECTIVE: Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; Critical platform
+  alerts page platform-pager while warnings stay in team-slack; redis-1 is scraped successfully.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Chain an alert onto a recording rule
+- Order a routing tree
+- Read a scrape error and correct the target
+initial_state: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  2. Critical platform alerts only reach chat.
+
+  3. The redis job has been DOWN since it was added.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Scrape Config: jobs, intervals and target
-    health.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) recording.yml next to the LedgerSLOBurn
+    expression (2) the order of the platform routes (3) Status > Targets, job redis
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the alert queries a series name that is never recorded. (2) a broad route
+    stands before the specific one. (3) the redis target uses a port nothing listens on.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) Compare the name the alert queries with the name the recording rule
+    writes. (2) The first matching route wins: put the more specific one first. (3) redis_exporter listens on 9121
+    on this platform.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) LedgerSLOBurn fires from the recorded error ratio. (2) Critical
+    platform alerts page platform-pager while warnings stay in team-slack. (3) redis-1 is scraped successfully.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+summary: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; Critical platform alerts
+  page platform-pager while warnings stay in team-slack; redis-1 is scraped successfully.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -60,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- recorded series names
+- first match wins
+- connection refused versus name lookup failures
 environment:
   nodes:
   - role: primary
@@ -78,20 +106,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+  summary: 'Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at jobs, intervals and target health:
+solution_explanation: '1. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name
+  that is never recorded.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down what normal looks like.'
+  2. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+
+
+  3. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
+
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: alert reading a misnamed recording, critical route shadowed and redis exporter on the wrong
+    port'
+  description: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; Critical platform
+    alerts page platform-pager while warnings stay in team-slack; redis-1 is scraped successfully.'
+  background: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+    2. Critical platform alerts only reach chat.
+
+    3. The redis job has been DOWN since it was added.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

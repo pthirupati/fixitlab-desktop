@@ -1,111 +1,181 @@
-title: NTP Refusing Large Step Correction
+title: Filter that drops time synchronisation, PC with the wrong default gateway and OSPF passive interface on the
+  uplink
 slug: networking-ntp-makestep-needed
 technology: networking
 category: Fix
+scenario_type: fix
 difficulty: medium
-lab_mode: simulation
 simulation_type: networking
 time_limit: 1500
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: NTP Refusing Large Step Correction. A host whose large time offset prevents chrony
-  from synchronizing.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
+  clock with 10.0.0.10 although ping works. (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10.
+  (3) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office. Fix all of them without breaking or
+  loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Confirm the issue: chronyc tracking shows not synchronised; Apply the documented fix; Verify
-  the network is healthy.
+  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. PC-GW (LAN 10.1.0.0/24) cannot
+  reach the core server 10.0.0.10. BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose large time offset prevents chrony from synchronizing.
-objectives: &id001
-- 'Confirm the issue: chronyc tracking shows not synchronised.'
-- Apply the documented fix
-- Verify the network is healthy
+  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-GW reaches SRV1 through
+  the real router of its LAN. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. PC-GW (LAN 10.1.0.0/24)
+  cannot reach the core server 10.0.0.10. BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office.
+objectives:
+- EDGE-TM is synchronised while the filter keeps blocking web access from it.
+- PC-GW reaches SRV1 through the real router of its LAN.
+- R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+- Leave everything that already works exactly as it was.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose large time offset prevents chrony from synchronizing. Look before changing
-    anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
+    on R1. (2) On PC-GW compare `ip route` with the address the router holds on that LAN. (3) `show ip ospf neighbor`
+    is empty for BR-PA; read `show ip protocols` there.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `timedatectl`. In the terminal, run `journalctl -n 30`.
+  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) PC with the
+    wrong default gateway: `ip route`. (3) OSPF passive interface on the uplink: `show ip protocols`.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: chronyc tracking shows not synchronised.'
+  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: PC
+    with the wrong default gateway, OSPF passive interface on the uplink.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix; Verify the network is healthy.'
+  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) PC-GW''s default route
+    points at an address nobody answers for; the router is 10.1.0.1. (3) The uplink Gi0/0 of BR-PA is listed as
+    a passive interface; only the LAN port should be.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `timedatectl`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Apply the documented fix; Verify the network is healthy.'
-summary: 'NTP Refusing Large Step Correction (practice, not scored): Confirm the issue: chronyc tracking
-  shows not synchronised; Apply the documented fix; Verify the network is healthy.'
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On PC-GW: ip route del default; ip route add default via 10.1.0.1. (3)
+    On BR-PA: configure terminal; router ospf 1; no passive-interface gi0/0; end.'
+summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-GW reaches SRV1 through
+  the real router of its LAN. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
+- capture
+- firewall
 - networking
+- ntp
+- observability
+- ospf
+- routing
+- static
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
+- A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
+  it.
+- A passive interface is advertised but never forms neighbours.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'NTP Refusing Large Step Correction (practice, not scored): Confirm the issue: chronyc tracking
-    shows not synchronised; Apply the documented fix; Verify the network is healthy.'
+  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
+    eq 123; end. On PC-GW: ip route del default; ip route add default via 10.1.0.1. On BR-PA: configure terminal;
+    router ospf 1; no passive-interface gi0/0; end.'
   files_changed: []
   commands_run:
-  - timedatectl
-  - journalctl -n 30
+  - R1 | configure terminal
+  - R1 | ip access-list extended EDGE-IN
+  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | end
+  - PC-GW | ip route del default
+  - PC-GW | ip route add default via 10.1.0.1
+  - BR-PA | configure terminal
+  - BR-PA | router ospf 1
+  - BR-PA | no passive-interface gi0/0
+  - BR-PA | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader is one shared predicate for the whole BGP/NTP/MTU family:
-  it cannot tell this scenario''s fault from any other. Replaced by the 13 graded net-* labs that run
-  on the network simulator and are graded on computed reachability plus configuration constraints; see
-  docs/implementation-progress.md.'
-solution_explanation: 'A host whose large time offset prevents chrony from synchronizing.
+solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
+  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
 
+  2. PC with the wrong default gateway: A host sends everything outside its own subnet to the default gateway; a
+  gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add default via 10.1.0.1.
 
-  Walkthrough:
-
-  1. In the terminal, run `timedatectl`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Confirm the issue: chronyc tracking shows not synchronised.
-
-  2. Apply the documented fix
-
-  3. Verify the network is healthy'
+  3. OSPF passive interface on the uplink: A passive interface is advertised but never forms neighbours. On BR-PA:
+  configure terminal; router ospf 1; no passive-interface gi0/0; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Filter that drops time synchronisation, PC with the wrong default gateway and OSPF passive interface on
+    the uplink
+  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-GW reaches SRV1 through
+    the real router of its LAN. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
+    works. (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3) BR-PA sends no OSPF hellos to
+    R1, so its LAN is unknown at head office. Fix all of them without breaking or loosening anything that works
+    today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: filter that drops time synchronisation; PC with the wrong default gateway; OSPF
+      passive interface on the uplink.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ntp-filter
+    command: '# task:ntp-filter'
+    next_on: task_check
+    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
+      done; the check reads the live state.'
+    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+  - step: 2
+    task: gateway
+    command: '# task:gateway'
+    next_on: task_check
+    title: PC-GW reaches SRV1 through the real router of its LAN
+    instruction: On PC-GW compare `ip route` with the address the router holds on that LAN. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: PC-GW reaches SRV1 through the real router of its LAN
+  - step: 3
+    task: ospf-passive
+    command: '# task:ospf-passive'
+    next_on: task_check
+    title: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes

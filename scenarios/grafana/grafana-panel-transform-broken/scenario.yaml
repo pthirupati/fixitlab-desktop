@@ -1,22 +1,32 @@
-title: Panel transform drops series
+title: 'Grafana: panel filtering on a wrong job, p95 panel without buckets and production datasource reading staging'
 slug: grafana-panel-transform-broken
 category: Fix
-description: 'CONTEXT: Panel transform drops series. A transformation filters out all series by mistake.
-  The Grafana console renders the broken state; the configuration file /etc/grafana/provisioning/dashboards/api-slo.json
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Grafana practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Grafana stack: Grafana over a Prometheus datasource with exporters, dashboards, alert
+  rules, contact points and a notification policy, plus a Lab workbench to edit their JSON models.
 
 
-  OBJECTIVE: Open the Grafana console from the lab toolbar and sign in (lab_grafana / lab_grafana@123);
-  Diagnose the fault — A transformation filters out all series by mistake; Edit /etc/grafana/provisioning/dashboards/api-slo.json
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The Healthy nodes panel on the Fleet dashboard is empty.
+
+  2. The p95 latency panel on the Performance dashboard is empty.
+
+  3. The Retail datasource tests fine but all of its panels are empty.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: The Healthy nodes panel counts the node exporters; The p95 latency
+  panel shows a percentile; The Retail datasource answers and its dashboard shows data.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
+  is fixed and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: grafana
@@ -25,47 +35,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Grafana console from the lab toolbar and sign in (lab_grafana / lab_grafana@123)
-- Diagnose the fault — A transformation filters out all series by mistake.
-- Edit /etc/grafana/provisioning/dashboards/api-slo.json in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: A transformation filters out all series by mistake. The Grafana console renders the broken
-  state; the configuration file /etc/grafana/provisioning/dashboards/api-slo.json must be corrected.
+objectives:
+- Filter with the right labels
+- Chart histogram percentiles
+- Check which backend a datasource reads
+initial_state: '1. The Healthy nodes panel on the Fleet dashboard is empty.
+
+  2. The p95 latency panel on the Performance dashboard is empty.
+
+  3. The Retail datasource tests fine but all of its panels are empty.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A transformation filters out all series by mistake. The Grafana console renders the
-    broken state; the configuration file /etc/grafana/provisioning/dashboards/api-slo.json must be corrected.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the query of Healthy nodes (2)
+    the aggregation in p95 latency (3) Save & test on the Retail datasource
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:3000/api/search`. In the terminal,
-    run `systemctl status grafana-server`.
+  content: 'What is wrong underneath: (1) the job label value is wrong. (2) the le label is aggregated away. (3)
+    it points at the staging Prometheus, which scrapes nothing.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Grafana console from the lab toolbar and sign in (lab_grafana / lab_grafana@123).'
+  content: 'How to approach each repair: (1) Check the job label on the up metric. (2) histogram_quantile needs
+    the le label. (3) Compare the URL with the other datasources.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — A transformation filters out all series by mistake; Edit /etc/grafana/provisioning/dashboards/api-slo.json
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) The Healthy nodes panel counts the node exporters. (2) The
+    p95 latency panel shows a percentile. (3) The Retail datasource answers and its dashboard shows data.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:3000/api/search`
+    Use count(up{job="node"} == 1) in Healthy nodes.
 
-    2. In the terminal, run `systemctl status grafana-server`
+    Aggregate with sum by (le) inside histogram_quantile.
 
-    Then: Diagnose the fault — A transformation filters out all series by mistake; Edit /etc/grafana/provisioning/dashboards/api-slo.json
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Set the url of the Retail datasource to http://prometheus:9090.'
 technology: grafana
-summary: 'Panel transform drops series (practice, not scored): Open the Grafana console from the lab toolbar
-  and sign in (lab_grafana / lab_grafana@123); Diagnose the fault — A transformation filters out all series
-  by mistake; Edit /etc/grafana/provisioning/dashboards/api-slo.json in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: The Healthy nodes panel counts the node exporters; The p95 latency panel
+  shows a percentile; The Retail datasource answers and its dashboard shows data.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -75,7 +82,10 @@ tags:
 - grafana
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- label matchers
+- le buckets
+- a passing test is not data
 environment:
   nodes:
   - role: primary
@@ -93,36 +103,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Panel transform drops series (practice, not scored): Open the Grafana console from the lab
-    toolbar and sign in (lab_grafana / lab_grafana@123); Diagnose the fault — A transformation filters
-    out all series by mistake; Edit /etc/grafana/provisioning/dashboards/api-slo.json in the terminal
-    to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Use count(up{job="node"} == 1) in Healthy nodes.
+
+    Aggregate with sum by (le) inside histogram_quantile.
+
+    Set the url of the Retail datasource to http://prometheus:9090.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:3000/api/search
-  - systemctl status grafana-server
+  - Use count(up{job="node"} == 1) in Healthy nodes.
+  - Aggregate with sum by (le) inside histogram_quantile.
+  - Set the url of the Retail datasource to http://prometheus:9090.
   reference_docs: grafana-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/grafana/provisioning/dashboards/api-slo.json
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Grafana health). No graded lab covers this topic yet.'
-solution_explanation: 'A transformation filters out all series by mistake. The Grafana console renders
-  the broken state; the configuration file /etc/grafana/provisioning/dashboards/api-slo.json must be corrected.
+solution_explanation: '1. The Healthy nodes panel counts the node exporters. Cause: the job label value is wrong.
+
+  Use count(up{job="node"} == 1) in Healthy nodes.
 
 
-  Walkthrough:
+  2. The p95 latency panel shows a percentile. Cause: the le label is aggregated away.
 
-  1. In the terminal, run `curl -s http://localhost:3000/api/search`
-
-  2. In the terminal, run `systemctl status grafana-server`
+  Aggregate with sum by (le) inside histogram_quantile.
 
 
-  Goals:
+  3. The Retail datasource answers and its dashboard shows data. Cause: it points at the staging Prometheus, which
+  scrapes nothing.
 
-  1. Open the Grafana console from the lab toolbar and sign in (lab_grafana / lab_grafana@123)
+  Set the url of the Retail datasource to http://prometheus:9090.'
+scenario_type: fix
+graded_family: grafana-practice
+tasks:
+- id: task_1
+  title: 'Grafana: panel filtering on a wrong job, p95 panel without buckets and production datasource reading staging'
+  description: 'Resolve every reported problem: The Healthy nodes panel counts the node exporters; The p95 latency
+    panel shows a percentile; The Retail datasource answers and its dashboard shows data.'
+  background: '1. The Healthy nodes panel on the Fleet dashboard is empty.
 
-  2. Diagnose the fault — A transformation filters out all series by mistake.
+    2. The p95 latency panel on the Performance dashboard is empty.
 
-  3. Edit /etc/grafana/provisioning/dashboards/api-slo.json in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The Retail datasource tests fine but all of its panels are empty.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
+  and nothing is sent anywhere.'

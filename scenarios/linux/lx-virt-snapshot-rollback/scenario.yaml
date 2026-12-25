@@ -1,0 +1,159 @@
+title: 'Bad patch: roll the guest back to the right snapshot'
+slug: lx-virt-snapshot-rollback
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: erp01 kernel-panics since Monday night''s patching. Roll back to the state from before the
+  patch, then snapshot the recovered guest. Keep all existing snapshots for the incident review.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: erp01 is running; its console shows a kernel panic.
+
+
+  OBJECTIVE: Return erp01 to its pre-patch state
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Return erp01 to its pre-patch state
+- Choose the correct snapshot
+- Snapshot the recovered guest
+initial_state: erp01 is running; its console shows a kernel panic.
+hints:
+- order: 1
+  cost: 0
+  content: '`virsh console erp01` confirms the panic.'
+- order: 2
+  cost: 10
+  content: '`virsh snapshot-list erp01` lists names and creation times. The newest is not the good one.'
+- order: 3
+  cost: 25
+  content: '`virsh snapshot-revert erp01 pre-patch` restores disk and run state.'
+- order: 4
+  cost: 40
+  content: '`virsh snapshot-create-as erp01 recovered` records the healthy state.'
+- order: 5
+  cost: 60
+  content: Also `virsh autostart erp01`; do not snapshot-delete anything.
+summary: Return erp01 to its pre-patch state
+estimated_minutes: 20
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- snapshot
+- recovery
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Internal qcow2 snapshots
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Bad patch: roll the guest back to the right snapshot'
+  description: Return erp01 to its pre-patch state
+  background: erp01 is running; its console shows a kernel panic.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Revert to pre-patch, take a new snapshot and enable autostart, keeping the old snapshots.
+  files_changed: []
+  commands_run:
+  - virsh snapshot-list erp01
+  - virsh snapshot-revert erp01 pre-patch
+  - virsh snapshot-create-as erp01 recovered
+  - virsh autostart erp01
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh snapshot-list erp01\n Name                 Creation Time               State\n-----------------------------------------------------------\n\
+    \ pre-patch            2026-12-21 22:00:00 +0000   running\n after-patch-monday   2026-12-22 22:00:00 +0000\
+    \   running\n recovered            2026-12-25 09:04:00 +0000   running\n# virsh console erp01\nConnected to\
+    \ domain 'erp01'\nEscape character is ^] (Ctrl + ])\n\nSeaBIOS (version 1.16.3)\nBooting from Hard Disk...\n\
+    XFS (vda1): Ending clean mount; root filesystem 20G\n\nerp01 login:\n\n(console closed)"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: erp01 is running and its guest booted
+    instruction: erp01 is running and its guest booted. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: erp01 is running and its guest booted
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A new snapshot of the healthy guest exists
+    instruction: A new snapshot of the healthy guest exists. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: A new snapshot of the healthy guest exists
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: erp01 starts automatically with the host
+    instruction: erp01 starts automatically with the host. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: "erp01 starts automatically with the host\n# virsh snapshot-list erp01\n Name             \
+      \    Creation Time               State\n-----------------------------------------------------------\n pre-patch\
+      \            2026-12-21 22:00:00 +0000   running\n after-patch-monday   2026-12-22 22:00:00 +0000   running\n\
+      \ recovered            2026-12-25 09:04:00 +0000   running\n# virsh console erp01\nConnected to domain 'erp01'\n\
+      Escape character is ^] (Ctrl + ])\n\nSeaBIOS (version 1.16.3)\nBooting from Hard Disk...\nXFS (vda1): Ending\
+      \ clean mount; root filesystem 20G\n\nerp01 login:\n\n(console closed)"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Revert to pre-patch, take a new snapshot and enable autostart, keeping the old snapshots.\n\
+  \nCommands:\nvirsh snapshot-list erp01\nvirsh snapshot-revert erp01 pre-patch\nvirsh snapshot-create-as erp01\
+  \ recovered\nvirsh autostart erp01\n\nExpected output afterwards:\n# virsh snapshot-list erp01\n Name        \
+  \         Creation Time               State\n-----------------------------------------------------------\n pre-patch\
+  \            2026-12-21 22:00:00 +0000   running\n after-patch-monday   2026-12-22 22:00:00 +0000   running\n\
+  \ recovered            2026-12-25 09:04:00 +0000   running\n# virsh console erp01\nConnected to domain 'erp01'\n\
+  Escape character is ^] (Ctrl + ])\n\nSeaBIOS (version 1.16.3)\nBooting from Hard Disk...\nXFS (vda1): Ending clean\
+  \ mount; root filesystem 20G\n\nerp01 login:\n\n(console closed)"

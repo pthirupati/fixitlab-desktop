@@ -288,12 +288,11 @@ def restore_engine(data: dict) -> UnifiedSimulationEngine | None:
     st.groups = data.get("groups", st.groups)
     st.services = {k: _service_from_dict(v) for k, v in data.get("services", {}).items()}
     st.processes = [_process_from_dict(p) for p in data.get("processes", [])]
-    # Overlay persisted install state onto the constructor-seeded base set so a
-    # cross-worker restore preserves both base tools and anything installed mid-lab.
-    if isinstance(data.get("installed_packages"), dict) and hasattr(st, "installed_packages"):
-        merged = dict(st.installed_packages); merged.update(data["installed_packages"]); st.installed_packages = merged
-    if isinstance(data.get("installed_binaries"), dict) and hasattr(st, "installed_binaries"):
-        merged = dict(st.installed_binaries); merged.update(data["installed_binaries"]); st.installed_binaries = merged
+    # The saved dicts are the full install state, so they replace the constructor's base set
+    # (merging would bring back anything the learner removed). Older snapshots lack the keys.
+    for key in ("installed_packages", "installed_binaries"):
+        if isinstance(data.get(key), dict) and hasattr(st, key):
+            setattr(st, key, dict(data[key]))
     st.env = data.get("env", st.env)
     st.dmesg_extra = list(data.get("dmesg_extra", []))
     # Prefer full per-GPU inventory when present; fall back to the aggregate flag.
@@ -377,6 +376,8 @@ def restore_engine(data: dict) -> UnifiedSimulationEngine | None:
     st.network_ifs = data.get("network_ifs", st.network_ifs)
     if data.get("lx") is not None:
         st.__dict__["lx"] = data["lx"]
+        from .linux_world import install_if_lab
+        install_if_lab(engine, engine.shell)  # some labs plant their Linux side after the engine is built
     st.selinux_mode = data.get("selinux_mode", st.selinux_mode)
     st.mounts = data.get("mounts", st.mounts)
     git_data = data.get("git")

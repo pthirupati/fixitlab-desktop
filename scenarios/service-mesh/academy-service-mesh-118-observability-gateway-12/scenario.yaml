@@ -1,9 +1,10 @@
-title: 'Service Mesh: Gateway — Observability Practice (set 12)'
+title: 'Service mesh: the shop site returns 404 at the gateway, the staff portal route is not bound to its gateway
+  and profile returns 503 for its new subset'
 slug: academy-service-mesh-118-observability-gateway-12
 technology: service-mesh
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,146 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Gateway: how traffic enters the mesh. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on how traffic enters the mesh.
+  SYMPTOM:
+
+  1. http://shop.example.com/ returns 404 (namespace `retail`).
+
+  2. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how traffic enters the mesh
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at how traffic enters the mesh.
+  OBJECTIVE: Resolve every reported problem: http://shop.example.com/ answers through the ingress gateway; http://staff.example.com/
+  answers through the ingress gateway; All traffic to profile is answered by version v2 without errors.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Expose a host through a Gateway
+- Bind a route to a gateway
+- Make subset labels match pods
+initial_state: '1. http://shop.example.com/ returns 404 (namespace `retail`).
+
+  2. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
+
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Gateway: how traffic enters the mesh.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get gateway,virtualservice
+    -n retail -o yaml (2) istioctl analyze -n staff (3) kubectl get pods -n members --show-labels; kubectl get destinationrule
+    -n members -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get gateways -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Gateway serves shop.example.org, not shop.example.com. (2) The VirtualService
+    references a gateway name that does not exist. (3) Subset v2 selects version=v-2, which no pod carries.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get virtualservices -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) The Gateway server must list the host the VirtualService uses. (2)
+    The gateways field of the VirtualService must name the Gateway. (3) Compare the subset labels in the DestinationRule
+    with the pod labels.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get svc -n istio-system`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) http://shop.example.com/ answers through the ingress gateway.
+    (2) http://staff.example.com/ answers through the ingress gateway. (3) All traffic to profile is answered by
+    version v2 without errors.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get gateways -A`
-
-    2. In the terminal, run `kubectl get virtualservices -A`
-
-    3. In the terminal, run `kubectl get svc -n istio-system`
-
-    Write down the signal and threshold you would use.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+    metadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n\
+    \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+    spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n \
+    \       host: storefront\nkubectl apply -f retail.yaml\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n\
+    \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+    spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
 solution:
-  summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
-  files_changed: []
+  summary: "Edit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n \
+    \ name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n\
+    \      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n\
+    \  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n       \
+    \ host: storefront\nkubectl apply -f retail.yaml\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n\
+    \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+    spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ members.yaml"
+  files_changed:
+  - retail.yaml
+  - staff.yaml
+  - members.yaml
   commands_run:
-  - kubectl get gateways -A
-  - kubectl get virtualservices -A
-  - kubectl get svc -n istio-system
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at how traffic enters the mesh:
+  - kubectl apply -f retail.yaml
+  - kubectl apply -f staff.yaml
+  - kubectl apply -f members.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. http://shop.example.com/ answers through the ingress gateway. Cause: The Gateway serves\
+  \ shop.example.org, not shop.example.com.\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n\
+  \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+  spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n   \
+  \     host: storefront\nkubectl apply -f retail.yaml\n\n2. http://staff.example.com/ answers through the ingress\
+  \ gateway. Cause: The VirtualService references a gateway name that does not exist.\nEdit staff.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\n\
+  spec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n   \
+  \   protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n\
+  \  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml\n\n3. All traffic\
+  \ to profile is answered by version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\n\
+  Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n     \
+  \   host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
+what_you_will_learn:
+- Gateway server hosts
+- The gateways field
+- DestinationRule subsets
+summary: 'Resolve every reported problem: http://shop.example.com/ answers through the ingress gateway; http://staff.example.com/
+  answers through the ingress gateway; All traffic to profile is answered by version v2 without errors.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: the shop site returns 404 at the gateway, the staff portal route is not bound to its gateway
+    and profile returns 503 for its new subset'
+  description: 'Resolve every reported problem: http://shop.example.com/ answers through the ingress gateway; http://staff.example.com/
+    answers through the ingress gateway; All traffic to profile is answered by version v2 without errors.'
+  background: '1. http://shop.example.com/ returns 404 (namespace `retail`).
 
-  1. In the terminal, run `kubectl get gateways -A`
+    2. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
 
-  2. In the terminal, run `kubectl get virtualservices -A`
-
-  3. In the terminal, run `kubectl get svc -n istio-system`
-
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Gateway (not scored): look at how traffic enters the mesh.'
+    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

@@ -1,4 +1,5 @@
-title: Secret base64 Is Not Encryption
+title: 'Kubernetes: invoicer scaled to zero, charger carries its API key in clear text and the basket Service forwards
+  to the wrong port'
 slug: k8s-secret-base64-not-encrypted
 technology: kubernetes
 category: Harden
@@ -10,65 +11,77 @@ max_score: 100
 is_free: false
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Secret base64 Is Not Encryption. Secret production/db-credentials holds the billing
-  database superuser password. Its data values are base64-encoded, no EncryptionConfiguration is set on
-  the API server, and the team believes the base64 encoding is what protects it. The cluster is otherwise
-  completely healthy.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Demonstrate that the base64 data value is recoverable with no key material; Enable a real
-  encryption provider for the secrets resource, or move the value behind an ExternalSecret; Re-encrypt
-  the Secret that already existed so it is not left in plaintext; Verify the protection by asserting the
-  provider config, not the encoding.
+  SYMPTOM:
+
+  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: Secret production/db-credentials holds the billing database superuser password. Its data
-  values are base64-encoded, no EncryptionConfiguration is set on the API server, and the team believes
-  the base64 encoding is what protects it. The cluster is otherwise completely healthy.
-objectives: &id001
-- Demonstrate that the base64 data value is recoverable with no key material
-- Enable a real encryption provider for the secrets resource, or move the value behind an ExternalSecret
-- Re-encrypt the Secret that already existed so it is not left in plaintext
-- Verify the protection by asserting the provider config, not the encoding
+  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; charger
+  reads API_KEY from a Secret and runs 2 ready replicas; http://basket.cart:8080/ answers from inside the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+  2 replicas.
+
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
+objectives:
+- Restore the replica count of a Deployment
+- Move a credential into a Secret
+- Correct a Service target port
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Secret production/db-credentials holds the billing database superuser password. Its
-    data values are base64-encoded, no EncryptionConfiguration is set on the API server, and the team
-    believes the base64 encoding is what protects it. The cluster is otherwise completely healthy. Look
-    before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
+    (2) kubectl get deploy charger -n pay -o yaml (3) kubectl describe service basket -n cart
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get configmaps -A`. In the terminal, run `kubectl
-    get pods -A`.
+  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) API_KEY
+    is set with `value:` instead of a Secret reference. (3) targetPort is 9090 while the application listens on
+    8080.'
 - order: 3
   cost: 25
-  content: 'First goal: Demonstrate that the base64 data value is recoverable with no key material.'
+  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) Create
+    a Secret, then replace the literal env value with valueFrom.secretKeyRef. (3) The container listens on 8080:
+    set the Service targetPort to 8080.'
 - order: 4
   cost: 40
-  content: 'Then: Enable a real encryption provider for the secrets resource, or move the value behind
-    an ExternalSecret; Re-encrypt the Secret that already existed so it is not left in plaintext; Verify
-    the protection by asserting the provider config, not the encoding.'
+  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
+    (2) charger reads API_KEY from a Secret and runs 2 ready replicas. (3) http://basket.cart:8080/ answers from
+    inside the cluster.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get configmaps -A`
+    kubectl scale deployment invoicer -n billing --replicas=2
 
-    2. In the terminal, run `kubectl get pods -A`
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-    Then: Enable a real encryption provider for the secrets resource, or move the value behind an ExternalSecret;
-    Re-encrypt the Secret that already existed so it is not left in plaintext; Verify the protection by
-    asserting the provider config, not the encoding.'
-summary: 'Secret base64 Is Not Encryption (practice, not scored): Demonstrate that the base64 data value
-  is recoverable with no key material; Enable a real encryption provider for the secrets resource, or
-  move the value behind an ExternalSecret; Re-encrypt the Secret that already existed so it is not left
-  in plaintext; Verify the protection by asserting the provider config, not the encoding.'
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; charger
+  reads API_KEY from a Secret and runs 2 ready replicas; http://basket.cart:8080/ answers from inside the cluster.'
 estimated_minutes: 30
 xp_reward: 200
 prerequisites:
@@ -81,7 +94,10 @@ tags:
 - kubernetes
 - secrets
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Desired state and replicas
+- Secrets versus literal env values
+- port versus targetPort
 environment:
   nodes:
   - role: primary
@@ -99,36 +115,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Secret base64 Is Not Encryption (practice, not scored): Demonstrate that the base64 data value
-    is recoverable with no key material; Enable a real encryption provider for the secrets resource, or
-    move the value behind an ExternalSecret; Re-encrypt the Secret that already existed so it is not left
-    in plaintext; Verify the protection by asserting the provider config, not the encoding.'
+  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
   files_changed: []
   commands_run:
-  - kubectl get configmaps -A
-  - kubectl get pods -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Validator matches no check on this lab's check.sh (not passable through the engine, so
-  cannot be shown solvable). No graded lab covers this topic yet.
-solution_explanation: 'Secret production/db-credentials holds the billing database superuser password.
-  Its data values are base64-encoded, no EncryptionConfiguration is set on the API server, and the team
-  believes the base64 encoding is what protects it. The cluster is otherwise completely healthy.
+  - kubectl scale deployment invoicer -n billing --replicas=2
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
+  was scaled to 0 and never scaled back.
+
+  kubectl scale deployment invoicer -n billing --replicas=2
 
 
-  Walkthrough:
+  2. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with `value:` instead
+  of a Secret reference.
 
-  1. In the terminal, run `kubectl get configmaps -A`
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-  2. In the terminal, run `kubectl get pods -A`
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
 
-  Goals:
+  3. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while the application listens
+  on 8080.
 
-  1. Demonstrate that the base64 data value is recoverable with no key material
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: invoicer scaled to zero, charger carries its API key in clear text and the basket Service
+    forwards to the wrong port'
+  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
+    charger reads API_KEY from a Secret and runs 2 ready replicas; http://basket.cart:8080/ answers from inside
+    the cluster.'
+  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+    2 replicas.
 
-  2. Enable a real encryption provider for the secrets resource, or move the value behind an ExternalSecret
+    2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  3. Re-encrypt the Secret that already existed so it is not left in plaintext
-
-  4. Verify the protection by asserting the provider config, not the encoding'
+    3. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

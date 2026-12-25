@@ -27,6 +27,9 @@ from apps.certifications.models import (
 )
 from apps.question_bank.models import Scenario, Technology
 
+# libyaml: the same safe subset, about ten times faster over the ~8,000 lab files read here.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 TRACK_FILES = [
     "rhcsa.yaml",
@@ -61,7 +64,7 @@ class Command(BaseCommand):
                 self.stderr.write(f"  ! track file not found: {fname}")
                 continue
             with open(path, "r", encoding="utf-8") as fh:
-                spec = yaml.safe_load(fh) or {}
+                spec = yaml.load(fh, Loader=_YAML_LOADER) or {}
             links, miss = self._seed_track(spec)
             total_tracks += 1
             total_links += links
@@ -171,7 +174,7 @@ class Command(BaseCommand):
         for path in glob.glob(os.path.join(root, "*", "*", "scenario.yaml")):
             try:
                 with open(path, "r", encoding="utf-8") as fh:
-                    data = yaml.safe_load(fh) or {}
+                    data = yaml.load(fh, Loader=_YAML_LOADER) or {}
             except Exception:
                 continue
             codes = data.get("cert_objectives") or []

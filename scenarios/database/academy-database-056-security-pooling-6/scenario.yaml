@@ -1,107 +1,291 @@
-title: Connection Pooling — Security Lab (set 6)
 slug: academy-database-056-security-pooling-6
-technology: database
+title: Two workers process the same invoice job / Leaked transactions hold the booking connection pool
+summary: '2 tickets at once: A: Forbid re-claiming a job and claim the next jobs in priority order B: Mark only
+  the leaked sessions for termination and report them per application'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Harden
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Connection Pooling: connection limits and who is connected.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two workers process the same invoice job): Workers pick a queued row of invoices_jobs and set themselves as owner; the second worker overwrites the first and the job runs twice.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Leaked transactions hold the booking connection pool): bookings_backends shows the server sessions. Some have been 'idle in transaction' for minutes and hold locks and pool slots.
 
+  OBJECTIVE: A: Add a trigger that rejects changing the worker of a job whose state is 'running'. Then let worker w1 claim the queued job with the highest priority (lowest id on a tie) and w2 the next one: set state 'running' and worker. B: Set terminate = 1 for sessions that are 'idle in transaction' for more than 300 seconds (seconds column), and create view v_leaks_bookings_backends(app, leaked) counting the marked sessions per app. Do not mark idle or active sessions.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on connection limits
-  and who is connected.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify connection limits and who is connected
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at connection limits and who is connected.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Forbid re-claiming a job and claim the next jobs in priority order
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Mark only the leaked sessions for termination and report them per application
+initial_state: 'A: Workers pick a queued row of invoices_jobs and set themselves as owner; the second worker overwrites
+  the first and the job runs twice. B: bookings_backends shows the server sessions. Some have been ''idle in transaction''
+  for minutes and hold locks and pool slots.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Connection Pooling: connection limits and
-    who is connected.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: The
+    claim must select and mark in one statement, and the database should refuse a second owner. Ticket B: ''idle''
+    is a free connection; ''idle in transaction'' is one that never finished.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW max_connections;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Forbid re-claiming a job and claim the next jobs in
+    priority order (Forbid re-claiming a job and claim the next jobs in priority order; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Mark only the leaked sessions for termination and report
+    them per application (Mark only the leaked sessions for termination and report them per application; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP
-    BY state;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: UPDATE ... WHERE id = (SELECT id ... WHERE state = ''queued'' ORDER BY priority
+    DESC, id LIMIT 1). Ticket B: ''idle'' is a free connection; ''idle in transaction'' is one that never finished.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Both conditions are needed: the state and more than 300 seconds.
+    Ticket A: UPDATE ... WHERE id = (SELECT id ... WHERE state = ''queued'' ORDER BY priority DESC, id LIMIT 1).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE TRIGGER invoices_jobs_owned BEFORE UPDATE OF worker ON invoices_jobs WHEN OLD.state = 'running' AND NEW.worker IS NOT OLD.worker BEGIN SELECT RAISE(ABORT, 'job already claimed'); END; Ticket B: UPDATE bookings_backends SET terminate = 1 WHERE state = 'idle in transaction' AND seconds > 300; then a GROUP BY app view.
 
-    1. In the terminal, run `psql -c "SHOW max_connections;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two workers process the same invoice job =====
+    CREATE TRIGGER invoices_jobs_owned BEFORE UPDATE OF worker ON invoices_jobs WHEN OLD.state = 'running' AND NEW.worker IS NOT OLD.worker BEGIN SELECT RAISE(ABORT, 'job already claimed'); END;
+    UPDATE invoices_jobs SET state = 'running', worker = 'w1' WHERE id = (SELECT id FROM invoices_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 1);
+    UPDATE invoices_jobs SET state = 'running', worker = 'w2' WHERE id = (SELECT id FROM invoices_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 1);
 
-    2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
 
-    3. In the terminal, run `ss -tlnp`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-  is connected.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Leaked transactions hold the booking connection pool =====
+    UPDATE bookings_backends SET terminate = 1 WHERE state = 'idle in transaction' AND seconds > 300;
+    CREATE VIEW v_leaks_bookings_backends AS SELECT app, COUNT(*) AS leaked FROM bookings_backends WHERE terminate = 1 GROUP BY app;
+what_you_will_learn:
+- claim queue rows atomically
+- tell idle connections from idle transactions
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Forbid re-claiming a job and claim the next jobs in priority order B: Mark only the leaked sessions
+    for termination and report them per application'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two workers process the same invoice job): One statement that selects and updates, plus a guard, gives each job exactly one worker.
+
+  Ticket B (Leaked transactions hold the booking connection pool): Only open transactions hold locks and pinned pool slots; idle connections are healthy.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Two workers process the same invoice job
+  description: Forbid re-claiming a job and claim the next jobs in priority order
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forbid re-claiming a job and claim the next jobs in priority order
+- id: task_2
+  title: Leaked transactions hold the booking connection pool
+  description: Mark only the leaked sessions for termination and report them per application
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Mark only the leaked sessions for termination and report them per application
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- pooling
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_lock_claim_1.sql
+    content: |
+      CREATE TABLE invoices_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);
+      INSERT INTO invoices_jobs (id, state, worker, priority) VALUES
+        (1, 'running', 'w9', 5),
+        (2, 'queued', NULL, 5),
+        (3, 'queued', NULL, 2),
+        (4, 'queued', NULL, 5),
+        (5, 'queued', NULL, 5),
+        (6, 'queued', NULL, 5);
+    readonly: true
+  - path: ticket_b_schema_pool_idle_2.sql
+    content: |
+      CREATE TABLE bookings_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);
+      INSERT INTO bookings_backends (pid, app, state, seconds, terminate) VALUES
+        (101, 'booking-api', 'idle in transaction', 330, 0),
+        (102, 'booking-worker', 'idle', 900, 0),
+        (103, 'booking-cron', 'active', 1200, 0),
+        (104, 'booking-cron', 'active', 323, 0),
+        (105, 'booking-worker', 'idle in transaction', 287, 0),
+        (106, 'booking-api', 'active', 539, 0),
+        (107, 'booking-worker', 'idle in transaction', 476, 0),
+        (108, 'booking-api', 'idle in transaction', 589, 0),
+        (109, 'booking-cron', 'idle in transaction', 586, 0),
+        (110, 'booking-cron', 'idle in transaction', 36, 0),
+        (111, 'booking-cron', 'idle', 346, 0),
+        (112, 'booking-cron', 'idle in transaction', 87, 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two workers process the same invoice job =====
+      -- Two workers process the same invoice job
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Leaked transactions hold the booking connection pool =====
+      -- Leaked transactions hold the booking connection pool
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: two more jobs are running'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO invoices_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 5),\n  (3, 'queued', NULL, 2),\n  (4, 'queued', NULL, 5),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 5);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM invoices_jobs WHERE state = 'running'") == 3
+  - name: 'B: leaked sessions are marked'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO bookings_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'booking-api', 'idle in transaction', 330, 0),\n  (102, 'booking-worker', 'idle', 900, 0),\n  (103, 'booking-cron', 'active', 1200, 0),\n  (104, 'booking-cron', 'active', 323, 0),\n  (105, 'booking-worker', 'idle in transaction', 287, 0),\n  (106, 'booking-api', 'active', 539, 0),\n  (107, 'booking-worker', 'idle in transaction', 476, 0),\n  (108, 'booking-api', 'idle in transaction', 589, 0),\n  (109, 'booking-cron', 'idle in transaction', 586, 0),\n  (110, 'booking-cron', 'idle in transaction', 36, 0),\n  (111, 'booking-cron', 'idle', 346, 0),\n  (112, 'booking-cron', 'idle in transaction', 87, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT terminate FROM bookings_backends WHERE pid = 101') == 1
+  hidden_tests:
+  - name: 'A: they were taken in priority order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO invoices_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 5),\n  (3, 'queued', NULL, 2),\n  (4, 'queued', NULL, 5),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 5);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = [r[0] for r in orig().execute("SELECT id FROM invoices_jobs WHERE state = 'queued' ORDER BY priority DESC, id LIMIT 2")]
+      assert rows("SELECT id, worker FROM invoices_jobs WHERE worker IN ('w1','w2') ORDER BY worker") == [(want[0], 'w1'), (want[1], 'w2')]
+  - name: 'A: a claimed job cannot be stolen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO invoices_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 5),\n  (3, 'queued', NULL, 2),\n  (4, 'queued', NULL, 5),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 5);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE invoices_jobs SET worker = 'w7' WHERE id = 1"), 'job stolen'
+  - name: 'A: a running job can still finish'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_jobs (id INTEGER PRIMARY KEY, state TEXT NOT NULL, worker TEXT, priority INTEGER NOT NULL);\nINSERT INTO invoices_jobs (id, state, worker, priority) VALUES\n  (1, 'running', 'w9', 5),\n  (2, 'queued', NULL, 5),\n  (3, 'queued', NULL, 2),\n  (4, 'queued', NULL, 5),\n  (5, 'queued', NULL, 5),\n  (6, 'queued', NULL, 5);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("UPDATE invoices_jobs SET state = 'done' WHERE id = 1")
+  - name: 'B: exactly the leaks'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO bookings_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'booking-api', 'idle in transaction', 330, 0),\n  (102, 'booking-worker', 'idle', 900, 0),\n  (103, 'booking-cron', 'active', 1200, 0),\n  (104, 'booking-cron', 'active', 323, 0),\n  (105, 'booking-worker', 'idle in transaction', 287, 0),\n  (106, 'booking-api', 'active', 539, 0),\n  (107, 'booking-worker', 'idle in transaction', 476, 0),\n  (108, 'booking-api', 'idle in transaction', 589, 0),\n  (109, 'booking-cron', 'idle in transaction', 586, 0),\n  (110, 'booking-cron', 'idle in transaction', 36, 0),\n  (111, 'booking-cron', 'idle', 346, 0),\n  (112, 'booking-cron', 'idle in transaction', 87, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT pid FROM bookings_backends WHERE terminate = 1 ORDER BY pid') == [(101,), (107,), (108,), (109,)]
+  - name: 'B: the per-app counts match'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_backends (pid INTEGER PRIMARY KEY, app TEXT NOT NULL, state TEXT NOT NULL, seconds INTEGER NOT NULL, terminate INTEGER NOT NULL);\nINSERT INTO bookings_backends (pid, app, state, seconds, terminate) VALUES\n  (101, 'booking-api', 'idle in transaction', 330, 0),\n  (102, 'booking-worker', 'idle', 900, 0),\n  (103, 'booking-cron', 'active', 1200, 0),\n  (104, 'booking-cron', 'active', 323, 0),\n  (105, 'booking-worker', 'idle in transaction', 287, 0),\n  (106, 'booking-api', 'active', 539, 0),\n  (107, 'booking-worker', 'idle in transaction', 476, 0),\n  (108, 'booking-api', 'idle in transaction', 589, 0),\n  (109, 'booking-cron', 'idle in transaction', 586, 0),\n  (110, 'booking-cron', 'idle in transaction', 36, 0),\n  (111, 'booking-cron', 'idle', 346, 0),\n  (112, 'booking-cron', 'idle in transaction', 87, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT app, leaked FROM v_leaks_bookings_backends')) == sorted(rows('SELECT app, COUNT(*) FROM bookings_backends WHERE terminate = 1 GROUP BY app'))
+  timeout: 24
+  instructions: |-
+    Ticket A: Add a trigger that rejects changing the worker of a job whose state is 'running'. Then let worker w1 claim the queued job with the highest priority (lowest id on a tie) and w2 the next one: set state 'running' and worker.
+    Ticket B: Set terminate = 1 for sessions that are 'idle in transaction' for more than 300 seconds (seconds column), and create view v_leaks_bookings_backends(app, leaked) counting the marked sessions per app. Do not mark idle or active sessions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-    is connected.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW max_connections;"
-  - psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
-  - ss -tlnp
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at connection limits and who is connected:
-
-  1. In the terminal, run `psql -c "SHOW max_connections;"`
-
-  2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down anything you would tighten.'

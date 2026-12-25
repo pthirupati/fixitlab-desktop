@@ -20,6 +20,7 @@ from common.throttles import StrictAnonRateThrottle
 
 from apps.question_bank.models import Scenario
 from apps.question_bank.serializers import ScenarioListSerializer
+from apps.progress.services import learner_date
 from apps.progress.models import UserScenarioProgress
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ class DailyChallengeView(APIView):
     throttle_classes = [StrictAnonRateThrottle]
 
     def get(self, request):
-        today = timezone.now().date()
+        today = learner_date()
         date_key = today.isoformat()
         cache_key = f"daily_challenge:{date_key}"
 

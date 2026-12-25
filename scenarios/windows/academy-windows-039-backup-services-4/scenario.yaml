@@ -1,106 +1,162 @@
-title: Kubernetes Services — Backup Lab (set 4)
+title: A disabled inbound firewall rule, a team missing from its share and a contractor holding server administrator
+  rights
 slug: academy-windows-039-backup-services-4
 technology: windows
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Windows Server Kubernetes Services: Windows services that keep a node
-  running. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring can no longer reach
+  the agent on tcp/9182. (2) HR staff get ''access denied'' on the share HRDocs on FS01; they only need to read
+  it. (3) An audit found the contractor account vendor01 in Server-Admins. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on Windows services
-  that keep a node running.
+  SYMPTOM: Monitoring can no longer reach the agent on tcp/9182. HR staff get ''access denied'' on the share HRDocs
+  on FS01; they only need to read it. An audit found the contractor account vendor01 in Server-Admins.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify Windows services that keep a node running
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at Windows services that keep a node running.
+  OBJECTIVE: The inbound allow rule for the monitoring agent is enabled. HR-Staff has Read on HRDocs and no more.
+  vendor01 is no longer a member of Server-Admins and the account still exists.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+objectives:
+- The inbound allow rule for the monitoring agent is enabled.
+- HR-Staff has Read on HRDocs and no more.
+- vendor01 is no longer a member of Server-Admins and the account still exists.
+- Leave everything that already works exactly as it was.
+initial_state: Monitoring can no longer reach the agent on tcp/9182. HR staff get 'access denied' on the share HRDocs
+  on FS01; they only need to read it. An audit found the contractor account vendor01 in Server-Admins.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Services: Windows services that
-    keep a node running.'
+  content: 'Several separate faults are present. Start here: (1) Find the rule for the agent and check Enabled.
+    (2) Read the share permissions. (3) List the members of Server-Admins.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `Get-Service`. Read everything it shows.'
+  content: 'What shows each one: (1) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring
+    Agent (TCP-In)''`. (2) a team missing from its share: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-SmbShareAccess
+    -Name HRDocs }`. (3) a contractor holding server administrator rights: `Get-ADGroupMember -Identity Server-Admins`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `Get-Process`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: ''Monitoring Agent (TCP-In)'' is disabled. Still to find after that: a team missing
+    from its share, a contractor holding server administrator rights.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `netstat -an`. Put the three results together.'
+  content: 'All the causes: (1) ''Monitoring Agent (TCP-In)'' is disabled. (2) Only administrators are on the share''s
+    access list. (3) A temporary grant was never revoked.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `Get-Service`
-
-    2. In the terminal, run `Get-Process`
-
-    3. In the terminal, run `netstat -an`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Kubernetes Services (not scored): look at Windows services that keep
-  a node running.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
+    (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name
+    HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }` (3) In PowerShell on DC01 run: `Remove-ADGroupMember
+    -Identity Server-Admins -Members vendor01 -Confirm:$false`'
+summary: The inbound allow rule for the monitoring agent is enabled. HR-Staff has Read on HRDocs and no more. vendor01
+  is no longer a member of Server-Admins and the account still exists.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- do
-- hands-on
+- file
+- groups
+- harden
+- integration
+- observability
+- security
+- services
+- shares
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- Inbound traffic with no matching allow rule is dropped.
+- Grant the least right that does the job.
+- Temporary privileged access has to be removed, not forgotten.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Practice walkthrough for Kubernetes Services (not scored): look at Windows services that keep
-    a node running.'
+  summary: 'In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
+    on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName
+    ''CORP\HR-Staff'' -AccessRight Read -Force }` In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins
+    -Members vendor01 -Confirm:$false`'
   files_changed: []
   commands_run:
-  - Get-Service
-  - Get-Process
-  - netstat -an
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName 'CORP\HR-Staff'
+    -AccessRight Read -Force }
+  - Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at Windows services that keep a node running:
+solution_explanation: '1. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped.
+  In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
 
-  1. In the terminal, run `Get-Service`
+  2. A team missing from its share: Grant the least right that does the job. In PowerShell on DC01 run: `Invoke-Command
+  -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight
+  Read -Force }`
 
-  2. In the terminal, run `Get-Process`
-
-  3. In the terminal, run `netstat -an`
-
-  Write down what you would save and how you would restore it.'
+  3. A contractor holding server administrator rights: Temporary privileged access has to be removed, not forgotten.
+  In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: fw-allow
+    command: '# task:fw-allow'
+    next_on: task_check
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
+  - step: 2
+    task: share-grant
+    command: '# task:share-grant'
+    next_on: task_check
+    title: HR-Staff has Read on HRDocs and no more
+    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
+    expected_output: HR-Staff has Read on HRDocs and no more
+  - step: 3
+    task: group-excess
+    command: '# task:group-excess'
+    next_on: task_check
+    title: vendor01 is no longer a member of Server-Admins and the account still exists
+    instruction: List the members of Server-Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: vendor01 is no longer a member of Server-Admins and the account still exists
+tasks:
+- id: task_1
+  title: A disabled inbound firewall rule, a team missing from its share and a contractor holding server administrator
+    rights
+  description: The inbound allow rule for the monitoring agent is enabled. HR-Staff has Read on HRDocs and no more.
+    vendor01 is no longer a member of Server-Admins and the account still exists.
+  background: 3 problems have been reported. (1) Monitoring can no longer reach the agent on tcp/9182. (2) HR staff
+    get 'access denied' on the share HRDocs on FS01; they only need to read it. (3) An audit found the contractor
+    account vendor01 in Server-Admins. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a disabled inbound firewall rule; a team missing from its share; a contractor
+      holding server administrator rights.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

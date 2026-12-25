@@ -6,63 +6,64 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: HikariCP Pool Exhausted — Connection Is Not Available. Config at /app/src/main/resources/application.yml
-  sets Hikari maximum-pool-size to 1; under load requests time out waiting for a connection.
+description: 'CONTEXT: HikariCP Pool Exhausted — Connection Is Not Available.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Reproduce the Hikari connection-timeout under load; Right-size maximum-pool-size for the
-  real concurrency; Set a sane connection-timeout and detect leaks; Verify requests stop timing out under
-  load.
+  TICKET: Requests time out waiting for a database connection: the pool has one connection. PostgreSQL accepts 100
+  connections shared by 4 replicas, and a firewall drops connections older than 10 minutes. Callers should give
+  up after 2 to 10 seconds.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Reproduce the Hikari connection-timeout under load
-- Right-size maximum-pool-size for the real concurrency
-- Set a sane connection-timeout and detect leaks
-- Verify requests stop timing out under load
-initial_state: 'Config at /app/src/main/resources/application.yml sets Hikari maximum-pool-size to 1;
-  under load requests time out waiting for a connection.
+  OBJECTIVE: Each replica has 10 to 25 connections; Waiting for a connection gives up after 2 to 10 seconds; Connections
+  are retired before the firewall drops them.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Each replica has 10 to 25 connections
+- Waiting for a connection gives up after 2 to 10 seconds
+- Connections are retired before the firewall drops them
+initial_state: 'Requests time out waiting for a database connection: the pool has one connection. PostgreSQL accepts
+  100 connections shared by 4 replicas, and a firewall drops connections older than 10 minutes. Callers should give
+  up after 2 to 10 seconds.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Config at /app/src/main/resources/application.yml sets Hikari maximum-pool-size to
-    1; under load requests time out waiting for a connection. Look before changing anything.'
+  content: 'HikariCP Pool Exhausted — Connection Is Not Available: 3 requirements, listed in README.md; the first
+    is "Each replica has 10 to 25 connections". The evidence in logs/app.log includes: java.sql.SQLTransientConnectionException:
+    HikariPool-1 - Connection is not available, request timed out after 120000ms (total=1, active=1, idle=0, waiting=63)
+    Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `ss -tlnp`.
+  content: Where to look. In src/main/resources/application.yml, check 100 server connections divided by 4 replicas.
+    In src/main/resources/application.yml, check connection-timeout (milliseconds). In src/main/resources/application.yml,
+    check max-lifetime against the 10 minute limit.
 - order: 3
-  cost: 25
-  content: 'First goal: Reproduce the Hikari connection-timeout under load.'
+  cost: 20
+  content: Background. Pool size is bounded by what the database can serve across all replicas, and connections
+    must be recycled before the network kills them.
 - order: 4
-  cost: 40
-  content: 'Then: Right-size maximum-pool-size for the real concurrency; Set a sane connection-timeout
-    and detect leaks; Verify requests stop timing out under load.'
+  cost: 35
+  content: 'Start with src/main/resources/application.yml: set maximum-pool-size: 20. Then apply the same care to:
+    Waiting for a connection gives up after 2 to 10 seconds; Connections are retired before the firewall drops them.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `ss -tlnp`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Right-size maximum-pool-size for the real concurrency; Set a sane connection-timeout and detect
-    leaks; Verify requests stop timing out under load.'
-summary: 'HikariCP Pool Exhausted — Connection Is Not Available (practice, not scored): Reproduce the
-  Hikari connection-timeout under load; Right-size maximum-pool-size for the real concurrency; Set a sane
-  connection-timeout and detect leaks; Verify requests stop timing out under load.'
+  cost: 50
+  content: "Full solution. (1) src/main/resources/application.yml: set maximum-pool-size: 20. (2) src/main/resources/application.yml:
+    set connection-timeout: 5000. (3) src/main/resources/application.yml: set max-lifetime: 540000.\n\nComplete
+    corrected src/main/resources/application.yml:\nspring:\n  datasource:\n    url: jdbc:postgresql://db.prod.internal:5432/orders\n
+    \   username: orders\n    password: ${DB_PASSWORD}\n    hikari:\n      maximum-pool-size: 20\n      connection-timeout:
+    5000\n      max-lifetime: 540000\n\nRun `review` until every line passes, then press Check."
+summary: Each replica has 10 to 25 connections; Waiting for a connection gives up after 2 to 10 seconds; Connections
+  are retired before the firewall drops them.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -72,57 +73,80 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Pool size is bounded by what the database can serve across all replicas, and connections must be recycled before
+  the network kills them.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'HikariCP Pool Exhausted — Connection Is Not Available (practice, not scored): Reproduce the
-    Hikari connection-timeout under load; Right-size maximum-pool-size for the real concurrency; Set a
-    sane connection-timeout and detect leaks; Verify requests stop timing out under load.'
-  files_changed: []
+  summary: 'src/main/resources/application.yml: set maximum-pool-size: 20. src/main/resources/application.yml: set
+    connection-timeout: 5000. src/main/resources/application.yml: set max-lifetime: 540000.'
+  files_changed:
+  - src/main/resources/application.yml
   commands_run:
-  - ps aux
-  - ss -tlnp
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Config at /app/src/main/resources/application.yml sets Hikari maximum-pool-size
-  to 1; under load requests time out waiting for a connection.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/resources/application.yml: set maximum-pool-size: 20.
+
+  2. src/main/resources/application.yml: set connection-timeout: 5000.
+
+  3. src/main/resources/application.yml: set max-lifetime: 540000.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `ss -tlnp`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Reproduce the Hikari connection-timeout under load
-
-  2. Right-size maximum-pool-size for the real concurrency
-
-  3. Set a sane connection-timeout and detect leaks
-
-  4. Verify requests stop timing out under load'
+  Why: Pool size is bounded by what the database can serve across all replicas, and connections must be recycled
+  before the network kills them.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Each replica has 10 to 25 connections
+    instruction: 'Edit src/main/resources/application.yml: 100 server connections divided by 4 replicas. Press Check
+      this task when you are done.'
+    expected_output: Each replica has 10 to 25 connections
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Waiting for a connection gives up after 2 to 10 seconds
+    instruction: 'Edit src/main/resources/application.yml: connection-timeout (milliseconds). Press Check this task
+      when you are done.'
+    expected_output: Waiting for a connection gives up after 2 to 10 seconds
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Connections are retired before the firewall drops them
+    instruction: 'Edit src/main/resources/application.yml: max-lifetime against the 10 minute limit. Press Check
+      this task when you are done.'
+    expected_output: Connections are retired before the firewall drops them
+tasks:
+- id: task_1
+  title: HikariCP Pool Exhausted — Connection Is Not Available
+  description: Each replica has 10 to 25 connections; Waiting for a connection gives up after 2 to 10 seconds; Connections
+    are retired before the firewall drops them.
+  background: 'Requests time out waiting for a database connection: the pool has one connection. PostgreSQL accepts
+    100 connections shared by 4 replicas, and a firewall drops connections older than 10 minutes. Callers should
+    give up after 2 to 10 seconds.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

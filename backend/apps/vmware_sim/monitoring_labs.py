@@ -20,7 +20,7 @@ from . import monitoring_grafana as G
 from . import monitoring_promql as pq
 from . import monitoring_world as W
 
-LABS = graded_labs.LabSet("monitoring", families=("monitoring_labs_prom", "monitoring_labs_graf", "monitoring_labs_prom2", "monitoring_labs_graf2"))
+LABS = graded_labs.LabSet("monitoring", families=("monitoring_labs_prom", "monitoring_labs_graf", "monitoring_labs_prom2", "monitoring_labs_graf2", "practice_prometheus", "practice_grafana"))
 Pred = Callable[[dict], "tuple[bool, str]"]
 
 PROM_YML = "/etc/prometheus/prometheus.yml"

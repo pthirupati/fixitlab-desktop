@@ -57,9 +57,11 @@ def unknown(prog: str, sub: str) -> Usage:
 
 
 def install(shell) -> None:
-    from . import tech_cli_host, tech_cli_platform, tech_cli_supply
+    from . import tech_cli_console, tech_cli_files, tech_cli_host, tech_cli_lint, tech_cli_platform, tech_cli_supply, tech_cli_utils
+    from .tech_cli_files import OTEL_CONFIG
 
-    table = {**tech_cli_supply.COMMANDS, **tech_cli_platform.COMMANDS, **tech_cli_host.COMMANDS}
+    table = {**tech_cli_utils.COMMANDS, **tech_cli_supply.COMMANDS, **tech_cli_lint.COMMANDS, **tech_cli_platform.COMMANDS,
+             **tech_cli_host.COMMANDS}
 
     def handler(parts: list[str], line: str):
         words = list(parts)
@@ -67,7 +69,16 @@ def install(shell) -> None:
             words = words[1:]
         if not words:
             return None
-        fn = table.get(words[0].rsplit("/", 1)[-1])
+        prog = words[0].rsplit("/", 1)[-1]
+        if OTEL_CONFIG.rsplit("/", 1)[0] in line:
+            tech_cli_files.refresh_otel(shell)
+        if prog in ("kubectl", "istioctl", "linkerd"):
+            if prog == "istioctl":
+                answer = tech_cli_files.mesh_command(shell, line.removeprefix("sudo "))
+                if answer is not None:
+                    return CmdOut(answer[1], 0 if answer[0] else 1)
+            tech_cli_files.seed_mesh(shell)
+        fn = table.get(prog)
         if fn is None:
             return None
         try:
@@ -79,4 +90,6 @@ def install(shell) -> None:
         return CmdOut(out, 0)
 
     tech_cli_host.seed(shell)
+    tech_cli_files.seed(shell)
+    tech_cli_console.install(shell)  # before the general tools: a console-graded lab lints its own project
     shell.register_handler(handler)

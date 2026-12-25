@@ -1,9 +1,9 @@
-title: Scrape Config — Learn Lab (set 7)
+title: 'Prometheus: redis exporter on the wrong port, slow SNMP exporter timing out and payments route never matching'
 slug: academy-prometheus-061-learn-scrape-config-7
 technology: prometheus
 category: Learn
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 900
@@ -11,46 +11,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Prometheus Scrape Config: jobs, intervals and target health. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on jobs, intervals and target health.
+  SYMPTOM:
+
+  1. The redis job has been DOWN since it was added.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. The payments team never receives its warnings.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify jobs, intervals and target health
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at jobs, intervals and target health.
+  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+  team=payments alerts are delivered to payments-pager.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Read a scrape error and correct the target
+- Size a scrape timeout
+- Test routing with real labels
+initial_state: '1. The redis job has been DOWN since it was added.
+
+  2. The snmp target fails with ''context deadline exceeded''.
+
+  3. The payments team never receives its warnings.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Scrape Config: jobs, intervals and target
-    health.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
+    (2) scrape_timeout of job snmp (3) the matchers of the payments route
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) the exporter needs
+    8s and the job allows 5s. (3) the matcher value is misspelled.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) It needs about
+    8 seconds; the timeout may not exceed the scrape interval. (3) Use the routing test with team=payments.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) snmp-1 is scraped within
+    its timeout. (3) team=payments alerts are delivered to payments-pager.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
+summary: 'Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+  team=payments alerts are delivered to payments-pager.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -60,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- connection refused versus name lookup failures
+- scrape_timeout
+- matchers
 environment:
   nodes:
   - role: primary
@@ -78,20 +104,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Scrape Config (not scored): look at jobs, intervals and target health.'
+  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+
+    Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Correct the matcher to team="payments" and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Correct the matcher to team="payments" and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at jobs, intervals and target health:
+solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
 
-  Write down what normal looks like.'
+  2. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+
+  Set `scrape_timeout: 10s` on job snmp, then reload.
+
+
+  3. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+
+  Correct the matcher to team="payments" and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: redis exporter on the wrong port, slow SNMP exporter timing out and payments route never matching'
+  description: 'Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+    team=payments alerts are delivered to payments-pager.'
+  background: '1. The redis job has been DOWN since it was added.
+
+    2. The snmp target fails with ''context deadline exceeded''.
+
+    3. The payments team never receives its warnings.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

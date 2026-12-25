@@ -1,4 +1,5 @@
-title: Logs Not Correlated to Traces
+title: 'OpenTelemetry: the Tempo exporter insists on TLS, the logs pipeline only writes to the console and the Collector
+  never becomes ready'
 slug: otel-trace-log-correlation
 technology: opentelemetry
 category: Harden
@@ -11,58 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Logs Not Correlated to Traces. An on-call engineer has a slow trace but cannot
-  jump to the matching logs: the service''s log lines carry no trace_id/span_id, so there is no way to
-  pivot from a span to the exact log entries for that request. Trace↔log correlation is broken.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Log records include the active trace_id and span_id; An engineer can pivot from a span to
-  its exact log lines; The missing-correlation root cause is fixed in the log format, not worked around
-  manually.
+  SYMPTOM:
+
+  1. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Log records include the active trace_id and span_id
-- An engineer can pivot from a span to its exact log lines
-- The missing-correlation root cause is fixed in the log format, not worked around manually
-initial_state: 'An on-call engineer has a slow trace but cannot jump to the matching logs: the service''s
-  log lines carry no trace_id/span_id, so there is no way to pivot from a span to the exact log entries
-  for that request. Trace↔log correlation is broken.'
+  OBJECTIVE: Resolve every reported problem: Traces reach Tempo (which serves plaintext inside the cluster); The
+  logs pipeline delivers to Loki; The Collector passes its readiness probe on port 13133.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Match exporter TLS settings to the backend
+- Wire a pipeline to its backend
+- Enable a Collector extension
+initial_state: '1. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An on-call engineer has a slow trace but cannot jump to the matching logs: the service''s
-    log lines carry no trace_id/span_id, so there is no way to pivot from a span to the exact log entries
-    for that request. Trace↔log correlation is broken. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log and the backend
+    list in environment.txt (2) service.pipelines.logs in collector.yaml (3) `kubectl describe` of the Collector
+    pod; the extensions section
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status otelcol`. In the terminal, run `journalctl
-    -u otelcol -n 20`.
+  content: 'What is wrong underneath: (1) The exporter attempts TLS against a plaintext backend. (2) The logs pipeline
+    exports only to `debug`. (3) health_check is defined but not enabled in service.extensions.'
 - order: 3
   cost: 25
-  content: 'First goal: Log records include the active trace_id and span_id.'
+  content: 'How to approach each repair: (1) environment.txt says Tempo is plaintext: set tls.insecure to true.
+    (2) The otlphttp/loki exporter is defined but no pipeline uses it. (3) An extension only runs when it is listed
+    under service.extensions.'
 - order: 4
   cost: 40
-  content: 'Then: An engineer can pivot from a span to its exact log lines; The missing-correlation root
-    cause is fixed in the log format, not worked around manually.'
+  content: 'What has to be true when you finish: (1) Traces reach Tempo (which serves plaintext inside the cluster).
+    (2) The logs pipeline delivers to Loki. (3) The Collector passes its readiness probe on port 13133.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    Then: An engineer can pivot from a span to its exact log lines; The missing-correlation root cause
-    is fixed in the log format, not worked around manually.'
-summary: 'Logs Not Correlated to Traces (practice, not scored): Log records include the active trace_id
-  and span_id; An engineer can pivot from a span to its exact log lines; The missing-correlation root
-  cause is fixed in the log format, not worked around manually.'
+    In collector.yaml add `extensions: [health_check]` under service.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+summary: 'Resolve every reported problem: Traces reach Tempo (which serves plaintext inside the cluster); The logs
+  pipeline delivers to Loki; The Collector passes its readiness probe on port 13133.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -73,7 +91,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: jaeger-tracing-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- tls.insecure
+- Defined components do nothing until a pipeline uses them
+- service.extensions
 environment:
   nodes:
   - role: primary
@@ -91,33 +112,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Logs Not Correlated to Traces (practice, not scored): Log records include the active trace_id
-    and span_id; An engineer can pivot from a span to its exact log lines; The missing-correlation root
-    cause is fixed in the log format, not worked around manually.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+    In collector.yaml add `extensions: [health_check]` under service.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'An on-call engineer has a slow trace but cannot jump to the matching logs: the
-  service''s log lines carry no trace_id/span_id, so there is no way to pivot from a span to the exact
-  log entries for that request. Trace↔log correlation is broken.
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts
+  TLS against a plaintext backend.
+
+  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
 
-  Walkthrough:
+  2. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  1. In the terminal, run `systemctl status otelcol`
-
-  2. In the terminal, run `journalctl -u otelcol -n 20`
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
 
-  Goals:
+  3. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
 
-  1. Log records include the active trace_id and span_id
+  In collector.yaml add `extensions: [health_check]` under service.
 
-  2. An engineer can pivot from a span to its exact log lines
 
-  3. The missing-correlation root cause is fixed in the log format, not worked around manually'
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: the Tempo exporter insists on TLS, the logs pipeline only writes to the console and the
+    Collector never becomes ready'
+  description: 'Resolve every reported problem: Traces reach Tempo (which serves plaintext inside the cluster);
+    The logs pipeline delivers to Loki; The Collector passes its readiness probe on port 13133.'
+  background: '1. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+
+    2. The Collector receives logs (they show in its output) but Loki stays empty.
+
+    3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

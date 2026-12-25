@@ -779,7 +779,7 @@ def _mp_add(ctx, a):
 @cmdlet("Remove-MpPreference", {"ExclusionPath": "list"}, [], mutating=True)
 def _mp_rm(ctx, a):
     d = _df(ctx)
-    d["exclusions"] = [p for p in d["exclusions"] if p.lower() not in [x.lower().rstrip("\\") for x in a.get("exclusionpath") or []]]
+    d["exclusions"] = [p for p in d["exclusions"] if p.lower().rstrip("\\") not in [x.lower().rstrip("\\") for x in a.get("exclusionpath") or []]]
     return []
 
 

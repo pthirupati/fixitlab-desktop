@@ -1,108 +1,185 @@
-title: Optimize wireshark connectivity (lab 47)
+title: Lookups for a name that does not exist, an endpoint returning server errors and a download cut off by a reset
 slug: wireshark-lab-47
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark connectivity: whether packets leave and replies come back.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) Exports from export-srv (10.0.6.10)
+  end half-finished. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on whether packets leave and
-  replies come back.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Customers cannot pay; the shop API is 10.0.9.10.
+  Exports from export-srv (10.0.6.10) end half-finished.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the server
+  errors from 10.0.9.10 and record the failing request path. Isolate the reset that kills the export and record
+  which host sent it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: hard
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify whether packets leave and replies come back
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at whether packets leave and replies come back.
+objectives:
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the reset that kills the export and record which host sent it.
+- Leave everything that already works exactly as it was.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. Customers cannot pay; the shop API is 10.0.9.10.
+  Exports from export-srv (10.0.6.10) end half-finished.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about connectivity: whether packets leave and replies
-    come back.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Filter on the HTTP status code range. (3) Follow the export conversation to its last
+    frame.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ping -c 2 127.0.0.1`. Read everything it shows.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) an endpoint
+    returning server errors: `http.response.code >= 500`. (3) a download cut off by a reset: `tcp.flags.reset ==
+    1`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, apply the display filter `icmp`. Compare it with what the
-    first step showed.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: an
+    endpoint returning server errors, a download cut off by a reset.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ip route`. Put the three results together.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) One endpoint answers 503
+    while the rest of the site works. (3) The server aborted an established connection with a reset in the middle
+    of the transfer.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ping -c 2 127.0.0.1`
-
-    2. In the Wireshark console, apply the display filter `icmp`
-
-    3. In the terminal, run `ip route`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for connectivity (not scored): look at whether packets leave and replies
-  come back.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `http.response.code
+    >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter
+    `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent the reset'' = 10.0.6.10.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the server errors
+  from 10.0.9.10 and record the failing request path. Isolate the reset that kills the export and record which host
+  sent it.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- dns
+- export
+- filters
+- http
+- production
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for connectivity (not scored): look at whether packets leave and replies
-    come back.'
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `http.response.code >= 500 &&
+    ip.addr == 10.0.9.10` and record 'Request path that fails' = /api/pay. Apply the display filter `tcp.flags.reset
+    == 1 && ip.addr == 10.0.6.10` and record 'Address of the host that sent the reset' = 10.0.6.10.
   files_changed: []
   commands_run:
-  - ping -c 2 127.0.0.1
-  - ip route
-  console_steps:
-  - apply the display filter `icmp`
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
+  - record finding http-5xx = /api/pay
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at whether packets leave and replies come back:
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  1. In the terminal, run `ping -c 2 127.0.0.1`
+  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
+  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
+  ''Request path that fails'' = /api/pay.
 
-  2. In the Wireshark console, apply the display filter `icmp`
-
-  3. In the terminal, run `ip route`
-
-  Write down which values you would watch.'
+  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
+    task: http-5xx
+    command: '# task:http-5xx'
+    next_on: task_check
+    title: Isolate the server errors from 10.0.9.10 and record the failing request path
+    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+  - step: 3
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+tasks:
+- id: task_1
+  title: Lookups for a name that does not exist, an endpoint returning server errors and a download cut off by a
+    reset
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the server
+    errors from 10.0.9.10 and record the failing request path. Isolate the reset that kills the export and record
+    which host sent it.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Customers
+    cannot pay; the shop API is 10.0.9.10. (3) Exports from export-srv (10.0.6.10) end half-finished. Fix all of
+    them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: lookups for a name that does not exist; an endpoint returning server errors;
+      a download cut off by a reset.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

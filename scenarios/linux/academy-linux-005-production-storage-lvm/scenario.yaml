@@ -1,106 +1,190 @@
-title: Storage And Lvm — Production Lab (set 1)
+title: 'Storage and LVM: swap file /opt/swap.img, stale harvest session files and upload ownership for mosaic'
 slug: academy-linux-005-production-storage-lvm
 technology: linux
 category: Project
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Linux Storage And Lvm: disks, volume groups and file system use. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: srv-75 was handed over with open items: (1) The host was OOM-killed; add a 2048 MiB swap
+  file at /opt/swap.img, secured and permanent. (2) /var/cache/harvest/sessions holds hundreds of thousands of stale
+  session files that exhaust inodes; files of the last week are in use. (3) Uploads fail with EACCES: after a restore
+  as root, /var/www-mosaic/uploads is no longer owned by the web account mosaiweb.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-75). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on disks, volume groups and file system
-  use.
+  SYMPTOM: The host was OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent. /var/cache/harvest/sessions
+  holds hundreds of thousands of stale session files that exhaust inodes; files of the last week are in use. Uploads
+  fail with EACCES: after a restore as root, /var/www-mosaic/uploads is no longer owned by the web account mosaiweb.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify disks, volume groups and file system use
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at disks, volume groups and file system use.
+  OBJECTIVE: Add persistent swap at /opt/swap.img. Delete only the stale files in /var/cache/harvest/sessions. Restore
+  ownership of the upload tree to mosaiweb.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Add persistent swap at /opt/swap.img
+- Delete only the stale files in /var/cache/harvest/sessions
+- Restore ownership of the upload tree to mosaiweb
+initial_state: 'The host was OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent. /var/cache/harvest/sessions
+  holds hundreds of thousands of stale session files that exhaust inodes; files of the last week are in use. Uploads
+  fail with EACCES: after a restore as root, /var/www-mosaic/uploads is no longer owned by the web account mosaiweb.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Storage And Lvm: disks, volume groups and
-    file system use.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `free -h`, `swapon --show`.
+    (2) `df -i`, `ls /var/cache/harvest/sessions | wc -l`. (3) `ls -lR /var/www-mosaic`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `lsblk`. Read everything it shows.'
+  content: (1) Allocate, restrict to 0600, mkswap, swapon, then add to fstab. (2) find -mtime +N -delete removes
+    by age without expanding a huge glob. (3) Ownership must be fixed recursively, but only on the writable tree.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `vgs`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) fallocate -l nM file; chmod 600; mkswap; swapon; fstab line (2) find dir
+    -type f -mtime +N -delete (3) chown -R user:group dir'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -hT`. Put the three results together.'
+  content: 'Exact commands for the first part: fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap
+    /opt/swap.img; swapon /opt/swap.img; echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab; find /var/cache/harvest/sessions
+    -type f -mtime +7 -delete'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `lsblk`
-
-    2. In the terminal, run `vgs`
-
-    3. In the terminal, run `df -hT`
-
-    Write down what is missing before you would sign off.'
-cross_technology: true
-summary: 'Practice walkthrough for Storage And Lvm (not scored): look at disks, volume groups and file
-  system use.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon
+    /opt/swap.img; echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab; find /var/cache/harvest/sessions
+    -type f -mtime +7 -delete; chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'
+summary: Add persistent swap at /opt/swap.img. Delete only the stale files in /var/cache/harvest/sessions. Restore
+  ownership of the upload tree to mosaiweb.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- find
+- inodes
+- ownership
+- swap
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Add persistent swap at /opt/swap.img
+- Delete only the stale files in /var/cache/harvest/sessions
+- Restore ownership of the upload tree to mosaiweb
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-75
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Storage and LVM: swap file /opt/swap.img, stale harvest session files and upload ownership for mosaic'
+  description: Add persistent swap at /opt/swap.img. Delete only the stale files in /var/cache/harvest/sessions.
+    Restore ownership of the upload tree to mosaiweb.
+  background: 'The host was OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent. /var/cache/harvest/sessions
+    holds hundreds of thousands of stale session files that exhaust inodes; files of the last week are in use. Uploads
+    fail with EACCES: after a restore as root, /var/www-mosaic/uploads is no longer owned by the web account mosaiweb.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Storage And Lvm (not scored): look at disks, volume groups and file
-    system use.'
+  summary: '(1) Allocate, restrict to 0600, mkswap, swapon, then add to fstab. (2) find -mtime +N -delete removes
+    by age without expanding a huge glob. (3) Ownership must be fixed recursively, but only on the writable tree.
+    Commands: fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img;
+    echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab; find /var/cache/harvest/sessions -type f -mtime
+    +7 -delete; chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'
   files_changed: []
   commands_run:
-  - lsblk
-  - vgs
-  - df -hT
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:crond but the lab is about lvm; it cannot tell whether the lab's own
-  fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at disks, volume groups and file system use:
-
-  1. In the terminal, run `lsblk`
-
-  2. In the terminal, run `vgs`
-
-  3. In the terminal, run `df -hT`
-
-  Write down what is missing before you would sign off.'
+  - '(1) Allocate, restrict to 0600, mkswap, swapon, then add to fstab. (2) find -mtime +N -delete removes by age
+    without expanding a huge glob. (3) Ownership must be fixed recursively, but only on the writable tree. Commands:
+    fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img; echo
+    ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab; find /var/cache/harvest/sessions -type f -mtime +7 -delete;
+    chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /opt/swap.img is active swap
+    instruction: /opt/swap.img is active swap. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: /opt/swap.img is active swap
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /opt/swap.img is readable only by root (0600)
+    instruction: /opt/swap.img is readable only by root (0600). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /opt/swap.img is readable only by root (0600)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: It is re-activated at boot (/etc/fstab)
+    instruction: It is re-activated at boot (/etc/fstab). Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: It is re-activated at boot (/etc/fstab)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: Session files older than a week are gone from /var/cache/harvest/sessions
+    instruction: Session files older than a week are gone from /var/cache/harvest/sessions. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: Session files older than a week are gone from /var/cache/harvest/sessions
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb
+    instruction: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: mosaiweb can create files in /var/www-mosaic/uploads
+    instruction: mosaiweb can create files in /var/www-mosaic/uploads. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: mosaiweb can create files in /var/www-mosaic/uploads
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+cross_technology: true
+graded_family: linux_practice
+solution_explanation: '(1) Allocate, restrict to 0600, mkswap, swapon, then add to fstab. (2) find -mtime +N -delete
+  removes by age without expanding a huge glob. (3) Ownership must be fixed recursively, but only on the writable
+  tree. Commands: fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img;
+  echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab; find /var/cache/harvest/sessions -type f -mtime +7
+  -delete; chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'

@@ -1,105 +1,346 @@
-title: Backup Workflows — Production Lab (set 10)
 slug: academy-mysql-095-production-backup-10
-technology: mysql
-category: Fix
+title: 'Prune reading backups without breaking a restore chain / The order backup reports success: prove it'
+summary: '2 tickets at once: A: Keep the two newest chains with a verified full backup and delete everything else
+  B: Write a verification view that lists every missing or altered row'
 difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Backup Workflows: whether a recent, restorable dump exists. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Prune reading backups without breaking a restore chain): readings_backups lists full and incremental backups grouped in chains. The newest full (chain 5) failed verification (verified = 0). Old sets fill the store.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The order backup reports success: prove it): orders_src_copy was produced by last night's job, which exited 0. Nobody compared it with orders_src.
 
+  OBJECTIVE: A: Delete from readings_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two. B: Create view v_diff_orders_src(id, problem) listing every id of orders_src that is absent from orders_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair orders_src_copy so that the view is empty.
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on whether a recent, restorable dump exists.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether a recent, restorable dump exists
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable dump exists.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Keep the two newest chains with a verified full backup and delete everything else
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Write a verification view that lists every missing or altered row
+initial_state: 'A: readings_backups lists full and incremental backups grouped in chains. The newest full (chain
+  5) failed verification (verified = 0). Old sets fill the store. B: orders_src_copy was produced by last night''s
+  job, which exited 0. Nobody compared it with orders_src.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Backup Workflows: whether a recent, restorable
-    dump exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    chain, day, verified FROM readings_backups WHERE kind = ''full'' ORDER BY day DESC. Ticket B: Count and SUM(amount)
+    of orders_src and orders_src_copy.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Keep the two newest chains with a verified full backup
+    and delete everything else (Keep the two newest chains with a verified full backup and delete everything else;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Write a verification view
+    that lists every missing or altered row (Write a verification view that lists every missing or altered row;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: First pick the chain numbers to keep (verified fulls only, newest two), then delete
+    by chain, never by single row or age. Ticket B: Count and SUM(amount) of orders_src and orders_src_copy.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A LEFT JOIN from the source finds both missing rows (NULL on the
+    right) and rows whose columns differ. Ticket A: First pick the chain numbers to keep (verified fulls only, newest
+    two), then delete by chain, never by single row or age.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM readings_backups WHERE chain NOT IN (SELECT chain FROM readings_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2); Ticket B: CREATE VIEW v_diff_orders_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem FROM orders_src s LEFT JOIN orders_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount; then INSERT OR REPLACE the listed rows.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Prune reading backups without breaking a restore chain =====
+    DELETE FROM readings_backups WHERE chain NOT IN (SELECT chain FROM readings_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2);
 
-    2. In the terminal, run `mysql --version`
 
-    3. In the terminal, run `df -h`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-  dump exists.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: The order backup reports success: prove it =====
+    CREATE VIEW v_diff_orders_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem
+    FROM orders_src s LEFT JOIN orders_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount;
+    INSERT OR REPLACE INTO orders_src_copy SELECT * FROM orders_src WHERE id IN (SELECT id FROM v_diff_orders_src);
+what_you_will_learn:
+- apply retention to whole backup chains and ignore unverified fulls
+- verify a backup by comparing content, not exit codes
 prerequisites:
-- Basic mysql literacy
+- Basic SQL
+solution:
+  summary: 'A: Keep the two newest chains with a verified full backup and delete everything else B: Write a verification
+    view that lists every missing or altered row'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Prune reading backups without breaking a restore chain): An incremental without its full is useless, and a backup that failed verification is not a backup.
+
+  Ticket B (The order backup reports success: prove it): An exit code proves the job ran, not that the rows are right.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Prune reading backups without breaking a restore chain
+  description: Keep the two newest chains with a verified full backup and delete everything else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Keep the two newest chains with a verified full backup and delete everything else
+- id: task_2
+  title: 'The order backup reports success: prove it'
+  description: Write a verification view that lists every missing or altered row
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Write a verification view that lists every missing or altered row
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+- backup
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_backup_retention_4.sql
+    content: |
+      CREATE TABLE readings_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO readings_backups (id, chain, kind, day, verified) VALUES
+        (1, 1, 'full', 10, 1),
+        (2, 1, 'incr', 11, 1),
+        (3, 1, 'incr', 12, 1),
+        (4, 1, 'incr', 13, 1),
+        (5, 2, 'full', 20, 1),
+        (6, 2, 'incr', 21, 1),
+        (7, 3, 'full', 30, 1),
+        (8, 3, 'incr', 31, 1),
+        (9, 3, 'incr', 32, 1),
+        (10, 3, 'incr', 33, 1),
+        (11, 4, 'full', 40, 1),
+        (12, 4, 'incr', 41, 1),
+        (13, 4, 'incr', 42, 1),
+        (14, 4, 'incr', 43, 1),
+        (15, 5, 'full', 50, 0);
+    readonly: true
+  - path: ticket_b_schema_backup_verify_5.sql
+    content: |
+      CREATE TABLE orders_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_src (id, area, amount) VALUES
+        (1, 'market', 170),
+        (2, 'market', 371),
+        (3, 'store', 406),
+        (4, 'store', 348),
+        (5, 'market', 116),
+        (6, 'market', 442),
+        (7, 'market', 473),
+        (8, 'store', 407),
+        (9, 'market', 326),
+        (10, 'web', 52),
+        (11, 'store', 249),
+        (12, 'phone', 150),
+        (13, 'market', 4),
+        (14, 'market', 139),
+        (15, 'store', 286),
+        (16, 'web', 121),
+        (17, 'phone', 475),
+        (18, 'store', 63),
+        (19, 'market', 119),
+        (20, 'phone', 29),
+        (21, 'market', 271),
+        (22, 'store', 180),
+        (23, 'store', 493),
+        (24, 'web', 463),
+        (25, 'phone', 68),
+        (26, 'market', 155),
+        (27, 'phone', 184),
+        (28, 'market', 352),
+        (29, 'web', 302),
+        (30, 'market', 30),
+        (31, 'phone', 242),
+        (32, 'store', 261),
+        (33, 'phone', 227),
+        (34, 'store', 307),
+        (35, 'phone', 281),
+        (36, 'market', 144),
+        (37, 'store', 45);
+      CREATE TABLE orders_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_src_copy (id, area, amount) VALUES
+        (1, 'market', 170),
+        (2, 'market', 371),
+        (4, 'store', 348),
+        (5, 'market', 116),
+        (6, 'market', 442),
+        (7, 'market', 473),
+        (8, 'store', 407),
+        (9, 'market', 326),
+        (11, 'store', 250),
+        (12, 'phone', 150),
+        (13, 'market', 4),
+        (14, 'market', 139),
+        (15, 'store', 286),
+        (16, 'web', 121),
+        (17, 'phone', 475),
+        (18, 'store', 63),
+        (19, 'market', 119),
+        (20, 'phone', 29),
+        (21, 'market', 271),
+        (22, 'store', 180),
+        (23, 'store', 493),
+        (24, 'web', 463),
+        (25, 'phone', 68),
+        (26, 'market', 155),
+        (27, 'phone', 184),
+        (28, 'market', 352),
+        (29, 'web', 302),
+        (30, 'market', 30),
+        (31, 'phone', 242),
+        (32, 'store', 261),
+        (33, 'phone', 227),
+        (34, 'store', 307),
+        (35, 'phone', 281),
+        (36, 'market', 144);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Prune reading backups without breaking a restore chain =====
+      -- Prune reading backups without breaking a restore chain
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The order backup reports success: prove it =====
+      -- The order backup reports success: prove it
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: two chains remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO readings_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 1, 'incr', 12, 1),\n  (4, 1, 'incr', 13, 1),\n  (5, 2, 'full', 20, 1),\n  (6, 2, 'incr', 21, 1),\n  (7, 3, 'full', 30, 1),\n  (8, 3, 'incr', 31, 1),\n  (9, 3, 'incr', 32, 1),\n  (10, 3, 'incr', 33, 1),\n  (11, 4, 'full', 40, 1),\n  (12, 4, 'incr', 41, 1),\n  (13, 4, 'incr', 42, 1),\n  (14, 4, 'incr', 43, 1),\n  (15, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM readings_backups WHERE kind = 'full'") == 2
+  - name: 'B: the copy now equals the source'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (3, 'store', 406),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (10, 'web', 52),\n  (11, 'store', 249),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144),\n  (37, 'store', 45);\nCREATE TABLE orders_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src_copy (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (11, 'store', 250),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM orders_src_copy ORDER BY id') == orig().execute('SELECT * FROM orders_src ORDER BY id').fetchall()
+  - name: 'B: the view is empty afterwards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (3, 'store', 406),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (10, 'web', 52),\n  (11, 'store', 249),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144),\n  (37, 'store', 45);\nCREATE TABLE orders_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src_copy (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (11, 'store', 250),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM v_diff_orders_src') == []
+  hidden_tests:
+  - name: 'A: they are the newest verified chains, complete'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO readings_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 1, 'incr', 12, 1),\n  (4, 1, 'incr', 13, 1),\n  (5, 2, 'full', 20, 1),\n  (6, 2, 'incr', 21, 1),\n  (7, 3, 'full', 30, 1),\n  (8, 3, 'incr', 31, 1),\n  (9, 3, 'incr', 32, 1),\n  (10, 3, 'incr', 33, 1),\n  (11, 4, 'full', 40, 1),\n  (12, 4, 'incr', 41, 1),\n  (13, 4, 'incr', 42, 1),\n  (14, 4, 'incr', 43, 1),\n  (15, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM readings_backups ORDER BY id') == [(7,), (8,), (9,), (10,), (11,), (12,), (13,), (14,)]
+  - name: 'B: the view detects new damage'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (3, 'store', 406),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (10, 'web', 52),\n  (11, 'store', 249),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144),\n  (37, 'store', 45);\nCREATE TABLE orders_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src_copy (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (11, 'store', 250),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM orders_src_copy WHERE id = 2')
+      db.execute('UPDATE orders_src_copy SET amount = amount + 5 WHERE id = 3')
+      assert sorted(rows('SELECT id, problem FROM v_diff_orders_src')) == [(2, 'missing'), (3, 'different')]
+  - name: 'B: the source is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (3, 'store', 406),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (10, 'web', 52),\n  (11, 'store', 249),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144),\n  (37, 'store', 45);\nCREATE TABLE orders_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_src_copy (id, area, amount) VALUES\n  (1, 'market', 170),\n  (2, 'market', 371),\n  (4, 'store', 348),\n  (5, 'market', 116),\n  (6, 'market', 442),\n  (7, 'market', 473),\n  (8, 'store', 407),\n  (9, 'market', 326),\n  (11, 'store', 250),\n  (12, 'phone', 150),\n  (13, 'market', 4),\n  (14, 'market', 139),\n  (15, 'store', 286),\n  (16, 'web', 121),\n  (17, 'phone', 475),\n  (18, 'store', 63),\n  (19, 'market', 119),\n  (20, 'phone', 29),\n  (21, 'market', 271),\n  (22, 'store', 180),\n  (23, 'store', 493),\n  (24, 'web', 463),\n  (25, 'phone', 68),\n  (26, 'market', 155),\n  (27, 'phone', 184),\n  (28, 'market', 352),\n  (29, 'web', 302),\n  (30, 'market', 30),\n  (31, 'phone', 242),\n  (32, 'store', 261),\n  (33, 'phone', 227),\n  (34, 'store', 307),\n  (35, 'phone', 281),\n  (36, 'market', 144);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM orders_src ORDER BY id') == orig().execute('SELECT * FROM orders_src ORDER BY id').fetchall()
+  timeout: 24
+  instructions: |-
+    Ticket A: Delete from readings_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two.
+    Ticket B: Create view v_diff_orders_src(id, problem) listing every id of orders_src that is absent from orders_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair orders_src_copy so that the view is empty.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-    dump exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql --version
-  - df -h
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at whether a recent, restorable dump exists:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `mysql --version`
-
-  3. In the terminal, run `df -h`
-
-  Write down what is missing before you would sign off.'

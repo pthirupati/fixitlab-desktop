@@ -32,20 +32,26 @@ initial_state: Dashboards recompute ad-hoc queries by hand and disagree with eac
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — A VIEW is a saved SELECT: CREATE VIEW name AS SELECT ...'
+  content: 'ORIENT — Two saved queries over the same invoices: one row per status (''draft'', ''sent'', ''paid''),
+    and one row per client. They must be views, so a newly inserted invoice shows up immediately.'
 - order: 2
   cost: 10
-  content: APPROACH — GROUP BY status gives one row per status; aggregate the rest.
+  content: APPROACH — v_invoices_by_status is a GROUP BY status with columns status, n, total_amount, avg_amount,
+    where each invoice contributes its invoice amount and the average is rounded to 2 decimals.
 - order: 3
   cost: 25
-  content: WHICH TOOL — To keep clients with no invoices, use LEFT JOIN from clients to invoices.
+  content: 'WHICH TOOL — v_clients_activity has to start from clients: the client called ''idle'' has no invoices
+    and still needs a row, which an inner join would drop.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — COUNT(child.id) ignores NULLs from the join, so unmatched parents get 0.
+  content: 'NARROW DOWN — For ''idle'' the expected values are 0, 0 and NULL: COUNT(invoices.id) rather than COUNT(*),
+    COALESCE around the SUM, and MAX(created_at) left as it is. Group by clients.id and name.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — COALESCE(SUM(x), 0) turns NULL into 0.
-summary: Complete the views — observability lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql: CREATE VIEW v_invoices_by_status AS SELECT status, COUNT(*) AS n, SUM(amount)
+    AS total_amount, ROUND(AVG(amount), 2) AS avg_amount FROM invoices GROUP BY status; then v_clients_activity(name,
+    n_invoices, total_amount, last_created_at) FROM clients LEFT JOIN invoices ON invoices.client_id = clients.id.'
+summary: 'Create live reporting views: invoices totals by status and activity per client, including those with none.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -56,9 +62,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Day-2 views work completes safely in this environment
-- Changes are verified with before/after checks
-- The system remains stable for dependent teams
+- Aggregate invoices by status in a view
+- Keep a client with no invoices in the report with LEFT JOIN
+- Get zeros instead of NULLs with COUNT(column) and COALESCE
 environment:
   nodes:
   - role: primary

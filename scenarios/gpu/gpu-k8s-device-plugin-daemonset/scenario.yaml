@@ -1,130 +1,140 @@
-title: 'GPU ↔ Kubernetes: Device Plugin Won''t Expose nvidia.com/gpu'
-slug: gpu-k8s-device-plugin-daemonset
-technology: gpu
-category: Fix
-difficulty: hard
-description: 'CONTEXT: GPU ↔ Kubernetes: Device Plugin Won''t Expose nvidia.com/gpu. A GPU node feeding
-  a Kubernetes cluster. The NVIDIA container runtime is not the default, and /etc/nvidia-container-runtime/k8s-device-plugin.yaml
-  (the device plugin DaemonSet) is misconfigured, so `nvidia.com/gpu` is never advertised.
-
-
-  ENVIRONMENT: The GPU & NVIDIA practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Confirm no node advertises nvidia.com/gpu and GPU pods are Pending; Set the NVIDIA runtime
-  as default and correct the device-plugin DaemonSet manifest (image, device-plugins mount); Confirm the
-  manifest is corrected so the plugin registers and GPUs become schedulable.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: 'A GPU node feeding a Kubernetes cluster. The NVIDIA container runtime is not the
-
-  default, and /etc/nvidia-container-runtime/k8s-device-plugin.yaml (the device
-
-  plugin DaemonSet) is misconfigured, so `nvidia.com/gpu` is never advertised.
-
-  '
-objectives: &id001
-- Confirm no node advertises nvidia.com/gpu and GPU pods are Pending
-- Set the NVIDIA runtime as default and correct the device-plugin DaemonSet manifest (image, device-plugins
-  mount)
-- Confirm the manifest is corrected so the plugin registers and GPUs become schedulable
 lab_mode: simulation
 simulation_type: gpu
-cross_technology: true
-time_limit: 1500
+infrastructure_type: docker
 max_score: 100
-is_free: false
-jira_priority: Highest
-dual_terminal: false
-hints:
-- order: 1
-  cost: 0
-  content: 'Symptom: A GPU node feeding a Kubernetes cluster. The NVIDIA container runtime is not the
-    default, and /etc/nvidia-container-runtime/k8s-device-plugin.yaml (the device plugin DaemonSet) is
-    misconfigured, so `nvidia.com/gpu` is never advertised. Look before changing anything.'
-- order: 2
-  cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `nvidia-smi`.
-- order: 3
-  cost: 25
-  content: 'First goal: Confirm no node advertises nvidia.com/gpu and GPU pods are Pending.'
-- order: 4
-  cost: 40
-  content: 'Then: Set the NVIDIA runtime as default and correct the device-plugin DaemonSet manifest (image,
-    device-plugins mount); Confirm the manifest is corrected so the plugin registers and GPUs become schedulable.'
-- order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `nvidia-smi`
-
-    Then: Set the NVIDIA runtime as default and correct the device-plugin DaemonSet manifest (image, device-plugins
-    mount); Confirm the manifest is corrected so the plugin registers and GPUs become schedulable.'
-summary: 'GPU ↔ Kubernetes: Device Plugin Won''t Expose nvidia.com/gpu (practice, not scored): Confirm
-  no node advertises nvidia.com/gpu and GPU pods are Pending; Set the NVIDIA runtime as default and correct
-  the device-plugin DaemonSet manifest (image, device-plugins mount); Confirm the manifest is corrected
-  so the plugin registers and GPUs become schedulable.'
-estimated_minutes: 25
-xp_reward: 100
-prerequisites:
-- Basic gpu literacy
-tags:
-- fix
+consoles:
 - gpu
-- hands-on
-linked_tutorial: gpu-nvidia-zero-hero
-what_you_will_learn: *id001
+- terminal
 environment:
   nodes:
   - role: primary
-    os: FixitLab GPU node
-    hostname: lab-primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - gpu
-  - journalctl
+  - nvidia-smi
+  - docker
+  - kubectl
   - systemctl
   credentials:
   - user: root
     password: lab123
+dual_terminal: false
+title: Kubernetes Node Does Not Advertise nvidia.com/gpu
+slug: gpu-k8s-device-plugin-daemonset
+technology: gpu
+category: Fix
+scenario_type: fix
+difficulty: hard
+time_limit: 1500
+is_free: false
+jira_priority: Highest
+description: "CONTEXT: The on-call queue holds one ticket for you. \n\nTICKET (Kubernetes Node Does Not Advertise\
+  \ nvidia.com/gpu): The platform team has raised a ticket: Kubernetes Node Does Not Advertise nvidia.com/gpu. The\
+  \ cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no GPU resource.\
+  \ The device-plugin pod in kube-system is crash-looping.\n\nENVIRONMENT: A GPU server you reach through the lab\
+  \ terminal (typed commands, real command grammar) and a Files tab for its configuration files: gpu-node-07, Ubuntu\
+  \ 22.04, NVIDIA data-centre GPUs, Docker, containerd and a single-node Kubernetes. A live checklist shows each\
+  \ task as the node reaches that state.\n\nOBJECTIVE: A: Find why the NVIDIA device plugin cannot register the\
+  \ GPUs with the kubelet, fix containerd's runtime, and get the pending GPU pod scheduled.\n\nHOW IT IS GRADED:\
+  \ every task in the lab's checklist must be true on the live state of the node and every constraint (production\
+  \ workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you work and\
+  \ each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that skip\
+  \ the diagnosis fail a constraint.\n\nRULES: The check reads the live state.\n\nLIMITATIONS: No GPU exists behind\
+  \ this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed by a small deterministic\
+  \ model from the node state, never measured; do not use these numbers to size or tune real hardware. The device\
+  \ plugin's container logs and the node description are modelled; pod back-off is a fixed 300 s timer on the lab\
+  \ clock (use `sleep 300` or delete the pod). Only one node and one device-plugin DaemonSet pod exist."
+initial_state: 'The cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no
+  GPU resource. The device-plugin pod in kube-system is crash-looping.'
+objectives:
+- Compare the node's resources with the device-plugin pod's logs
+- Configure containerd to use the nvidia runtime by default and reload it
+- Restart the device plugin so the node advertises all eight GPUs
+- Confirm the pending pod is scheduled
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the whole symptom before changing anything. Where to look. Describe the node first: is nvidia.com/gpu
+    under Capacity? Then read what the device-plugin pod says before it dies.'
+- order: 2
+  cost: 10
+  content: What has to be true when you are done. Find why the NVIDIA device plugin cannot register the GPUs with
+    the kubelet, fix containerd's runtime, and get the pending GPU pod scheduled. (Compare the node's resources
+    with the device-plugin pod's logs; Configure containerd to use the nvidia runtime by default and reload it;
+    Restart the device plugin so the node advertises all eight GPUs; Confirm the pending pod is scheduled).
+- order: 3
+  cost: 25
+  content: Approach. The toolkit's helper can write the nvidia runtime into containerd's configuration and make
+    it the default for the CRI. Keep the existing runc runtime.
+- order: 4
+  cost: 40
+  content: Approach, the other side. The toolkit's helper can write the nvidia runtime into containerd's configuration
+    and make it the default for the CRI. Keep the existing runc runtime.
+- order: 5
+  cost: 60
+  content: 'Near-solution. nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart
+    containerd; delete the plugin pod in kube-system; then list pods again. Actions: kubectl describe node gpu-node-07
+    ; kubectl -n kube-system get pods ; kubectl -n kube-system logs $(kubectl -n kube-system get pods | awk ''/nvidia-device-plugin/
+    {print $1}'') ; kubectl -n kube-system delete pod $(kubectl -n kube-system get pods | awk ''/nvidia-device-plugin/
+    {print $1}'') ; kubectl get pods'
+summary: Find why the NVIDIA device plugin cannot register the GPUs with the kubelet, fix containerd's runtime,
+  and get the pending GPU pod scheduled.
+estimated_minutes: 25
+xp_reward: 100
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- k8s-device-plugin-daemonset
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- How the device plugin advertises GPUs
+- Why the default runtime matters for the plugin
+- Reading Pending reasons and plugin logs
+tasks:
+- id: task_1
+  title: Kubernetes Node Does Not Advertise nvidia.com/gpu
+  description: Find why the NVIDIA device plugin cannot register the GPUs with the kubelet, fix containerd's runtime,
+    and get the pending GPU pod scheduled.
+  background: 'The cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no
+    GPU resource. The device-plugin pod in kube-system is crash-looping.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: containerd still defaults to runc, the plugin is not Running, or the pod is still Pending.
 solution:
-  summary: 'GPU ↔ Kubernetes: Device Plugin Won''t Expose nvidia.com/gpu (practice, not scored): Confirm
-    no node advertises nvidia.com/gpu and GPU pods are Pending; Set the NVIDIA runtime as default and
-    correct the device-plugin DaemonSet manifest (image, device-plugins mount); Confirm the manifest is
-    corrected so the plugin registers and GPUs become schedulable.'
+  summary: nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd; kubectl
+    -n kube-system delete pod <nvidia-device-plugin pod>.
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - nvidia-smi
+  - kubectl describe node gpu-node-07
+  - kubectl -n kube-system get pods
+  - kubectl -n kube-system logs $(kubectl -n kube-system get pods | awk '/nvidia-device-plugin/ {print $1}')
+  - nvidia-ctk runtime configure --runtime=containerd --set-as-default
+  - systemctl restart containerd
+  - kubectl -n kube-system delete pod $(kubectl -n kube-system get pods | awk '/nvidia-device-plugin/ {print $1}')
+  - kubectl get pods
   reference_docs: gpu-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
-solution_explanation: 'A GPU node feeding a Kubernetes cluster. The NVIDIA container runtime is not the
-  default, and /etc/nvidia-container-runtime/k8s-device-plugin.yaml (the device plugin DaemonSet) is misconfigured,
-  so `nvidia.com/gpu` is never advertised.
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- The device plugin's container logs and the node description are modelled; pod back-off is a fixed 300 s timer
+  on the lab clock (use `sleep 300` or delete the pod).
+- Only one node and one device-plugin DaemonSet pod exist.
+solution_explanation: |-
+  Reference solution: nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd; kubectl -n kube-system delete pod <nvidia-device-plugin pod>.
 
-
-  Walkthrough:
-
-  1. In the terminal, run `kubectl get pods -A`
-
-  2. In the terminal, run `nvidia-smi`
-
-
-  Goals:
-
-  1. Confirm no node advertises nvidia.com/gpu and GPU pods are Pending
-
-  2. Set the NVIDIA runtime as default and correct the device-plugin DaemonSet manifest (image, device-plugins
-  mount)
-
-  3. Confirm the manifest is corrected so the plugin registers and GPUs become schedulable'
+  Commands:
+  1. kubectl describe node gpu-node-07
+  2. kubectl -n kube-system get pods
+  3. kubectl -n kube-system logs $(kubectl -n kube-system get pods | awk '/nvidia-device-plugin/ {print $1}')
+  4. nvidia-ctk runtime configure --runtime=containerd --set-as-default
+  5. systemctl restart containerd
+  6. kubectl -n kube-system delete pod $(kubectl -n kube-system get pods | awk '/nvidia-device-plugin/ {print $1}')
+  7. kubectl get pods
+graded_family: practice_composite

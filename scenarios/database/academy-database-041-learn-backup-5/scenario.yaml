@@ -1,106 +1,323 @@
-title: Backup Workflows — Learn Lab (set 5)
 slug: academy-database-041-learn-backup-5
-technology: database
+title: 'Two customer accounts, one address: invoices contacts differ only by letter case / The booking restore stops
+  early: WAL segments are missing from the archive'
+summary: '2 tickets at once: A: Remove the case-only duplicates from invoices_contacts and make the database refuse
+  new ones B: Find the missing segments and the last segment recovery can reach'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Learn
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Database Backup Workflows: whether a recent, restorable backup exists.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two customer accounts, one address: invoices contacts differ only by letter case): invoices_contacts holds the same e-mail address more than once with different capitals, so finance messages go to the wrong account.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The booking restore stops early: WAL segments are missing from the archive): bookings_segments lists archived segment numbers. Recovery halts at the first hole, long before the target time.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make invoices_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: Create view v_missing_bookings_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_bookings_segments(seg) with the last segment of the unbroken run starting at the first one.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on whether a recent, restorable backup
-  exists.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether a recent, restorable backup exists
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable backup exists.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from invoices_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Find the missing segments and the last segment recovery can reach
+initial_state: 'A: invoices_contacts holds the same e-mail address more than once with different capitals, so finance
+  messages go to the wrong account. B: bookings_segments lists archived segment numbers. Recovery halts at the first
+  hole, long before the target time.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Backup Workflows: whether a recent, restorable
-    backup exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    invoices_contacts by lower(email) and look for counts above 1. Ticket B: Generate the full range from MIN to
+    MAX and subtract what you have.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from invoices_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from invoices_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Find the
+    missing segments and the last segment recovery can reach (Find the missing segments and the last segment recovery
+    can reach; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: Generate the full range from MIN to MAX and subtract what you have.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A recursive CTE builds the number series; the reachable segment
+    is just before the first gap. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index
+    on the same expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_invoices_contacts_email ON invoices_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: v_reach_bookings_segments: COALESCE((SELECT MIN(seg) - 1 FROM v_missing_bookings_segments), (SELECT MAX(seg) FROM bookings_segments)).
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two customer accounts, one address: invoices contacts differ only by letter case =====
+    DELETE FROM invoices_contacts WHERE id NOT IN (SELECT MIN(id) FROM invoices_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_invoices_contacts_email ON invoices_contacts(lower(email));
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `df -h`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-  backup exists.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: The booking restore stops early: WAL segments are missing from the archive =====
+    CREATE VIEW v_missing_bookings_segments AS WITH RECURSIVE s(seg) AS (SELECT MIN(seg) FROM bookings_segments UNION ALL SELECT seg + 1 FROM s WHERE seg < (SELECT MAX(seg) FROM bookings_segments))
+    SELECT seg FROM s WHERE seg NOT IN (SELECT seg FROM bookings_segments);
+    CREATE VIEW v_reach_bookings_segments AS SELECT COALESCE((SELECT MIN(seg) - 1 FROM v_missing_bookings_segments), (SELECT MAX(seg) FROM bookings_segments)) AS seg;
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- detect gaps in a WAL archive
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from invoices_contacts and make the database refuse new ones B: Find
+    the missing segments and the last segment recovery can reach'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two customer accounts, one address: invoices contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (The booking restore stops early: WAL segments are missing from the archive): Replay is strictly sequential, so one missing segment ends recovery.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two customer accounts, one address: invoices contacts differ only by letter case'
+  description: Remove the case-only duplicates from invoices_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from invoices_contacts and make the database refuse new ones
+- id: task_2
+  title: 'The booking restore stops early: WAL segments are missing from the archive'
+  description: Find the missing segments and the last segment recovery can reach
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Find the missing segments and the last segment recovery can reach
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- backup
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_1.sql
+    content: |
+      CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO invoices_contacts (id, email, logins) VALUES
+        (1, 'eli@invoice.example', 10),
+        (2, 'noor@invoice.example', 35),
+        (3, 'dia@invoice.example', 74),
+        (4, 'ada@invoice.example', 28),
+        (5, 'fay@invoice.example', 63),
+        (6, 'jun@invoice.example', 5),
+        (7, 'kai@invoice.example', 79),
+        (8, 'Eli@invoice.example', 3),
+        (9, 'DIA@invoice.example', 5),
+        (10, 'Fay@INVOICE.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_wal_gap_2.sql
+    content: |
+      CREATE TABLE bookings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);
+      INSERT INTO bookings_segments (seg, mb) VALUES
+        (217, 16),
+        (218, 16),
+        (219, 16),
+        (220, 16),
+        (221, 16),
+        (222, 16),
+        (223, 16),
+        (224, 16),
+        (225, 16),
+        (228, 16),
+        (229, 16),
+        (230, 16),
+        (231, 16),
+        (232, 16),
+        (233, 16),
+        (234, 16),
+        (236, 16),
+        (237, 16),
+        (238, 16),
+        (239, 16);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two customer accounts, one address: invoices contacts differ only by letter case =====
+      -- Two customer accounts, one address: invoices contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The booking restore stops early: WAL segments are missing from the archive =====
+      -- The booking restore stops early: WAL segments are missing from the archive
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO invoices_contacts (id, email, logins) VALUES\n  (1, 'eli@invoice.example', 10),\n  (2, 'noor@invoice.example', 35),\n  (3, 'dia@invoice.example', 74),\n  (4, 'ada@invoice.example', 28),\n  (5, 'fay@invoice.example', 63),\n  (6, 'jun@invoice.example', 5),\n  (7, 'kai@invoice.example', 79),\n  (8, 'Eli@invoice.example', 3),\n  (9, 'DIA@invoice.example', 5),\n  (10, 'Fay@INVOICE.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM invoices_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: the holes are listed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO bookings_segments (seg, mb) VALUES\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16),\n  (221, 16),\n  (222, 16),\n  (223, 16),\n  (224, 16),\n  (225, 16),\n  (228, 16),\n  (229, 16),\n  (230, 16),\n  (231, 16),\n  (232, 16),\n  (233, 16),\n  (234, 16),\n  (236, 16),\n  (237, 16),\n  (238, 16),\n  (239, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT seg FROM v_missing_bookings_segments')) == [(226,), (227,), (235,)]
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO invoices_contacts (id, email, logins) VALUES\n  (1, 'eli@invoice.example', 10),\n  (2, 'noor@invoice.example', 35),\n  (3, 'dia@invoice.example', 74),\n  (4, 'ada@invoice.example', 28),\n  (5, 'fay@invoice.example', 63),\n  (6, 'jun@invoice.example', 5),\n  (7, 'kai@invoice.example', 79),\n  (8, 'Eli@invoice.example', 3),\n  (9, 'DIA@invoice.example', 5),\n  (10, 'Fay@INVOICE.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM invoices_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO invoices_contacts (id, email, logins) VALUES\n  (1, 'eli@invoice.example', 10),\n  (2, 'noor@invoice.example', 35),\n  (3, 'dia@invoice.example', 74),\n  (4, 'ada@invoice.example', 28),\n  (5, 'fay@invoice.example', 63),\n  (6, 'jun@invoice.example', 5),\n  (7, 'kai@invoice.example', 79),\n  (8, 'Eli@invoice.example', 3),\n  (9, 'DIA@invoice.example', 5),\n  (10, 'Fay@INVOICE.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO invoices_contacts(email, logins) VALUES ('NOOR@INVOICE.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO invoices_contacts (id, email, logins) VALUES\n  (1, 'eli@invoice.example', 10),\n  (2, 'noor@invoice.example', 35),\n  (3, 'dia@invoice.example', 74),\n  (4, 'ada@invoice.example', 28),\n  (5, 'fay@invoice.example', 63),\n  (6, 'jun@invoice.example', 5),\n  (7, 'kai@invoice.example', 79),\n  (8, 'Eli@invoice.example', 3),\n  (9, 'DIA@invoice.example', 5),\n  (10, 'Fay@INVOICE.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE invoices_contacts SET email = 'ADA@invoice.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO invoices_contacts (id, email, logins) VALUES\n  (1, 'eli@invoice.example', 10),\n  (2, 'noor@invoice.example', 35),\n  (3, 'dia@invoice.example', 74),\n  (4, 'ada@invoice.example', 28),\n  (5, 'fay@invoice.example', 63),\n  (6, 'jun@invoice.example', 5),\n  (7, 'kai@invoice.example', 79),\n  (8, 'Eli@invoice.example', 3),\n  (9, 'DIA@invoice.example', 5),\n  (10, 'Fay@INVOICE.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO invoices_contacts(email, logins) VALUES ('new.person@invoice.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM invoices_contacts') == 8
+  - name: 'B: recovery reaches the segment before the first hole'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO bookings_segments (seg, mb) VALUES\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16),\n  (221, 16),\n  (222, 16),\n  (223, 16),\n  (224, 16),\n  (225, 16),\n  (228, 16),\n  (229, 16),\n  (230, 16),\n  (231, 16),\n  (232, 16),\n  (233, 16),\n  (234, 16),\n  (236, 16),\n  (237, 16),\n  (238, 16),\n  (239, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT seg FROM v_reach_bookings_segments') == 225
+  - name: 'B: with no holes recovery reaches the end'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO bookings_segments (seg, mb) VALUES\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16),\n  (221, 16),\n  (222, 16),\n  (223, 16),\n  (224, 16),\n  (225, 16),\n  (228, 16),\n  (229, 16),\n  (230, 16),\n  (231, 16),\n  (232, 16),\n  (233, 16),\n  (234, 16),\n  (236, 16),\n  (237, 16),\n  (238, 16),\n  (239, 16);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.executemany('INSERT INTO bookings_segments VALUES (?, 16)', [(x,) for x in [226, 227, 235]])
+      assert rows('SELECT * FROM v_missing_bookings_segments') == []
+      assert scalar('SELECT seg FROM v_reach_bookings_segments') == 239
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make invoices_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: Create view v_missing_bookings_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_bookings_segments(seg) with the last segment of the unbroken run starting at the first one.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-    backup exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at whether a recent, restorable backup exists:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `psql --version`
-
-  3. In the terminal, run `df -h`
-
-  Write down what normal looks like.'

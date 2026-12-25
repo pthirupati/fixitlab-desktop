@@ -1,120 +1,160 @@
 title: Application Fails — Shared Library Not Found
 slug: ldconfig-missing-library
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q156 ldconfig — /etc/ld.so.conf.d, ldd
-description: 'CONTEXT: Application Fails — Shared Library Not Found. Linux server where /usr/local/bin/myapp
-  fails to start because /usr/local/lib (containing libfixit.so) is no longer in the dynamic linker path;
-  the ld.so.conf.d entry was removed.
+dual_terminal: false
+description: 'CONTEXT: srv-27 was handed over with open items: (1) quarry fails with ''error while loading shared
+  libraries: libquarry.so.1''; the library is in /opt/quarry/lib. (2) relay-gw.service fails because its EnvironmentFile
+  /etc/sysconfig/relay-gw is missing; a template is in /usr/share/relay-gw/env.sample and the port must be 8126.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-27). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Identify the missing shared library at load time; Restore the library directory to the dynamic
-  linker configuration; Refresh the linker cache and verify myapp runs.
+  SYMPTOM: quarry fails with ''error while loading shared libraries: libquarry.so.1''; the library is in /opt/quarry/lib.
+  relay-gw.service fails because its EnvironmentFile /etc/sysconfig/relay-gw is missing; a template is in /usr/share/relay-gw/env.sample
+  and the port must be 8126.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the missing shared library at load time
-- Restore the library directory to the dynamic linker configuration
-- Refresh the linker cache and verify myapp runs
-initial_state: Linux server where /usr/local/bin/myapp fails to start because /usr/local/lib (containing
-  libfixit.so) is no longer in the dynamic linker path; the ld.so.conf.d entry was removed.
+  OBJECTIVE: Register /opt/quarry/lib with the dynamic linker. Create the environment file and start relay-gw.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Register /opt/quarry/lib with the dynamic linker
+- Create the environment file and start relay-gw
+- Verify the result on the live host before closing the ticket
+initial_state: 'quarry fails with ''error while loading shared libraries: libquarry.so.1''; the library is in /opt/quarry/lib.
+  relay-gw.service fails because its EnvironmentFile /etc/sysconfig/relay-gw is missing; a template is in /usr/share/relay-gw/env.sample
+  and the port must be 8126.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /usr/local/bin/myapp fails to start because /usr/local/lib (containing
-    libfixit.so) is no longer in the dynamic linker path; the ld.so.conf.d entry was removed. Look before
-    changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `ldconfig -p | grep quarry`,
+    `ls /opt/quarry/lib`. (2) `journalctl -u relay-gw`, `systemctl cat relay-gw`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: (1) The linker searches configured directories and a cache rebuilt by ldconfig. (2) A missing EnvironmentFile
+    (without a leading dash) stops the start; create it rather than deleting the line.
 - order: 3
   cost: 25
-  content: 'First goal: Identify the missing shared library at load time.'
+  content: 'Commands to work with: (1) echo DIR > /etc/ld.so.conf.d/x.conf; ldconfig (2) write the file, then systemctl
+    restart unit'
 - order: 4
   cost: 40
-  content: 'Then: Restore the library directory to the dynamic linker configuration; Refresh the linker
-    cache and verify myapp runs.'
+  content: 'Exact commands for the first part: echo ''/opt/quarry/lib'' > /etc/ld.so.conf.d/quarry.conf; ldconfig'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    Then: Restore the library directory to the dynamic linker configuration; Refresh the linker cache
-    and verify myapp runs.'
-summary: 'Application Fails — Shared Library Not Found (practice, not scored): Identify the missing shared
-  library at load time; Restore the library directory to the dynamic linker configuration; Refresh the
-  linker cache and verify myapp runs.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: echo ''/opt/quarry/lib'' > /etc/ld.so.conf.d/quarry.conf; ldconfig; printf ''LISTEN_PORT=8126\nLOG_LEVEL=info\n''
+    > /etc/sysconfig/relay-gw; systemctl restart relay-gw'
+summary: Register /opt/quarry/lib with the dynamic linker. Create the environment file and start relay-gw.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- libraries
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Register /opt/quarry/lib with the dynamic linker
+- Create the environment file and start relay-gw
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-27
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Application Fails — Shared Library Not Found
+  description: Register /opt/quarry/lib with the dynamic linker. Create the environment file and start relay-gw.
+  background: 'quarry fails with ''error while loading shared libraries: libquarry.so.1''; the library is in /opt/quarry/lib.
+    relay-gw.service fails because its EnvironmentFile /etc/sysconfig/relay-gw is missing; a template is in /usr/share/relay-gw/env.sample
+    and the port must be 8126.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Application Fails — Shared Library Not Found (practice, not scored): Identify the missing
-    shared library at load time; Restore the library directory to the dynamic linker configuration; Refresh
-    the linker cache and verify myapp runs.'
+  summary: '(1) The linker searches configured directories and a cache rebuilt by ldconfig. (2) A missing EnvironmentFile
+    (without a leading dash) stops the start; create it rather than deleting the line. Commands: echo ''/opt/quarry/lib''
+    > /etc/ld.so.conf.d/quarry.conf; ldconfig; printf ''LISTEN_PORT=8126\nLOG_LEVEL=info\n'' > /etc/sysconfig/relay-gw;
+    systemctl restart relay-gw'
   files_changed: []
   commands_run:
-  - ps aux
-  - free -h
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted ''# broken configuration for <slug>'' sentinel file: the check''s
-  own failure text is satisfied by touching the target path and editing the sentinel (probe: writing the
-  conf line + sed passes, ldconfig absent from the simulated host), the documented fix alone never clears
-  it. Replaced by the state-graded lx-* labs (lx-fw-zone-persist, lx-lvm-extend-data, lx-cron-job-not-running).'
-solution_explanation: 'Linux server where /usr/local/bin/myapp fails to start because /usr/local/lib (containing
-  libfixit.so) is no longer in the dynamic linker path; the ld.so.conf.d entry was removed.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-
-  Goals:
-
-  1. Identify the missing shared library at load time
-
-  2. Restore the library directory to the dynamic linker configuration
-
-  3. Refresh the linker cache and verify myapp runs'
+  - '(1) The linker searches configured directories and a cache rebuilt by ldconfig. (2) A missing EnvironmentFile
+    (without a leading dash) stops the start; create it rather than deleting the line. Commands: echo ''/opt/quarry/lib''
+    > /etc/ld.so.conf.d/quarry.conf; ldconfig; printf ''LISTEN_PORT=8126\nLOG_LEVEL=info\n'' > /etc/sysconfig/relay-gw;
+    systemctl restart relay-gw'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A file in /etc/ld.so.conf.d lists /opt/quarry/lib
+    instruction: A file in /etc/ld.so.conf.d lists /opt/quarry/lib. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: A file in /etc/ld.so.conf.d lists /opt/quarry/lib
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: libquarry.so.1 is in the linker cache
+    instruction: libquarry.so.1 is in the linker cache. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: libquarry.so.1 is in the linker cache
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/sysconfig/relay-gw sets LISTEN_PORT=8126
+    instruction: /etc/sysconfig/relay-gw sets LISTEN_PORT=8126. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/sysconfig/relay-gw sets LISTEN_PORT=8126
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: relay-gw.service is active
+    instruction: relay-gw.service is active. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: relay-gw.service is active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) The linker searches configured directories and a cache rebuilt by ldconfig. (2) A missing
+  EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line. Commands: echo
+  ''/opt/quarry/lib'' > /etc/ld.so.conf.d/quarry.conf; ldconfig; printf ''LISTEN_PORT=8126\nLOG_LEVEL=info\n'' >
+  /etc/sysconfig/relay-gw; systemctl restart relay-gw'

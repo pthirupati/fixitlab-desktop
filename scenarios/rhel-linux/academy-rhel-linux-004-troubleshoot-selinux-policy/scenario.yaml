@@ -1,4 +1,4 @@
-title: Selinux Policy — Troubleshoot Lab (set 1)
+title: 'SELinux policy: boolean httpd_can_network_connect, port label 8277 and trust ledger-collector'
 slug: academy-rhel-linux-004-troubleshoot-selinux-policy
 technology: rhel-linux
 category: Fix
@@ -6,97 +6,170 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Selinux Policy: mode, booleans and denials. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-33 was handed over with open items: (1) AVC denials show an application needs the policy
+  boolean httpd_can_network_connect. (2) A service must bind tcp/8277 and SELinux only allows it for ports of type
+  postgresql_port_t. (3) /usr/local/bin/ledger-collector is denied execution by application allow-listing.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-33). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on mode, booleans
-  and denials.
+  SYMPTOM: AVC denials show an application needs the policy boolean httpd_can_network_connect. A service must bind
+  tcp/8277 and SELinux only allows it for ports of type postgresql_port_t. /usr/local/bin/ledger-collector is denied
+  execution by application allow-listing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify mode, booleans and denials
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at mode, booleans and denials.
+  OBJECTIVE: Enable httpd_can_network_connect persistently. Label tcp/8277 as postgresql_port_t. Trust /usr/local/bin/ledger-collector
+  without disabling fapolicyd.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Enable httpd_can_network_connect persistently
+- Label tcp/8277 as postgresql_port_t
+- Trust /usr/local/bin/ledger-collector without disabling fapolicyd
+initial_state: AVC denials show an application needs the policy boolean httpd_can_network_connect. A service must
+  bind tcp/8277 and SELinux only allows it for ports of type postgresql_port_t. /usr/local/bin/ledger-collector
+  is denied execution by application allow-listing.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Selinux Policy: mode, booleans and denials.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ausearch -m AVC -ts recent`,
+    `getsebool httpd_can_network_connect`. (2) `semanage port -l`. (3) `fapolicyd-cli --list`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `getenforce`. Read everything it shows.'
+  content: (1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type
+    instead of disabling SELinux. (3) Add the binary to the trust file and update the daemon.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `semanage boolean -l`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) setsebool -P NAME on (2) semanage port -a -t TYPE -p tcp PORT (3) fapolicyd-cli
+    --file add PATH; fapolicyd-cli --update'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 30`. Put the three results together.'
+  content: 'Exact commands for the first part: setsebool -P httpd_can_network_connect on; semanage port -a -t postgresql_port_t
+    -p tcp 8277'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `getenforce`
-
-    2. In the terminal, run `semanage boolean -l`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: setsebool -P httpd_can_network_connect on; semanage port -a -t postgresql_port_t -p tcp
+    8277; fapolicyd-cli --file add /usr/local/bin/ledger-collector; fapolicyd-cli --update'
+summary: Enable httpd_can_network_connect persistently. Label tcp/8277 as postgresql_port_t. Trust /usr/local/bin/ledger-collector
+  without disabling fapolicyd.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- boolean
+- fapolicyd
+- selinux
+- semanage
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Enable httpd_can_network_connect persistently
+- Label tcp/8277 as postgresql_port_t
+- Trust /usr/local/bin/ledger-collector without disabling fapolicyd
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-33
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'SELinux policy: boolean httpd_can_network_connect, port label 8277 and trust ledger-collector'
+  description: Enable httpd_can_network_connect persistently. Label tcp/8277 as postgresql_port_t. Trust /usr/local/bin/ledger-collector
+    without disabling fapolicyd.
+  background: AVC denials show an application needs the policy boolean httpd_can_network_connect. A service must
+    bind tcp/8277 and SELinux only allows it for ports of type postgresql_port_t. /usr/local/bin/ledger-collector
+    is denied execution by application allow-listing.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
+  summary: '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type
+    instead of disabling SELinux. (3) Add the binary to the trust file and update the daemon. Commands: setsebool
+    -P httpd_can_network_connect on; semanage port -a -t postgresql_port_t -p tcp 8277; fapolicyd-cli --file add
+    /usr/local/bin/ledger-collector; fapolicyd-cli --update'
   files_changed: []
   commands_run:
-  - getenforce
-  - semanage boolean -l
-  - journalctl -n 30
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about crypto, selinux; it cannot tell whether
-  the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at mode, booleans and denials:
-
-  1. In the terminal, run `getenforce`
-
-  2. In the terminal, run `semanage boolean -l`
-
-  3. In the terminal, run `journalctl -n 30`
-
-  Write down your theory and the one output that supports it.'
+  - '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port to the type instead
+    of disabling SELinux. (3) Add the binary to the trust file and update the daemon. Commands: setsebool -P httpd_can_network_connect
+    on; semanage port -a -t postgresql_port_t -p tcp 8277; fapolicyd-cli --file add /usr/local/bin/ledger-collector;
+    fapolicyd-cli --update'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: SELinux boolean httpd_can_network_connect is on now
+    instruction: SELinux boolean httpd_can_network_connect is on now. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: SELinux boolean httpd_can_network_connect is on now
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: httpd_can_network_connect stays on after a reboot
+    instruction: httpd_can_network_connect stays on after a reboot. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: httpd_can_network_connect stays on after a reboot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: tcp/8277 is labelled postgresql_port_t
+    instruction: tcp/8277 is labelled postgresql_port_t. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: tcp/8277 is labelled postgresql_port_t
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /usr/local/bin/ledger-collector is in the fapolicyd trust file
+    instruction: /usr/local/bin/ledger-collector is in the fapolicyd trust file. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /usr/local/bin/ledger-collector is in the fapolicyd trust file
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: fapolicyd has reloaded the trust list
+    instruction: fapolicyd has reloaded the trust list. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: fapolicyd has reloaded the trust list
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) setsebool without -P is lost at reboot. (2) Port types are policy data; add the port
+  to the type instead of disabling SELinux. (3) Add the binary to the trust file and update the daemon. Commands:
+  setsebool -P httpd_can_network_connect on; semanage port -a -t postgresql_port_t -p tcp 8277; fapolicyd-cli --file
+  add /usr/local/bin/ledger-collector; fapolicyd-cli --update'

@@ -1,4 +1,5 @@
-title: Secrets — Security Lab (set 5)
+title: 'Kubernetes: tokens is missing its Secret, the watcher ServiceAccount is forbidden to list pods and the query
+  Service has no endpoints'
 slug: academy-kubernetes-046-security-secrets-5
 technology: kubernetes
 category: Harden
@@ -11,50 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Secrets: secret objects and who reads them. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on secret objects and
-  who reads them.
+  SYMPTOM:
+
+  1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify secret objects and who reads them
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at secret objects and who reads them.
+  OBJECTIVE: Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas; ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/
+  answers from inside the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Create the Secret a workload depends on
+- Grant least-privilege RBAC
+- Match a Service selector to pod labels
+initial_state: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+  value will do in this lab.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Secrets: secret objects and who reads them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n auth
+    (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl get endpoints query
+    -n search; kubectl get pods -n search --show-labels
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get secrets -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Secret token-keys was never created. (2) No Role or binding grants the
+    ServiceAccount anything. (3) The Service selects app=querry, a label no pod carries.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get serviceaccounts -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>
+    (2) Create a Role on pods and a RoleBinding to ops:watcher. (3) Make the Service selector match the pod label
+    app=query.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i get secrets`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Secret token-keys (key signing-key) exists and tokens runs
+    2 ready replicas. (2) ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3)
+    http://query.search:8080/ answers from inside the cluster.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get secrets -A`
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
-    2. In the terminal, run `kubectl get serviceaccounts -A`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    3. In the terminal, run `kubectl auth can-i get secrets`
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+summary: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas;
+  ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/ answers
+  from inside the cluster.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- secretKeyRef
+- Role and RoleBinding
+- How Services find pods
 environment:
   nodes:
   - role: primary
@@ -82,23 +114,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+  summary: 'kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
   files_changed: []
   commands_run:
-  - kubectl get secrets -A
-  - kubectl get serviceaccounts -A
-  - kubectl auth can-i get secrets
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at secret objects and who reads them:
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret
+  token-keys was never created.
 
-  1. In the terminal, run `kubectl get secrets -A`
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
-  2. In the terminal, run `kubectl get serviceaccounts -A`
 
-  3. In the terminal, run `kubectl auth can-i get secrets`
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
 
-  Write down anything you would tighten.'
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+
+  3. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
+  pod carries.
+
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: tokens is missing its Secret, the watcher ServiceAccount is forbidden to list pods and the
+    query Service has no endpoints'
+  description: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+    replicas; ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/
+    answers from inside the cluster.'
+  background: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+    value will do in this lab.
+
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+    3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

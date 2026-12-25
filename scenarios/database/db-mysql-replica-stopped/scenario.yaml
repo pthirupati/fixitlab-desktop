@@ -1,123 +1,223 @@
-title: MySQL Replica Replication Stopped
 slug: db-mysql-replica-stopped
-technology: database
-category: Fix
+title: MySQL replica is stopped and silently stale
+summary: Fix the replica settings so it connects, stays read-only and resumes after reboot
 difficulty: hard
+time_limit: 900
+estimated_minutes: 15
+category: Fix
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: python
 max_score: 100
-is_free: true
-jira_priority: High
-dual_terminal: false
-description: 'CONTEXT: MySQL Replica Replication Stopped. A MySQL replica whose replication threads stopped
-  on an error.
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
 
+  SYMPTOM: The replica has server_id equal to the primary, the wrong source port and will not start on boot.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  OBJECTIVE: Fix the replica settings so it connects, stays read-only and resumes after reboot. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
 
-
-  OBJECTIVE: Confirm mysqld is down (SHOW REPLICA STATUS shows IO/SQL not running); Resolve the cause
-  and start mysqld; Verify mysqld is active.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A MySQL replica whose replication threads stopped on an error.
-objectives: &id001
-- Confirm mysqld is down (SHOW REPLICA STATUS shows IO/SQL not running)
-- Resolve the cause and start mysqld
-- Verify mysqld is active
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Fix the replica settings so it connects, stays read-only and resumes after reboot
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The replica has server_id equal to the primary, the wrong source port and will not start on boot.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A MySQL replica whose replication threads stopped on an error. Look before changing
-    anything.'
+  content: Where to look. SHOW REPLICA STATUS would report the reason for the IO thread.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status mysqld`. In the terminal, run `journalctl
-    -u mysqld -n 20`.
+  content: 'What has to be true when you are done: Fix the replica settings so it connects, stays read-only and
+    resumes after reboot.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm mysqld is down (SHOW REPLICA STATUS shows IO/SQL not running).'
+  content: Approach. Unique server_id, correct source port, automatic start, super_read_only.
 - order: 4
   cost: 40
-  content: 'Then: Resolve the cause and start mysqld; Verify mysqld is active.'
+  content: 'Read the failing check names: each states one behaviour that ''MySQL replica is stopped and silently
+    stale'' still gets wrong.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. server_id = 2, source_port = 3306.
 
-    1. In the terminal, run `systemctl status mysqld`
-
-    2. In the terminal, run `journalctl -u mysqld -n 20`
-
-    3. In the terminal, run `ss -tlnp`
-
-    4. In the terminal, run `firewall-cmd --list-all`
-
-    Then: Resolve the cause and start mysqld; Verify mysqld is active.'
-summary: 'MySQL Replica Replication Stopped (practice, not scored): Confirm mysqld is down (SHOW REPLICA
-  STATUS shows IO/SQL not running); Resolve the cause and start mysqld; Verify mysqld is active.'
-estimated_minutes: 20
-xp_reward: 100
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    server_id = 2
+    primary_server_id = 1
+    source_port = 3306
+    skip_replica_start = OFF
+    super_read_only = ON
+    """
+what_you_will_learn:
+- repair basic replica settings
 prerequisites:
-- Basic database literacy
+- Basic Python
+solution:
+  summary: Fix the replica settings so it connects, stays read-only and resumes after reboot
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Repair basic replica settings.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: MySQL replica is stopped and silently stale
+  description: Fix the replica settings so it connects, stays read-only and resumes after reboot
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Fix the replica settings so it connects, stays read-only and resumes after reboot
+coding_mode: true
+technology: database
+is_free: true
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+jira_priority: High
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Fix the replica settings so it connects, stays read-only and resumes after reboot. Edit the CONFIG
+    text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      server_id = 1
+      primary_server_id = 1
+      source_port = 3307
+      skip_replica_start = ON
+      super_read_only = OFF
+      """
+    readonly: false
+  visible_tests:
+  - name: server ids are unique
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert num('server_id') != num('primary_server_id') and num('primary_server_id') == 1, 'server ids are unique'
+  hidden_tests:
+  - name: it connects to the primary port
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert num('source_port') == 3306, 'it connects to the primary port'
+  - name: replication starts with the server
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['skip_replica_start'].upper() == 'OFF', 'replication starts with the server'
+  - name: nobody can write to the replica
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['super_read_only'].upper() == 'ON', 'nobody can write to the replica'
+  timeout: 12
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'MySQL Replica Replication Stopped (practice, not scored): Confirm mysqld is down (SHOW REPLICA
-    STATUS shows IO/SQL not running); Resolve the cause and start mysqld; Verify mysqld is active.'
-  files_changed: []
-  commands_run:
-  - systemctl status mysqld
-  - journalctl -u mysqld -n 20
-  - ss -tlnp
-  - firewall-cmd --list-all
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: 'Template clone: the only task is `systemctl is-active <service>` (or pg_isready), whatever
-  the title says, and check.sh always exits 0, so starting the service passes every one of them and the
-  fault named in the title is never checked. Replaced by labs graded on the state of a modelled server
-  (my-*, pg-*), on rows and plans (sq-*, dbx-*) and by the cross-engine administration labs (database-*);
-  see docs/implementation-progress.md.'
-solution_explanation: 'A MySQL replica whose replication threads stopped on an error.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl status mysqld`
-
-  2. In the terminal, run `journalctl -u mysqld -n 20`
-
-  3. In the terminal, run `ss -tlnp`
-
-  4. In the terminal, run `firewall-cmd --list-all`
-
-
-  Goals:
-
-  1. Confirm mysqld is down (SHOW REPLICA STATUS shows IO/SQL not running)
-
-  2. Resolve the cause and start mysqld
-
-  3. Verify mysqld is active'

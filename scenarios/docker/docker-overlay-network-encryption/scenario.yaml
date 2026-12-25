@@ -1,4 +1,5 @@
-title: Swarm Overlay Traffic Unencrypted
+title: 'Docker: mailer will not come back after a reboot, the status image has no built-in health check and the
+  database is published to the network'
 slug: docker-overlay-network-encryption
 technology: docker
 category: Build
@@ -10,45 +11,85 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Swarm Overlay Traffic Unencrypted. A Swarm overlay network without encryption.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Overlay traffic in plaintext; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
+
+  3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Swarm overlay network without encryption.
-objectives: &id001
-- 'Confirm the issue: Overlay traffic in plaintext'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `vault-db` runs on volume vault-data with no published port.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
+
+  3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.'
+objectives:
+- Give a long-running service a restart policy
+- Bake a health check into an image
+- Unpublish a database without losing its data
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Swarm overlay network without encryption. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer (2) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0 (3) docker port vault-db; docker inspect
+    vault-db (note its volume and environment before removing it)
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) `mailer` was started without any restart policy. (2) The Dockerfile has
+    no HEALTHCHECK instruction. (3) `vault-db` publishes 5432 on the host.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Overlay traffic in plaintext.'
+  content: 'How to approach each repair: (1) Restart policy is a runtime setting you can change in place: docker
+    update --restart unless-stopped mailer. (2) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ ||
+    exit 1` to the Dockerfile and build acme/status:1.1. (3) docker rm -f vault-db, then run it again with the same
+    -e and -v options and no -p.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `mailer` restarts by itself after a crash or host reboot. (2)
+    acme/status:1.1 carries its own HTTP HEALTHCHECK. (3) `vault-db` runs on volume vault-data with no published
+    port.'
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. In the terminal, run `cat /opt/app/docker-compose.yml`\n2. In the terminal,
-    run `docker compose ps`\n3. In the terminal, run `docker ps -a`\n4. In the terminal, run `docker network
-    ls`\nPut this in /opt/app/docker-compose.yml:\ndriver_opts:\n  encrypted: \"true\""
-summary: 'Swarm Overlay Traffic Unencrypted (practice, not scored): Confirm the issue: Overlay traffic
-  in plaintext; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+  content: 'Full solution:
+
+    docker update --restart unless-stopped mailer
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
+summary: 'Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `vault-db` runs on volume vault-data with no published port.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -58,7 +99,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- How Docker restart policies behave
+- The HEALTHCHECK instruction
+- Containers on one network need no published ports
 environment:
   nodes:
   - role: primary
@@ -75,22 +119,72 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Swarm Overlay Traffic Unencrypted (practice, not scored): Confirm the issue: Overlay traffic
-    in plaintext; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  summary: 'docker update --restart unless-stopped mailer
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
   files_changed:
-  - /opt/app/docker-compose.yml
+  - Dockerfile
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: "A Swarm overlay network without encryption.\n\nWalkthrough:\n1. In the terminal,
-  run `cat /opt/app/docker-compose.yml`\n2. In the terminal, run `docker compose ps`\n3. In the terminal,
-  run `docker ps -a`\n4. In the terminal, run `docker network ls`\n\nPut this in /opt/app/docker-compose.yml:\ndriver_opts:\n
-  \ encrypted: \"true\""
+  - docker update --restart unless-stopped mailer
+  - docker build -t acme/status:1.1 .
+  - docker rm -f vault-db
+  - docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started
+  without any restart policy.
+
+  docker update --restart unless-stopped mailer
+
+
+  2. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM nginx:1.25
+
+  EXPOSE 80
+
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+  docker build -t acme/status:1.1 .
+
+
+  3. `vault-db` runs on volume vault-data with no published port. Cause: `vault-db` publishes 5432 on the host.
+
+  docker rm -f vault-db
+
+  docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: mailer will not come back after a reboot, the status image has no built-in health check and the
+    database is published to the network'
+  description: 'Resolve every reported problem: `mailer` restarts by itself after a crash or host reboot; acme/status:1.1
+    carries its own HTTP HEALTHCHECK; `vault-db` runs on volume vault-data with no published port.'
+  background: '1. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+    2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+    Dockerfile.
+
+    3. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

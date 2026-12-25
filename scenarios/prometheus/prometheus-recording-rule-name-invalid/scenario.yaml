@@ -1,22 +1,33 @@
-title: Recording rule name not a valid metric
+title: 'Prometheus: redis exporter on the wrong port, JVM targets dropped by relabeling and gateway alert without
+  severity'
 slug: prometheus-recording-rule-name-invalid
 category: Fix
-description: 'CONTEXT: Recording rule name not a valid metric. Recording rule ''record:'' name has invalid
-  characters. The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/recording.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Recording rule ''record:'' name has invalid characters; Edit /etc/prometheus/rules/recording.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The redis job has been DOWN since it was added.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; jmx-1 is kept by relabeling and scraped;
+  GatewaySaturated is labelled severity=critical.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Recording rule 'record:' name has invalid characters.
-- Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Recording rule 'record:' name has invalid characters. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+objectives:
+- Read a scrape error and correct the target
+- Debug dropped targets
+- Label alerts for routing
+initial_state: '1. The redis job has been DOWN since it was added.
+
+  2. The jmx job shows zero targets although one is configured.
+
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Recording rule ''record:'' name has invalid characters. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected. Look
-    before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
+    (2) Service Discovery: dropped targets of job jmx (3) the labels of GatewaySaturated'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) a keep rule matches
+    a host prefix that does not exist. (3) the rule has no severity label, so no route matches it.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) Compare the keep
+    regex with the target address; see Status > Service Discovery. (3) Routing decides by labels; give the rule
+    a severity label.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Recording rule ''record:'' name has invalid characters; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) jmx-1 is kept by relabeling
+    and scraped. (3) GatewaySaturated is labelled severity=critical.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Then: Diagnose the fault — Recording rule ''record:'' name has invalid characters; Edit /etc/prometheus/rules/recording.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
 technology: prometheus
-summary: 'Recording rule name not a valid metric (practice, not scored): Open the Prometheus console from
-  the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Recording rule
-  ''record:'' name has invalid characters; Edit /etc/prometheus/rules/recording.yml in the terminal to
-  apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: redis-1 is scraped successfully; jmx-1 is kept by relabeling and scraped;
+  GatewaySaturated is labelled severity=critical.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- connection refused versus name lookup failures
+- relabel_configs keep
+- alert labels
 environment:
   nodes:
   - role: primary
@@ -94,37 +105,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Recording rule name not a valid metric (practice, not scored): Open the Prometheus console
-    from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Recording
-    rule ''record:'' name has invalid characters; Edit /etc/prometheus/rules/recording.yml in the terminal
-    to apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/recording.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-recording-rule-broken` (same
-  topic).'
-solution_explanation: 'Recording rule ''record:'' name has invalid characters. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/rules/recording.yml must be corrected.
+solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
+
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
 
-  Walkthrough:
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  Goals:
+  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: redis exporter on the wrong port, JVM targets dropped by relabeling and gateway alert without
+    severity'
+  description: 'Resolve every reported problem: redis-1 is scraped successfully; jmx-1 is kept by relabeling and
+    scraped; GatewaySaturated is labelled severity=critical.'
+  background: '1. The redis job has been DOWN since it was added.
 
-  2. Diagnose the fault — Recording rule ''record:'' name has invalid characters.
+    2. The jmx job shows zero targets although one is configured.
 
-  3. Edit /etc/prometheus/rules/recording.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

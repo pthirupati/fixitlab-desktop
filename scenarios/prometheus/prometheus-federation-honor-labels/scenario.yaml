@@ -1,22 +1,32 @@
-title: Federation missing honor_labels
+title: 'Prometheus: vault scraped in plain HTTP, alert on a raw counter and overload alert waiting for hours'
 slug: prometheus-federation-honor-labels
 category: Fix
-description: 'CONTEXT: Federation missing honor_labels. Federation job lacks honor_labels, mangling source
-  labels. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Federation job lacks honor_labels, mangling source labels; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The vault target returns HTTP 400 on every scrape.
+
+  2. LoginFailures has been firing for weeks although logins work.
+
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; LoginFailures alerts on the
+  current error rate, not the lifetime total; WorkerOverloaded fires after between 1 and 15 minutes.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Federation job lacks honor_labels, mangling source labels.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Federation job lacks honor_labels, mangling source labels. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Scrape a TLS-only exporter
+- Alert on rates
+- Tune the pending period
+initial_state: '1. The vault target returns HTTP 400 on every scrape.
+
+  2. LoginFailures has been firing for weeks although logins work.
+
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Federation job lacks honor_labels, mangling source labels. The Prometheus console
-    renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
+    the LoginFailures expression (3) the Alerts page: WorkerOverloaded'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`.
-    In the terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) it compares
+    the ever-growing counter with a fixed number. (3) for: is six hours.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
+    Counters only ever grow: alert on rate(), here more than 1 error per second. (3) Look at the for: duration of
+    the rule.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Federation job lacks honor_labels, mangling source labels; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) LoginFailures alerts
+    on the current error rate, not the lifetime total. (3) WorkerOverloaded fires after between 1 and 15 minutes.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    Then: Diagnose the fault — Federation job lacks honor_labels, mangling source labels; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
 technology: prometheus
-summary: 'Federation missing honor_labels (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Federation job lacks
-  honor_labels, mangling source labels; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-  documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; LoginFailures alerts on the current
+  error rate, not the lifetime total; WorkerOverloaded fires after between 1 and 15 minutes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scheme and tls_config
+- rate() on counters
+- 'for:'
 environment:
   nodes:
   - role: primary
@@ -94,36 +104,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Federation missing honor_labels (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Federation job
-    lacks honor_labels, mangling source labels; Edit /etc/prometheus/prometheus.yml in the terminal to
-    apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
+    reload.
+
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+
+    Set `for: 5m` on WorkerOverloaded, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'Federation job lacks honor_labels, mangling source labels. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
+  plain HTTP.
+
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
 
-  Walkthrough:
+  2. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
+  counter with a fixed number.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
-  Goals:
+  3. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Set `for: 5m` on WorkerOverloaded, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: vault scraped in plain HTTP, alert on a raw counter and overload alert waiting for hours'
+  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; LoginFailures alerts on
+    the current error rate, not the lifetime total; WorkerOverloaded fires after between 1 and 15 minutes.'
+  background: '1. The vault target returns HTTP 400 on every scrape.
 
-  2. Diagnose the fault — Federation job lacks honor_labels, mangling source labels.
+    2. LoginFailures has been firing for weeks although logins work.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

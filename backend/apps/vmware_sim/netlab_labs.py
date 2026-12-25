@@ -17,7 +17,7 @@ from . import netlab_boot as boot
 from . import netlab_model as nm
 from .netlab_model import Net
 
-LABS = graded_labs.LabSet("netlab", families=("netlab_labs_a", "netlab_labs_b", "netlab_labs_c", "netlab_labs_d", "netlab_labs_e", "netlab_labs_f"))
+LABS = graded_labs.LabSet("netlab", families=("netlab_labs_a", "netlab_labs_b", "netlab_labs_c", "netlab_labs_d", "netlab_labs_e", "netlab_labs_f", "netlab_labs_practice"))
 GRADED_REFUSAL = graded_labs.GRADED_REFUSAL
 
 NET_LIMITS = [

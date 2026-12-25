@@ -1,15 +1,5 @@
-#!/bin/bash
-# Check that the SUID bit has been removed from python3
-PYTHON_BIN=$(command -v python3 2>/dev/null || echo "/usr/bin/python3")
-if [ ! -f "$PYTHON_BIN" ]; then
-  echo "FAIL: python3 not found at expected path — check /usr/bin/python3"
-  exit 1
-fi
-# Check if SUID bit is still set
-if [ -u "$PYTHON_BIN" ]; then
-  PERMS=$(ls -la "$PYTHON_BIN" | awk '{print $1}')
-  echo "FAIL: SUID bit is still set on $PYTHON_BIN ($PERMS) — remove with: chmod u-s $PYTHON_BIN"
-  exit 1
-fi
-echo "OK: SUID bit removed from $PYTHON_BIN"
+#!/usr/bin/env bash
+# Workbench repair lab: validation runs in-process through apps.vmware_sim.secops_engine (validate_secops_lab ->
+# secops_labs.LABS.validate) over the learner's files; see apps/vmware_sim/practice_dso_labs.py.
+# This stub only satisfies the scenario file contract.
 exit 0

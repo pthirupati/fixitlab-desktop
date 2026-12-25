@@ -9,6 +9,7 @@ from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.labs.provisioner.simulation.lvm_state import LVMState
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.labs.provisioner.simulation.simulation_modules import register_modules
+from tests.engine_fixture import use_engine_preset
 
 
 class DualTerminalTests(SimpleTestCase):
@@ -64,6 +65,7 @@ class FirewallTests(SimpleTestCase):
         self.assertTrue(fw.is_port_open(80))
 
     def test_curl_blocked_without_firewall(self):
+        use_engine_preset(self, "sim-rhel-firewalld-port")
         shell = RHELShell(scenario_slug="sim-rhel-firewalld-port")
         out = shell.run("curl http://localhost")
         self.assertIn("Connection refused", out)
@@ -95,13 +97,13 @@ class K8sClusterTests(SimpleTestCase):
         self.assertIn("Running", c.get_pods())
 
     def test_endpoints_sync(self):
-        c = K8sCluster("sim-k8s-service-not-ready")
+        c = K8sCluster("sim-k8s-service-not-ready-ungraded")
         self.assertIn("<none>", c.get_endpoints("api"))
         c.patch_service_selector("api", {"app": "api"})
         self.assertNotIn("<none>", c.get_endpoints("api"))
 
     def test_kubectl_simulator(self):
-        sim = UnifiedSimulationEngine(scenario_slug="sim-k8s-crashloop", simulation_type="kubernetes")
+        sim = UnifiedSimulationEngine(scenario_slug="sim-k8s-crashloop-ungraded", simulation_type="kubernetes")
         out = sim.shell.run("kubectl get pods")
         self.assertIn("CrashLoopBackOff", out)
         sim.shell.run("kubectl rollout restart deployment/nginx")

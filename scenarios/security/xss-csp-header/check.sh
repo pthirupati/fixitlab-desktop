@@ -1,3 +1,5 @@
-#!/bin/bash
-systemctl is-failed --quiet 2>/dev/null; test $? -ne 0
+#!/usr/bin/env bash
+# Workbench repair lab: validation runs in-process through apps.vmware_sim.secops_engine (validate_secops_lab ->
+# secops_labs.LABS.validate) over the learner's files; see apps/vmware_sim/practice_dso_labs.py.
+# This stub only satisfies the scenario file contract.
 exit 0

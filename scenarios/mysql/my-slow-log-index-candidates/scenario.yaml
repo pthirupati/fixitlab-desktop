@@ -44,24 +44,25 @@ initial_state: 'The slow log has thousands of lines. The team added an index for
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Group the log by digest. Two numbers describe each group: how much it scans per returned
-    row, and what share of its time is lock waiting.'
+  content: ORIENT - Total time alone mixes two diseases. In slow_log compare the stock UPDATE (lock_ms close to
+    query_ms) with the orders SELECT (480,000 rows examined to send about 10).
 - order: 2
   cost: 10
-  content: APPROACH - rows_examined divided by rows_sent says how selective the statement is. 480,000
-    examined to return 12 is a missing index; 500,000 examined to return 500,000 is just a big result.
+  content: 'APPROACH - Judge each digest, not each row: an index helps when it examines at least 100 rows per row
+    sent and is not mostly waiting on locks. Both lists need at least 3 calls.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - SUM(rows_sent) can be 0 (a DELETE). Dividing by zero returns NULL in SQLite and
-    the digest would silently disappear: use MAX(SUM(rows_sent), 1).'
+  content: WHICH TOOL - DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero, silently
+    dropping the digest. Use MAX(SUM(rows_sent), 1).
 - order: 4
   cost: 40
-  content: NARROW DOWN - A statement that spends most of its time waiting for locks will not get faster
-    with an index; split on lock_ms / query_ms against 0.5 (>= for lock-bound).
+  content: 'NARROW DOWN - Lock share is SUM(lock_ms) * 1.0 / SUM(query_ms): below 0.5 may be an index candidate,
+    0.5 or above is lock_bound. Conditions on sums go in HAVING.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Use HAVING for conditions on aggregates, and keep the threshold comparisons
-    in both views complementary.
+  content: 'NEAR-SOLUTION - In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+    GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING
+    COUNT(*) >= 3 AND share >= 0.5.'
 summary: Digest a slow query log into the statements that scan far more rows than they return, separating
   them from lock-bound ones.
 estimated_minutes: 25

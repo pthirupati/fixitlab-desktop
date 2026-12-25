@@ -16,9 +16,12 @@ behaving exactly as before.
 
 Select with:  DJANGO_SETTINGS_MODULE=config.settings_desktop
 """
+import atexit
 import os
 import secrets
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from desktop.certs import ensure_ca_bundle
@@ -29,9 +32,24 @@ ensure_ca_bundle()
 # --------------------------------------------------
 # Per-user data directory (db, media, secrets, scenario packs, logs)
 # --------------------------------------------------
+def _under_test() -> bool:
+    """`manage.py test`, unittest or pytest from a checkout (never the packaged app)."""
+    if getattr(sys, "frozen", False):
+        return False
+    return sys.argv[1:2] == ["test"] or sys.argv[0].endswith("-m unittest") or "pytest" in sys.modules
+
+
 def _default_data_dir() -> Path:
     if os.environ.get("FIXITLAB_DATA_DIR"):
         return Path(os.environ["FIXITLAB_DATA_DIR"]).expanduser()
+    if _under_test():
+        # A test run must never touch the learner's real folder: tests write logs, fill
+        # and clear the lab cache and save wizard settings. Exported so that programs a
+        # test starts stay out of it too.
+        scratch = tempfile.mkdtemp(prefix="fixitlab-test-data-")
+        atexit.register(shutil.rmtree, scratch, True)
+        os.environ["FIXITLAB_DATA_DIR"] = scratch
+        return Path(scratch)
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     elif sys.platform == "darwin":
@@ -70,12 +88,12 @@ def _load_or_create_secret() -> str:
 # setdefault: an explicit environment value always wins.
 # --------------------------------------------------
 _PORT = os.environ.get("FIXITLAB_PORT", "8765")
-_SECRET = _load_or_create_secret()
+_INSTALL_KEY = _load_or_create_secret()
 _defaults = {
-    "DJANGO_SECRET_KEY": _SECRET,
+    "DJANGO_SECRET_KEY": _INSTALL_KEY,
     # One local user: HS256 with the per-install secret replaces the RSA key pair.
     "JWT_ALGORITHM": "HS256",
-    "JWT_HS256_SECRET": _SECRET,
+    "JWT_HS256_SECRET": _INSTALL_KEY,
     "DJANGO_DEBUG": "False",
     "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost",
     # Required by base settings; unused in desktop mode.
@@ -122,13 +140,30 @@ from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 DESKTOP_MODE = True
 # Fixed, never from the environment: a rebound DNS name must not be accepted.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.5")
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.6")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).
 INSTALLED_APPS = [*INSTALLED_APPS, "desktop"]
 ROOT_URLCONF = "config.urls_desktop"
 DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() in ("1", "true", "yes")
+
+def _machine_time_zone() -> str:
+    """The computer's zone, so that a "day" (streaks, activity calendar) is the learner's day."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        import tzlocal  # installed with celery
+
+        name = tzlocal.get_localzone_name()
+        ZoneInfo(name)
+        return name
+    except Exception:  # an unreadable or unknown zone must not stop the app
+        return "UTC"
+
+
+# Read before Django points this process at TIME_ZONE (UTC, unchanged for stored times).
+LEARNER_TIME_ZONE = _machine_time_zone()
 
 # --------------------------------------------------
 # Database: SQLite file, WAL for concurrent reads while a lab writes.
@@ -221,6 +256,7 @@ REST_FRAMEWORK = {**REST_FRAMEWORK}
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     scope: "100000/minute" for scope in REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {})
 }
+# A body that is not a JSON object is a 400 on every endpoint, not a 500.
 
 # --------------------------------------------------
 # Email: no SMTP on a laptop. Anything that "sends" is written to the log.
@@ -258,5 +294,6 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")  # empty = chosen by the setup
 # to demand, and demanding one made every coding lab impossible to pass. Code
 # still runs in a separate process with a scrubbed environment and time limits.
 SANDBOX_DOCKER = False
-# macOS: keep that code off the network and out of the user's files (common/learner_sandbox.py).
+# macOS and Linux: keep that code off the network and out of the user's files (common/learner_sandbox.py);
+# where that is impossible it is not run. SQL is confined by common/sql_guard.py everywhere.
 LEARNER_CODE_SANDBOX = True

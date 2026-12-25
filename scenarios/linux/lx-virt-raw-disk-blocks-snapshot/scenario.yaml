@@ -1,0 +1,161 @@
+title: 'Snapshot refused: the disk is raw'
+slug: lx-virt-raw-disk-blocks-snapshot
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Before tonight''s maintenance you must snapshot billing as ''pre-maintenance''. libvirt refuses.
+  A short outage is approved; keep the raw image as a fallback.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: virsh snapshot-create-as billing fails for a raw disk.
+
+
+  OBJECTIVE: Move billing to qcow2 and take the snapshot
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Move billing to qcow2 and take the snapshot
+- Convert offline and keep the original
+- Update the definition
+initial_state: virsh snapshot-create-as billing fails for a raw disk.
+hints:
+- order: 1
+  cost: 0
+  content: Try the snapshot and read the error, then `qemu-img info -U` the disk.
+- order: 2
+  cost: 10
+  content: Internal snapshots need qcow2. Shut the guest down before converting so the copy is consistent.
+- order: 3
+  cost: 25
+  content: '`qemu-img convert -f raw -O qcow2 /var/lib/libvirt/images/billing.img /var/lib/libvirt/images/billing.qcow2`.'
+- order: 4
+  cost: 40
+  content: Point the definition at the new file and set the driver type to qcow2; `virsh define`, `virsh start`.
+- order: 5
+  cost: 60
+  content: '`virsh snapshot-create-as billing pre-maintenance`.'
+summary: Move billing to qcow2 and take the snapshot
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- qemu-img
+- snapshot
+- disk-format
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Which formats support snapshots
+- Offline conversion
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Snapshot refused: the disk is raw'
+  description: Move billing to qcow2 and take the snapshot
+  background: virsh snapshot-create-as billing fails for a raw disk.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Shut down, convert to qcow2, redefine with the new source and driver type, start, snapshot.
+  files_changed: []
+  commands_run:
+  - virsh shutdown billing
+  - qemu-img convert -f raw -O qcow2 /var/lib/libvirt/images/billing.img /var/lib/libvirt/images/billing.qcow2
+  - virsh dumpxml billing > /root/billing.xml
+  - sed -i -e 's|/var/lib/libvirt/images/billing.img|/var/lib/libvirt/images/billing.qcow2|' -e "s/name='qemu' type='raw'/name='qemu'
+    type='qcow2'/" /root/billing.xml
+  - virsh define /root/billing.xml
+  - virsh start billing
+  - virsh snapshot-create-as billing pre-maintenance
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh snapshot-list billing\n Name              Creation Time               State\n--------------------------------------------------------\n\
+    \ pre-maintenance   2026-12-25 09:03:00 +0000   running\n# virsh domblklist billing\n Target   Source\n-------------------------------------------------\n\
+    \ vda      /var/lib/libvirt/images/billing.qcow2"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: billing runs from a qcow2 copy of its disk
+    instruction: billing runs from a qcow2 copy of its disk. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: billing runs from a qcow2 copy of its disk
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The pre-maintenance snapshot exists
+    instruction: The pre-maintenance snapshot exists. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: The pre-maintenance snapshot exists
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: billing starts automatically with the host
+    instruction: billing starts automatically with the host. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: "billing starts automatically with the host\n# virsh snapshot-list billing\n Name         \
+      \     Creation Time               State\n--------------------------------------------------------\n pre-maintenance\
+      \   2026-12-25 09:03:00 +0000   running\n# virsh domblklist billing\n Target   Source\n-------------------------------------------------\n\
+      \ vda      /var/lib/libvirt/images/billing.qcow2"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Shut down, convert to qcow2, redefine with the new source and driver type, start, snapshot.\n\
+  \nCommands:\nvirsh shutdown billing\nqemu-img convert -f raw -O qcow2 /var/lib/libvirt/images/billing.img /var/lib/libvirt/images/billing.qcow2\n\
+  virsh dumpxml billing > /root/billing.xml\nsed -i -e 's|/var/lib/libvirt/images/billing.img|/var/lib/libvirt/images/billing.qcow2|'\
+  \ -e \"s/name='qemu' type='raw'/name='qemu' type='qcow2'/\" /root/billing.xml\nvirsh define /root/billing.xml\n\
+  virsh start billing\nvirsh snapshot-create-as billing pre-maintenance\n\nExpected output afterwards:\n# virsh\
+  \ snapshot-list billing\n Name              Creation Time               State\n--------------------------------------------------------\n\
+  \ pre-maintenance   2026-12-25 09:03:00 +0000   running\n# virsh domblklist billing\n Target   Source\n-------------------------------------------------\n\
+  \ vda      /var/lib/libvirt/images/billing.qcow2"

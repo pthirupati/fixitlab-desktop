@@ -1,83 +1,160 @@
-title: 'Dell EMC Unisphere / PowerMax: Storage Pools — Fundamentals Lab (set 2)'
+title: 'SRP_1 Is Almost Full and Writes Are at Risk / Pool allocation request: SG_mq on Gold'
 slug: academy-dellemc-011-learn-storage-pools-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Core Skills
-difficulty: easy
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 900
+infrastructure_type: docker
+time_limit: 2700
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Dell EMC PowerMax Storage Pools: storage resource pools and service
-  levels. Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to
+  SG_db_prod. B: SG_mq exists at Gold and holds 9B01.'
+estimated_minutes: 45
+xp_reward: 100
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- capacity
+- dellemc
+- powermax
+- snapshots
+- srp
+- fix
+- storage-pools
+what_you_will_learn:
+- What fills an SRP
+- Reclaiming space safely
+- Proving a fix with a write
+- Storage groups are how pool capacity is assigned to applications
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (SRP_1 Is Almost Full and Writes Are at Risk): Ticket STG-5201: Unisphere shows SRP_1 above 85% used and a capacity alarm. Test volumes 0005 and 0006 are decommissioned; the finance volume 0004 must stay; web_weekly snapshots older than the newest are not needed. If the pool fills, writes fail on every host. Unisphere raises a capacity alarm on SRP_1. The pool is above 85% used and a test write of 50 GB to the database storage group is likely to fail.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (Pool allocation request: SG_mq on Gold): A team needs a storage group SG_mq in SRP_1 at Gold, containing the spare volume 9B01.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage. The training Dell EMC estate (PowerMax array, DR array, PowerStore, Data Domain). Work in the Unisphere console.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on storage resource pools and service
-  levels.
+  OBJECTIVE: A: SRP_1 is at most 80% used, production data is untouched and a 50 GB write succeeds. B: SG_mq exists at Gold and holds 9B01.
 
+  RULES: A: Do not delete volumes 0001-0004, the db_daily snapshots or the newest web_weekly snapshot. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify storage resource pools and service levels
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at storage resource pools and service levels.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled. A training model of Dell EMC management consoles (PowerMax, PowerStore, Data Domain), not Dell software: nothing was compared with a live array.
+initial_state: 'A: Unisphere raises a capacity alarm on SRP_1. The pool is above 85% used and a test write of 50
+  GB to the database storage group is likely to fail. B: A team needs a storage group SG_mq in SRP_1 at Gold, containing
+  the spare volume 9B01.'
+objectives:
+- SRP_1 is at most 80% used
+- A 50 GB write to SG_db_prod succeeds
+- SG_mq exists at Gold
+- SG_mq holds volume 9B01
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Storage Pools: storage resource pools and
-    service levels.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Arrays & SRP and Snapshots: what is using the space? Compare volume allocation with snapshot allocation. Unwritten
+    thin space is free; allocated space and snapshot deltas are not. Volumes 0005 and 0006 are not in any storage
+    group. Ticket B: Find the unassigned volume 9B01.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read the pool capacity.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Delete 0005 and 0006, terminate web_weekly generations
+    1-3, then write 50 GB to SG_db_prod. (SRP_1 is at most 80% used; A 50 GB write to SG_db_prod succeeds). Ticket
+    B: SG_mq exists at Gold and holds 9B01. (SG_mq exists at Gold; SG_mq holds volume 9B01).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: To delete a volume it must not be in a storage group (these are not). Terminating
+    a snapshot returns its delta. Volumes > Delete 0005 and 0006. Snapshots > Terminate web_weekly generations 3,
+    2 and 1 (keep generation 0). Ticket B: Find the unassigned volume 9B01.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Storage > Volumes. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Create the group with the service level, then add the volume. Ticket
+    A: To delete a volume it must not be in a storage group (these are not). Terminating a snapshot returns its
+    delta. Volumes > Delete 0005 and 0006. Snapshots > Terminate web_weekly generations 3, 2 and 1 (keep generation
+    0).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read the pool capacity
-
-    2. In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes
-
-    3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-    Write down what normal looks like.'
+  content: 'Near-solution. Ticket A: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB
+    to SG_db_prod. Then Volumes > Write data (50 GB to SG_db_prod''s volume) to prove the pool takes writes; the
+    pool must stay at or below 80%. Ticket B: Create storage group SG_mq with service level Gold, then add volume
+    9B01.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: SRP_1 is at most 80% used
+  description: Free space in SRP_1 without touching production data
+  background: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SRP_1 is at most 80% used.'
+- id: task_2
+  title: A 50 GB write to SG_db_prod succeeds
+  description: Prove the pool can take writes again
+  background: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: A 50 GB write to SG_db_prod succeeds.'
+- id: task_3
+  title: SG_mq exists at Gold
+  description: Create SG_mq to close this ticket
+  background: Storage groups are how pool capacity is assigned to applications
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Create SG_mq to close this ticket
+- id: task_4
+  title: SG_mq holds volume 9B01
+  description: Add 9B01 to close this ticket
+  background: Storage groups are how pool capacity is assigned to applications
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add 9B01 to close this ticket
 solution:
-  summary: 'Practice walkthrough for Storage Pools (not scored): look at storage resource pools and service
-    levels.'
+  summary: 'A: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod. B: Create
+    storage group SG_mq with service level Gold, then add volume 9B01.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Arrays & SRP and read the pool capacity
-  - open Storage > Storage groups and read their sizes
-  - open Storage > Volumes
+  commands_run:
+  - Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod.
+  - Create storage group SG_mq with service level Gold, then add volume 9B01.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at storage resource pools and service levels:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (SRP_1 Is Almost Full and Writes Are at Risk): Reference solution: Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod.
 
-  1. In the Dell EMC PowerMax console, open Storage > Arrays & SRP and read the pool capacity
+  Commands:
+  1. Delete 0005 and 0006, terminate web_weekly generations 1-3, then write 50 GB to SG_db_prod.
 
-  2. In the Dell EMC PowerMax console, open Storage > Storage groups and read their sizes
-
-  3. In the Dell EMC PowerMax console, open Storage > Volumes
-
-  Write down what normal looks like.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Storage Pools (not scored): look at storage resource pools and service
-  levels.'
+  Ticket B (Pool allocation request: SG_mq on Gold): Create the group with the service level, then add the volume. Create storage group SG_mq with service level Gold, then add volume 9B01.
+graded_family: practice_composite

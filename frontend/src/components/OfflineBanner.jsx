@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { WifiOff } from '../ui/eagerIcons'
 
 /**
@@ -20,10 +20,23 @@ export default function OfflineBanner() {
     }
   }, [])
 
+  // Full-screen views (the walkable datacenter) end above the banner instead of being covered by it.
+  const banner = useRef(null)
+  useLayoutEffect(() => {
+    const el = banner.current
+    if (!el) return undefined
+    const root = document.documentElement.style
+    const measure = () => root.setProperty('--offline-banner-h', `${el.offsetHeight}px`)
+    measure()
+    window.addEventListener('resize', measure)
+    return () => { window.removeEventListener('resize', measure); root.removeProperty('--offline-banner-h') }
+  }, [offline])
+
   if (!offline) return null
 
   return (
     <div
+      ref={banner}
       className="fixed bottom-0 inset-x-0 z-[100] pointer-events-none bg-[#7f1d1d] text-[#fff] text-sm text-center py-2 px-4 flex items-center justify-center gap-2 shadow-lg"
       role="status"
     >

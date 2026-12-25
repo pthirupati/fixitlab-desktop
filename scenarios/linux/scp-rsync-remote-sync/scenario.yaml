@@ -1,149 +1,158 @@
 title: SCP and Rsync Mirror to Remote Host
 slug: scp-rsync-remote-sync
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: medium
-time_limit: 900
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-description: 'CONTEXT: SCP and Rsync Mirror to Remote Host. Two-host lab. SSH key auth between client
-  and backup-server works, but backup-server:/var/www/backup/ isn''t writable by syncuser, so rsync/scp
-  can''t write there.
+dual_terminal: false
+description: 'CONTEXT: srv-57 was handed over with open items: (1) The backup copy /backup/mosaic-mirror is out
+  of date; it must mirror /srv/mosaic-data exactly. (2) The CI system must log in as mirror1 with its public key
+  (/root/ci-key.pub).
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-57). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the transfer fails on destination write permissions (not auth); Fix ownership/permissions
-  on backup-server:/var/www/backup/; Verify rsync/scp completes the sync successfully.
+  SYMPTOM: The backup copy /backup/mosaic-mirror is out of date; it must mirror /srv/mosaic-data exactly. The CI
+  system must log in as mirror1 with its public key (/root/ci-key.pub).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-companion_hosts:
-- name: backup
-  role: backup-server
-  hostname: backup-server
-  ssh_user: syncuser
-  setup_command: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server
-    rsync >/dev/null
+  OBJECTIVE: Synchronise /backup/mosaic-mirror with rsync. Authorise the CI key for mirror1.
 
-    useradd -m syncuser 2>/dev/null || true
 
-    mkdir -p /var/www/backup && chown root:root /var/www/backup && chmod 755 /var/www/backup
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
 
-    mkdir -p /home/syncuser/.ssh && chmod 700 /home/syncuser/.ssh
 
-    service ssh restart 2>/dev/null || /usr/sbin/sshd
-
-    '
-objectives: &id001
-- Confirm the transfer fails on destination write permissions (not auth)
-- Fix ownership/permissions on backup-server:/var/www/backup/
-- Verify rsync/scp completes the sync successfully
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Synchronise /backup/mosaic-mirror with rsync
+- Authorise the CI key for mirror1
+- Verify the result on the live host before closing the ticket
+initial_state: The backup copy /backup/mosaic-mirror is out of date; it must mirror /srv/mosaic-data exactly. The
+  CI system must log in as mirror1 with its public key (/root/ci-key.pub).
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Two-host lab. SSH key auth between client and backup-server works, but backup-server:/var/www/backup/
-    isn''t writable by syncuser, so rsync/scp can''t write there. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `ls /srv/mosaic-data /backup/mosaic-mirror`.
+    (2) `ls -la /home/mirror1`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ls -l /etc`. In the terminal, run `id`.
+  content: (1) A trailing slash copies the contents; --delete removes extras in the destination only. (2) authorized_keys
+    must belong to the user with tight modes.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the transfer fails on destination write permissions (not auth).'
+  content: 'Commands to work with: (1) rsync -a --delete SRC/ DST/ (2) mkdir ~user/.ssh; cp key; chown -R; chmod
+    700/600'
 - order: 4
   cost: 40
-  content: 'Then: Fix ownership/permissions on backup-server:/var/www/backup/; Verify rsync/scp completes
-    the sync successfully.'
+  content: 'Exact commands for the first part: rsync -a --delete /srv/mosaic-data/ /backup/mosaic-mirror/'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ls -l /etc`
-
-    2. In the terminal, run `id`
-
-    3. In the terminal, run `systemctl status sshd`
-
-    4. In the terminal, run `journalctl -u sshd -n 20`
-
-    Then: Fix ownership/permissions on backup-server:/var/www/backup/; Verify rsync/scp completes the
-    sync successfully.'
-validation_script: 'test -f /var/www/app/index.html && rsync -az -e "ssh -o StrictHostKeyChecking=no"
-  /var/www/app/ syncuser@backup-server:/var/www/backup/ && ssh -o BatchMode=yes syncuser@backup-server
-  test -f /var/www/backup/index.html
-
-  '
-initial_state: Two-host lab. SSH key auth between client and backup-server works, but backup-server:/var/www/backup/
-  isn't writable by syncuser, so rsync/scp can't write there.
-summary: 'SCP and Rsync Mirror to Remote Host (practice, not scored): Confirm the transfer fails on destination
-  write permissions (not auth); Fix ownership/permissions on backup-server:/var/www/backup/; Verify rsync/scp
-  completes the sync successfully.'
-estimated_minutes: 15
-xp_reward: 100
+  content: 'Full sequence: rsync -a --delete /srv/mosaic-data/ /backup/mosaic-mirror/; mkdir -p /home/mirror1/.ssh;
+    cp /root/ci-key.pub /home/mirror1/.ssh/authorized_keys; chown -R mirror1:mirror1 /home/mirror1/.ssh; chmod 700
+    /home/mirror1/.ssh; chmod 600 /home/mirror1/.ssh/authorized_keys'
+summary: Synchronise /backup/mosaic-mirror with rsync. Authorise the CI key for mirror1.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- rsync
+- ssh
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Synchronise /backup/mosaic-mirror with rsync
+- Authorise the CI key for mirror1
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-57
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: SCP and Rsync Mirror to Remote Host
+  description: Synchronise /backup/mosaic-mirror with rsync. Authorise the CI key for mirror1.
+  background: The backup copy /backup/mosaic-mirror is out of date; it must mirror /srv/mosaic-data exactly. The
+    CI system must log in as mirror1 with its public key (/root/ci-key.pub).
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'SCP and Rsync Mirror to Remote Host (practice, not scored): Confirm the transfer fails on
-    destination write permissions (not auth); Fix ownership/permissions on backup-server:/var/www/backup/;
-    Verify rsync/scp completes the sync successfully.'
+  summary: '(1) A trailing slash copies the contents; --delete removes extras in the destination only. (2) authorized_keys
+    must belong to the user with tight modes. Commands: rsync -a --delete /srv/mosaic-data/ /backup/mosaic-mirror/;
+    mkdir -p /home/mirror1/.ssh; cp /root/ci-key.pub /home/mirror1/.ssh/authorized_keys; chown -R mirror1:mirror1
+    /home/mirror1/.ssh; chmod 700 /home/mirror1/.ssh; chmod 600 /home/mirror1/.ssh/authorized_keys'
   files_changed: []
   commands_run:
-  - ls -l /etc
-  - id
-  - systemctl status sshd
-  - journalctl -u sshd -n 20
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: Grader parses the check.sh pipeline as a file path ('file /var/www/app/index.html && rsync
-  ... does not exist yet') and rsync is not installed on the simulated host, so the documented sync cannot
-  pass. Replaced by the state-graded lx-* labs.
-solution_explanation: 'Two-host lab. SSH key auth between client and backup-server works, but backup-server:/var/www/backup/
-  isn''t writable by syncuser, so rsync/scp can''t write there.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ls -l /etc`
-
-  2. In the terminal, run `id`
-
-  3. In the terminal, run `systemctl status sshd`
-
-  4. In the terminal, run `journalctl -u sshd -n 20`
-
-
-  Goals:
-
-  1. Confirm the transfer fails on destination write permissions (not auth)
-
-  2. Fix ownership/permissions on backup-server:/var/www/backup/
-
-  3. Verify rsync/scp completes the sync successfully'
+  - '(1) A trailing slash copies the contents; --delete removes extras in the destination only. (2) authorized_keys
+    must belong to the user with tight modes. Commands: rsync -a --delete /srv/mosaic-data/ /backup/mosaic-mirror/;
+    mkdir -p /home/mirror1/.ssh; cp /root/ci-key.pub /home/mirror1/.ssh/authorized_keys; chown -R mirror1:mirror1
+    /home/mirror1/.ssh; chmod 700 /home/mirror1/.ssh; chmod 600 /home/mirror1/.ssh/authorized_keys'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /backup/mosaic-mirror holds every file of /srv/mosaic-data
+    instruction: /backup/mosaic-mirror holds every file of /srv/mosaic-data. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: /backup/mosaic-mirror holds every file of /srv/mosaic-data
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Files that no longer exist in /srv/mosaic-data are gone from /backup/mosaic-mir…
+    instruction: Files that no longer exist in /srv/mosaic-data are gone from /backup/mosaic-mirror. Work in the
+      terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: Files that no longer exist in /srv/mosaic-data are gone from /backup/mosaic-mirror
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The key in /root/ci-key.pub is in /home/mirror1/.ssh/authorized_keys
+    instruction: The key in /root/ci-key.pub is in /home/mirror1/.ssh/authorized_keys. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: The key in /root/ci-key.pub is in /home/mirror1/.ssh/authorized_keys
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /home/mirror1/.ssh is 700, authorized_keys 600, both owned by mirror1
+    instruction: /home/mirror1/.ssh is 700, authorized_keys 600, both owned by mirror1. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: /home/mirror1/.ssh is 700, authorized_keys 600, both owned by mirror1
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) A trailing slash copies the contents; --delete removes extras in the destination only.
+  (2) authorized_keys must belong to the user with tight modes. Commands: rsync -a --delete /srv/mosaic-data/ /backup/mosaic-mirror/;
+  mkdir -p /home/mirror1/.ssh; cp /root/ci-key.pub /home/mirror1/.ssh/authorized_keys; chown -R mirror1:mirror1
+  /home/mirror1/.ssh; chmod 700 /home/mirror1/.ssh; chmod 600 /home/mirror1/.ssh/authorized_keys'

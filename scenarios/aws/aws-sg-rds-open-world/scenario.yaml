@@ -1,62 +1,74 @@
-title: AWS Security Group Open to World on RDS Port
+title: 'Sg rds open world: the orders database has no standby, the analytics database is out of space and a database
+  password has not rotated'
 slug: aws-sg-rds-open-world
 technology: aws
 category: Fix
+scenario_type: fix
 difficulty: medium
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1500
+time_limit: 4320
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: AWS Security Group Open to World on RDS Port. An AWS RDS instance whose security
-  group has a 5432 ingress open to the entire internet.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Find the 0.0.0.0/0 ingress on port 5432; Replace it with a source-sg restricted rule and
-  apply; Verify no world-open rule remains.
+  SYMPTOM: The availability review found the orders database runs in a single zone. Loads into the analytics database
+  fail: it is nearly out of allocated storage. The audit found the billing database secret was never rotated.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An AWS RDS instance whose security group has a 5432 ingress open to the entire internet.
-objectives: &id001
-- Find the 0.0.0.0/0 ingress on port 5432
-- Replace it with a source-sg restricted rule and apply
-- Verify no world-open rule remains
+  OBJECTIVE: Make orders-db a Multi-AZ deployment. Raise the allocated storage of analytics-db to at least 200 GiB.
+  Rotate the secret billing/db-password.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: 'The availability review found the orders database runs in a single zone. Loads into the analytics
+  database fail: it is nearly out of allocated storage. The audit found the billing database secret was never rotated.'
+objectives:
+- Make orders-db a Multi-AZ deployment.
+- Raise the allocated storage of analytics-db to at least 200 GiB.
+- Rotate the secret billing/db-password.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An AWS RDS instance whose security group has a 5432 ingress open to the entire internet.
-    Look before changing anything.'
+  content: Where to look. (1) RDS > Databases > orders-db, Configuration. (2) RDS > Databases > analytics-db. (3)
+    Secrets Manager > Secrets > billing/db-password.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `aws ec2 describe-security-groups`. In the terminal,
-    run `aws ec2 describe-instances`.
+  content: What is wrong. (1) orders-db is Single-AZ. (2) analytics-db has only 50 GiB allocated. (3) Rotation is
+    disabled and the secret is still version 1.
 - order: 3
   cost: 25
-  content: 'First goal: Find the 0.0.0.0/0 ingress on port 5432.'
+  content: Which control changes it. (1) Modify orders-db. (2) Modify analytics-db and change allocated storage.
+    (3) Use Rotate secret.
 - order: 4
   cost: 40
-  content: 'Then: Replace it with a source-sg restricted rule and apply; Verify no world-open rule remains.'
+  content: Target state. (1) Multi-AZ enabled; engine, class and storage unchanged. (2) 200 GiB or more; the instance
+    class stays db.t3.medium. (3) Rotation enabled and a new secret version.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws ec2 describe-security-groups`
+    1. the orders database has no standby: Modify orders-db. Multi-AZ enabled; engine, class and storage unchanged.
 
-    2. In the terminal, run `aws ec2 describe-instances`
+    2. the analytics database is out of space: Modify analytics-db and change allocated storage. 200 GiB or more;
+    the instance class stays db.t3.medium.
 
-    3. In the terminal, run `aws rds describe-db-snapshots`
-
-    Then: Replace it with a source-sg restricted rule and apply; Verify no world-open rule remains.'
-summary: 'AWS Security Group Open to World on RDS Port (practice, not scored): Find the 0.0.0.0/0 ingress
-  on port 5432; Replace it with a source-sg restricted rule and apply; Verify no world-open rule remains.'
-estimated_minutes: 25
+    3. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.'
+summary: 'Fix 3 problems: the orders database has no standby; the analytics database is out of space; a database
+  password has not rotated.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -65,7 +77,10 @@ tags:
 - hands-on
 - aws
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- orders-db is Single-AZ.
+- analytics-db has only 50 GiB allocated.
+- Rotation is disabled and the secret is still version 1.
 environment:
   nodes:
   - role: primary
@@ -81,36 +96,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AWS Security Group Open to World on RDS Port (practice, not scored): Find the 0.0.0.0/0 ingress
-    on port 5432; Replace it with a source-sg restricted rule and apply; Verify no world-open rule remains.'
+  summary: 'The orders database has no standby: Modify orders-db. Multi-AZ enabled; engine, class and storage unchanged.
+    The analytics database is out of space: Modify analytics-db and change allocated storage. 200 GiB or more; the
+    instance class stays db.t3.medium. A database password has not rotated: Use Rotate secret. Rotation enabled
+    and a new secret version.'
   files_changed: []
   commands_run:
-  - aws ec2 describe-security-groups
-  - aws ec2 describe-instances
-  - aws rds describe-db-snapshots
+  - 'modify_rds(id=''db-orders-db'', name=''orders-db'', patch={''multiAz'': True})'
+  - 'modify_rds(id=''db-analytics-db'', name=''analytics-db'', patch={''storage'': 200})'
+  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'An AWS RDS instance whose security group has a 5432 ingress open to the entire
-  internet.
+solution_explanation: '1. orders-db is Single-AZ. Modify orders-db. Multi-AZ enabled; engine, class and storage
+  unchanged.
 
+  2. analytics-db has only 50 GiB allocated. Modify analytics-db and change allocated storage. 200 GiB or more;
+  the instance class stays db.t3.medium.
 
-  Walkthrough:
-
-  1. In the terminal, run `aws ec2 describe-security-groups`
-
-  2. In the terminal, run `aws ec2 describe-instances`
-
-  3. In the terminal, run `aws rds describe-db-snapshots`
-
-
-  Goals:
-
-  1. Find the 0.0.0.0/0 ingress on port 5432
-
-  2. Replace it with a source-sg restricted rule and apply
-
-  3. Verify no world-open rule remains'
+  3. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled and a new secret
+  version.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: rds_multiaz
+    command: '# task:rds_multiaz'
+    next_on: task_check
+    title: Make orders-db a Multi-AZ deployment.
+    instruction: Modify orders-db. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make orders-db a Multi-AZ deployment.
+  - step: 2
+    task: rds_storage
+    command: '# task:rds_storage'
+    next_on: task_check
+    title: Raise the allocated storage of analytics-db to at least 200 GiB.
+    instruction: Modify analytics-db and change allocated storage. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Raise the allocated storage of analytics-db to at least 200 GiB.
+  - step: 3
+    task: secret_rotate
+    command: '# task:secret_rotate'
+    next_on: task_check
+    title: Rotate the secret billing/db-password.
+    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
+    expected_output: Rotate the secret billing/db-password.
+tasks:
+- id: task_1
+  title: 'Sg rds open world: the orders database has no standby, the analytics database is out of space and a database
+    password has not rotated'
+  description: 'Fix 3 problems: the orders database has no standby; the analytics database is out of space; a database
+    password has not rotated.'
+  background: 'The availability review found the orders database runs in a single zone. Loads into the analytics
+    database fail: it is nearly out of allocated storage. The audit found the billing database secret was never
+    rotated.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

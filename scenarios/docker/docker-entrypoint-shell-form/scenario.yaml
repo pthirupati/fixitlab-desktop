@@ -1,4 +1,5 @@
-title: Signals Not Reaching Container Process
+title: 'Docker: docs does not answer on 9380, the exporter release is not in the registry and portal cannot resolve
+  its cache'
 slug: docker-entrypoint-shell-form
 technology: docker
 category: Build
@@ -10,49 +11,89 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Signals Not Reaching Container Process. A Dockerfile using shell-form ENTRYPOINT.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Container ignores stop signals; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
+
+  3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Dockerfile using shell-form ENTRYPOINT.
-objectives: &id001
-- 'Confirm the issue: Container ignores stop signals'
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: http://localhost:9380 is served by `docs`; The local image acme/exporter:1.0
+  is published as registry.local:5000/acme/exporter:1.4.0; `portal` reaches `ledger-cache` by name and answers on
+  port 9390.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
+
+  3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.'
+objectives:
+- Map a host port to the port the application really listens on
+- Publish a versioned image to a private registry
+- Use a user-defined network for name resolution
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Dockerfile using shell-form ENTRYPOINT. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port docs; docker inspect
+    -f '{{.Config.ExposedPorts}}' docs (2) docker images acme/exporter; cat registry-credentials.txt (3) docker
+    logs portal; docker network ls
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) Host port 9380 is mapped to container port 80 while the application listens
+    on 3000. (2) The image was never tagged for and pushed to the private registry. (3) Both containers are on the
+    default bridge, which has no DNS for container names.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Container ignores stop signals.'
+  content: 'How to approach each repair: (1) The application listens on 3000 inside the container: recreate with
+    -p 9380:3000. (2) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0 and
+    docker push it. (3) Create a user-defined network, connect ledger-cache to it, and recreate portal with --network.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) http://localhost:9380 is served by `docs`. (2) The local image
+    acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. (3) `portal` reaches `ledger-cache`
+    by name and answers on port 9390.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker rm -f docs
 
-    2. In the terminal, run `docker ps -a`
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
-    Make this change:
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
-    ENTRYPOINT ["/app/server"]'
-summary: 'Signals Not Reaching Container Process (practice, not scored): Confirm the issue: Container
-  ignores stop signals; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
+summary: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; The local image acme/exporter:1.0
+  is published as registry.local:5000/acme/exporter:1.4.0; `portal` reaches `ledger-cache` by name and answers on
+  port 9390.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -62,7 +103,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Port publishing
+- Registry references, login, tag and push
+- Embedded DNS on user-defined networks
 environment:
   nodes:
   - role: primary
@@ -79,28 +123,83 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Signals Not Reaching Container Process (practice, not scored): Confirm the issue: Container
-    ignores stop signals; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is
-    corrected.'
+  summary: 'docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker network create finance
+
+    docker network connect finance ledger-cache
+
+    docker rm portal
+
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A Dockerfile using shell-form ENTRYPOINT.
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+  - docker push registry.local:5000/acme/exporter:1.4.0
+  - docker network create finance
+  - docker network connect finance ledger-cache
+  - docker rm portal
+  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container
+  port 80 while the application listens on 3000.
+
+  docker rm -f docs
+
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
 
-  Walkthrough:
+  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
+  was never tagged for and pushed to the private registry.
 
-  1. In the terminal, run `docker images`
+  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
-  2. In the terminal, run `docker ps -a`
+  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+  docker push registry.local:5000/acme/exporter:1.4.0
 
 
-  Make this change:
+  3. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
+  bridge, which has no DNS for container names.
 
-  ENTRYPOINT ["/app/server"]'
+  docker network create finance
+
+  docker network connect finance ledger-cache
+
+  docker rm portal
+
+  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: docs does not answer on 9380, the exporter release is not in the registry and portal cannot resolve
+    its cache'
+  description: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; The local image acme/exporter:1.0
+    is published as registry.local:5000/acme/exporter:1.4.0; `portal` reaches `ledger-cache` by name and answers
+    on port 9390.'
+  background: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+    Credentials are in registry-credentials.txt.
+
+    3. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

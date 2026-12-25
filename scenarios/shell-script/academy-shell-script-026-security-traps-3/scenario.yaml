@@ -1,167 +1,181 @@
-title: Traps — Security Lab (set 3)
+title: 'Traps and error handling: temporary file cleanup, unchecked cd and overwritten EXIT trap'
 slug: academy-shell-script-026-security-traps-3
 technology: shell-script
 category: Harden
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: shell
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Shell Scripting Traps: cleanup that runs when a script exits. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: The team script traps_026.sh has defects reported by its users. `checksum`: temporary files
+  pile up after every run. `release`: when the directory is missing, the file in the current folder is removed.
+  `stage`: one of the two temporary files stays behind.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on cleanup that runs
-  when a script exits.
+  SYMPTOM: `checksum`: temporary files pile up after every run. `release`: when the directory is missing, the file
+  in the current folder is removed. `stage`: one of the two temporary files stays behind.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify cleanup that runs when a script exits
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at cleanup that runs when a script exits.
+  OBJECTIVE: Repair the subcommands `checksum`, `release`, `stage` of traps_026.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'checksum: copy FILE to a temporary file under $TMPDIR, print its line count, and leave no temporary file behind,
+  also on failure.'
+- 'release: enter DIR and remove its file `stale.lock`, then print `released`; if DIR does not exist, change nothing
+  and exit non-zero.'
+- 'stage: create two temporary files under $TMPDIR, print `staged`, and remove both on exit (files of others stay).'
+initial_state: '`checksum`: temporary files pile up after every run. `release`: when the directory is missing, the
+  file in the current folder is removed. `stage`: one of the two temporary files stays behind.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Traps: cleanup that runs when a script exits.'
+  content: Read README.txt, then try `checksum`, `release`, `stage` of traps_026.sh by hand with awkward input (spaces,
+    empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `bash -c ''trap "echo cleaned up" EXIT; echo working''`. Read
-    everything it shows.'
+  content: 'checksum: A trap on EXIT runs however the script ends. release: An unchecked cd leaves you where you
+    were, and the next command acts there. stage: A second trap on the same signal replaces the first; clean everything
+    in one handler.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `bash -c ''trap "echo interrupted" INT TERM; trap''`. Compare
-    it with what the first step showed.'
+  content: 'Constructs to use in traps_026.sh: checksum: tmp=$(mktemp); trap ''rm -f "$tmp"'' EXIT  release: cd
+    "$1" || return 1  stage: trap ''rm -f "$a" "$b"'' EXIT'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `bash -c ''d=/tmp/practice.$$; mkdir "$d" && echo "$d"; rmdir
-    "$d"''`. Put the three results together.'
+  content: "A correct version of the `checksum` part of traps_026.sh:\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\"\
+    )\n  trap 'rm -f \"$tmp\"' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `bash -c ''trap "echo cleaned up" EXIT; echo working''`
-
-    2. In the terminal, run `bash -c ''trap "echo interrupted" INT TERM; trap''`
-
-    3. In the terminal, run `bash -c ''d=/tmp/practice.$$; mkdir "$d" && echo "$d"; rmdir "$d"''`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Traps (not scored): look at cleanup that runs when a script exits.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of traps_026.sh:\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm\
+    \ -f stale.lock\n  echo released\n}\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\")\n  b=$(mktemp\
+    \ \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}"
+summary: Repair the subcommands `checksum`, `release`, `stage` of traps_026.sh so each behaves as README.txt says.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- checksum
+- release
+- stage
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'temporary file cleanup: A trap on EXIT runs however the script ends.'
+- 'unchecked cd: An unchecked cd leaves you where you were, and the next command acts there.'
+- 'overwritten EXIT trap: A second trap on the same signal replaces the first; clean everything in one handler.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
 tasks:
 - id: task_1
-  title: Traps — Security Lab
-  description: Implement the traps exercise in the browser IDE and pass all tests.
-  background: 'This shell script lab teaches systematic troubleshooting: observe, hypothesize, change,
-    verify.'
+  title: 'Traps and error handling: temporary file cleanup, unchecked cd and overwritten EXIT trap'
+  description: Repair the subcommands `checksum`, `release`, `stage` of traps_026.sh so each behaves as README.txt
+    says.
+  background: '`checksum`: temporary files pile up after every run. `release`: when the directory is missing, the
+    file in the current folder is removed. `stage`: one of the two temporary files stays behind.'
   validation:
-    type: script
-    script: hidden_tests
-    error_message: Hidden tests still failing — keep iterating in the IDE.
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Traps (not scored): look at cleanup that runs when a script exits.'
+  summary: "checksum: A trap on EXIT runs however the script ends. release: An unchecked cd leaves you where you\
+    \ were, and the next command acts there. stage: A second trap on the same signal replaces the first; clean everything\
+    \ in one handler.\n\n#!/usr/bin/env bash\n# traps_026.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand\
+    \ is in README.txt)\n\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n  trap 'rm -f \"$tmp\"\
+    ' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nrelease_cmd() {\n  cd \"$1\" ||\
+    \ return 1\n  rm -f stale.lock\n  echo released\n}\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n   \
+    \ release) release_cmd \"$@\" ;;\n    stage) stage_cmd \"$@\" ;;\n    *) echo \"usage: traps_026.sh {checksum|release|stage}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
   files_changed: []
   commands_run:
-  - bash -c 'trap "echo cleaned up" EXIT; echo working'
-  - bash -c 'trap "echo interrupted" INT TERM; trap'
-  - bash -c 'd=/tmp/practice.$$; mkdir "$d" && echo "$d"; rmdir "$d"'
-  reference_docs: shell-script-fundamentals
+  - "checksum: A trap on EXIT runs however the script ends. release: An unchecked cd leaves you where you were,\
+    \ and the next command acts there. stage: A second trap on the same signal replaces the first; clean everything\
+    \ in one handler.\n\n#!/usr/bin/env bash\n# traps_026.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand\
+    \ is in README.txt)\n\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n  trap 'rm -f \"$tmp\"\
+    ' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nrelease_cmd() {\n  cd \"$1\" ||\
+    \ return 1\n  rm -f stale.lock\n  echo released\n}\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+    )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nmain()\
+    \ {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n   \
+    \ release) release_cmd \"$@\" ;;\n    stage) stage_cmd \"$@\" ;;\n    *) echo \"usage: traps_026.sh {checksum|release|stage}\
+    \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
 guided_mode:
+  authored: true
   enabled: true
   steps:
   - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: systemctl is-active crond
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`checksum` behaves as described (temporary file cleanup)'
+    instruction: '`checksum` behaves as described (temporary file cleanup). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`checksum` behaves as described (temporary file cleanup)'
   - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`release` behaves as described (unchecked cd)'
+    instruction: '`release` behaves as described (unchecked cd). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`release` behaves as described (unchecked cd)'
   - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: systemctl is-active crond
-    expected_output: '`systemctl is-active crond`` returns active'
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success
-coding_mode: true
-coding_spec:
-  language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement trapSignal(sig) → uppercase signal name without ''SIG'' prefix (e.g. SIGINT→INT).
-
-    Click Run to try it, then Check Solution to grade.
-
-    '
-  files:
-  - path: solution.js
-    content: "function trapSignal(sig) {\n  // TODO\n}\n"
-    readonly: false
-  visible_tests:
-  - name: int
-    code: assert(trapSignal('SIGINT') === 'INT');
-  hidden_tests:
-  - name: term
-    code: assert(trapSignal('SIGTERM') === 'TERM');
-  - name: raw
-    code: assert(trapSignal('HUP') === 'HUP');
-  - name: s89_case_2
-    code: assert(typeof trapSignal === "function" || typeof trapSignal !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
-  timeout: 8
-is_active: false
-retired_reason: Coding lab whose hidden tests are vacuous (assert(true)) and written in javascript for
-  a shell-scripting technology; replaced by the sh-* labs that run the learner's bash script against hidden
-  inputs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at cleanup that runs when a script exits:
-
-  1. In the terminal, run `bash -c ''trap "echo cleaned up" EXIT; echo working''`
-
-  2. In the terminal, run `bash -c ''trap "echo interrupted" INT TERM; trap''`
-
-  3. In the terminal, run `bash -c ''d=/tmp/practice.$$; mkdir "$d" && echo "$d"; rmdir "$d"''`
-
-  Write down anything you would tighten.'
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`stage` behaves as described (overwritten EXIT trap)'
+    instruction: '`stage` behaves as described (overwritten EXIT trap). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`stage` behaves as described (overwritten EXIT trap)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "checksum: A trap on EXIT runs however the script ends. release: An unchecked cd leaves you\
+  \ where you were, and the next command acts there. stage: A second trap on the same signal replaces the first;\
+  \ clean everything in one handler.\n\n#!/usr/bin/env bash\n# traps_026.sh SUBCOMMAND [ARGS...]   (the contract\
+  \ of each subcommand is in README.txt)\n\nchecksum_cmd() {\n  tmp=$(mktemp \"${TMPDIR:-/tmp}/sum.XXXXXX\")\n \
+  \ trap 'rm -f \"$tmp\"' EXIT\n  cp \"$1\" \"$tmp\" || exit 1\n  wc -l < \"$tmp\" | tr -d ' '\n}\n\nrelease_cmd()\
+  \ {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n  echo released\n}\n\nstage_cmd() {\n  a=$(mktemp \"${TMPDIR:-/tmp}/a.XXXXXX\"\
+  )\n  b=$(mktemp \"${TMPDIR:-/tmp}/b.XXXXXX\")\n  trap 'rm -f \"$a\" \"$b\"' EXIT\n  echo staged\n}\n\nmain() {\n\
+  \  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    checksum) checksum_cmd \"$@\" ;;\n    release)\
+  \ release_cmd \"$@\" ;;\n    stage) stage_cmd \"$@\" ;;\n    *) echo \"usage: traps_026.sh {checksum|release|stage}\
+  \ ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

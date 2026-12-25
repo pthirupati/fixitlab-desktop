@@ -157,13 +157,12 @@ class DefaultLinkedLabSlugTest(SimpleTestCase):
         fails, someone re-added the aliases: delete them, don't retarget the
         assertion.
         """
-        # The academy-<cloud>-001-* clones were retired (2026-10-26); the first lab
-        # now resolves through retired_scenario_map to the real, state-graded lab of
-        # the same cloud (an ACTIVE scenario under scenarios/<cloud>/).
+        # The academy-<cloud>-001-* labs have since been rebuilt as state-graded labs, so the first lab of each cloud
+        # is again its own academy lab (no retirement redirect).
         own_active_lab = {
-            "aws": "aws-ec2-status-check-impaired",
-            "azure": "az-vm-deallocate-billing",
-            "gcp": "gcp-instance-undersized-resize",
+            "aws": "academy-aws-001-learn-ec2",
+            "azure": "academy-azure-001-learn-virtual-machines",
+            "gcp": "academy-gcp-001-learn-compute-engine",
         }
         for topic, tech in (("AWS", "aws"), ("Azure", "azure"), ("GCP", "gcp")):
             with self.subTest(topic=topic):

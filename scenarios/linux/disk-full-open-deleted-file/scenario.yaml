@@ -1,126 +1,156 @@
 title: Disk Full — Deleted File Still Open
 slug: disk-full-open-deleted-file
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q6 df vs du — lsof /proc/fd, restart process
-description: 'CONTEXT: Disk Full — Deleted File Still Open. Linux server where /var/log shows full in
-  df but not in du. A process keeps a deleted log file open, pinning its blocks.
+dual_terminal: false
+description: 'CONTEXT: srv-19 was handed over with open items: (1) df reports a nearly full root filesystem, du
+  finds nothing: a removed log of tally-api is still open. (2) /var/log/signal/signal.log is not kept: the policy
+  is weekly rotation, 14 generations, compressed (config in /etc/logrotate.d/signal).
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-19). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Recognize the df-vs-du discrepancy points to a deleted-but-open file; Find the process and
-  descriptor holding the deleted file; Reclaim the space (close/truncate the fd or restart the holder).
+  SYMPTOM: df reports a nearly full root filesystem, du finds nothing: a removed log of tally-api is still open.
+  /var/log/signal/signal.log is not kept: the policy is weekly rotation, 14 generations, compressed (config in /etc/logrotate.d/signal).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Recognize the df-vs-du discrepancy points to a deleted-but-open file
-- Find the process and descriptor holding the deleted file
-- Reclaim the space (close/truncate the fd or restart the holder)
-initial_state: Linux server where /var/log shows full in df but not in du. A process keeps a deleted log
-  file open, pinning its blocks.
+  OBJECTIVE: Release the space held by the deleted file. Correct the logrotate policy of signal.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Release the space held by the deleted file
+- Correct the logrotate policy of signal
+- Verify the result on the live host before closing the ticket
+initial_state: 'df reports a nearly full root filesystem, du finds nothing: a removed log of tally-api is still
+  open. /var/log/signal/signal.log is not kept: the policy is weekly rotation, 14 generations, compressed (config
+  in /etc/logrotate.d/signal).'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /var/log shows full in df but not in du. A process keeps a deleted
-    log file open, pinning its blocks. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `lsof +L1`, `df -h /`. (2)
+    `cat /etc/logrotate.d/signal`; `logrotate -d /etc/logrotate.d/signal`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: (1) An unlinked file keeps its blocks until the last process closes it. (2) Directives inside the braces
+    control frequency, generations (rotate) and compression.
 - order: 3
   cost: 25
-  content: 'First goal: Recognize the df-vs-du discrepancy points to a deleted-but-open file.'
+  content: 'Commands to work with: (1) lsof +L1; systemctl restart SERVICE (2) rewrite the stanza with the frequency,
+    rotate N and compress'
 - order: 4
   cost: 40
-  content: 'Then: Find the process and descriptor holding the deleted file; Reclaim the space (close/truncate
-    the fd or restart the holder).'
+  content: 'Exact commands for the first part: systemctl restart tally-api'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Find the process and descriptor holding the deleted file; Reclaim the space (close/truncate
-    the fd or restart the holder).'
-summary: 'Disk Full — Deleted File Still Open (practice, not scored): Recognize the df-vs-du discrepancy
-  points to a deleted-but-open file; Find the process and descriptor holding the deleted file; Reclaim
-  the space (close/truncate the fd or restart the holder).'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: systemctl restart tally-api; printf ''/var/log/signal/signal.log {\n    weekly\n    rotate
+    14\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/signal'
+summary: Release the space held by the deleted file. Correct the logrotate policy of signal.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- disk
+- logrotate
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Release the space held by the deleted file
+- Correct the logrotate policy of signal
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-19
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Disk Full — Deleted File Still Open
+  description: Release the space held by the deleted file. Correct the logrotate policy of signal.
+  background: 'df reports a nearly full root filesystem, du finds nothing: a removed log of tally-api is still open.
+    /var/log/signal/signal.log is not kept: the policy is weekly rotation, 14 generations, compressed (config in
+    /etc/logrotate.d/signal).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Disk Full — Deleted File Still Open (practice, not scored): Recognize the df-vs-du discrepancy
-    points to a deleted-but-open file; Find the process and descriptor holding the deleted file; Reclaim
-    the space (close/truncate the fd or restart the holder).'
+  summary: '(1) An unlinked file keeps its blocks until the last process closes it. (2) Directives inside the braces
+    control frequency, generations (rotate) and compression. Commands: systemctl restart tally-api; printf ''/var/log/signal/signal.log
+    {\n    weekly\n    rotate 14\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/signal'
   files_changed: []
   commands_run:
-  - ps aux
-  - free -h
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where /var/log shows full in df but not in du. A process keeps a deleted
-  log file open, pinning its blocks.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Recognize the df-vs-du discrepancy points to a deleted-but-open file
-
-  2. Find the process and descriptor holding the deleted file
-
-  3. Reclaim the space (close/truncate the fd or restart the holder)'
+  - '(1) An unlinked file keeps its blocks until the last process closes it. (2) Directives inside the braces control
+    frequency, generations (rotate) and compression. Commands: systemctl restart tally-api; printf ''/var/log/signal/signal.log
+    {\n    weekly\n    rotate 14\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/signal'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The space of the deleted /var/log/tally-api/debug.log is released
+    instruction: The space of the deleted /var/log/tally-api/debug.log is released. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: The space of the deleted /var/log/tally-api/debug.log is released
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: tally-api.service is running again
+    instruction: tally-api.service is running again. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: tally-api.service is running again
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: signal.log is rotated weekly keeping 14 old files
+    instruction: signal.log is rotated weekly keeping 14 old files. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: signal.log is rotated weekly keeping 14 old files
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: Old rotations are compressed
+    instruction: Old rotations are compressed. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: Old rotations are compressed
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) An unlinked file keeps its blocks until the last process closes it. (2) Directives inside
+  the braces control frequency, generations (rotate) and compression. Commands: systemctl restart tally-api; printf
+  ''/var/log/signal/signal.log {\n    weekly\n    rotate 14\n    compress\n    missingok\n}\n'' > /etc/logrotate.d/signal'

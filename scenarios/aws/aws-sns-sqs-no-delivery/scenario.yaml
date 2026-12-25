@@ -1,64 +1,76 @@
-title: AWS SNS to SQS Subscription Not Delivering
+title: 'Sns sqs no delivery: a queue is blocked by poison messages, no restore point before the CRM upgrade and
+  storefront refuses HTTPS'
 slug: aws-sns-sqs-no-delivery
 technology: aws
 category: Fix
+scenario_type: fix
 difficulty: medium
 lab_mode: simulation
 simulation_type: aws
-time_limit: 1500
+time_limit: 4320
 max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: AWS SNS to SQS Subscription Not Delivering. An AWS SNS topic subscribed to an SQS
-  queue whose access policy denies sns.amazonaws.com, so nothing is delivered.
+description: 'CONTEXT: The cloud operations team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The AWS practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012). Use the AWS console or
+  the lab terminal. No real AWS API is called.
 
 
-  OBJECTIVE: Confirm SNS messages are not reaching SQS; Add the SQS queue policy allowing the SNS topic
-  and apply; Verify messages are delivered to the queue.
+  SYMPTOM: The invoice mailer loops on thousands of malformed messages from a bad release. The CRM database is upgraded
+  tonight and has no manual snapshot. Customers cannot open the storefront: connections to port 443 time out.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An AWS SNS topic subscribed to an SQS queue whose access policy denies sns.amazonaws.com,
-  so nothing is delivered.
-objectives: &id001
-- Confirm SNS messages are not reaching SQS
-- Add the SQS queue policy allowing the SNS topic and apply
-- Verify messages are delivered to the queue
+  OBJECTIVE: Purge the queue invoice-mail without deleting it. Create a manual RDS snapshot named crm-db-pre-upgrade.
+  Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+initial_state: 'The invoice mailer loops on thousands of malformed messages from a bad release. The CRM database
+  is upgraded tonight and has no manual snapshot. Customers cannot open the storefront: connections to port 443
+  time out.'
+objectives:
+- Purge the queue invoice-mail without deleting it.
+- Create a manual RDS snapshot named crm-db-pre-upgrade.
+- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An AWS SNS topic subscribed to an SQS queue whose access policy denies sns.amazonaws.com,
-    so nothing is delivered. Look before changing anything.'
+  content: Where to look. (1) SQS > Queues > invoice-mail. (2) RDS > Snapshots. (3) EC2 > Security Groups > storefront-sg,
+    Inbound rules.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `aws sqs list-queues`. In the terminal, run `aws sns
-    list-topics`.
+  content: What is wrong. (1) invoice-mail holds 4182 messages that can never be processed. (2) There is no snapshot
+    called crm-db-pre-upgrade. (3) storefront-sg only has a port 80 rule, so port 443 is dropped.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm SNS messages are not reaching SQS.'
+  content: Which control changes it. (1) Purge the queue. (2) Create snapshot under RDS > Snapshots. (3) Edit inbound
+    rules on storefront-sg.
 - order: 4
   cost: 40
-  content: 'Then: Add the SQS queue policy allowing the SNS topic and apply; Verify messages are delivered
-    to the queue.'
+  content: Target state. (1) 0 available messages; the queue still exists. (2) A snapshot named exactly crm-db-pre-upgrade
+    exists. (3) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `aws sqs list-queues`
+    1. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.
 
-    2. In the terminal, run `aws sns list-topics`
+    2. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
+    crm-db-pre-upgrade exists.
 
-    Then: Add the SQS queue policy allowing the SNS topic and apply; Verify messages are delivered to
-    the queue.'
-summary: 'AWS SNS to SQS Subscription Not Delivering (practice, not scored): Confirm SNS messages are
-  not reaching SQS; Add the SQS queue policy allowing the SNS topic and apply; Verify messages are delivered
-  to the queue.'
-estimated_minutes: 25
+    3. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
+    and leave SSH closed to the internet.'
+summary: 'Fix 3 problems: a queue is blocked by poison messages; no restore point before the CRM upgrade; storefront
+  refuses HTTPS.'
+estimated_minutes: 36
 xp_reward: 100
 prerequisites:
 - Basic aws literacy
@@ -67,7 +79,10 @@ tags:
 - hands-on
 - aws
 linked_tutorial: aws-cloud-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- invoice-mail holds 4182 messages that can never be processed.
+- There is no snapshot called crm-db-pre-upgrade.
+- storefront-sg only has a port 80 rule, so port 443 is dropped.
 environment:
   nodes:
   - role: primary
@@ -83,34 +98,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'AWS SNS to SQS Subscription Not Delivering (practice, not scored): Confirm SNS messages are
-    not reaching SQS; Add the SQS queue policy allowing the SNS topic and apply; Verify messages are delivered
-    to the queue.'
+  summary: 'A queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.
+    No restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly crm-db-pre-upgrade
+    exists. Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
+    0.0.0.0/0 and leave SSH closed to the internet.'
   files_changed: []
   commands_run:
-  - aws sqs list-queues
-  - aws sns list-topics
+  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
+  - create_rds_snapshot(service='rds', resource='snapshots', name='crm-db-pre-upgrade')
+  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
+    to_port=443, source='0.0.0.0/0')
   reference_docs: aws-fundamentals
-is_active: false
-retired_reason: Grader passes after `terraform init`, `plan`, `apply` on the untouched default main.tf
-  with no edit (probe 2026-10-26); the fault in the title is never seeded or checked, so the lab grades
-  the three commands, not the fix. Graded Terraform labs (terraform-*, tf-*, aws-kms-key-lockout) cover
-  real faults on workspace state.
-solution_explanation: 'An AWS SNS topic subscribed to an SQS queue whose access policy denies sns.amazonaws.com,
-  so nothing is delivered.
+solution_explanation: '1. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available
+  messages; the queue still exists.
 
+  2. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots. A snapshot named exactly
+  crm-db-pre-upgrade exists.
 
-  Walkthrough:
-
-  1. In the terminal, run `aws sqs list-queues`
-
-  2. In the terminal, run `aws sns list-topics`
-
-
-  Goals:
-
-  1. Confirm SNS messages are not reaching SQS
-
-  2. Add the SQS queue policy allowing the SNS topic and apply
-
-  3. Verify messages are delivered to the queue'
+  3. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg. Add an
+  HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.'
+graded_family: aws_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: poison_queue
+    command: '# task:poison_queue'
+    next_on: task_check
+    title: Purge the queue invoice-mail without deleting it.
+    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
+    expected_output: Purge the queue invoice-mail without deleting it.
+  - step: 2
+    task: rds_snapshot
+    command: '# task:rds_snapshot'
+    next_on: task_check
+    title: Create a manual RDS snapshot named crm-db-pre-upgrade.
+    instruction: Create snapshot under RDS > Snapshots. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create a manual RDS snapshot named crm-db-pre-upgrade.
+  - step: 3
+    task: web_https
+    command: '# task:web_https'
+    next_on: task_check
+    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
+    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+tasks:
+- id: task_1
+  title: 'Sns sqs no delivery: a queue is blocked by poison messages, no restore point before the CRM upgrade and
+    storefront refuses HTTPS'
+  description: 'Fix 3 problems: a queue is blocked by poison messages; no restore point before the CRM upgrade;
+    storefront refuses HTTPS.'
+  background: 'The invoice mailer loops on thousands of malformed messages from a bad release. The CRM database
+    is upgraded tonight and has no manual snapshot. Customers cannot open the storefront: connections to port 443
+    time out.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

@@ -1,105 +1,184 @@
-title: Validate wireshark permissions (lab 48)
+title: A second machine claiming the gateway address, a second DHCP server on the LAN and a name the resolver fails
+  on
 slug: wireshark-lab-48
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark permissions: who is allowed to capture. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Traffic from the 10.0.15.0/24
+  segment is being intercepted. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) The
+  partner VPN client on 10.0.0.29 reports a name resolution failure. Fix all of them without breaking or loosening
+  anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on who is allowed to capture.
+  SYMPTOM: Traffic from the 10.0.15.0/24 segment is being intercepted. Some PCs on 10.0.16.0/24 get addresses and
+  gateways nobody planned. The partner VPN client on 10.0.0.29 reports a name resolution failure.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the offer
+  of the unauthorised DHCP server and record its address. Isolate the failed answers and record the name the resolver
+  cannot resolve.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: easy
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify who is allowed to capture
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at who is allowed to capture.
+objectives:
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
+- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Leave everything that already works exactly as it was.
+initial_state: Traffic from the 10.0.15.0/24 segment is being intercepted. Some PCs on 10.0.16.0/24 get addresses
+  and gateways nobody planned. The partner VPN client on 10.0.0.29 reports a name resolution failure.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: who is allowed to capture.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark detects two MAC addresses claiming one
+    IP. (2) Two offers answer one discover. The documented server is 10.0.16.1. (3) Response code 2 is ''server
+    failure''.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What shows each one: (1) a second machine claiming the gateway address: `arp.duplicate-address-detected`.
+    (2) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (3) a name the resolver fails on: `dns.flags.rcode
+    == 2`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the interface list and see which interfaces can be
-    captured on. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: A host answers ARP for 10.0.15.1 with its own MAC. Still to find after that: a second
+    DHCP server on the LAN, a name the resolver fails on.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, check which account the capture runs as in the capture summary.
-    Put the three results together.'
+  content: 'All the causes: (1) A host answers ARP for 10.0.15.1 with its own MAC. (2) 10.0.16.200 offers leases
+    and, answering first, wins. (3) The resolver itself fails to resolve the partner''s zone, after a long delay.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `id`
-
-    2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-    3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1`
+    and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (2) Apply the display filter `dhcp.option.dhcp
+    == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the
+    display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure'' = vpn.partner.example.'
+summary: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the offer
+  of the unauthorised DHCP server and record its address. Isolate the failed answers and record the name the resolver
+  cannot resolve.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- capture
+- dhcp
+- dns
+- production
+- security
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ARP has no authentication, so the last reply wins and traffic is redirected.
+- Clients take the first offer, so a rogue server takes over the network settings.
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at who is allowed to capture.'
+  summary: Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
+    'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `dhcp.option.dhcp == 2 && ip.src
+    == 10.0.16.200` and record 'Address of the rogue DHCP server' = 10.0.16.200. Apply the display filter `dns.flags.rcode
+    == 2` and record 'Name that gets a server failure' = vpn.partner.example.
   files_changed: []
   commands_run:
-  - id
-  console_steps:
-  - open the interface list and see which interfaces can be captured on
-  - check which account the capture runs as in the capture summary
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at who is allowed to capture:
+solution_explanation: '1. A second machine claiming the gateway address: ARP has no authentication, so the last
+  reply wins and traffic is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+  == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
 
-  1. In the terminal, run `id`
+  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
+  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
+  server'' = 10.0.16.200.
 
-  2. In the Wireshark console, open the interface list and see which interfaces can be captured on
-
-  3. In the Wireshark console, check which account the capture runs as in the capture summary
-
-  Write down what is missing before you would sign off.'
+  3. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
+  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+  = vpn.partner.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: arp-spoof
+    command: '# task:arp-spoof'
+    next_on: task_check
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
+  - step: 2
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 3
+    task: dns-servfail
+    command: '# task:dns-servfail'
+    next_on: task_check
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+tasks:
+- id: task_1
+  title: A second machine claiming the gateway address, a second DHCP server on the LAN and a name the resolver
+    fails on
+  description: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the
+    offer of the unauthorised DHCP server and record its address. Isolate the failed answers and record the name
+    the resolver cannot resolve.
+  background: 3 problems have been reported. (1) Traffic from the 10.0.15.0/24 segment is being intercepted. (2)
+    Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) The partner VPN client on 10.0.0.29
+    reports a name resolution failure. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a second machine claiming the gateway address; a second DHCP server on the LAN;
+      a name the resolver fails on.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

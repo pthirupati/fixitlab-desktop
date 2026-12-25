@@ -1,134 +1,503 @@
-is_active: false
-title: Harden postgresql logging (lab 19)
+title: 'Migrating to PostgreSQL: the MySQL install script fails on its first line / pg_wal is 53 GB: the archiver
+  has been failing for six days on a path typo'
 slug: postgresql-lab-19
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL logging: where statements and errors are logged. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on where statements and
-  errors are logged.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify where statements and errors are logged
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at where statements and errors are logged.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Migrating to PostgreSQL: the MySQL install script fails on its first line): Migrating to PostgreSQL: the MySQL install script fails on its first line. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The team is moving the product catalogue from MySQL to PostgreSQL. The install script in solution.sql fails with ERROR: syntax error at or near "`". Every construct that is MySQL-only has to be rewritten, not just the first one.
+
+  TICKET B (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): pg_wal is 53 GB: the archiver has been failing for six days on a path typo. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer on SQLite (a stand-in, not a PostgreSQL server): PostgreSQL syntax (SERIAL, ::casts, ILIKE, RETURNING, ON CONFLICT, string_agg) is accepted and translated; MySQL syntax (backticks, AUTO_INCREMENT, IFNULL, ON DUPLICATE KEY, GROUP_CONCAT) is rejected with PostgreSQL's own syntax error. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  OBJECTIVE: A: Rewrite a MySQL schema-and-data script in PostgreSQL syntax: identity column, quoting, upsert, COALESCE, LIMIT/OFFSET and string_agg.
+  Task: The starter solution.sql is the MySQL script (it is not valid PostgreSQL). Port it so that, on PostgreSQL, it produces the same result:
+    - table products with an auto-generated integer id, unique sku, name and price_cents;
+    - the three products, with sku A1 upserted to name 'Widget v2' and price 1100 (so 3 rows);
+    - view catalogue(sku, label, price_cents): the 2 most expensive products (offset 0, limit 2) with COALESCE for a missing name;
+    - view sku_list with one column skus: 'A1,B2,C3' (an aggregated, ordered list).
+  Run it in the Console first: every error you get is PostgreSQL's real syntax error for that construct.
+
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.
+  Task: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+  After your script:
+    - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+    - archive_mode is still on and wal_level is still replica;
+    - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a dialect layer on SQLite, not the real server: types, the optimizer and many functions are not modelled; unsupported statements fail with the real server's error text. Only syntax listed in the lab is translated; anything else the real server would accept may be rejected here. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise the MySQL-only constructs and their PostgreSQL equivalents'
+- 'Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log'
+initial_state: 'A: The team is moving the product catalogue from MySQL to PostgreSQL. The install script in solution.sql
+  fails with ERROR: syntax error at or near "`". Every construct that is MySQL-only has to be rewritten, not just
+  the first one. solution.sql contains the starting point; the tests fail until you finish it. B: The data disk
+  is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812
+  and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve. solution.sql contains the starting
+  point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: where statements and errors are
-    logged.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the starter in the Console: ERROR:  syntax error at or near "`". PostgreSQL quotes identifiers with double quotes
+    (or not at all); backticks are MySQL only. Dropping the quotes is simplest here. Ticket B: SELECT * FROM pg_stat_archiver;
+    failed_count is 4812 and last_archived_time is 6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    shows the failing command and the cp error.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW log_min_duration_statement;"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a MySQL schema-and-data script in PostgreSQL
+    syntax: identity column, quoting, upsert, COALESCE, LIMIT/OFFSET and string_agg. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    recognise the MySQL-only constructs and their PostgreSQL equivalents). Ticket B: Read pg_stat_archiver and the
+    server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without
+    disabling archiving. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run
+    your SQL against data you have not seen; Learn to: diagnose WAL archiving failures from pg_stat_archiver and
+    the server log).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW log_directory;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: INSERT ... ON DUPLICATE KEY UPDATE x = VALUES(x) becomes INSERT ... ON CONFLICT
+    (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents. Ticket B: SELECT * FROM pg_stat_archiver;
+    failed_count is 4812 and last_archived_time is 6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    shows the failing command and the cp error.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -u postgresql -n 20`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f
+    && cp %p /mnt/archive/%f'' (both occurrences of the directory must agree). Ticket A: INSERT ... ON DUPLICATE
+    KEY UPDATE x = VALUES(x) becomes INSERT ... ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents
+    = EXCLUDED.price_cents.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: GROUP_CONCAT(sku ORDER BY sku SEPARATOR ',') is string_agg(sku, ',' ORDER BY sku) in PostgreSQL (the stand-in accepts string_agg(sku, ',') over an ordered subquery). Write the statements in solution.sql and use Run to check each one. Ticket B: Verify with SELECT * FROM pg_stat_archiver; (last_archived_time recent, archived_count growing) and check the log again. Write the statements in solution.sql and use Run to check each one.
 
-    1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+    Reference solution (postgresql.conf):
+    # PostgreSQL configuration (FixitLab lab copy)
+    archive_mode = on
+    archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+    wal_level = replica
+    max_wal_senders = 10
 
-    2. In the terminal, run `psql -c "SHOW log_directory;"`
 
-    3. In the terminal, run `journalctl -u postgresql -n 20`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Migrating to PostgreSQL: the MySQL install script fails on its first line =====
+    CREATE TABLE products (
+      id SERIAL PRIMARY KEY,
+      sku VARCHAR(20) NOT NULL UNIQUE,
+      name VARCHAR(80) NOT NULL,
+      price_cents INT NOT NULL
+    );
 
-    Write down anything you would tighten.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: harden logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-estimated_minutes: 20
+    INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
+
+    INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+      ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
+
+    CREATE VIEW catalogue AS
+      SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+    CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+
+    -- ===== Ticket B: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+    SELECT pg_reload_conf();
+    SELECT * FROM pg_stat_archiver;
+summary: '2 tickets at once: A: Rewrite a MySQL schema-and-data script in PostgreSQL syntax: identity column, quoting,
+  upsert, COALESCE, LIMIT/OFFSET and string_agg. B: Read pg_stat_archiver and the server log, fix archive_command
+  in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Recognise the MySQL-only constructs and their PostgreSQL equivalents
+- Rewrite identity columns, upserts, NULL handling, paging and string aggregation
+- Use the engine's own syntax errors to find what is left
+- Diagnose WAL archiving failures from pg_stat_archiver and the server log
+- Fix archive_command in the configuration and apply it with a reload
+- Avoid 'fixes' that silence the error and lose the WAL (/bin/true, archive_mode off)
+limitations:
+- 'This is a dialect layer on SQLite, not the real server: types, the optimizer and many functions are not modelled;
+  unsupported statements fail with the real server''s error text.'
+- Only syntax listed in the lab is translated; anything else the real server would accept may be rejected here.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Harden postgresql logging (lab 19)
-  description: Restore healthy behavior for Harden postgresql logging (lab 19) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Migrating to PostgreSQL: the MySQL install script fails on its first line'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at where statements and errors are logged.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW log_min_duration_statement;"
-  - psql -c "SHOW log_directory;"
-  - journalctl -u postgresql -n 20
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at where statements and errors are logged:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit postgresql.conf, solution.sql
+    so that every visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  - postgresql.conf
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Migrating to PostgreSQL: the MySQL install script fails on its first line): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW log_min_duration_statement;"`
+  CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    sku VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    price_cents INT NOT NULL
+  );
 
-  2. In the terminal, run `psql -c "SHOW log_directory;"`
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
 
-  3. In the terminal, run `journalctl -u postgresql -n 20`
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+    ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
 
-  Write down anything you would tighten.'
+  CREATE VIEW catalogue AS
+    SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+  CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+  Reference solution (solution.sql):
+  CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    sku VARCHAR(20) NOT NULL UNIQUE,
+    name VARCHAR(80) NOT NULL,
+    price_cents INT NOT NULL
+  );
+
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
+
+  INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'Widget v2', 1100)
+    ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price_cents = EXCLUDED.price_cents;
+
+  CREATE VIEW catalogue AS
+    SELECT sku, COALESCE(name, 'unnamed') AS label, price_cents FROM products ORDER BY price_cents DESC LIMIT 2 OFFSET 0;
+
+  CREATE VIEW sku_list AS SELECT string_agg(sku, ',') AS skus FROM (SELECT sku FROM products ORDER BY sku) s;
+
+  Ticket B (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): One correct solution (others pass too: the grader tests behaviour):
+
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
+
+  Reference solution (postgresql.conf):
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+  Reference solution (solution.sql):
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_b_schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = 'on' WHERE name = 'archive_mode';
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f' WHERE name = 'archive_command';
+      UPDATE pg_catalog.pg_stat_archiver SET archived_count = 8120, last_archived_wal = '000000010000000000000041', last_archived_time = now() - interval '6 days',
+             failed_count = 4812, last_failed_wal = '000000010000000000000042', last_failed_time = now() - interval '20 seconds';
+      UPDATE __lab.server_state SET v = '53000000000' WHERE k = 'wal_bytes';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5230: pg_wal is 53 GB and growing, disk 91 percent');
+      LAB LOG 'LOG:  archive command failed with exit code 1';
+      LAB LOG 'DETAIL:  The failed archive command was: test ! -f /mnt/archive/000000010000000000000042 && cp pg_wal/000000010000000000000042 /mnt/archve/000000010000000000000042';
+      LAB LOG 'cp: cannot create regular file ''/mnt/archve/000000010000000000000042'': No such file or directory';
+      LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" failed too many times, will try again later';
+      CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
+      WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
+      BEGIN
+        UPDATE pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+        UPDATE server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      archive_mode = on
+      archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f'
+      wal_level = replica
+      max_wal_senders = 10
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Migrating to PostgreSQL: the MySQL install script fails on its first line =====
+      CREATE TABLE `products` (
+        `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        `sku` VARCHAR(20) NOT NULL,
+        `name` VARCHAR(80) NOT NULL,
+        `price_cents` INT NOT NULL,
+        UNIQUE KEY `uq_sku` (`sku`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+      INSERT INTO `products` (`sku`, `name`, `price_cents`) VALUES ('A1', 'Widget', 1000), ('B2', 'Gadget', 2500), ('C3', 'Doohickey', 700);
+
+      INSERT INTO `products` (`sku`, `name`, `price_cents`) VALUES ('A1', 'Widget v2', 1100)
+        ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `price_cents` = VALUES(`price_cents`);
+
+      CREATE VIEW `catalogue` AS
+        SELECT `sku`, IFNULL(`name`, 'unnamed') AS `label`, `price_cents` FROM `products` ORDER BY `price_cents` DESC LIMIT 0, 2;
+
+      CREATE VIEW `sku_list` AS SELECT GROUP_CONCAT(`sku` ORDER BY `sku` SEPARATOR ',') AS skus FROM `products`;
+
+
+      -- ===== Ticket B: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+      -- SELECT * FROM pg_stat_archiver;
+      -- \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    readonly: false
+  visible_tests:
+  - name: 'A: the script runs and creates 3 products'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM products')[0][0] == 3
+  - name: 'A: A1 was upserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT name, price_cents FROM products WHERE sku = 'A1'") == [('Widget v2', 1100)]
+  - name: 'B: the archiver is archiving again'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT __age(last_archived_time) < 600 FROM pg_stat_archiver")[0][0] == 1, rows('SELECT * FROM pg_stat_archiver')
+  - name: 'B: the command targets /mnt/archive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert '/mnt/archive/%f' in v and 'archve' not in v, v
+  hidden_tests:
+  - name: 'A: catalogue lists the two most expensive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT sku, label, price_cents FROM catalogue ORDER BY price_cents DESC') == [('B2','Gadget',2500),('A1','Widget v2',1100)]
+  - name: 'A: sku_list aggregates in order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT skus FROM sku_list') == [('A1,B2,C3',)]
+  - name: 'A: the id is generated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql("INSERT INTO products (sku, name, price_cents) VALUES ('D4', 'Thing', 1)")
+      assert rows("SELECT id FROM products WHERE sku = 'D4'")[0][0] == 4
+  - name: 'A: sku stays unique'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      e = sql_err("INSERT INTO products (sku, name, price_cents) VALUES ('A1', 'dup', 1)")
+      assert e and 'duplicate key' in e, e
+  - name: 'A: it is PostgreSQL syntax, not MySQL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      script = '\n'.join(engine.history)
+      assert '`' not in script and 'AUTO_INCREMENT' not in script.upper() and 'IFNULL' not in script.upper() and 'ON DUPLICATE KEY' not in script.upper() and 'GROUP_CONCAT' not in script.upper()
+  - name: 'B: the WAL backlog drained'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 10 * 1024 ** 3
+  - name: 'B: archiving was not switched off'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'archive_mode'")[0][0] == 'on'
+  - name: 'B: wal_level was not lowered'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'wal_level'")[0][0] == 'replica'
+  - name: 'B: the command really copies the file'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert 'cp %p /mnt/archive/%f' in v and v != '/bin/true', v
+  - name: 'B: the file and the running setting agree'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'archve' not in FILES['postgresql.conf'] and '/mnt/archive/%f' in FILES['postgresql.conf']
+  timeout: 30
+  instructions: |
+    Ticket A: The starter solution.sql is the MySQL script (it is not valid PostgreSQL). Port it so that, on PostgreSQL, it produces the same result:
+      - table products with an auto-generated integer id, unique sku, name and price_cents;
+      - the three products, with sku A1 upserted to name 'Widget v2' and price 1100 (so 3 rows);
+      - view catalogue(sku, label, price_cents): the 2 most expensive products (offset 0, limit 2) with COALESCE for a missing name;
+      - view sku_list with one column skus: 'A1,B2,C3' (an aggregated, ordered list).
+    Run it in the Console first: every error you get is PostgreSQL's real syntax error for that construct.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+    After your script:
+      - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+      - archive_mode is still on and wal_level is still replica;
+      - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.

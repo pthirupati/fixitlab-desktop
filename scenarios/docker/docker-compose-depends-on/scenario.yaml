@@ -1,4 +1,5 @@
-title: Compose Service Starts Before Dependency
+title: 'Docker: the worker image defaults to root, mailer will not come back after a reboot and renderer runs as
+  root'
 slug: docker-compose-depends-on
 technology: docker
 category: Build
@@ -10,46 +11,87 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Compose Service Starts Before Dependency. A compose stack with broken startup ordering.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: App connects before DB is ready; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
+
+  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  3. `renderer` (port 9350) processes uploads from the internet while running as root.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose stack with broken startup ordering.
-objectives: &id001
-- 'Confirm the issue: App connects before DB is ready'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `mailer` restarts
+  by itself after a crash or host reboot; `renderer` runs as a non-root user and still answers on port 9350.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+  operator remembers --user.
+
+  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+  3. `renderer` (port 9350) processes uploads from the internet while running as root.'
+objectives:
+- Set a safe default user in the image
+- Give a long-running service a restart policy
+- Run a service as an unprivileged user
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose stack with broken startup ordering. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.User}}'
+    acme/worker:1.0 (2) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' mailer (3) docker exec renderer id
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) The Dockerfile has no USER instruction. (2) `mailer` was started without
+    any restart policy. (3) Neither the image nor the run command sets a user, so the process is uid 0.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: App connects before DB is ready.'
+  content: 'How to approach each repair: (1) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
+    (2) Restart policy is a runtime setting you can change in place: docker update --restart unless-stopped mailer.
+    (3) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) acme/worker:1.1 declares a non-root default user. (2) `mailer`
+    restarts by itself after a crash or host reboot. (3) `renderer` runs as a non-root user and still answers on
+    port 9350.'
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. In the terminal, run `cat /opt/app/docker-compose.yml`\n2. In the terminal,
-    run `docker compose ps`\n3. In the terminal, run `docker ps -a`\n4. In the terminal, run `docker network
-    ls`\nPut this in /opt/app/docker-compose.yml:\ndepends_on:\n  db:\n    condition: service_healthy"
-summary: 'Compose Service Starts Before Dependency (practice, not scored): Confirm the issue: App connects
-  before DB is ready; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration
-  is corrected.'
+  content: 'Full solution:
+
+    Edit Dockerfile so that it reads:
+
+    FROM python:3.12-slim
+
+    WORKDIR /srv
+
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker update --restart unless-stopped mailer
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
+summary: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `mailer` restarts by
+  itself after a crash or host reboot; `renderer` runs as a non-root user and still answers on port 9350.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -59,7 +101,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The USER instruction
+- How Docker restart policies behave
+- The --user option
 environment:
   nodes:
   - role: primary
@@ -76,22 +121,80 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compose Service Starts Before Dependency (practice, not scored): Confirm the issue: App connects
-    before DB is ready; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration
-    is corrected.'
+  summary: 'Edit Dockerfile so that it reads:
+
+    FROM python:3.12-slim
+
+    WORKDIR /srv
+
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker update --restart unless-stopped mailer
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
   files_changed:
-  - /opt/app/docker-compose.yml
+  - Dockerfile
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. Replaced
-  by graded lab `dock-compose-depends-on-ordering` (same topic).'
-solution_explanation: "A compose stack with broken startup ordering.\n\nWalkthrough:\n1. In the terminal,
-  run `cat /opt/app/docker-compose.yml`\n2. In the terminal, run `docker compose ps`\n3. In the terminal,
-  run `docker ps -a`\n4. In the terminal, run `docker network ls`\n\nPut this in /opt/app/docker-compose.yml:\ndepends_on:\n
-  \ db:\n    condition: service_healthy"
+  - docker build -t acme/worker:1.1 .
+  - docker update --restart unless-stopped mailer
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM python:3.12-slim
+
+  WORKDIR /srv
+
+  COPY worker.py ./
+
+  USER 10001
+
+  CMD ["python", "worker.py"]
+
+  docker build -t acme/worker:1.1 .
+
+
+  2. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
+
+  docker update --restart unless-stopped mailer
+
+
+  3. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
+  sets a user, so the process is uid 0.
+
+  docker rm -f renderer
+
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the worker image defaults to root, mailer will not come back after a reboot and renderer runs
+    as root'
+  description: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `mailer` restarts
+    by itself after a crash or host reboot; `renderer` runs as a non-root user and still answers on port 9350.'
+  background: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+    operator remembers --user.
+
+    2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+
+    3. `renderer` (port 9350) processes uploads from the internet while running as root.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

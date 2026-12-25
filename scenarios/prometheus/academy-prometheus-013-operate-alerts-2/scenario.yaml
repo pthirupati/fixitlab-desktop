@@ -1,9 +1,10 @@
-title: Alert Rules — Operate Lab (set 2)
+title: 'Prometheus: disk threshold in the wrong unit, error ratio that is always one and database-down alert watching
+  no job'
 slug: academy-prometheus-013-operate-alerts-2
 technology: prometheus
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,52 +12,72 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Alert Rules: loaded rules and which are firing. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on loaded rules and which are
-  firing.
+  SYMPTOM:
+
+  1. disk-1 has 3 percent free and no disk alert fired.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify loaded rules and which are firing
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at loaded rules and which are firing.
+  OBJECTIVE: Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half
+  empty disk; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown would
+  fire if pg-1 stopped answering.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Choose thresholds in the right unit
+- Compute an error ratio
+- Test that an alert can actually fire
+initial_state: '1. disk-1 has 3 percent free and no disk alert fired.
+
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Alert Rules: loaded rules and which are firing.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the threshold of DiskAlmostFull
+    (2) run both halves of the CheckoutErrors expression (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the threshold is a hundred times too small. (2) without sum() each 5xx
+    series is only divided by itself. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`. Compare it with
-    what the first step showed.'
+  content: 'How to approach each repair: (1) The expression is a ratio between 0 and 1. (2) Aggregate numerator
+    and denominator before dividing. (3) Compare the job matcher of the rule with the job name on the Targets page.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) DiskAlmostFull fires below 10 percent free and stays quiet
+    on a half empty disk. (2) CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. (3)
+    DatabaseDown would fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Compare the DiskAlmostFull ratio with 0.10, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+    Match job="payments-db" in DatabaseDown, then reload.'
+summary: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
+  disk; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown would fire if
+  pg-1 stopped answering.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +87,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ratios versus percentages
+- vector matching and aggregation
+- label matchers
 environment:
   nodes:
   - role: primary
@@ -84,23 +108,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Alert Rules (not scored): look at loaded rules and which are firing.'
+  summary: 'Compare the DiskAlmostFull ratio with 0.10, then reload.
+
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+    Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
-  - curl -s http://localhost:9090/api/v1/targets
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - Match job="payments-db" in DatabaseDown, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at loaded rules and which are firing:
+solution_explanation: '1. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause:
+  the threshold is a hundred times too small.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  Compare the DiskAlmostFull ratio with 0.10, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  Write down which values you would watch.'
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+
+  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+
+  Match job="payments-db" in DatabaseDown, then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: disk threshold in the wrong unit, error ratio that is always one and database-down alert watching
+    no job'
+  description: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a
+    half empty disk; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown
+    would fire if pg-1 stopped answering.'
+  background: '1. disk-1 has 3 percent free and no disk alert fired.
+
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
+
+    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

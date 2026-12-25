@@ -497,3 +497,7 @@ from . import dellemc_platform_labs as _pl  # noqa: E402
 
 for _slug, _entry in _pl.LABS.items():
     LABS[_slug] = _entry
+
+from . import practice_composites as _pc  # noqa: E402
+
+_pc.dellemc()

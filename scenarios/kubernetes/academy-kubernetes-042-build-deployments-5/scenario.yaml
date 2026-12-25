@@ -1,9 +1,9 @@
-title: Deployments — Build Lab (set 5)
+title: 'Kubernetes: the doorman rollout is paused, parser may run as root and rates has an invalid setting'
 slug: academy-kubernetes-042-build-deployments-5
 technology: kubernetes
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: kubernetes
 time_limit: 900
@@ -11,53 +11,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Kubernetes Deployments: desired against ready replicas and rollout
-  history. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on desired against ready
-  replicas and rollout history.
+  SYMPTOM:
+
+  1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify desired against ready replicas and rollout history
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at desired against ready replicas and rollout
-  history.
+  OBJECTIVE: Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; parser enforces
+  a non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Resume a paused rollout
+- Enforce a non-root security context
+- Correct a ConfigMap and roll the pods
+initial_state: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Deployments: desired against ready replicas
-    and rollout history.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl rollout status deployment/doorman
+    -n gate (2) kubectl get deploy parser -n intake -o yaml (3) kubectl logs -n shipping deploy/rates; kubectl get
+    configmap rates-config -n shipping -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get deployments -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment rollout is paused. (2) No securityContext is set. (3) The
+    ConfigMap holds MODE=fast- (a typo).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl rollout history deployment`. Compare it with what the
-    first step showed.'
+  content: 'How to approach each repair: (1) kubectl rollout resume deployment/doorman -n gate (2) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template. (3) Patch the ConfigMap, then restart the
+    rollout so the pods read the new value.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -A -o wide`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) doorman has rolled out release 1.1 on all replicas. (2) parser
+    enforces a non-root user and runs 2 ready replicas. (3) rates-config sets MODE=fast and the rates pods are ready
+    on it.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get deployments -A`
+    kubectl rollout resume deployment/doorman -n gate
 
-    2. In the terminal, run `kubectl rollout history deployment`
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
 
-    3. In the terminal, run `kubectl get pods -A -o wide`
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas and
-  rollout history.'
+    kubectl rollout restart deployment/rates -n shipping'
+summary: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; parser enforces a
+  non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -67,7 +91,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- rollout pause and resume
+- runAsNonRoot
+- Environment from a ConfigMap is read at start
 environment:
   nodes:
   - role: primary
@@ -85,24 +112,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Deployments (not scored): look at desired against ready replicas
-    and rollout history.'
+  summary: 'kubectl rollout resume deployment/doorman -n gate
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+    kubectl rollout restart deployment/rates -n shipping'
   files_changed: []
   commands_run:
-  - kubectl get deployments -A
-  - kubectl rollout history deployment
-  - kubectl get pods -A -o wide
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at desired against ready replicas and rollout history:
+  - kubectl rollout resume deployment/doorman -n gate
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - 'kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}'''
+  - kubectl rollout restart deployment/rates -n shipping
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
 
-  1. In the terminal, run `kubectl get deployments -A`
+  kubectl rollout resume deployment/doorman -n gate
 
-  2. In the terminal, run `kubectl rollout history deployment`
 
-  3. In the terminal, run `kubectl get pods -A -o wide`
+  2. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
 
-  Write down the pieces you would add.'
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+
+  3. rates-config sets MODE=fast and the rates pods are ready on it. Cause: The ConfigMap holds MODE=fast- (a typo).
+
+  kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+  kubectl rollout restart deployment/rates -n shipping'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the doorman rollout is paused, parser may run as root and rates has an invalid setting'
+  description: 'Resolve every reported problem: doorman has rolled out release 1.1 on all replicas; parser enforces
+    a non-root user and runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it.'
+  background: '1. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+
+    2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.
+
+    3. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

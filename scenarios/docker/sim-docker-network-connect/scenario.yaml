@@ -1,4 +1,4 @@
-title: Container Not on Application Network
+title: 'Docker: the worker image defaults to root, renderer runs as root and checkout is broken by release 2.1'
 slug: sim-docker-network-connect
 technology: docker
 category: Build
@@ -9,57 +9,93 @@ time_limit: 900
 max_score: 100
 jira_priority: Medium
 is_free: false
-description: 'CONTEXT: Container Not on Application Network. Docker host running an app container and
-  its dependency (e.g. a database) on different networks. The app can''t reach the dependency by name;
-  connections fail with name-resolution or connection errors.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the containers cannot reach each other across networks; Identify which networks each
-  container is attached to; Attach both to a shared user-defined network and verify name-based connectivity.
+  SYMPTOM:
+
+  1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
+
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the containers cannot reach each other across networks
-- Identify which networks each container is attached to
-- Attach both to a shared user-defined network and verify name-based connectivity
-initial_state: Docker host running an app container and its dependency (e.g. a database) on different
-  networks. The app can't reach the dependency by name; connections fail with name-resolution or connection
-  errors.
+  OBJECTIVE: Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `renderer` runs as
+  a non-root user and still answers on port 9350; `checkout` is rolled back to acme/checkout:2.0 and answers on
+  port 9440.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Set a safe default user in the image
+- Run a service as an unprivileged user
+- Roll a service back to a known good image tag
+initial_state: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+  operator remembers --user.
+
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Docker host running an app container and its dependency (e.g. a database) on different
-    networks. The app can''t reach the dependency by name; connections fail with name-resolution or connection
-    errors. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.User}}'
+    acme/worker:1.0 (2) docker exec renderer id (3) docker ps -a; docker logs checkout; docker images acme/checkout
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker network ls`. In the terminal, run `docker ps
-    -a`.
+  content: 'What is wrong underneath: (1) The Dockerfile has no USER instruction. (2) Neither the image nor the
+    run command sets a user, so the process is uid 0. (3) Image 2.1 requires a setting that was never provisioned.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the containers cannot reach each other across networks.'
+  content: 'How to approach each repair: (1) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
+    (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0 (3)
+    docker rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy.'
 - order: 4
   cost: 40
-  content: 'Then: Identify which networks each container is attached to; Attach both to a shared user-defined
-    network and verify name-based connectivity.'
+  content: 'What has to be true when you finish: (1) acme/worker:1.1 declares a non-root default user. (2) `renderer`
+    runs as a non-root user and still answers on port 9350. (3) `checkout` is rolled back to acme/checkout:2.0 and
+    answers on port 9440.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker network ls`
+    Edit Dockerfile so that it reads:
 
-    2. In the terminal, run `docker ps -a`
+    FROM python:3.12-slim
 
-    Then: Identify which networks each container is attached to; Attach both to a shared user-defined
-    network and verify name-based connectivity.'
-summary: 'Container Not on Application Network (practice, not scored): Confirm the containers cannot reach
-  each other across networks; Identify which networks each container is attached to; Attach both to a
-  shared user-defined network and verify name-based connectivity.'
+    WORKDIR /srv
+
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+summary: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `renderer` runs as a
+  non-root user and still answers on port 9350; `checkout` is rolled back to acme/checkout:2.0 and answers on port
+  9440.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -69,7 +105,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The USER instruction
+- The --user option
+- Why immutable version tags matter
 environment:
   nodes:
   - role: primary
@@ -86,35 +125,87 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Container Not on Application Network (practice, not scored): Confirm the containers cannot
-    reach each other across networks; Identify which networks each container is attached to; Attach both
-    to a shared user-defined network and verify name-based connectivity.'
-  files_changed: []
+  summary: 'Edit Dockerfile so that it reads:
+
+    FROM python:3.12-slim
+
+    WORKDIR /srv
+
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+  files_changed:
+  - Dockerfile
   commands_run:
-  - docker network ls
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader is `docker ps | grep Up` plus a planted-file marker: starting any container (`docker
-  run -d nginx`) and appending `FIXED-OK` to the planted file passes it in the 2026-10-26 probe, whatever
-  the title''s fault (pull, network, exit). Replaced by graded lab `dock-network-dns-isolation` (same
-  topic).'
-solution_explanation: 'Docker host running an app container and its dependency (e.g. a database) on different
-  networks. The app can''t reach the dependency by name; connections fail with name-resolution or connection
-  errors.
+  - docker build -t acme/worker:1.1 .
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM python:3.12-slim
+
+  WORKDIR /srv
+
+  COPY worker.py ./
+
+  USER 10001
+
+  CMD ["python", "worker.py"]
+
+  docker build -t acme/worker:1.1 .
 
 
-  Walkthrough:
+  2. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
+  sets a user, so the process is uid 0.
 
-  1. In the terminal, run `docker network ls`
+  docker rm -f renderer
 
-  2. In the terminal, run `docker ps -a`
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  Goals:
+  3. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  1. Confirm the containers cannot reach each other across networks
+  docker rm -f checkout
 
-  2. Identify which networks each container is attached to
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the worker image defaults to root, renderer runs as root and checkout is broken by release 2.1'
+  description: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `renderer` runs
+    as a non-root user and still answers on port 9350; `checkout` is rolled back to acme/checkout:2.0 and answers
+    on port 9440.'
+  background: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
+    operator remembers --user.
 
-  3. Attach both to a shared user-defined network and verify name-based connectivity'
+    2. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+    3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

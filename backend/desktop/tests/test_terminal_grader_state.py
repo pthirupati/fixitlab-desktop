@@ -37,7 +37,7 @@ class TerminalAndGraderShareStateTests(TestCase):
         before = client.post(f"/api/labs/{sid}/validate/", {}, format="json").json()
         self.assertFalse(before["passed"], before)
 
-        for line in ("sed -i 's/listn/listen/' /etc/nginx/sites-enabled/default", "systemctl enable --now nginx"):
+        for line in ("sed -i 's/listn/listen/' /etc/nginx/conf.d/default.conf", "systemctl enable --now nginx"):
             terminal.shell.run(line)
         self.assertIs(get_sim_session(sid)["state"]["engine"], terminal)
         after = client.post(f"/api/labs/{sid}/validate/", {}, format="json").json()

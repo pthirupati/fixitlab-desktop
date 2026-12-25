@@ -6,64 +6,65 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: SSL Handshake Failure — Untrusted Certificate Chain. Config at /app/src/main/resources/application.yml
-  points at a truststore that does not contain the remote CA; the HTTPS call fails PKIX path building.
+description: 'CONTEXT: SSL Handshake Failure — Untrusted Certificate Chain.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Reproduce the PKIX handshake failure on the outbound call; Identify the missing CA / intermediate
-  in the presented chain; Import the CA into a truststore and configure the app to use it; Verify the
-  HTTPS call succeeds with verification still enabled.
+  TICKET: HTTPS calls to payments.acme.internal fail with ''PKIX path building failed'': the server''s chain ends
+  at an internal CA the client does not trust. Add the Acme root CA to the application''s PEM trust file and make
+  the client use that bundle.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Reproduce the PKIX handshake failure on the outbound call
-- Identify the missing CA / intermediate in the presented chain
-- Import the CA into a truststore and configure the app to use it
-- Verify the HTTPS call succeeds with verification still enabled
-initial_state: 'Config at /app/src/main/resources/application.yml points at a truststore that does not
-  contain the remote CA; the HTTPS call fails PKIX path building.
+  OBJECTIVE: The trust file contains the Acme root CA certificate; The payments client uses the payments trust bundle.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- The trust file contains the Acme root CA certificate
+- The payments client uses the payments trust bundle
+initial_state: 'HTTPS calls to payments.acme.internal fail with ''PKIX path building failed'': the server''s chain
+  ends at an internal CA the client does not trust. Add the Acme root CA to the application''s PEM trust file and
+  make the client use that bundle.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Config at /app/src/main/resources/application.yml points at a truststore that does
-    not contain the remote CA; the HTTPS call fails PKIX path building. Look before changing anything.'
+  content: 'SSL Handshake Failure — Untrusted Certificate Chain: 2 requirements, listed in README.md; the first
+    is "The trust file contains the Acme root CA certificate". The evidence in logs/client.log includes: javax.net.ssl.SSLHandshakeException:
+    PKIX path building failed: unable to find valid certification path to requested target Run `review` in the console
+    to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `openssl s_client -connect localhost:443`. In the terminal,
-    run `journalctl -n 30`.
+  content: Where to look. In src/main/resources/certs/payments-ca.pem, check which certificate is self-signed in
+    the chain report; the CA distribution file has its PEM block. In src/main/resources/application.yml, check the
+    bundle name the client is told to use.
 - order: 3
-  cost: 25
-  content: 'First goal: Reproduce the PKIX handshake failure on the outbound call.'
+  cost: 20
+  content: Background. A client trusts a chain only if it ends at a certificate in its trust store, and only for
+    the bundle it actually uses.
 - order: 4
-  cost: 40
-  content: 'Then: Identify the missing CA / intermediate in the presented chain; Import the CA into a
-    truststore and configure the app to use it; Verify the HTTPS call succeeds with verification still
-    enabled.'
+  cost: 35
+  content: 'Start with src/main/resources/certs/payments-ca.pem: append the certificate block from ca-distribution/acme-root.pem
+    to src/main/resources/certs/payments-ca.pem. Then apply the same care to: The payments client uses the payments
+    trust bundle.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `openssl s_client -connect localhost:443`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Identify the missing CA / intermediate in the presented chain; Import the CA into a truststore
-    and configure the app to use it; Verify the HTTPS call succeeds with verification still enabled.'
-summary: 'SSL Handshake Failure — Untrusted Certificate Chain (practice, not scored): Reproduce the PKIX
-  handshake failure on the outbound call; Identify the missing CA / intermediate in the presented chain;
-  Import the CA into a truststore and configure the app to use it; Verify the HTTPS call succeeds with
-  verification still enabled.'
+  cost: 50
+  content: "Full solution. (1) src/main/resources/certs/payments-ca.pem: append the certificate block from ca-distribution/acme-root.pem
+    to src/main/resources/certs/payments-ca.pem. (2) src/main/resources/application.yml: set payments.client.ssl-bundle:
+    payments.\n\nComplete corrected src/main/resources/certs/payments-ca.pem:\n# CN=Old Proxy CA\n-----BEGIN CERTIFICATE-----\nTUlJQlZqQ0NBUDJnQXdJQkFnSVVUMnhrVkdWemRFTkJNakF4T1RBS0JnZ3Foa2pP\n-----END
+    CERTIFICATE-----\n# CN=Acme Root CA\n-----BEGIN CERTIFICATE-----\nTUlJQmZ6Q0NBU2FnQXdJQkFnSVVSWGhoYlhCc1pWSnZiM1JEUVRJd01qWXdDZ1lJ\n-----END
+    CERTIFICATE-----\n\nComplete corrected src/main/resources/application.yml:\nspring:\n  ssl:\n    bundle:\n      pem:\n
+    \       payments:\n          truststore:\n            certificate: classpath:certs/payments-ca.pem\npayments:\n
+    \ url: https://payments.acme.internal\n  client:\n    ssl-bundle: payments\n\nRun `review` until every line
+    passes, then press Check."
+summary: The trust file contains the Acme root CA certificate; The payments client uses the payments trust bundle.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,55 +74,73 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A client trusts a chain only if it ends at a certificate in its trust store, and only for the bundle it actually
+  uses.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'SSL Handshake Failure — Untrusted Certificate Chain (practice, not scored): Reproduce the
-    PKIX handshake failure on the outbound call; Identify the missing CA / intermediate in the presented
-    chain; Import the CA into a truststore and configure the app to use it; Verify the HTTPS call succeeds
-    with verification still enabled.'
-  files_changed: []
+  summary: 'src/main/resources/certs/payments-ca.pem: append the certificate block from ca-distribution/acme-root.pem
+    to src/main/resources/certs/payments-ca.pem. src/main/resources/application.yml: set payments.client.ssl-bundle:
+    payments.'
+  files_changed:
+  - src/main/resources/certs/payments-ca.pem
+  - src/main/resources/application.yml
   commands_run:
-  - openssl s_client -connect localhost:443
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Config at /app/src/main/resources/application.yml points at a truststore that does
-  not contain the remote CA; the HTTPS call fails PKIX path building.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/resources/certs/payments-ca.pem: append the certificate block from ca-distribution/acme-root.pem
+  to src/main/resources/certs/payments-ca.pem.
+
+  2. src/main/resources/application.yml: set payments.client.ssl-bundle: payments.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `openssl s_client -connect localhost:443`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Reproduce the PKIX handshake failure on the outbound call
-
-  2. Identify the missing CA / intermediate in the presented chain
-
-  3. Import the CA into a truststore and configure the app to use it
-
-  4. Verify the HTTPS call succeeds with verification still enabled'
+  Why: A client trusts a chain only if it ends at a certificate in its trust store, and only for the bundle it actually
+  uses.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The trust file contains the Acme root CA certificate
+    instruction: 'Edit src/main/resources/certs/payments-ca.pem: which certificate is self-signed in the chain report;
+      the CA distribution file has its PEM block. Press Check this task when you are done.'
+    expected_output: The trust file contains the Acme root CA certificate
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The payments client uses the payments trust bundle
+    instruction: 'Edit src/main/resources/application.yml: the bundle name the client is told to use. Press Check
+      this task when you are done.'
+    expected_output: The payments client uses the payments trust bundle
+tasks:
+- id: task_1
+  title: SSL Handshake Failure — Untrusted Certificate Chain
+  description: The trust file contains the Acme root CA certificate; The payments client uses the payments trust
+    bundle.
+  background: 'HTTPS calls to payments.acme.internal fail with ''PKIX path building failed'': the server''s chain
+    ends at an internal CA the client does not trust. Add the Acme root CA to the application''s PEM trust file
+    and make the client use that bundle.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

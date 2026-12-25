@@ -3,111 +3,156 @@ slug: rhel-logind-killuser
 technology: rhel-linux
 category: Fix
 difficulty: medium
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL tmux Sessions Killed on Logout. A RHEL host killing user processes on logout.
+description: 'CONTEXT: rhel-59 was handed over with open items: (1) tmux sessions are killed when users log out.
+  (2) forge-cleanup.timer never fires; it should start forge-cleanup.service every day at 05:00.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-59). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the issue: tmux/screen dies after logout; Apply the documented fix in /etc/systemd/logind.conf;
-  Verify the configuration is corrected.
+  SYMPTOM: tmux sessions are killed when users log out. forge-cleanup.timer never fires; it should start forge-cleanup.service
+  every day at 05:00.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host killing user processes on logout.
-objectives: &id001
-- 'Confirm the issue: tmux/screen dies after logout'
-- Apply the documented fix in /etc/systemd/logind.conf
-- Verify the configuration is corrected
+  OBJECTIVE: Set KillUserProcesses=no and apply it. Fix, enable and start forge-cleanup.timer.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set KillUserProcesses=no and apply it
+- Fix, enable and start forge-cleanup.timer
+- Verify the result on the live host before closing the ticket
+initial_state: tmux sessions are killed when users log out. forge-cleanup.timer never fires; it should start forge-cleanup.service
+  every day at 05:00.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host killing user processes on logout. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `cat /etc/systemd/logind.conf`,
+    `systemctl status systemd-logind`. (2) `systemctl list-timers --all`, `cat /etc/systemd/system/forge-cleanup.timer`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /etc/systemd/logind.conf`. In the terminal, run
-    `journalctl -n 30`.
+  content: (1) KillUserProcesses in logind.conf decides what survives logout. (2) A timer with an unparsable OnCalendar
+    is refused; enable and start the .timer, not the service.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: tmux/screen dies after logout.'
+  content: 'Commands to work with: (1) edit /etc/systemd/logind.conf; systemctl restart systemd-logind (2) edit
+    OnCalendar; daemon-reload; systemctl enable --now name.timer'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/systemd/logind.conf; Verify the configuration is corrected.'
+  content: 'Exact commands for the first part: sed -i ''s|^KillUserProcesses=.*|KillUserProcesses=no|'' /etc/systemd/logind.conf;
+    systemctl restart systemd-logind'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `cat /etc/systemd/logind.conf`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Put this in /etc/systemd/logind.conf:
-
-    KillUserProcesses=no'
-summary: 'RHEL tmux Sessions Killed on Logout (practice, not scored): Confirm the issue: tmux/screen dies
-  after logout; Apply the documented fix in /etc/systemd/logind.conf; Verify the configuration is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|^KillUserProcesses=.*|KillUserProcesses=no|'' /etc/systemd/logind.conf; systemctl
+    restart systemd-logind; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/forge-cleanup.timer;
+    systemctl daemon-reload; systemctl enable --now forge-cleanup.timer'
+summary: Set KillUserProcesses=no and apply it. Fix, enable and start forge-cleanup.timer.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- logind
+- timers
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set KillUserProcesses=no and apply it
+- Fix, enable and start forge-cleanup.timer
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-59
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL tmux Sessions Killed on Logout
+  description: Set KillUserProcesses=no and apply it. Fix, enable and start forge-cleanup.timer.
+  background: tmux sessions are killed when users log out. forge-cleanup.timer never fires; it should start forge-cleanup.service
+    every day at 05:00.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL tmux Sessions Killed on Logout (practice, not scored): Confirm the issue: tmux/screen
-    dies after logout; Apply the documented fix in /etc/systemd/logind.conf; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /etc/systemd/logind.conf
+  summary: '(1) KillUserProcesses in logind.conf decides what survives logout. (2) A timer with an unparsable OnCalendar
+    is refused; enable and start the .timer, not the service. Commands: sed -i ''s|^KillUserProcesses=.*|KillUserProcesses=no|''
+    /etc/systemd/logind.conf; systemctl restart systemd-logind; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/''
+    /etc/systemd/system/forge-cleanup.timer; systemctl daemon-reload; systemctl enable --now forge-cleanup.timer'
+  files_changed: []
   commands_run:
-  - cat /etc/systemd/logind.conf
-  - journalctl -n 30
-  - systemctl list-units --failed
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about user; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host killing user processes on logout.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `cat /etc/systemd/logind.conf`
-
-  2. In the terminal, run `journalctl -n 30`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-
-  Put this in /etc/systemd/logind.conf:
-
-  KillUserProcesses=no'
+  - '(1) KillUserProcesses in logind.conf decides what survives logout. (2) A timer with an unparsable OnCalendar
+    is refused; enable and start the .timer, not the service. Commands: sed -i ''s|^KillUserProcesses=.*|KillUserProcesses=no|''
+    /etc/systemd/logind.conf; systemctl restart systemd-logind; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/''
+    /etc/systemd/system/forge-cleanup.timer; systemctl daemon-reload; systemctl enable --now forge-cleanup.timer'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/systemd/logind.conf sets KillUserProcesses to no
+    instruction: /etc/systemd/logind.conf sets KillUserProcesses to no. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /etc/systemd/logind.conf sets KillUserProcesses to no
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: systemd-logind has been restarted with KillUserProcesses=no
+    instruction: systemd-logind has been restarted with KillUserProcesses=no. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: systemd-logind has been restarted with KillUserProcesses=no
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: forge-cleanup.timer fires daily at 05:00
+    instruction: forge-cleanup.timer fires daily at 05:00. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: forge-cleanup.timer fires daily at 05:00
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: forge-cleanup.timer is enabled and active
+    instruction: forge-cleanup.timer is enabled and active. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: forge-cleanup.timer is enabled and active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) KillUserProcesses in logind.conf decides what survives logout. (2) A timer with an unparsable
+  OnCalendar is refused; enable and start the .timer, not the service. Commands: sed -i ''s|^KillUserProcesses=.*|KillUserProcesses=no|''
+  /etc/systemd/logind.conf; systemctl restart systemd-logind; sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/''
+  /etc/systemd/system/forge-cleanup.timer; systemctl daemon-reload; systemctl enable --now forge-cleanup.timer'

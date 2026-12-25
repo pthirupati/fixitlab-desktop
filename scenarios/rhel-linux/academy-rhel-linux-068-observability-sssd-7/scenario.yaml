@@ -1,102 +1,174 @@
-title: Sssd Identity — Observability Lab (set 7)
+title: 'Identity (sssd): directory login setting default_shell, sssd file permissions and locked account priya-db'
 slug: academy-rhel-linux-068-observability-sssd-7
 technology: rhel-linux
 category: Optimize
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Sssd Identity: identity service and its configuration. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-96 was handed over with open items: (1) Directory logins misbehave: sssd.conf has default_shell
+  = /sbin/nologin and must have /bin/bash. (2) sssd ignores the snippet /etc/sssd/conf.d/10-harbor.conf because
+  of its permissions. (3) priya-db is locked after one typo; unlock the account and allow 10 attempts.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-96). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on identity service and its configuration.
+  SYMPTOM: Directory logins misbehave: sssd.conf has default_shell = /sbin/nologin and must have /bin/bash. sssd
+  ignores the snippet /etc/sssd/conf.d/10-harbor.conf because of its permissions. priya-db is locked after one typo;
+  unlock the account and allow 10 attempts.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify identity service and its configuration
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at identity service and its configuration.
+  OBJECTIVE: Set default_shell=/bin/bash and apply it. Protect the sssd snippet. Unlock priya-db and relax the lockout
+  threshold.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Set default_shell=/bin/bash and apply it
+- Protect the sssd snippet
+- Unlock priya-db and relax the lockout threshold
+initial_state: 'Directory logins misbehave: sssd.conf has default_shell = /sbin/nologin and must have /bin/bash.
+  sssd ignores the snippet /etc/sssd/conf.d/10-harbor.conf because of its permissions. priya-db is locked after
+  one typo; unlock the account and allow 10 attempts.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sssd Identity: identity service and its configuration.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `cat /etc/sssd/sssd.conf`,
+    `systemctl status sssd`. (2) `ls -l /etc/sssd/conf.d/10-harbor.conf`. (3) `faillock --user priya-db`, `cat /etc/security/faillock.conf`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status sssd`. Read everything it shows.'
+  content: (1) sssd reads sssd.conf at start; it refuses files readable by others. (2) SSSD requires root-owned
+    0600 configuration. (3) pam_faillock counts failures; deny sets the threshold.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `journalctl -u sssd -n 20`. Compare it with what the first step
-    showed.'
+  content: 'Commands to work with: (1) edit /etc/sssd/sssd.conf; systemctl restart sssd (2) chmod 600 FILE (3) faillock
+    --user NAME --reset; edit faillock.conf'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `getent passwd`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''s|^default_shell\ =\ .*|default_shell = /bin/bash|'' /etc/sssd/sssd.conf;
+    systemctl restart sssd; chmod 600 /etc/sssd/conf.d/10-harbor.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status sssd`
-
-    2. In the terminal, run `journalctl -u sssd -n 20`
-
-    3. In the terminal, run `getent passwd`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|^default_shell\ =\ .*|default_shell = /bin/bash|'' /etc/sssd/sssd.conf; systemctl
+    restart sssd; chmod 600 /etc/sssd/conf.d/10-harbor.conf; faillock --user priya-db --reset; sed -i ''s/^deny.*/deny
+    = 10/'' /etc/security/faillock.conf'
+summary: Set default_shell=/bin/bash and apply it. Protect the sssd snippet. Unlock priya-db and relax the lockout
+  threshold.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- pam
+- sssd
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Set default_shell=/bin/bash and apply it
+- Protect the sssd snippet
+- Unlock priya-db and relax the lockout threshold
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-96
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Identity (sssd): directory login setting default_shell, sssd file permissions and locked account priya-db'
+  description: Set default_shell=/bin/bash and apply it. Protect the sssd snippet. Unlock priya-db and relax the
+    lockout threshold.
+  background: 'Directory logins misbehave: sssd.conf has default_shell = /sbin/nologin and must have /bin/bash.
+    sssd ignores the snippet /etc/sssd/conf.d/10-harbor.conf because of its permissions. priya-db is locked after
+    one typo; unlock the account and allow 10 attempts.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Sssd Identity (not scored): look at identity service and its configuration.'
+  summary: '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) SSSD requires root-owned
+    0600 configuration. (3) pam_faillock counts failures; deny sets the threshold. Commands: sed -i ''s|^default_shell\
+    =\ .*|default_shell = /bin/bash|'' /etc/sssd/sssd.conf; systemctl restart sssd; chmod 600 /etc/sssd/conf.d/10-harbor.conf;
+    faillock --user priya-db --reset; sed -i ''s/^deny.*/deny = 10/'' /etc/security/faillock.conf'
   files_changed: []
   commands_run:
-  - systemctl status sssd
-  - journalctl -u sssd -n 20
-  - getent passwd
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:rsyslog but the lab is about user; it cannot tell whether the lab's
-  own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at identity service and its configuration:
-
-  1. In the terminal, run `systemctl status sssd`
-
-  2. In the terminal, run `journalctl -u sssd -n 20`
-
-  3. In the terminal, run `getent passwd`
-
-  Write down the signal and threshold you would use.'
+  - '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) SSSD requires root-owned 0600 configuration.
+    (3) pam_faillock counts failures; deny sets the threshold. Commands: sed -i ''s|^default_shell\ =\ .*|default_shell
+    = /bin/bash|'' /etc/sssd/sssd.conf; systemctl restart sssd; chmod 600 /etc/sssd/conf.d/10-harbor.conf; faillock
+    --user priya-db --reset; sed -i ''s/^deny.*/deny = 10/'' /etc/security/faillock.conf'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/sssd/sssd.conf sets default_shell to /bin/bash
+    instruction: /etc/sssd/sssd.conf sets default_shell to /bin/bash. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /etc/sssd/sssd.conf sets default_shell to /bin/bash
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: sssd has been restarted with default_shell=/bin/bash
+    instruction: sssd has been restarted with default_shell=/bin/bash. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: sssd has been restarted with default_shell=/bin/bash
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/sssd/conf.d/10-harbor.conf is mode 600 and owned by root
+    instruction: /etc/sssd/conf.d/10-harbor.conf is mode 600 and owned by root. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: /etc/sssd/conf.d/10-harbor.conf is mode 600 and owned by root
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The failed-login counter of priya-db is cleared
+    instruction: The failed-login counter of priya-db is cleared. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The failed-login counter of priya-db is cleared
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: faillock allows 10 attempts before locking
+    instruction: faillock allows 10 attempts before locking. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: faillock allows 10 attempts before locking
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) sssd reads sssd.conf at start; it refuses files readable by others. (2) SSSD requires
+  root-owned 0600 configuration. (3) pam_faillock counts failures; deny sets the threshold. Commands: sed -i ''s|^default_shell\
+  =\ .*|default_shell = /bin/bash|'' /etc/sssd/sssd.conf; systemctl restart sssd; chmod 600 /etc/sssd/conf.d/10-harbor.conf;
+  faillock --user priya-db --reset; sed -i ''s/^deny.*/deny = 10/'' /etc/security/faillock.conf'

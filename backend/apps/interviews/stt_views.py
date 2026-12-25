@@ -7,7 +7,10 @@ Add to interviews/urls.py:
 
 from __future__ import annotations
 
+import logging
 import re
+import time
+import uuid
 
 from django.http import JsonResponse
 from rest_framework.parsers import MultiPartParser
@@ -16,6 +19,8 @@ from rest_framework.views import APIView
 
 from apps.interviews.services.stt_service import MAX_AUDIO_BYTES, transcribe_audio, stt_config_for_frontend
 from common.throttles import InterviewSTTRateThrottle, StrictAnonRateThrottle
+
+logger = logging.getLogger(__name__)
 
 # What MediaRecorder / browsers actually produce.  The declared type is client-controlled,
 # so the first bytes are sniffed as well (see ``sniff_audio``).
@@ -41,6 +46,18 @@ def sniff_audio(head: bytes) -> str | None:
     if head[4:8] == b"ftyp":
         return "mp4"
     return None
+
+
+def _round_hint(user, round_id: str) -> str:
+    """The vocabulary of the caller's own round; nothing for anyone else's or a bad id."""
+    from apps.interviews.models import InterviewRound
+    from apps.interviews.services.dialogue import adapter
+
+    try:
+        round_obj = InterviewRound.objects.filter(pk=uuid.UUID(round_id), campaign__user=user).select_related("campaign").first()
+    except ValueError:
+        return ""
+    return adapter.stt_hint(round_obj) if round_obj else ""
 
 
 class STTConfigView(APIView):
@@ -89,9 +106,15 @@ class STTTranscribeView(APIView):
         if language not in ALLOWED_LANGUAGES:
             language = "en"
 
+        round_id = str(request.data.get("round_id") or "")
+        if language == "en" and round_id:
+            prompt = f"{prompt} {_round_hint(request.user, round_id)}".strip()[:MAX_PROMPT_CHARS]
+
+        started = time.monotonic()
         result = transcribe_audio(
             audio_bytes, mime_type=declared, prompt=prompt, language=language,
         )
+        logger.info("stt: %d bytes, %s, %.0f ms", len(audio_bytes), language, (time.monotonic() - started) * 1000)
         # Flag a transcript the client should treat as unclear rather than as the answer.
         conf = result.get("confidence")
         result["low_confidence"] = bool(conf is not None and float(conf) < 0.45 and result.get("transcript"))

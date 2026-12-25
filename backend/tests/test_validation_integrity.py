@@ -225,7 +225,12 @@ class MonitoringScenarioIntegrityTests(TestCase):
             if not os.path.isfile(check_path):
                 self.skipTest(f"scenario file missing: {check_path}")
             with open(check_path) as fh:
-                script = resolve_simulation_validation_script(slug, fh.read())
+                body = fh.read()
+            with open(os.path.join(scen_root, tech, slug, "scenario.yaml")) as fh:
+                if "graded_family:" in fh.read():  # rebuilt as a lab graded on state: no planted marker any more
+                    self.assertNotIn("FIXED", body, slug)
+                    continue
+            script = resolve_simulation_validation_script(slug, body)
 
             state = RHELOSState(scenario_slug=slug)
             state.scenario_slug = slug

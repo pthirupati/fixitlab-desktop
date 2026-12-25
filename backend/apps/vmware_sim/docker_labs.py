@@ -15,7 +15,8 @@ from . import docker_rt as rtm
 from . import graded_labs
 
 LABS = graded_labs.LabSet("docker", families=("docker_labs_core", "docker_labs_build", "docker_labs_daemon", "docker_labs_img", "docker_labs_sec",
-                                              "docker_labs_compose", "docker_labs_ops"))
+                                              "docker_labs_compose", "docker_labs_ops",
+                                              "practice_docker"))
 
 GRADED_REFUSAL = graded_labs.GRADED_REFUSAL
 ENV_REFUSAL = ("An existing container's environment cannot be edited in place (docker update does not change env). "

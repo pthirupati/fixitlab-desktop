@@ -90,7 +90,7 @@ export default function CertDashboardPanel() {
                   </span>
                 )}
                 {t.earned_certificate && (
-                  <span className="text-accent-green ml-2">Certified</span>
+                  <span className="text-accent-green ml-2">Completed</span>
                 )}
               </p>
             </div>

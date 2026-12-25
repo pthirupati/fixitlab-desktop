@@ -1,129 +1,159 @@
-title: Cosign Verify Rejects a Correctly-Signed Image
+title: Images published without a verifiable signature, admission that accepts any signer and a build cache that
+  untrusted builds can poison
 slug: devsecops-cosign-key-mismatch-verify
 technology: devsecops-supplychain
 category: Harden
 difficulty: medium
-scenario_type: fix
+scenario_type: do
 lab_mode: simulation
-simulation_type: generic
+simulation_type: secops
 time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Cosign Verify Rejects a Correctly-Signed Image. The admission gate rejects `worker:1.2`
-  with `error verifying signature: key mismatch` even though CI signed it. The verification policy references
-  an old public key that was rotated out of the signing pipeline.
+description: 'CONTEXT: Images published without a verifiable signature, admission that accepts any signer and a
+  build cache that untrusted builds can poison.
 
 
-  ENVIRONMENT: The DevSecOps Supply Chain practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
+  pipeline. Offline and synthetic.
 
 
-  OBJECTIVE: cosign verify accepts the correctly-signed image; The stale verification public key is confirmed
-  as root cause; Signature verification passes without disabling the gate.
+  TICKET: Three problems were reported on this project. (1) Signature verification cannot prove which build produced
+  :latest. (2) An image signed from a contributor''s fork was admitted to production. (3) A pull request planted
+  a wheel that later release builds installed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- cosign verify accepts the correctly-signed image
-- The stale verification public key is confirmed as root cause
-- Signature verification passes without disabling the gate
-initial_state: 'The admission gate rejects `worker:1.2` with `error verifying signature: key mismatch`
-  even though CI signed it. The verification policy references an old public key that was rotated out
-  of the signing pipeline.'
+  OBJECTIVE: Repair images published without a verifiable signature, admission that accepts any signer and a build
+  cache that untrusted builds can poison in the project files.
+
+
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- Images are pushed under a unique tag and signed keyless by digest with a log entry
+- Only images signed by the release workflow on main are admitted
+- Only trusted pushes write the cache and it is restored by exact lock-file hash
+initial_state: Three problems were reported on this project. (1) Signature verification cannot prove which build
+  produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A pull request
+  planted a wheel that later release builds installed.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The admission gate rejects `worker:1.2` with `error verifying signature: key mismatch`
-    even though CI signed it. The verification policy references an old public key that was rotated out
-    of the signing pipeline. Look before changing anything.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: Signature verification cannot
+    prove which build produced :latest. An image signed from a contributor''s fork was admitted to production. A
+    pull request planted a wheel that later release builds installed.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images --digests`. In the terminal, run `git
-    log --oneline -5`.
+  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In policy/verify.yaml, check
+    enforcement mode, issuer and subject. In ci/cache.yaml, check cache key, fallbacks and who may save.
 - order: 3
-  cost: 25
-  content: 'First goal: cosign verify accepts the correctly-signed image.'
+  cost: 20
+  content: Background. Signing a tag signs whatever it pointed to at that instant. A valid signature says nothing
+    until you say whose it must be. A shared cache is an input to your build.
 - order: 4
-  cost: 40
-  content: 'Then: The stale verification public key is confirmed as root cause; Signature verification
-    passes without disabling the gate.'
+  cost: 35
+  content: 'Start with ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. Then policy/verify.yaml: Enforce, scope to registry.local/*, and set the
+    GitHub Actions issuer and the release.yml@refs/heads/main subject. For ci/cache.yaml, apply the same thinking
+    to cache key, fallbacks and who may save.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `docker images --digests`
-
-    2. In the terminal, run `git log --oneline -5`
-
-    3. In the terminal, run `docker inspect nginx:1.25`
-
-    Then: The stale verification public key is confirmed as root cause; Signature verification passes
-    without disabling the gate.'
-summary: 'Cosign Verify Rejects a Correctly-Signed Image (practice, not scored): cosign verify accepts
-  the correctly-signed image; The stale verification public key is confirmed as root cause; Signature
-  verification passes without disabling the gate.'
+  cost: 50
+  content: 'Full solution. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub
+    Actions issuer and the release.yml@refs/heads/main subject. ci/cache.yaml: key on hashFiles of requirements.lock,
+    remove restore-keys and save only on push. Run `ci` until all three pass, then press Check.'
+summary: Repair images published without a verifiable signature, admission that accepts any signer and a build cache
+  that untrusted builds can poison in the project files.
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
 - Basic container image and CI/CD literacy
 tags:
 - devsecops-supplychain
-- fix
-- hands-on
-- simulation
+- sign
+- verify
+- cache
 linked_tutorial: devsecops-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Signing a tag signs whatever it pointed to at that instant.
+- A valid signature says nothing until you say whose it must be.
+- A shared cache is an input to your build.
 environment:
   nodes:
   - role: primary
-    os: FixitLab supply-chain security lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - trivy
-  - cosign
-  - syft
-  - falco
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'Cosign Verify Rejects a Correctly-Signed Image (practice, not scored): cosign verify accepts
-    the correctly-signed image; The stale verification public key is confirmed as root cause; Signature
-    verification passes without disabling the gate.'
-  files_changed: []
+  summary: 'ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
+    file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer
+    and the release.yml@refs/heads/main subject. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys
+    and save only on push.'
+  files_changed:
+  - ci/sign.sh
+  - policy/verify.yaml
+  - ci/cache.yaml
   commands_run:
-  - docker images --digests
-  - git log --oneline -5
-  - docker inspect nginx:1.25
-  reference_docs: devsecops-supplychain-fundamentals
-is_active: false
-retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can
-  create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py);
-  see docs/implementation-progress.md.'
-solution_explanation: 'The admission gate rejects `worker:1.2` with `error verifying signature: key mismatch`
-  even though CI signed it. The verification policy references an old public key that was rotated out
-  of the signing pipeline.
+  - ci
+  reference_docs: devsecops-zero-hero
+solution_explanation: '1. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+  without a key file or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
+  2. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+  subject. Why: A valid signature says nothing until you say whose it must be.
 
-  Walkthrough:
-
-  1. In the terminal, run `docker images --digests`
-
-  2. In the terminal, run `git log --oneline -5`
-
-  3. In the terminal, run `docker inspect nginx:1.25`
-
-
-  Goals:
-
-  1. cosign verify accepts the correctly-signed image
-
-  2. The stale verification public key is confirmed as root cause
-
-  3. Signature verification passes without disabling the gate'
+  3. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. Why: A shared
+  cache is an input to your build.'
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
+    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
+    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only images signed by the release workflow on main are admitted
+    instruction: 'Edit policy/verify.yaml: enforcement mode, issuer and subject. Press Check this task when you
+      are done.'
+    expected_output: Only images signed by the release workflow on main are admitted
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
+      done.'
+    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
+tasks:
+- id: task_1
+  title: Images published without a verifiable signature, admission that accepts any signer and a build cache that
+    untrusted builds can poison
+  description: Repair images published without a verifiable signature, admission that accepts any signer and a build
+    cache that untrusted builds can poison in the project files.
+  background: Three problems were reported on this project. (1) Signature verification cannot prove which build
+    produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A pull request
+    planted a wheel that later release builds installed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

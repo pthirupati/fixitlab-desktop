@@ -9,7 +9,9 @@ from pathlib import Path
 
 from django.conf import settings
 
-_lock = threading.Lock()
+# Re-entrant and held across read + write: the setup screen and the background jobs
+# (content refresh, pack install) all save here, and must not undo each other.
+_lock = threading.RLock()
 
 DEFAULTS = {
     "setup_complete": False,
@@ -20,6 +22,7 @@ DEFAULTS = {
     "update_channel": "stable",
     "catalog_version": "",      # version of the content the local DB was seeded from
     "packs": {},                # installed content packs: {pack_id: version}
+    "app_version": "",          # version that last opened the database
 }
 _ALLOWED = {
     "lab_runtime": {"auto", "docker", "simulation"},
@@ -38,28 +41,31 @@ def load() -> dict:
             data = json.loads(_path().read_text())
         except (OSError, ValueError):
             data = {}
-    return {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS}}
+    if not isinstance(data, dict):  # damaged or hand-edited: start from the defaults
+        data = {}
+    # A value of the wrong type would break every screen that reads it: ignore it.
+    return {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS and isinstance(v, type(DEFAULTS[k]))}}
 
 
 def save(updates: dict) -> dict:
     """Validate and persist known keys; unknown keys are ignored."""
-    current = load()
-    for key, value in updates.items():
-        if key not in DEFAULTS:
-            continue
-        if key in _ALLOWED and value not in _ALLOWED[key]:
-            raise ValueError(f"Invalid value for {key}: {value!r}")
-        if key in ("setup_complete", "telemetry") and not isinstance(value, bool):
-            raise ValueError(f"{key} must be a boolean")
-        if key == "packs" and not (isinstance(value, dict) and all(
-                isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
-            raise ValueError("packs must map pack ids to version strings")
-        if key == "catalog_version" and not isinstance(value, str):
-            raise ValueError("catalog_version must be a string")
-        if key == "ollama_model" and (not isinstance(value, str) or len(value) > 100):
-            raise ValueError("ollama_model must be a short string")
-        current[key] = value
     with _lock:
+        current = load()
+        for key, value in updates.items():
+            if key not in DEFAULTS:
+                continue
+            if key in _ALLOWED and not (isinstance(value, str) and value in _ALLOWED[key]):
+                raise ValueError(f"Invalid value for {key}: {value!r}")
+            if key in ("setup_complete", "telemetry") and not isinstance(value, bool):
+                raise ValueError(f"{key} must be a boolean")
+            if key == "packs" and not (isinstance(value, dict) and all(
+                    isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
+                raise ValueError("packs must map pack ids to version strings")
+            if key in ("catalog_version", "app_version") and not isinstance(value, str):
+                raise ValueError(f"{key} must be a string")
+            if key == "ollama_model" and (not isinstance(value, str) or len(value) > 100):
+                raise ValueError("ollama_model must be a short string")
+            current[key] = value
         path = _path()
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")
         try:

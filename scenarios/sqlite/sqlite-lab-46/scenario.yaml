@@ -1,136 +1,684 @@
-is_active: false
-title: Debug sqlite networking (lab 46)
+title: Who changed the price? Nobody knows, and the log can be edited / Restoring last night's backup makes a mess
+  of the audit trail
 slug: sqlite-lab-46
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite networking: why the file should not sit on a network share.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on why the
-  file should not sit on a network share.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify why the file should not sit on a network share
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at why the file should not sit on a network
-  share.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Who changed the price? Nobody knows, and the log can be edited): Who changed the price? Nobody knows, and the log can be edited. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what the old value was or who made the change. The audit table exists but nothing writes to it.
+
+  TICKET B (Restoring last night's backup makes a mess of the audit trail): Restoring last night's backup makes a mess of the audit trail. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The restore script stops with 'FOREIGN KEY constraint failed'. When someone forced it through, the audit log gained 12 phantom 'created' entries and the next new order reused the id of a deleted one.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Record every real price change (insert, update, delete) in an audit table automatically, and make the audit table append-only.
+  Task: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
+
+    - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+    - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+    - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+    - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Repair a logical backup script so it restores every row, keeps the audit log exact and never reuses an order id.
+  Task: solution.sql contains the logical backup (schema, trigger and data). Restoring it must produce the database exactly as it was when the backup was taken:
+
+    - the script runs to the end with PRAGMA foreign_keys = ON at the start and keeps every foreign key declared;
+    - 8 customers, 12 orders and EXACTLY the 3 audit rows of the backup (loading history must not create new audit rows);
+    - the audit trigger exists afterwards and works: a new order writes one 'created' row;
+    - orders is AUTOINCREMENT and ids went up to 40 in the live system: the next new order must get id 41, not 13.
+
+  Do not change the data, do not remove constraints, and do not delete rows to make the load succeed. Use Run to see which statement fails first.
+
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different syntax (NEW/OLD are the same idea). A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role) but the three failure modes are the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: capture insert, update and delete history with triggers'
+- 'Learn to: order a logical restore by dependency'
+initial_state: 'A: A price dropped to 0.99 for two days. The application log is incomplete and nobody can say what
+  the old value was or who made the change. The audit table exists but nothing writes to it. solution.sql contains
+  the starting point; the tests fail until you finish it. B: The restore script stops with ''FOREIGN KEY constraint
+  failed''. When someone forced it through, the audit log gained 12 phantom ''created'' entries and the next new
+  order reused the id of a deleted one. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about networking: why the file should not sit on
-    a network share.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: price_history
+    exists but nothing writes to it. List the events on prices that must leave a row there, and decide what old_cents,
+    new_cents and changed_by should hold for each. Ticket B: Run the dump as it is and note the first statement
+    that fails. Which table is being loaded, and which row does its foreign key need to exist already?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `df -hT`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Record every real price change (insert, update, delete)
+    in an audit table automatically, and make the audit table append-only. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: capture
+    insert, update and delete history with triggers). Ticket B: Repair a logical backup script so it restores every
+    row, keeps the audit log exact and never reuses an order id. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: order a logical restore
+    by dependency).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mount`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: An UPDATE that writes the same price, or only changes updated_by, must log nothing:
+    AFTER UPDATE OF price_cents ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per
+    changed row of a bulk update. Ticket B: Run the dump as it is and note the first statement that fails. Which
+    table is being loaded, and which row does its foreign key need to exist already?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Move the customers INSERT above the orders INSERT, and move CREATE
+    TRIGGER trg_orders_audit below all data so loading does not add ''created'' rows to audit_log. Ticket A: An
+    UPDATE that writes the same price, or only changes updated_by, must log nothing: AFTER UPDATE OF price_cents
+    ON prices with WHEN OLD.price_cents IS NOT NEW.price_cents handles both, once per changed row of a bulk update.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: In solution.sql create five triggers: prices insert -> (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by); the guarded price update -> (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by); delete -> (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by); plus the two RAISE triggers on price_history. Ticket B: In solution.sql order it: tables, customers, orders, audit_log, UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders'; and the trigger last. Keep PRAGMA foreign_keys = ON and every constraint.
 
-    1. In the terminal, run `df -hT`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+    CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+    END;
 
-    2. In the terminal, run `mount`
+    CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+    WHEN OLD.price_cents IS NOT NEW.price_cents
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+    END;
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+    CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+    BEGIN
+      INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+    END;
 
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: debug networking on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a network
-  share.'
-estimated_minutes: 20
+    CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+    CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+    BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+
+    -- ===== Ticket B: Restoring last night's backup makes a mess of the audit trail =====
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+    CREATE TABLE orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL REFERENCES customers(id),
+      total_cents INTEGER NOT NULL);
+    CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+    INSERT INTO customers (id, name, email) VALUES
+      (1, 'Customer 1', 'c1@mail.test'),
+      (2, 'Customer 2', 'c2@mail.test'),
+      (3, 'Customer 3', 'c3@mail.test'),
+      (4, 'Customer 4', 'c4@mail.test'),
+      (5, 'Customer 5', 'c5@mail.test'),
+      (6, 'Customer 6', 'c6@mail.test'),
+      (7, 'Customer 7', 'c7@mail.test'),
+      (8, 'Customer 8', 'c8@mail.test');
+
+    INSERT INTO orders (id, customer_id, total_cents) VALUES
+      (4, 6, 1817),
+      (6, 3, 2134),
+      (10, 8, 2451),
+      (12, 5, 2768),
+      (16, 2, 3085),
+      (18, 7, 3402),
+      (22, 4, 3719),
+      (24, 1, 4036),
+      (28, 6, 4353),
+      (30, 3, 4670),
+      (34, 8, 4987),
+      (36, 5, 5304);
+
+    INSERT INTO audit_log (id, event, order_id, at) VALUES
+      (1, 'created', 4, '2026-03-02 10:00:00'),
+      (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+      (3, 'created', 40, '2026-05-30 17:45:00');
+
+    -- the live database had handed out ids up to 40: never reuse them
+    UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+    -- the trigger goes in LAST so loading history does not write new audit rows
+    CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+    BEGIN
+      INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+    END;
+summary: '2 tickets at once: A: Record every real price change (insert, update, delete) in an audit table automatically,
+  and make the audit table append-only. B: Repair a logical backup script so it restores every row, keeps the audit
+  log exact and never reuses an order id.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic database administration SQL literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Capture insert, update and delete history with triggers
+- 'Avoid noise: only real changes are logged'
+- Protect the audit trail from modification
+- Order a logical restore by dependency
+- Keep triggers from rewriting history while loading it
+- Restore AUTOINCREMENT counters so ids are never reused
+limitations:
+- Audit triggers belong in the database so no application can forget them; MySQL and PostgreSQL triggers use different
+  syntax (NEW/OLD are the same idea).
+- A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role)
+  but the three failure modes are the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Debug sqlite networking (lab 46)
-  description: Restore healthy behavior for Debug sqlite networking (lab 46) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: Who changed the price? Nobody knows, and the log can be edited
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Restoring last night's backup makes a mess of the audit trail
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a
-    network share.'
-  files_changed: []
-  commands_run:
-  - df -hT
-  - mount
-  - sqlite3 app.db "PRAGMA journal_mode;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at why the file should not sit on a network share:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Who changed the price? Nobody knows, and the log can be edited): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `df -hT`
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
 
-  2. In the terminal, run `mount`
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
 
-  Write down your theory and the one output that supports it.'
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER prices_audit_insert AFTER INSERT ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'insert', NULL, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_update AFTER UPDATE OF price_cents ON prices
+  WHEN OLD.price_cents IS NOT NEW.price_cents
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (NEW.sku, 'update', OLD.price_cents, NEW.price_cents, NEW.updated_by);
+  END;
+
+  CREATE TRIGGER prices_audit_delete AFTER DELETE ON prices
+  BEGIN
+    INSERT INTO price_history(sku, action, old_cents, new_cents, changed_by) VALUES (OLD.sku, 'delete', OLD.price_cents, NULL, OLD.updated_by);
+  END;
+
+  CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+  BEGIN SELECT RAISE(ABORT, 'price_history is append-only'); END;
+
+  Ticket B (Restoring last night's backup makes a mess of the audit trail): One correct solution (others pass too: the grader tests behaviour):
+
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+  INSERT INTO customers (id, name, email) VALUES
+    (1, 'Customer 1', 'c1@mail.test'),
+    (2, 'Customer 2', 'c2@mail.test'),
+    (3, 'Customer 3', 'c3@mail.test'),
+    (4, 'Customer 4', 'c4@mail.test'),
+    (5, 'Customer 5', 'c5@mail.test'),
+    (6, 'Customer 6', 'c6@mail.test'),
+    (7, 'Customer 7', 'c7@mail.test'),
+    (8, 'Customer 8', 'c8@mail.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (4, 6, 1817),
+    (6, 3, 2134),
+    (10, 8, 2451),
+    (12, 5, 2768),
+    (16, 2, 3085),
+    (18, 7, 3402),
+    (22, 4, 3719),
+    (24, 1, 4036),
+    (28, 6, 4353),
+    (30, 3, 4670),
+    (34, 8, 4987),
+    (36, 5, 5304);
+
+  INSERT INTO audit_log (id, event, order_id, at) VALUES
+    (1, 'created', 4, '2026-03-02 10:00:00'),
+    (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+    (3, 'created', 40, '2026-05-30 17:45:00');
+
+  -- the live database had handed out ids up to 40: never reuse them
+  UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+  -- the trigger goes in LAST so loading history does not write new audit rows
+  CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+  BEGIN
+    INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+  END;
+
+  Reference solution (solution.sql):
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+  INSERT INTO customers (id, name, email) VALUES
+    (1, 'Customer 1', 'c1@mail.test'),
+    (2, 'Customer 2', 'c2@mail.test'),
+    (3, 'Customer 3', 'c3@mail.test'),
+    (4, 'Customer 4', 'c4@mail.test'),
+    (5, 'Customer 5', 'c5@mail.test'),
+    (6, 'Customer 6', 'c6@mail.test'),
+    (7, 'Customer 7', 'c7@mail.test'),
+    (8, 'Customer 8', 'c8@mail.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (4, 6, 1817),
+    (6, 3, 2134),
+    (10, 8, 2451),
+    (12, 5, 2768),
+    (16, 2, 3085),
+    (18, 7, 3402),
+    (22, 4, 3719),
+    (24, 1, 4036),
+    (28, 6, 4353),
+    (30, 3, 4670),
+    (34, 8, 4987),
+    (36, 5, 5304);
+
+  INSERT INTO audit_log (id, event, order_id, at) VALUES
+    (1, 'created', 4, '2026-03-02 10:00:00'),
+    (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+    (3, 'created', 40, '2026-05-30 17:45:00');
+
+  -- the live database had handed out ids up to 40: never reuse them
+  UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+  -- the trigger goes in LAST so loading history does not write new audit rows
+  CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+  BEGIN
+    INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE prices (sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, updated_by TEXT NOT NULL);
+      CREATE TABLE price_history (id INTEGER PRIMARY KEY, sku TEXT NOT NULL, action TEXT NOT NULL, old_cents INTEGER, new_cents INTEGER, changed_by TEXT, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO prices VALUES ('A-1', 1000, 'seed'), ('B-2', 2500, 'seed'), ('C-3', 99, 'seed');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Who changed the price? Nobody knows, and the log can be edited =====
+      -- prices and price_history exist (see schema.sql). Add the triggers.
+
+
+      -- ===== Ticket B: Restoring last night's backup makes a mess of the audit trail =====
+      -- logical backup taken 2026-06-01 from the live shop (orders ids went up to 40, then rows were deleted)
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL REFERENCES customers(id),
+        total_cents INTEGER NOT NULL);
+      CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+      CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+      BEGIN
+        INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+      END;
+
+      INSERT INTO orders (id, customer_id, total_cents) VALUES
+        (4, 6, 1817),
+        (6, 3, 2134),
+        (10, 8, 2451),
+        (12, 5, 2768),
+        (16, 2, 3085),
+        (18, 7, 3402),
+        (22, 4, 3719),
+        (24, 1, 4036),
+        (28, 6, 4353),
+        (30, 3, 4670),
+        (34, 8, 4987),
+        (36, 5, 5304);
+
+      INSERT INTO customers (id, name, email) VALUES
+        (1, 'Customer 1', 'c1@mail.test'),
+        (2, 'Customer 2', 'c2@mail.test'),
+        (3, 'Customer 3', 'c3@mail.test'),
+        (4, 'Customer 4', 'c4@mail.test'),
+        (5, 'Customer 5', 'c5@mail.test'),
+        (6, 'Customer 6', 'c6@mail.test'),
+        (7, 'Customer 7', 'c7@mail.test'),
+        (8, 'Customer 8', 'c8@mail.test');
+
+      INSERT INTO audit_log (id, event, order_id, at) VALUES
+        (1, 'created', 4, '2026-03-02 10:00:00'),
+        (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+        (3, 'created', 40, '2026-05-30 17:45:00');
+    readonly: false
+  visible_tests:
+  - name: 'A: a price change is recorded with old and new value'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1200, updated_by = 'dana' WHERE sku = 'A-1'")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'A-1'") == [('update', 1000, 1200, 'dana')]
+  - name: 'A: the history cannot be rewritten'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1 WHERE sku = 'A-1'")
+      assert raises("UPDATE price_history SET new_cents = 1000")
+      assert raises('DELETE FROM price_history')
+  - name: 'B: the restore loads without error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 12, scalar('SELECT COUNT(*) FROM orders')
+  - name: 'B: customers, orders and audit rows are all restored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 8
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 3, scalar('SELECT COUNT(*) FROM audit_log')
+  hidden_tests:
+  - name: 'A: inserts are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO prices VALUES ('D-4', 700, 'erin')")
+      assert rows("SELECT action, old_cents, new_cents, changed_by FROM price_history WHERE sku = 'D-4'") == [('insert', None, 700, 'erin')]
+  - name: 'A: deletes are recorded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("DELETE FROM prices WHERE sku = 'B-2'")
+      assert rows("SELECT action, old_cents, new_cents FROM price_history WHERE sku = 'B-2'") == [('delete', 2500, None)]
+  - name: 'A: a no-op update writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 1000 WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: changing only another column writes nothing'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET updated_by = 'zed' WHERE sku = 'A-1'")
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'A: a bulk update writes one row per changed row'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE prices SET price_cents = price_cents + 1')
+      r = rows('SELECT sku, old_cents, new_cents FROM price_history ORDER BY sku')
+      assert r == [('A-1', 1000, 1001), ('B-2', 2500, 2501), ('C-3', 99, 100)], r
+  - name: 'A: a bulk update that changes only some rows records only those'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 99 WHERE sku IN ('A-1', 'C-3')")
+      assert rows('SELECT sku FROM price_history') == [('A-1',)]
+  - name: 'A: history keeps its timestamps'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE prices SET price_cents = 5 WHERE sku = 'A-1'")
+      assert scalar('SELECT changed_at FROM price_history') is not None
+  - name: 'A: the prices themselves were not changed by the setup'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT sku, price_cents FROM prices ORDER BY sku') == [('A-1', 1000), ('B-2', 2500), ('C-3', 99)]
+      assert scalar('SELECT COUNT(*) FROM price_history') == 0
+  - name: 'B: the audit log is exactly the backed-up history'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT id, event, order_id FROM audit_log ORDER BY id')
+      assert r == [(1, 'created', 4), (2, 'cancelled', 4), (3, 'created', 40)], r
+  - name: 'B: the next order id is 41'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (1, 100)')
+      assert scalar('SELECT MAX(id) FROM orders') == 41, rows('SELECT id FROM orders ORDER BY id DESC LIMIT 2')
+  - name: 'B: the audit trigger works after the restore'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (2, 100)')
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 4
+      assert scalar("SELECT COUNT(*) FROM audit_log WHERE event = 'created' AND order_id = 41") == 1
+  - name: 'B: every order total is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 42726
+  - name: 'B: the foreign key and unique constraints are still declared'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' for r in fk), fk
+      assert raises("INSERT INTO customers(name, email) VALUES ('x', 'c1@mail.test')")
+  - name: 'B: no orphan rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == []
+  - name: 'B: a new order for a missing customer is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (999, 1)')
+  timeout: 30
+  instructions: |
+    Ticket A: prices(sku, price_cents, updated_by) and price_history(id, sku, action, old_cents, new_cents, changed_by, changed_at) exist. Write the triggers in solution.sql so that:
+
+      - INSERT into prices adds a history row: action 'insert', old NULL, new = the price, changed_by = updated_by;
+      - UPDATE that really changes price_cents adds one row per changed row: action 'update', old and new price, changed_by = the new updated_by. An UPDATE that sets the same price, or changes only other columns, must NOT write history;
+      - DELETE adds action 'delete', old = the price, new NULL, changed_by = the row's updated_by;
+      - price_history itself is append-only: any UPDATE or DELETE on it is rejected.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: solution.sql contains the logical backup (schema, trigger and data). Restoring it must produce the database exactly as it was when the backup was taken:
+
+      - the script runs to the end with PRAGMA foreign_keys = ON at the start and keeps every foreign key declared;
+      - 8 customers, 12 orders and EXACTLY the 3 audit rows of the backup (loading history must not create new audit rows);
+      - the audit trigger exists afterwards and works: a new order writes one 'created' row;
+      - orders is AUTOINCREMENT and ids went up to 40 in the live system: the next new order must get id 41, not 13.
+
+    Do not change the data, do not remove constraints, and do not delete rows to make the load succeed. Use Run to see which statement fails first.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

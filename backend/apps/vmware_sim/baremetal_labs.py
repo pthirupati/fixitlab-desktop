@@ -15,7 +15,7 @@ from __future__ import annotations
 from . import baremetal_physical as P
 from . import graded_labs
 
-LABS = graded_labs.LabSet("baremetal", families=("baremetal_labs_power", "baremetal_labs_boot", "baremetal_labs_life", "baremetal_labs_classic", "baremetal_labs_ops"))
+LABS = graded_labs.LabSet("baremetal", families=("baremetal_labs_power", "baremetal_labs_boot", "baremetal_labs_life", "baremetal_labs_classic", "baremetal_labs_ops", "baremetal_labs_fleet"))
 
 VAULT_MAAS = "Maas-Rotated-0426"
 VAULT_ADMIN = "Rack-A-admin-26"

@@ -2,6 +2,10 @@
 ``solution.commands_run`` into its terminal. ``solutions(scenarios)`` is merged last by ``providers.collect``."""
 from __future__ import annotations
 
+import importlib
+
+import prompt_specs  # scripts/ is on the path: providers adds it before importing this module
+
 from .code_refs import CODE
 from .providers import Solution
 
@@ -44,12 +48,18 @@ def prompt_for(success: dict) -> str:
 
 def solutions(scenarios: dict) -> dict:
     out = {slug: Solution("code", "labsim.code_refs", data={"solution.py": src}) for slug, src in CODE.items()}
+    written = importlib.import_module("prompt_practice_content").references()
     for slug, data in scenarios.items():
         spec = data.get("coding_spec") or {}
         if spec.get("kind") == "prompt":
             exercises = (spec.get("prompt_config") or {}).get("exercises") or []
             out[slug] = Solution("prompt", "labsim.extra.prompt_for",
                                  data={e["id"]: prompt_for(e.get("success") or {}) for e in exercises})
+            if slug in written:                    # the reference the learner is shown is the one that must pass
+                out[slug] = Solution("prompt", "prompt_practice_content", data=written[slug])
+            if slug in prompt_specs.LABS:          # task-graded: only the authored reference does the job
+                lab = prompt_specs.LABS[slug]
+                out[slug] = Solution("prompt", "prompt_specs", data={lab["exercise"]: lab["reference"]})
     return out
 
 

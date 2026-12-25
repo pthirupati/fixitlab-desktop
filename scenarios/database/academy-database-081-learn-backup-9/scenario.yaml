@@ -1,106 +1,352 @@
-title: Backup Workflows — Learn Lab (set 9)
 slug: academy-database-081-learn-backup-9
-technology: database
+title: 'Two traveller accounts, one address: bookings contacts differ only by letter case / Retention for the ticket
+  partitions: drop old months without losing their totals'
+summary: '2 tickets at once: A: Remove the case-only duplicates from bookings_contacts and make the database refuse
+  new ones B: Summarise, drop and unregister the partitions older than the retention window'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Learn
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Database Backup Workflows: whether a recent, restorable backup exists.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Two traveller accounts, one address: bookings contacts differ only by letter case): bookings_contacts holds the same e-mail address more than once with different capitals, so travel messages go to the wrong account.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Retention for the ticket partitions: drop old months without losing their totals): Policy keeps the months 2025-05 and 2025-06 only. Older partitions of tickets still use space, and finance needs their row count and sum.
 
+  OBJECTIVE: A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make bookings_contacts reject a new address that differs only by case, on INSERT and on UPDATE. B: For each partition listed in tickets_parts with month before 2025-05: insert its month, row count and SUM(amount) into tickets_parts_totals, DROP the table and remove its line from tickets_parts. Newer partitions must stay untouched.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on whether a recent, restorable backup
-  exists.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify whether a recent, restorable backup exists
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at whether a recent, restorable backup exists.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Remove the case-only duplicates from bookings_contacts and make the database refuse new ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Summarise, drop and unregister the partitions older than the retention window
+initial_state: 'A: bookings_contacts holds the same e-mail address more than once with different capitals, so travel
+  messages go to the wrong account. B: Policy keeps the months 2025-05 and 2025-06 only. Older partitions of tickets
+  still use space, and finance needs their row count and sum.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Backup Workflows: whether a recent, restorable
-    backup exists.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    bookings_contacts by lower(email) and look for counts above 1. Ticket B: SELECT * FROM tickets_parts: which
+    months are older than 2025-05?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Remove the case-only duplicates from bookings_contacts
+    and make the database refuse new ones (Remove the case-only duplicates from bookings_contacts and make the database
+    refuse new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Summarise,
+    drop and unregister the partitions older than the retention window (Summarise, drop and unregister the partitions
+    older than the retention window; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique index on the same
+    expression guard the future. Ticket B: SELECT * FROM tickets_parts: which months are older than 2025-05?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Order matters: write the summary while the table still exists, then
+    drop it, then delete its registry line. Ticket A: Delete first (keep MIN(id) per lower(email)), then let a unique
+    index on the same expression guard the future.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE UNIQUE INDEX ux_bookings_contacts_email ON bookings_contacts(lower(email)); after deleting the ids that are not MIN(id) of their group. Ticket B: For tickets_p202503: INSERT INTO tickets_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM tickets_p202503; DROP TABLE tickets_p202503; DELETE FROM tickets_parts WHERE part = 'tickets_p202503';
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Two traveller accounts, one address: bookings contacts differ only by letter case =====
+    DELETE FROM bookings_contacts WHERE id NOT IN (SELECT MIN(id) FROM bookings_contacts GROUP BY lower(email));
+    CREATE UNIQUE INDEX ux_bookings_contacts_email ON bookings_contacts(lower(email));
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `df -h`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-  backup exists.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: Retention for the ticket partitions: drop old months without losing their totals =====
+    INSERT INTO tickets_parts_totals SELECT '2025-03', COUNT(*), SUM(amount) FROM tickets_p202503;
+    DROP TABLE tickets_p202503;
+    DELETE FROM tickets_parts WHERE part = 'tickets_p202503';
+    INSERT INTO tickets_parts_totals SELECT '2025-04', COUNT(*), SUM(amount) FROM tickets_p202504;
+    DROP TABLE tickets_p202504;
+    DELETE FROM tickets_parts WHERE part = 'tickets_p202504';
+what_you_will_learn:
+- enforce case-insensitive uniqueness with a unique expression index
+- apply retention to partitions by dropping whole tables after summarising them
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Remove the case-only duplicates from bookings_contacts and make the database refuse new ones B: Summarise,
+    drop and unregister the partitions older than the retention window'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Two traveller accounts, one address: bookings contacts differ only by letter case): A unique index on lower(email) compares addresses the way people do; the duplicates have to go before it can be built.
+
+  Ticket B (Retention for the ticket partitions: drop old months without losing their totals): Dropping a partition is instant compared with deleting rows; the summary has to be taken first.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: 'Two traveller accounts, one address: bookings contacts differ only by letter case'
+  description: Remove the case-only duplicates from bookings_contacts and make the database refuse new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove the case-only duplicates from bookings_contacts and make the database refuse new ones
+- id: task_2
+  title: 'Retention for the ticket partitions: drop old months without losing their totals'
+  description: Summarise, drop and unregister the partitions older than the retention window
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Summarise, drop and unregister the partitions older than the retention window
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- backup
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_idx_unique_ci_2.sql
+    content: |
+      CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);
+      INSERT INTO bookings_contacts (id, email, logins) VALUES
+        (1, 'ivo@booking.example', 43),
+        (2, 'hana@booking.example', 73),
+        (3, 'gus@booking.example', 70),
+        (4, 'jun@booking.example', 4),
+        (5, 'fay@booking.example', 5),
+        (6, 'noor@booking.example', 81),
+        (7, 'ada@booking.example', 68),
+        (8, 'Ivo@booking.example', 3),
+        (9, 'GUS@booking.example', 5),
+        (10, 'Fay@BOOKING.EXAMPLE', 2);
+    readonly: true
+  - path: ticket_b_schema_part_retention_3.sql
+    content: |
+      CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202503 (id, amount) VALUES
+        (1, 308),
+        (2, 347),
+        (3, 378),
+        (4, 350);
+      CREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202504 (id, amount) VALUES
+        (101, 115),
+        (102, 258),
+        (103, 125),
+        (104, 93),
+        (105, 270);
+      CREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202505 (id, amount) VALUES
+        (201, 320),
+        (202, 53),
+        (203, 144),
+        (204, 301);
+      CREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+      INSERT INTO tickets_p202506 (id, amount) VALUES
+        (301, 303),
+        (302, 349);
+      CREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);
+      INSERT INTO tickets_parts (part, month) VALUES
+        ('tickets_p202503', '2025-03'),
+        ('tickets_p202504', '2025-04'),
+        ('tickets_p202505', '2025-05'),
+        ('tickets_p202506', '2025-06');
+      CREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Two traveller accounts, one address: bookings contacts differ only by letter case =====
+      -- Two traveller accounts, one address: bookings contacts differ only by letter case
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Retention for the ticket partitions: drop old months without losing their totals =====
+      -- Retention for the ticket partitions: drop old months without losing their totals
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: no case-only duplicates remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO bookings_contacts (id, email, logins) VALUES\n  (1, 'ivo@booking.example', 43),\n  (2, 'hana@booking.example', 73),\n  (3, 'gus@booking.example', 70),\n  (4, 'jun@booking.example', 4),\n  (5, 'fay@booking.example', 5),\n  (6, 'noor@booking.example', 81),\n  (7, 'ada@booking.example', 68),\n  (8, 'Ivo@booking.example', 3),\n  (9, 'GUS@booking.example', 5),\n  (10, 'Fay@BOOKING.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT lower(email) FROM bookings_contacts GROUP BY 1 HAVING COUNT(*) > 1') == []
+  - name: 'B: the old tables are gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert not set(tables()) & {'tickets_p202503', 'tickets_p202504'}, tables()
+  hidden_tests:
+  - name: 'A: the oldest account of each address survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO bookings_contacts (id, email, logins) VALUES\n  (1, 'ivo@booking.example', 43),\n  (2, 'hana@booking.example', 73),\n  (3, 'gus@booking.example', 70),\n  (4, 'jun@booking.example', 4),\n  (5, 'fay@booking.example', 5),\n  (6, 'noor@booking.example', 81),\n  (7, 'ada@booking.example', 68),\n  (8, 'Ivo@booking.example', 3),\n  (9, 'GUS@booking.example', 5),\n  (10, 'Fay@BOOKING.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM bookings_contacts ORDER BY id') == [(i,) for i in range(1, 8)]
+  - name: 'A: a new copy in capitals is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO bookings_contacts (id, email, logins) VALUES\n  (1, 'ivo@booking.example', 43),\n  (2, 'hana@booking.example', 73),\n  (3, 'gus@booking.example', 70),\n  (4, 'jun@booking.example', 4),\n  (5, 'fay@booking.example', 5),\n  (6, 'noor@booking.example', 81),\n  (7, 'ada@booking.example', 68),\n  (8, 'Ivo@booking.example', 3),\n  (9, 'GUS@booking.example', 5),\n  (10, 'Fay@BOOKING.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO bookings_contacts(email, logins) VALUES ('HANA@BOOKING.EXAMPLE', 1)"), 'duplicate accepted'
+  - name: 'A: renaming onto an existing address is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO bookings_contacts (id, email, logins) VALUES\n  (1, 'ivo@booking.example', 43),\n  (2, 'hana@booking.example', 73),\n  (3, 'gus@booking.example', 70),\n  (4, 'jun@booking.example', 4),\n  (5, 'fay@booking.example', 5),\n  (6, 'noor@booking.example', 81),\n  (7, 'ada@booking.example', 68),\n  (8, 'Ivo@booking.example', 3),\n  (9, 'GUS@booking.example', 5),\n  (10, 'Fay@BOOKING.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("UPDATE bookings_contacts SET email = 'JUN@booking.example' WHERE id = 1"), 'duplicate accepted'
+  - name: 'A: a new address still works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_contacts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, logins INTEGER NOT NULL);\nINSERT INTO bookings_contacts (id, email, logins) VALUES\n  (1, 'ivo@booking.example', 43),\n  (2, 'hana@booking.example', 73),\n  (3, 'gus@booking.example', 70),\n  (4, 'jun@booking.example', 4),\n  (5, 'fay@booking.example', 5),\n  (6, 'noor@booking.example', 81),\n  (7, 'ada@booking.example', 68),\n  (8, 'Ivo@booking.example', 3),\n  (9, 'GUS@booking.example', 5),\n  (10, 'Fay@BOOKING.EXAMPLE', 2);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_contacts(email, logins) VALUES ('new.person@booking.example', 1)")
+      assert scalar('SELECT COUNT(*) FROM bookings_contacts') == 8
+  - name: 'B: totals match what was dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [(m,) + tuple(o.execute('SELECT COUNT(*), SUM(amount) FROM ' + p).fetchone()) for p, m in [('tickets_p202503', '2025-03'), ('tickets_p202504', '2025-04')]]
+      assert rows('SELECT month, rows_n, amount FROM tickets_parts_totals ORDER BY month') == want
+  - name: 'B: the registry lists only the kept months'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT month FROM tickets_parts ORDER BY month') == [('2025-05',), ('2025-06',)]
+  - name: 'B: kept partitions are intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_p202503 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202503 (id, amount) VALUES\n  (1, 308),\n  (2, 347),\n  (3, 378),\n  (4, 350);\nCREATE TABLE tickets_p202504 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202504 (id, amount) VALUES\n  (101, 115),\n  (102, 258),\n  (103, 125),\n  (104, 93),\n  (105, 270);\nCREATE TABLE tickets_p202505 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202505 (id, amount) VALUES\n  (201, 320),\n  (202, 53),\n  (203, 144),\n  (204, 301);\nCREATE TABLE tickets_p202506 (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);\nINSERT INTO tickets_p202506 (id, amount) VALUES\n  (301, 303),\n  (302, 349);\nCREATE TABLE tickets_parts (part TEXT PRIMARY KEY, month TEXT NOT NULL);\nINSERT INTO tickets_parts (part, month) VALUES\n  ('tickets_p202503', '2025-03'),\n  ('tickets_p202504', '2025-04'),\n  ('tickets_p202505', '2025-05'),\n  ('tickets_p202506', '2025-06');\nCREATE TABLE tickets_parts_totals (month TEXT PRIMARY KEY, rows_n INTEGER NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for p in ['tickets_p202505', 'tickets_p202506']:
+          assert rows('SELECT * FROM ' + p) == o.execute('SELECT * FROM ' + p).fetchall()
+  timeout: 24
+  instructions: |-
+    Ticket A: Keep the row with the lowest id of each address (ignore letter case) and delete the later copies. Then make bookings_contacts reject a new address that differs only by case, on INSERT and on UPDATE.
+    Ticket B: For each partition listed in tickets_parts with month before 2025-05: insert its month, row count and SUM(amount) into tickets_parts_totals, DROP the table and remove its line from tickets_parts. Newer partitions must stay untouched.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Backup Workflows (not scored): look at whether a recent, restorable
-    backup exists.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at whether a recent, restorable backup exists:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `psql --version`
-
-  3. In the terminal, run `df -h`
-
-  Write down what normal looks like.'

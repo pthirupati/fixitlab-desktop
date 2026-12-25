@@ -1,9 +1,10 @@
-title: 'Service Mesh: Failover — Integration Lab (set 9)'
+title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and the old inventory
+  URL returns 404'
 slug: academy-service-mesh-090-integration-failover-9
 technology: service-mesh
 category: Cross-Technology
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,67 +12,131 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Failover: locality and backup destinations. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on locality and backup destinations.
+  SYMPTOM:
+
+  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify locality and backup destinations
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at locality and backup destinations.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to
+  balance succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten
+  to /stock.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Set a timeout that fits the backend
+- Align client and server TLS settings
+- Rewrite a request path
+initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+
+  3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Failover: locality and backup destinations.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    banking -o yaml (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3) kubectl get virtualservice
+    warehouse -n logistics -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get destinationrules -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) The client is told to send plaintext to
+    a STRICT server. (3) The route forwards the old path unchanged.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get svc -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
+    (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication). (3) Add rewrite:
+    {uri: /stock} to the /inventory route.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get endpoints -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
+    (2) Calls to balance succeed with STRICT mTLS still enforced. (3) http://warehouse.logistics/inventory works
+    by being rewritten to /stock.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get destinationrules -A`
-
-    2. In the terminal, run `kubectl get svc -A`
-
-    3. In the terminal, run `kubectl get endpoints -A`
-
-    Write down each dependency you can see.'
+  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml\
+    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
+    \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
+    \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n\
+    \  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host:\
+    \ warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
 cross_technology: true
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
 solution:
-  summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
-  files_changed: []
+  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml so that it reads:\n\
+    apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\n\
+    spec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\n\
+    kubectl apply -f wallet.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n\
+    \  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+    \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
+  files_changed:
+  - banking.yaml
+  - wallet.yaml
+  - logistics.yaml
   commands_run:
-  - kubectl get destinationrules -A
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at locality and backup destinations:
+  - kubectl apply -f banking.yaml
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f logistics.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Calls to balance succeed with\
+  \ STRICT mTLS still enforced. Cause: The client is told to send plaintext to a STRICT server.\nEdit wallet.yaml\
+  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
+  \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+  metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
+  \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. http://warehouse.logistics/inventory works by being rewritten\
+  \ to /stock. Cause: The route forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n\
+  \  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n\
+  \        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
+what_you_will_learn:
+- Route timeouts
+- DestinationRule tls modes
+- rewrite.uri
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to balance
+  succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten to /stock.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and the old inventory
+    URL returns 404'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls
+    to balance succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten
+    to /stock.'
+  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  1. In the terminal, run `kubectl get destinationrules -A`
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. In the terminal, run `kubectl get svc -A`
-
-  3. In the terminal, run `kubectl get endpoints -A`
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Failover (not scored): look at locality and backup destinations.'
+    3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

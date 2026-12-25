@@ -3,107 +3,164 @@ slug: rhel-tuned-wrong-profile
 technology: rhel-linux
 category: Fix
 difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 900
 max_score: 100
 is_free: true
-jira_priority: High
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: RHEL tuned Wrong Performance Profile. A RHEL host running an inappropriate tuned
-  profile for its workload.
+description: 'CONTEXT: rhel-86 was handed over with open items: (1) The server runs the powersave profile; this
+  role requires latency-performance. (2) The kernel parameter vm.max_map_count is 65530; this workload needs 262144,
+  also after reboot. (3) The batch job transcode starves the other services; it must finish, at nice 15.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-86). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the wrong tuned profile is active; Switch to the appropriate profile; Verify the
-  profile is corrected.
+  SYMPTOM: The server runs the powersave profile; this role requires latency-performance. The kernel parameter vm.max_map_count
+  is 65530; this workload needs 262144, also after reboot. The batch job transcode starves the other services; it
+  must finish, at nice 15.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A RHEL host running an inappropriate tuned profile for its workload.
-objectives: &id001
-- Confirm the wrong tuned profile is active
-- Switch to the appropriate profile
-- Verify the profile is corrected
+  OBJECTIVE: Activate the latency-performance profile. Set vm.max_map_count to 262144 now and persistently. Renice
+  transcode to 15.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Activate the latency-performance profile
+- Set vm.max_map_count to 262144 now and persistently
+- Renice transcode to 15
+initial_state: The server runs the powersave profile; this role requires latency-performance. The kernel parameter
+  vm.max_map_count is 65530; this workload needs 262144, also after reboot. The batch job transcode starves the
+  other services; it must finish, at nice 15.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A RHEL host running an inappropriate tuned profile for its workload. Look before
-    changing anything.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `tuned-adm active`, `tuned-adm
+    list`. (2) `sysctl vm.max_map_count`, `ls /etc/sysctl.d`. (3) `ps -eo pid,ni,pcpu,cmd --sort=-pcpu`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status tuned`. In the terminal, run `lscpu`.
+  content: (1) tuned applies one profile and remembers it in /etc/tuned/active_profile. (2) sysctl -w is temporary;
+    a file in /etc/sysctl.d is applied at boot. (3) A higher nice value means lower priority; the job keeps running.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the wrong tuned profile is active.'
+  content: 'Commands to work with: (1) tuned-adm profile NAME (2) write key = value into /etc/sysctl.d/NAME.conf;
+    sysctl --system (3) renice -n N -p PID'
 - order: 4
   cost: 40
-  content: 'Then: Switch to the appropriate profile; Verify the profile is corrected.'
+  content: 'Exact commands for the first part: tuned-adm profile latency-performance; echo ''vm.max_map_count =
+    262144'' > /etc/sysctl.d/90-max-map-count.conf; sysctl --system'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl status tuned`
-
-    2. In the terminal, run `lscpu`
-
-    Then: Switch to the appropriate profile; Verify the profile is corrected.'
-summary: 'RHEL tuned Wrong Performance Profile (practice, not scored): Confirm the wrong tuned profile
-  is active; Switch to the appropriate profile; Verify the profile is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: tuned-adm profile latency-performance; echo ''vm.max_map_count = 262144'' > /etc/sysctl.d/90-max-map-count.conf;
+    sysctl --system; renice -n 15 -p 2601'
+summary: Activate the latency-performance profile. Set vm.max_map_count to 262144 now and persistently. Renice transcode
+  to 15.
+estimated_minutes: 15
+xp_reward: 150
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- processes
+- sysctl
+- tuned
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Activate the latency-performance profile
+- Set vm.max_map_count to 262144 now and persistently
+- Renice transcode to 15
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-86
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: RHEL tuned Wrong Performance Profile
+  description: Activate the latency-performance profile. Set vm.max_map_count to 262144 now and persistently. Renice
+    transcode to 15.
+  background: The server runs the powersave profile; this role requires latency-performance. The kernel parameter
+    vm.max_map_count is 65530; this workload needs 262144, also after reboot. The batch job transcode starves the
+    other services; it must finish, at nice 15.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'RHEL tuned Wrong Performance Profile (practice, not scored): Confirm the wrong tuned profile
-    is active; Switch to the appropriate profile; Verify the profile is corrected.'
+  summary: '(1) tuned applies one profile and remembers it in /etc/tuned/active_profile. (2) sysctl -w is temporary;
+    a file in /etc/sysctl.d is applied at boot. (3) A higher nice value means lower priority; the job keeps running.
+    Commands: tuned-adm profile latency-performance; echo ''vm.max_map_count = 262144'' > /etc/sysctl.d/90-max-map-count.conf;
+    sysctl --system; renice -n 15 -p 2601'
   files_changed: []
   commands_run:
-  - systemctl status tuned
-  - lscpu
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes cmd:firewall-cmd but the lab is about tuning; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'A RHEL host running an inappropriate tuned profile for its workload.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl status tuned`
-
-  2. In the terminal, run `lscpu`
-
-
-  Goals:
-
-  1. Confirm the wrong tuned profile is active
-
-  2. Switch to the appropriate profile
-
-  3. Verify the profile is corrected'
+  - '(1) tuned applies one profile and remembers it in /etc/tuned/active_profile. (2) sysctl -w is temporary; a
+    file in /etc/sysctl.d is applied at boot. (3) A higher nice value means lower priority; the job keeps running.
+    Commands: tuned-adm profile latency-performance; echo ''vm.max_map_count = 262144'' > /etc/sysctl.d/90-max-map-count.conf;
+    sysctl --system; renice -n 15 -p 2601'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The active tuned profile is latency-performance
+    instruction: The active tuned profile is latency-performance. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The active tuned profile is latency-performance
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: vm.max_map_count is 262144 in the running kernel
+    instruction: vm.max_map_count is 262144 in the running kernel. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: vm.max_map_count is 262144 in the running kernel
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: vm.max_map_count=262144 is persisted for the next boot
+    instruction: vm.max_map_count=262144 is persisted for the next boot. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: vm.max_map_count=262144 is persisted for the next boot
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: transcode is still running, at nice value 15
+    instruction: transcode is still running, at nice value 15. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: transcode is still running, at nice value 15
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) tuned applies one profile and remembers it in /etc/tuned/active_profile. (2) sysctl -w
+  is temporary; a file in /etc/sysctl.d is applied at boot. (3) A higher nice value means lower priority; the job
+  keeps running. Commands: tuned-adm profile latency-performance; echo ''vm.max_map_count = 262144'' > /etc/sysctl.d/90-max-map-count.conf;
+  sysctl --system; renice -n 15 -p 2601'

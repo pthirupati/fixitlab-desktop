@@ -1,4 +1,4 @@
-title: Selinux Policy — Troubleshoot Lab (set 7)
+title: 'SELinux policy: boolean httpd_unified, SELinux enforcing and upload ownership for mosaic'
 slug: academy-rhel-linux-064-troubleshoot-selinux-policy-7
 technology: rhel-linux
 category: Fix
@@ -6,97 +6,177 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 1500
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Selinux Policy: mode, booleans and denials. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-49 was handed over with open items: (1) AVC denials show an application needs the policy
+  boolean httpd_unified. (2) The host was left in permissive mode after a debugging session. (3) Uploads fail with
+  EACCES: after a restore as root, /var/www-mosaic/uploads is no longer owned by the web account mosaiweb.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-49). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on mode, booleans
-  and denials.
+  SYMPTOM: AVC denials show an application needs the policy boolean httpd_unified. The host was left in permissive
+  mode after a debugging session. Uploads fail with EACCES: after a restore as root, /var/www-mosaic/uploads is
+  no longer owned by the web account mosaiweb.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify mode, booleans and denials
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at mode, booleans and denials.
+  OBJECTIVE: Enable httpd_unified persistently. Return SELinux to enforcing, now and at boot. Restore ownership
+  of the upload tree to mosaiweb.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Enable httpd_unified persistently
+- Return SELinux to enforcing, now and at boot
+- Restore ownership of the upload tree to mosaiweb
+initial_state: 'AVC denials show an application needs the policy boolean httpd_unified. The host was left in permissive
+  mode after a debugging session. Uploads fail with EACCES: after a restore as root, /var/www-mosaic/uploads is
+  no longer owned by the web account mosaiweb.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Selinux Policy: mode, booleans and denials.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `ausearch -m AVC -ts recent`,
+    `getsebool httpd_unified`. (2) `getenforce`, `cat /etc/selinux/config`. (3) `ls -lR /var/www-mosaic`.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `getenforce`. Read everything it shows.'
+  content: (1) setsebool without -P is lost at reboot. (2) setenforce changes the running mode only; the config
+    file sets the boot mode. (3) Ownership must be fixed recursively, but only on the writable tree.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `semanage boolean -l`. Compare it with what the first step showed.'
+  content: 'Commands to work with: (1) setsebool -P NAME on (2) setenforce 1; edit SELINUX= in /etc/selinux/config
+    (3) chown -R user:group dir'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `journalctl -n 30`. Put the three results together.'
+  content: 'Exact commands for the first part: setsebool -P httpd_unified on; setenforce 1; sed -i ''s/^SELINUX=.*/SELINUX=enforcing/''
+    /etc/selinux/config'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `getenforce`
-
-    2. In the terminal, run `semanage boolean -l`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: setsebool -P httpd_unified on; setenforce 1; sed -i ''s/^SELINUX=.*/SELINUX=enforcing/''
+    /etc/selinux/config; chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'
+summary: Enable httpd_unified persistently. Return SELinux to enforcing, now and at boot. Restore ownership of the
+  upload tree to mosaiweb.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- rhel-linux
+- boolean
+- ownership
+- selinux
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Enable httpd_unified persistently
+- Return SELinux to enforcing, now and at boot
+- Restore ownership of the upload tree to mosaiweb
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-49
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'SELinux policy: boolean httpd_unified, SELinux enforcing and upload ownership for mosaic'
+  description: Enable httpd_unified persistently. Return SELinux to enforcing, now and at boot. Restore ownership
+    of the upload tree to mosaiweb.
+  background: 'AVC denials show an application needs the policy boolean httpd_unified. The host was left in permissive
+    mode after a debugging session. Uploads fail with EACCES: after a restore as root, /var/www-mosaic/uploads is
+    no longer owned by the web account mosaiweb.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Selinux Policy (not scored): look at mode, booleans and denials.'
+  summary: '(1) setsebool without -P is lost at reboot. (2) setenforce changes the running mode only; the config
+    file sets the boot mode. (3) Ownership must be fixed recursively, but only on the writable tree. Commands: setsebool
+    -P httpd_unified on; setenforce 1; sed -i ''s/^SELINUX=.*/SELINUX=enforcing/'' /etc/selinux/config; chown -R
+    mosaiweb:mosaiweb /var/www-mosaic/uploads'
   files_changed: []
   commands_run:
-  - getenforce
-  - semanage boolean -l
-  - journalctl -n 30
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: Grader probes unit:auditd but the lab is about crypto, selinux; it cannot tell whether
-  the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Work through these, looking at mode, booleans and denials:
-
-  1. In the terminal, run `getenforce`
-
-  2. In the terminal, run `semanage boolean -l`
-
-  3. In the terminal, run `journalctl -n 30`
-
-  Write down your theory and the one output that supports it.'
+  - '(1) setsebool without -P is lost at reboot. (2) setenforce changes the running mode only; the config file sets
+    the boot mode. (3) Ownership must be fixed recursively, but only on the writable tree. Commands: setsebool -P
+    httpd_unified on; setenforce 1; sed -i ''s/^SELINUX=.*/SELINUX=enforcing/'' /etc/selinux/config; chown -R mosaiweb:mosaiweb
+    /var/www-mosaic/uploads'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: SELinux boolean httpd_unified is on now
+    instruction: SELinux boolean httpd_unified is on now. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: SELinux boolean httpd_unified is on now
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: httpd_unified stays on after a reboot
+    instruction: httpd_unified stays on after a reboot. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: httpd_unified stays on after a reboot
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: SELinux is enforcing right now
+    instruction: SELinux is enforcing right now. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: SELinux is enforcing right now
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /etc/selinux/config keeps it enforcing after a reboot
+    instruction: /etc/selinux/config keeps it enforcing after a reboot. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /etc/selinux/config keeps it enforcing after a reboot
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb
+    instruction: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: /var/www-mosaic/uploads and everything in it belongs to mosaiweb:mosaiweb
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: mosaiweb can create files in /var/www-mosaic/uploads
+    instruction: mosaiweb can create files in /var/www-mosaic/uploads. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: mosaiweb can create files in /var/www-mosaic/uploads
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) setsebool without -P is lost at reboot. (2) setenforce changes the running mode only;
+  the config file sets the boot mode. (3) Ownership must be fixed recursively, but only on the writable tree. Commands:
+  setsebool -P httpd_unified on; setenforce 1; sed -i ''s/^SELINUX=.*/SELINUX=enforcing/'' /etc/selinux/config;
+  chown -R mosaiweb:mosaiweb /var/www-mosaic/uploads'

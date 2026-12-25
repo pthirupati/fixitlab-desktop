@@ -3,109 +3,186 @@ slug: shell-rsync-delete-danger
 technology: shell-script
 category: Fix
 difficulty: hard
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
-is_free: true
-jira_priority: High
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Backup Script rsync --delete Wipes Target. An ops shell script whose rsync --delete
-  can run with an empty source path, endangering the backup target.
+description: 'CONTEXT: The team script rsync_delete_danger.sh has defects reported by its users. `mirror`: a missing
+  source empties the destination. `backup`: the archive stores full paths and failures are reported as ok. `release`:
+  when the directory is missing, the file in the current folder is removed.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the unsafe rsync --delete pattern; Guard against empty/unset source paths; Verify
-  the script is corrected.
+  SYMPTOM: `mirror`: a missing source empties the destination. `backup`: the archive stores full paths and failures
+  are reported as ok. `release`: when the directory is missing, the file in the current folder is removed.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops shell script whose rsync --delete can run with an empty source path, endangering
-  the backup target.
-objectives: &id001
-- Confirm the unsafe rsync --delete pattern
-- Guard against empty/unset source paths
-- Verify the script is corrected
+  OBJECTIVE: Repair the subcommands `mirror`, `backup`, `release` of rsync_delete_danger.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'mirror: make DST contain exactly the files of SRC. When SRC is missing or has no files, change nothing and exit
+  1.'
+- 'backup: create the gzip tar ARCHIVE of DIR with relative member names starting with DIR''s own name, and print
+  `ok`; exit non-zero if DIR is missing.'
+- 'release: enter DIR and remove its file `stale.lock`, then print `released`; if DIR does not exist, change nothing
+  and exit non-zero.'
+initial_state: '`mirror`: a missing source empties the destination. `backup`: the archive stores full paths and
+  failures are reported as ok. `release`: when the directory is missing, the file in the current folder is removed.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops shell script whose rsync --delete can run with an empty source path, endangering
-    the backup target. Look before changing anything.'
+  content: Read README.txt, then try `mirror`, `backup`, `release` of rsync_delete_danger.sh by hand with awkward
+    input (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ls -l /opt`. In the terminal, run `bash --version`.
+  content: 'mirror: Check the source before deleting anything in the destination. backup: tar -C changes directory
+    first, so members are stored relative to it. release: An unchecked cd leaves you where you were, and the next
+    command acts there.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the unsafe rsync --delete pattern.'
+  content: 'Constructs to use in rsync_delete_danger.sh: mirror: [ -d "$1" ] && [ -n "$(ls -A "$1")" ] || return
+    1  backup: tar -czf "$2" -C "$(dirname "$1")" "$(basename "$1")" || return 1  release: cd "$1" || return 1'
 - order: 4
   cost: 40
-  content: 'Then: Guard against empty/unset source paths; Verify the script is corrected.'
+  content: "A correct version of the `mirror` part of rsync_delete_danger.sh:\nmirror_cmd() {\n  [ -d \"$1\" ] &&\
+    \ [ -n \"$(ls -A \"$1\")\" ] && [ -n \"${2:-}\" ] || { echo \"empty source or no destination\" >&2; return 1;\
+    \ }\n  mkdir -p -- \"./$2\"\n  local f\n  for f in \"./$2\"/*; do [ -f \"$f\" ] && rm -f -- \"$f\"; done\n \
+    \ cp -R \"$1\"/. \"./$2\"/\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ls -l /opt`
-
-    2. In the terminal, run `bash --version`
-
-    Then: Guard against empty/unset source paths; Verify the script is corrected.'
-summary: 'Backup Script rsync --delete Wipes Target (practice, not scored): Confirm the unsafe rsync --delete
-  pattern; Guard against empty/unset source paths; Verify the script is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of rsync_delete_danger.sh:\nbackup_cmd() {\n  [ -d \"$1\" ] || return\
+    \ 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\")\" || return 1\n  tar -tzf \"$2\" > members.txt\n\
+    \  echo ok\n}\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n  echo released\n}"
+summary: Repair the subcommands `mirror`, `backup`, `release` of rsync_delete_danger.sh so each behaves as README.txt
+  says.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- mirror
+- backup
+- release
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'safe mirroring: Check the source before deleting anything in the destination.'
+- 'writing a backup: tar -C changes directory first, so members are stored relative to it.'
+- 'unchecked cd: An unchecked cd leaves you where you were, and the next command acts there.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Backup Script rsync --delete Wipes Target
+  description: Repair the subcommands `mirror`, `backup`, `release` of rsync_delete_danger.sh so each behaves as
+    README.txt says.
+  background: '`mirror`: a missing source empties the destination. `backup`: the archive stores full paths and failures
+    are reported as ok. `release`: when the directory is missing, the file in the current folder is removed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Backup Script rsync --delete Wipes Target (practice, not scored): Confirm the unsafe rsync
-    --delete pattern; Guard against empty/unset source paths; Verify the script is corrected.'
+  summary: "mirror: Check the source before deleting anything in the destination. backup: tar -C changes directory\
+    \ first, so members are stored relative to it. release: An unchecked cd leaves you where you were, and the next\
+    \ command acts there.\n\n#!/usr/bin/env bash\n# rsync_delete_danger.sh SUBCOMMAND [ARGS...]   (the contract\
+    \ of each subcommand is in README.txt)\n\nmirror_cmd() {\n  [ -d \"$1\" ] && [ -n \"$(ls -A \"$1\")\" ] && [\
+    \ -n \"${2:-}\" ] || { echo \"empty source or no destination\" >&2; return 1; }\n  mkdir -p -- \"./$2\"\n  local\
+    \ f\n  for f in \"./$2\"/*; do [ -f \"$f\" ] && rm -f -- \"$f\"; done\n  cp -R \"$1\"/. \"./$2\"/\n}\n\nbackup_cmd()\
+    \ {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\")\" || return\
+    \ 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n\
+    \  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    mirror) mirror_cmd\
+    \ \"$@\" ;;\n    backup) backup_cmd \"$@\" ;;\n    release) release_cmd \"$@\" ;;\n    *) echo \"usage: rsync_delete_danger.sh\
+    \ {mirror|backup|release} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
   files_changed: []
   commands_run:
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about boot, shell; it cannot tell whether
-  the lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops shell script whose rsync --delete can run with an empty source path, endangering
-  the backup target.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ls -l /opt`
-
-  2. In the terminal, run `bash --version`
-
-
-  Goals:
-
-  1. Confirm the unsafe rsync --delete pattern
-
-  2. Guard against empty/unset source paths
-
-  3. Verify the script is corrected'
+  - "mirror: Check the source before deleting anything in the destination. backup: tar -C changes directory first,\
+    \ so members are stored relative to it. release: An unchecked cd leaves you where you were, and the next command\
+    \ acts there.\n\n#!/usr/bin/env bash\n# rsync_delete_danger.sh SUBCOMMAND [ARGS...]   (the contract of each\
+    \ subcommand is in README.txt)\n\nmirror_cmd() {\n  [ -d \"$1\" ] && [ -n \"$(ls -A \"$1\")\" ] && [ -n \"${2:-}\"\
+    \ ] || { echo \"empty source or no destination\" >&2; return 1; }\n  mkdir -p -- \"./$2\"\n  local f\n  for\
+    \ f in \"./$2\"/*; do [ -f \"$f\" ] && rm -f -- \"$f\"; done\n  cp -R \"$1\"/. \"./$2\"/\n}\n\nbackup_cmd()\
+    \ {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\")\" || return\
+    \ 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n\
+    \  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    mirror) mirror_cmd\
+    \ \"$@\" ;;\n    backup) backup_cmd \"$@\" ;;\n    release) release_cmd \"$@\" ;;\n    *) echo \"usage: rsync_delete_danger.sh\
+    \ {mirror|backup|release} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`mirror` behaves as described (safe mirroring)'
+    instruction: '`mirror` behaves as described (safe mirroring). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`mirror` behaves as described (safe mirroring)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`backup` behaves as described (writing a backup)'
+    instruction: '`backup` behaves as described (writing a backup). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.'
+    expected_output: '`backup` behaves as described (writing a backup)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`release` behaves as described (unchecked cd)'
+    instruction: '`release` behaves as described (unchecked cd). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`release` behaves as described (unchecked cd)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "mirror: Check the source before deleting anything in the destination. backup: tar -C changes\
+  \ directory first, so members are stored relative to it. release: An unchecked cd leaves you where you were, and\
+  \ the next command acts there.\n\n#!/usr/bin/env bash\n# rsync_delete_danger.sh SUBCOMMAND [ARGS...]   (the contract\
+  \ of each subcommand is in README.txt)\n\nmirror_cmd() {\n  [ -d \"$1\" ] && [ -n \"$(ls -A \"$1\")\" ] && [ -n\
+  \ \"${2:-}\" ] || { echo \"empty source or no destination\" >&2; return 1; }\n  mkdir -p -- \"./$2\"\n  local\
+  \ f\n  for f in \"./$2\"/*; do [ -f \"$f\" ] && rm -f -- \"$f\"; done\n  cp -R \"$1\"/. \"./$2\"/\n}\n\nbackup_cmd()\
+  \ {\n  [ -d \"$1\" ] || return 1\n  tar -czf \"$2\" -C \"$(dirname \"$1\")\" \"$(basename \"$1\")\" || return\
+  \ 1\n  tar -tzf \"$2\" > members.txt\n  echo ok\n}\n\nrelease_cmd() {\n  cd \"$1\" || return 1\n  rm -f stale.lock\n\
+  \  echo released\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    mirror) mirror_cmd\
+  \ \"$@\" ;;\n    backup) backup_cmd \"$@\" ;;\n    release) release_cmd \"$@\" ;;\n    *) echo \"usage: rsync_delete_danger.sh\
+  \ {mirror|backup|release} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

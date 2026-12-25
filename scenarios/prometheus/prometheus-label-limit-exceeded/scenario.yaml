@@ -1,22 +1,32 @@
-title: label_limit exceeded on a target
+title: 'Prometheus: slow SNMP exporter timing out, alert summary without a host and database alerts going to chat'
 slug: prometheus-label-limit-exceeded
 category: Fix
-description: 'CONTEXT: label_limit exceeded on a target. label_limit too low; the target is rejected.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — label_limit too low; the target is rejected; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The snmp target fails with ''context deadline exceeded''.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. A critical database alert showed up in chat instead of paging the database on-call.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; The BrokerBusy summary names
+  the broken instance; team=db alerts are delivered to db-pager.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: medium
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,44 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — label_limit too low; the target is rejected.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: label_limit too low; the target is rejected. The Prometheus console renders the broken
-  state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Size a scrape timeout
+- Write useful alert annotations
+- Route alerts to the owning team
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. A critical database alert showed up in chat instead of paging the database on-call.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: label_limit too low; the target is rejected. The Prometheus console renders the broken
-    state; the configuration file /etc/prometheus/prometheus.yml must be corrected. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    the annotations of BrokerBusy (3) the team="db" route in alertmanager.yml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`.
-    In the terminal, run `journalctl -u prometheus -n 20`.
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) the template refers to
+    a label that does not exist. (3) the route names the wrong receiver.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Template with a label the series really has. (3) Check the receiver of the team="db" route.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — label_limit too low; the target is rejected; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) The BrokerBusy summary
+    names the broken instance. (3) team=db alerts are delivered to db-pager.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    2. In the terminal, run `journalctl -u prometheus -n 20`
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
-    Then: Diagnose the fault — label_limit too low; the target is rejected; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
 technology: prometheus
-summary: 'label_limit exceeded on a target (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — label_limit too
-  low; the target is rejected; Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; The BrokerBusy summary names the
+  broken instance; team=db alerts are delivered to db-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +82,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scrape_timeout
+- templating $labels
+- routes and receivers
 environment:
   nodes:
   - role: primary
@@ -94,36 +103,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'label_limit exceeded on a target (practice, not scored): Open the Prometheus console from
-    the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — label_limit
-    too low; the target is rejected; Edit /etc/prometheus/prometheus.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). No graded lab covers this topic yet.'
-solution_explanation: 'label_limit too low; the target is rejected. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
+
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  Walkthrough:
+  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  2. In the terminal, run `journalctl -u prometheus -n 20`
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
 
-  Goals:
+  3. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: slow SNMP exporter timing out, alert summary without a host and database alerts going to chat'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; The BrokerBusy summary names
+    the broken instance; team=db alerts are delivered to db-pager.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
 
-  2. Diagnose the fault — label_limit too low; the target is rejected.
+    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. A critical database alert showed up in chat instead of paging the database on-call.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

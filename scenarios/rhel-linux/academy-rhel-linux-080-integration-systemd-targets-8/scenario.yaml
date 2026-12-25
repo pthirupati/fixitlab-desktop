@@ -1,108 +1,201 @@
-title: Systemd Targets — Integration Lab (set 8)
+title: 'systemd targets and units: harvest-cleanup timer, tally-gw environment file and persistent journal'
 slug: academy-rhel-linux-080-integration-systemd-targets-8
 technology: rhel-linux
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: rhel
-time_limit: 1200
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on RHEL Linux Systemd Targets: default target and what it pulls in. Nothing
-  is marked pass or fail, so explore freely.
+dual_terminal: false
+description: 'CONTEXT: rhel-21 was handed over with open items: (1) harvest-cleanup.timer never fires; it should
+  start harvest-cleanup.service every day at 05:00. (2) tally-gw.service fails because its EnvironmentFile /etc/sysconfig/tally-gw
+  is missing; a template is in /usr/share/tally-gw/env.sample and the port must be 8174. (3) Logs from before the
+  last reboot are gone. They must be kept on disk, using at most 300M.
 
 
-  ENVIRONMENT: The RHEL Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-21). You are root on a training host that behaves like a
+  real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on default target and what it pulls
-  in.
+  SYMPTOM: harvest-cleanup.timer never fires; it should start harvest-cleanup.service every day at 05:00. tally-gw.service
+  fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+  and the port must be 8174. Logs from before the last reboot are gone. They must be kept on disk, using at most
+  300M.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify default target and what it pulls in
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at default target and what it pulls in.
+  OBJECTIVE: Fix, enable and start harvest-cleanup.timer. Create the environment file and start tally-gw. Make the
+  journal persistent with a 300M cap.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Fix, enable and start harvest-cleanup.timer
+- Create the environment file and start tally-gw
+- Make the journal persistent with a 300M cap
+initial_state: harvest-cleanup.timer never fires; it should start harvest-cleanup.service every day at 05:00. tally-gw.service
+  fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+  and the port must be 8174. Logs from before the last reboot are gone. They must be kept on disk, using at most
+  300M.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Systemd Targets: default target and what
-    it pulls in.'
+  content: There are 3 separate problems; check each one before changing anything. (1) `systemctl list-timers --all`,
+    `cat /etc/systemd/system/harvest-cleanup.timer`. (2) `journalctl -u tally-gw`, `systemctl cat tally-gw`. (3)
+    `cat /etc/systemd/journald.conf`; there is no /var/log/journal.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl get-default`. Read everything it shows.'
+  content: (1) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (2)
+    A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line.
+    (3) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-units --type=target`. Compare it with what the
-    first step showed.'
+  content: 'Commands to work with: (1) edit OnCalendar; daemon-reload; systemctl enable --now name.timer (2) write
+    the file, then systemctl restart unit (3) write a drop-in under journald.conf.d; systemctl restart systemd-journald'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl list-units --failed`. Put the three results together.'
+  content: 'Exact commands for the first part: sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/harvest-cleanup.timer;
+    systemctl daemon-reload; systemctl enable --now harvest-cleanup.timer; printf ''LISTEN_PORT=8174\nLOG_LEVEL=info\n''
+    > /etc/sysconfig/tally-gw; systemctl restart tally-gw'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl get-default`
-
-    2. In the terminal, run `systemctl list-units --type=target`
-
-    3. In the terminal, run `systemctl list-units --failed`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it pulls
-  in.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/harvest-cleanup.timer;
+    systemctl daemon-reload; systemctl enable --now harvest-cleanup.timer; printf ''LISTEN_PORT=8174\nLOG_LEVEL=info\n''
+    > /etc/sysconfig/tally-gw; systemctl restart tally-gw; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n''
+    > /etc/systemd/journald.conf.d/10-persist.conf; systemctl restart systemd-journald'
+summary: Fix, enable and start harvest-cleanup.timer. Create the environment file and start tally-gw. Make the journal
+  persistent with a 300M cap.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic rhel linux literacy
+- Basic Linux command-line literacy
 tags:
-- do
-- hands-on
-- rhel-linux
+- journald
+- systemd
+- timers
 linked_tutorial: rhel-linux-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix, enable and start harvest-cleanup.timer
+- Create the environment file and start tally-gw
+- Make the journal persistent with a 300M cap
 environment:
   nodes:
   - role: primary
-    os: FixitLab RHEL practice host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: rhel-21
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - rhel linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'systemd targets and units: harvest-cleanup timer, tally-gw environment file and persistent journal'
+  description: Fix, enable and start harvest-cleanup.timer. Create the environment file and start tally-gw. Make
+    the journal persistent with a 300M cap.
+  background: harvest-cleanup.timer never fires; it should start harvest-cleanup.service every day at 05:00. tally-gw.service
+    fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+    and the port must be 8174. Logs from before the last reboot are gone. They must be kept on disk, using at most
+    300M.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Practice walkthrough for Systemd Targets (not scored): look at default target and what it
-    pulls in.'
+  summary: '(1) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service.
+    (2) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line.
+    (3) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands: sed
+    -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/harvest-cleanup.timer; systemctl daemon-reload;
+    systemctl enable --now harvest-cleanup.timer; printf ''LISTEN_PORT=8174\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+    systemctl restart tally-gw; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n'' > /etc/systemd/journald.conf.d/10-persist.conf;
+    systemctl restart systemd-journald'
   files_changed: []
   commands_run:
-  - systemctl get-default
-  - systemctl list-units --type=target
-  - systemctl list-units --failed
-  reference_docs: rhel-linux-fundamentals
-is_active: false
-retired_reason: 'Template clone: 1 of ~10 copies of one lab with a byte-identical single-line check.sh
-  (systemctl is-active sssd (a systemd-targets lab that grades sssd)), templated hints. Replaced by the
-  state-graded rhel-*-down labs and the lx-* labs.'
-solution_explanation: 'Work through these, looking at default target and what it pulls in:
-
-  1. In the terminal, run `systemctl get-default`
-
-  2. In the terminal, run `systemctl list-units --type=target`
-
-  3. In the terminal, run `systemctl list-units --failed`
-
-  Write down each dependency you can see.'
+  - '(1) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the service. (2) A missing
+    EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line. (3) Storage=persistent
+    and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands: sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-*
+    05:00/'' /etc/systemd/system/harvest-cleanup.timer; systemctl daemon-reload; systemctl enable --now harvest-cleanup.timer;
+    printf ''LISTEN_PORT=8174\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw; systemctl restart tally-gw; printf
+    ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n'' > /etc/systemd/journald.conf.d/10-persist.conf; systemctl
+    restart systemd-journald'
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: harvest-cleanup.timer fires daily at 05:00
+    instruction: harvest-cleanup.timer fires daily at 05:00. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: harvest-cleanup.timer fires daily at 05:00
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: harvest-cleanup.timer is enabled and active
+    instruction: harvest-cleanup.timer is enabled and active. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: harvest-cleanup.timer is enabled and active
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/sysconfig/tally-gw sets LISTEN_PORT=8174
+    instruction: /etc/sysconfig/tally-gw sets LISTEN_PORT=8174. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/sysconfig/tally-gw sets LISTEN_PORT=8174
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: tally-gw.service is active
+    instruction: tally-gw.service is active. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: tally-gw.service is active
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: journald stores logs persistently
+    instruction: journald stores logs persistently. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: journald stores logs persistently
+  - step: 6
+    task: t6
+    command: '# task:t6'
+    next_on: task_check
+    title: The journal is capped at 300M
+    instruction: The journal is capped at 300M. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The journal is capped at 300M
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+cross_technology: true
+graded_family: linux_practice
+solution_explanation: '(1) A timer with an unparsable OnCalendar is refused; enable and start the .timer, not the
+  service. (2) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting
+  the line. (3) Storage=persistent and SystemMaxUse= in journald.conf or a drop-in; then restart journald. Commands:
+  sed -i ''s/^OnCalendar=.*/OnCalendar=*-*-* 05:00/'' /etc/systemd/system/harvest-cleanup.timer; systemctl daemon-reload;
+  systemctl enable --now harvest-cleanup.timer; printf ''LISTEN_PORT=8174\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+  systemctl restart tally-gw; printf ''[Journal]\nStorage=persistent\nSystemMaxUse=300M\n'' > /etc/systemd/journald.conf.d/10-persist.conf;
+  systemctl restart systemd-journald'

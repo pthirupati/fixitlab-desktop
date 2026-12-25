@@ -1,0 +1,164 @@
+title: 'Kubernetes: tokens is missing its Secret, cruncher cannot use its dedicated node and the query Service has
+  no endpoints'
+slug: k8s-hpa-scaling
+category: Fix
+difficulty: medium
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+
+
+  OBJECTIVE: Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas; cruncher runs on the dedicated node batch-1, which keeps its taint; http://query.search:8080/ answers
+  from inside the cluster.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 900
+max_score: 100
+is_free: false
+objectives:
+- Create the Secret a workload depends on
+- Tolerate a taint instead of removing it
+- Match a Service selector to pod labels
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n auth
+    (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl get endpoints query -n search;
+    kubectl get pods -n search --show-labels
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) Secret token-keys was never created. (2) The node is tainted dedicated=batch
+    and the pods do not tolerate it. (3) The Service selects app=querry, a label no pod carries.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>
+    (2) Add a toleration for dedicated=batch:NoSchedule to the pod template. (3) Make the Service selector match
+    the pod label app=query.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) Secret token-keys (key signing-key) exists and tokens runs
+    2 ready replicas. (2) cruncher runs on the dedicated node batch-1, which keeps its taint. (3) http://query.search:8080/
+    answers from inside the cluster.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+initial_state: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+  value will do in this lab.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+technology: kubernetes
+summary: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas;
+  cruncher runs on the dedicated node batch-1, which keeps its taint; http://query.search:8080/ answers from inside
+  the cluster.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- secretKeyRef
+- Taints and tolerations
+- How Services find pods
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  files_changed: []
+  commands_run:
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret
+  token-keys was never created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
+
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+
+  3. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
+  pod carries.
+
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: tokens is missing its Secret, cruncher cannot use its dedicated node and the query Service
+    has no endpoints'
+  description: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+    replicas; cruncher runs on the dedicated node batch-1, which keeps its taint; http://query.search:8080/ answers
+    from inside the cluster.'
+  background: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+    value will do in this lab.
+
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+    3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

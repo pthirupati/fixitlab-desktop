@@ -1,108 +1,252 @@
-title: Character Sets — Backup Lab (set 6)
 slug: academy-mysql-059-backup-charset-6
-technology: mysql
+title: Buyer names show as garbage after the order import / Reading codes do not match because of case and stray
+  spaces
+summary: '2 tickets at once: A: Repair the double-encoded names without damaging the good ones B: Normalise the
+  codes and make them unique regardless of case'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Character Sets: server, database and table character sets. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Buyer names show as garbage after the order import): Some rows of orders_names hold UTF-8 bytes that were read as latin-1 (for example 'PeÃ±a'); other rows were already correct.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Reading codes do not match because of case and stray spaces): Lookups on readings_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares byte by byte.
 
+  OBJECTIVE: A: Fix the mis-decoded values in orders_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are. B: Trim spaces and upper-case every code in readings_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on server, database
-  and table character sets.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify server, database and table character sets
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at server, database and table character sets.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Repair the double-encoded names without damaging the good ones
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Normalise the codes and make them unique regardless of case
+initial_state: 'A: Some rows of orders_names hold UTF-8 bytes that were read as latin-1 (for example ''PeÃ±a'');
+  other rows were already correct. B: Lookups on readings_codes.code miss: imported codes carry leading or trailing
+  spaces and mixed case, and the column compares byte by byte.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Character Sets: server, database and table
-    character sets.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    id, name, hex(name) FROM orders_names: a two-byte character has become two characters. Ticket B: SELECT id,
+    quote(code) FROM readings_codes shows the hidden spaces.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Repair the double-encoded names without damaging the
+    good ones (Repair the double-encoded names without damaging the good ones; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen). Ticket B: Normalise the codes and make them unique regardless of case
+    (Normalise the codes and make them unique regardless of case; Pass Check Solution: hidden tests cover rows and
+    cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`. Compare it
-    with what the first step showed.'
+  content: 'Approach. Ticket A: replace() the broken two-character sequence with the right letter; good rows do
+    not contain the broken sequence. Ticket B: SELECT id, quote(code) FROM readings_codes shows the hidden spaces.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW DATABASES;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE
+    fixes the comparison. Ticket A: replace() the broken two-character sequence with the right letter; good rows
+    do not contain the broken sequence.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: UPDATE orders_names SET name = replace(name, 'Ã©', 'é'); and nest one replace per broken sequence. Ticket B: UPDATE readings_codes SET code = upper(trim(code)); CREATE UNIQUE INDEX ux_readings_codes_code ON readings_codes(code COLLATE NOCASE);
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Buyer names show as garbage after the order import =====
+    UPDATE orders_names SET name = replace(replace(replace(replace(name, 'Ã©', 'é'), 'Ã«', 'ë'), 'Ã±', 'ñ'), 'Ã¼', 'ü');
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
 
-    3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-  sets.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Reading codes do not match because of case and stray spaces =====
+    UPDATE readings_codes SET code = upper(trim(code));
+    CREATE UNIQUE INDEX ux_readings_codes_code ON readings_codes(code COLLATE NOCASE);
+what_you_will_learn:
+- recognise and reverse UTF-8 read as latin-1
+- choose a collation so equal-looking values compare equal
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Repair the double-encoded names without damaging the good ones B: Normalise the codes and make them
+    unique regardless of case'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Buyer names show as garbage after the order import): Each broken pair is the UTF-8 encoding shown in the wrong charset, so replacing the pair restores the letter.
+
+  Ticket B (Reading codes do not match because of case and stray spaces): The collation defines equality; the stored data still has to be trimmed.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Buyer names show as garbage after the order import
+  description: Repair the double-encoded names without damaging the good ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Repair the double-encoded names without damaging the good ones
+- id: task_2
+  title: Reading codes do not match because of case and stray spaces
+  description: Normalise the codes and make them unique regardless of case
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Normalise the codes and make them unique regardless of case
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- charset
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_cs_mojibake_5.sql
+    content: |
+      CREATE TABLE orders_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO orders_names (id, name) VALUES
+        (1, 'PeÃ±a'),
+        (2, 'RenÃ©e'),
+        (3, 'MÃ¼ller'),
+        (4, 'JosÃ©'),
+        (5, 'Chloë'),
+        (6, 'Zoë');
+    readonly: true
+  - path: ticket_b_schema_cs_collation_4.sql
+    content: |
+      CREATE TABLE readings_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
+      INSERT INTO readings_codes (id, code) VALUES
+        (1, 'REA-120'),
+        (2, 'REA-786  '),
+        (3, ' rea-703'),
+        (4, 'rea-150'),
+        (5, 'REA-162');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Buyer names show as garbage after the order import =====
+      -- Buyer names show as garbage after the order import
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Reading codes do not match because of case and stray spaces =====
+      -- Reading codes do not match because of case and stray spaces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the first name is repaired'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO orders_names (id, name) VALUES\n  (1, 'PeÃ±a'),\n  (2, 'RenÃ©e'),\n  (3, 'MÃ¼ller'),\n  (4, 'JosÃ©'),\n  (5, 'Chloë'),\n  (6, 'Zoë');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT name FROM orders_names WHERE id = 1') == 'Peña'
+  - name: 'B: codes are normalised'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO readings_codes (id, code) VALUES\n  (1, 'REA-120'),\n  (2, 'REA-786  '),\n  (3, ' rea-703'),\n  (4, 'rea-150'),\n  (5, 'REA-162');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, code FROM readings_codes ORDER BY id') == [(1, 'REA-120'), (2, 'REA-786'), (3, 'REA-703'), (4, 'REA-150'), (5, 'REA-162')]
+  hidden_tests:
+  - name: 'A: every name is correct'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO orders_names (id, name) VALUES\n  (1, 'PeÃ±a'),\n  (2, 'RenÃ©e'),\n  (3, 'MÃ¼ller'),\n  (4, 'JosÃ©'),\n  (5, 'Chloë'),\n  (6, 'Zoë');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM orders_names ORDER BY id') == [('Peña',), ('Renée',), ('Müller',), ('José',), ('Chloë',), ('Zoë',)]
+  - name: 'B: a lower-case copy is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO readings_codes (id, code) VALUES\n  (1, 'REA-120'),\n  (2, 'REA-786  '),\n  (3, ' rea-703'),\n  (4, 'rea-150'),\n  (5, 'REA-162');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO readings_codes(code) VALUES ('rea-786')"), 'duplicate accepted'
+  - name: 'B: case-insensitive lookup uses the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO readings_codes (id, code) VALUES\n  (1, 'REA-120'),\n  (2, 'REA-786  '),\n  (3, ' rea-703'),\n  (4, 'rea-150'),\n  (5, 'REA-162');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT id FROM readings_codes WHERE code = 'rea-120' COLLATE NOCASE")
+      assert 'INDEX' in p, p
+  timeout: 24
+  instructions: |-
+    Ticket A: Fix the mis-decoded values in orders_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are.
+    Ticket B: Trim spaces and upper-case every code in readings_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-    sets.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'character_set%';"
-  - mysql -e "SHOW VARIABLES LIKE 'collation%';"
-  - mysql -e "SHOW DATABASES;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at server, database and table character sets:
-
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
-
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
-
-  3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  Write down what you would save and how you would restore it.'

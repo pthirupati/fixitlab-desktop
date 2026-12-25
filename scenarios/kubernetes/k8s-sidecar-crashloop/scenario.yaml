@@ -1,4 +1,5 @@
-title: Sidecar Container Crashlooping the Pod
+title: 'Kubernetes: the portal Ingress points nowhere, the watcher ServiceAccount is forbidden to list pods and
+  tokens is missing its Secret'
 slug: k8s-sidecar-crashloop
 technology: kubernetes
 category: Fix
@@ -10,49 +11,78 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Sidecar Container Crashlooping the Pod. A Kubernetes pod whose sidecar container
-  crash-loops.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the workload is unhealthy; Apply the documented fix and roll out; Verify all pods
-  are Running.
+  SYMPTOM:
+
+  1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Kubernetes pod whose sidecar container crash-loops.
-objectives: &id001
-- Confirm the workload is unhealthy
-- Apply the documented fix and roll out
-- Verify all pods are Running
+  OBJECTIVE: Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+  ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; Secret token-keys (key signing-key)
+  exists and tokens runs 2 ready replicas.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.'
+objectives:
+- Repair an Ingress backend
+- Grant least-privilege RBAC
+- Create the Secret a workload depends on
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Kubernetes pod whose sidecar container crash-loops. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe ingress web
+    -n portal; kubectl get service -n portal (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher
+    (3) kubectl describe pod -n auth
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get pods -A`. In the terminal, run `kubectl
-    get events -A`.
+  content: 'What is wrong underneath: (1) The backend names Service web-svc on port 80; the Service is web on 8080.
+    (2) No Role or binding grants the ServiceAccount anything. (3) Secret token-keys was never created.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the workload is unhealthy.'
+  content: 'How to approach each repair: (1) Point the backend at service web, port 8080. (2) Create a Role on pods
+    and a RoleBinding to ops:watcher. (3) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix and roll out; Verify all pods are Running.'
+  content: 'What has to be true when you finish: (1) Ingress web routes portal.example.com to Service web on port
+    8080. (2) ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) Secret token-keys
+    (key signing-key) exists and tokens runs 2 ready replicas.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get pods -A`
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    2. In the terminal, run `kubectl get events -A`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    Then: Apply the documented fix and roll out; Verify all pods are Running.'
-summary: 'Sidecar Container Crashlooping the Pod (practice, not scored): Confirm the workload is unhealthy;
-  Apply the documented fix and roll out; Verify all pods are Running.'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+summary: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; Secret token-keys (key signing-key) exists
+  and tokens runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -62,7 +92,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Ingress rules and Service ports
+- Role and RoleBinding
+- secretKeyRef
 environment:
   nodes:
   - role: primary
@@ -80,32 +113,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Sidecar Container Crashlooping the Pod (practice, not scored): Confirm the workload is unhealthy;
-    Apply the documented fix and roll out; Verify all pods are Running.'
+  summary: 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
   files_changed: []
   commands_run:
-  - kubectl get pods -A
-  - kubectl get events -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: 'Seeds the same generic fault whatever the title says (one nginx:broken CrashLoopBackOff,
-  or a Pending worker pod): `kubectl set image deployment/nginx nginx=nginx:1.25` plus appending FIXED-OK
-  to the planted file passed it in the 2026-10-26 probe, as it passes ~20 other differently titled labs.
-  No graded lab covers this topic yet.'
-solution_explanation: 'A Kubernetes pod whose sidecar container crash-loops.
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend
+  names Service web-svc on port 80; the Service is web on 8080.
+
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
 
 
-  Walkthrough:
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
 
-  1. In the terminal, run `kubectl get pods -A`
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-  2. In the terminal, run `kubectl get events -A`
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
 
-  Goals:
+  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
 
-  1. Confirm the workload is unhealthy
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: the portal Ingress points nowhere, the watcher ServiceAccount is forbidden to list pods and
+    tokens is missing its Secret'
+  description: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+    ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; Secret token-keys (key signing-key)
+    exists and tokens runs 2 ready replicas.'
+  background: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
-  2. Apply the documented fix and roll out
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. Verify all pods are Running'
+    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

@@ -49,9 +49,9 @@ function JourneyCard({ journey }) {
       <p className="text-[11px] font-medium uppercase tracking-wider text-surface-500 mb-1">
         {journey.role_label}
       </p>
-      <h3 className="font-display font-semibold text-white text-base leading-snug mb-1.5 group-hover:text-accent-purple transition-colors">
+      <h2 className="font-display font-semibold text-white text-base leading-snug mb-1.5 group-hover:text-accent-purple transition-colors">
         {journey.title}
-      </h3>
+      </h2>
       <p className="text-sm text-surface-400 leading-relaxed flex-1">{journey.description}</p>
 
       {/* Step-kind rail: shows the shape of the path (learn → labs → build → certify)

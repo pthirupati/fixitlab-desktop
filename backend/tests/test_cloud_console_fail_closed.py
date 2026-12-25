@@ -27,8 +27,15 @@ CHECK_SH = (
     "exit 0\n"
 )
 
-# Slugs that match no _apply_preset keyword — the 117+117 majority case.
+# Slugs that match no _apply_preset keyword and no lab registry: the engine has nothing seeded for them.
 UNSEEDED = [
+    ("academy-azure-ungraded-001", "azure"),
+    ("academy-azure-ungraded-004", "azure"),
+    ("academy-gcp-ungraded-001", "gcp"),
+    ("academy-gcp-ungraded-005", "gcp"),
+]
+# The catalogue labs of those names carry authored faults now; untouched they must still fail.
+AUTHORED = [
     ("academy-azure-001-learn-virtual-machines", "azure"),
     ("academy-azure-004-troubleshoot-vnet", "azure"),
     ("academy-gcp-001-learn-compute-engine", "gcp"),
@@ -59,6 +66,16 @@ class CloudConsoleFailClosedTests(TestCase, AuthMixin, ScenarioMixin):
 
     def setUp(self):
         self.user = self.create_user()
+
+    def test_authored_lab_does_not_pass_untouched(self):
+        for slug, sim_type in AUTHORED:
+            with self.subTest(slug=slug):
+                prov, resource_id = self._provision(slug, sim_type)
+                try:
+                    passed, msg = prov.run_validation(resource_id, CHECK_SH, slug)
+                    self.assertFalse(passed, f"{slug} auto-passed with no work: {msg}")
+                finally:
+                    prov.terminate(resource_id)
 
     def test_unseeded_slug_does_not_auto_pass(self):
         """A freshly provisioned lab with no learner action must never pass."""

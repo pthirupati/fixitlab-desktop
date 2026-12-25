@@ -12,6 +12,34 @@ import { ensureDesktopSession } from '../desktop/api'
 let refreshPromise = null
 
 /**
+ * The one place that refreshes the session; every caller awaits the same request.
+ * The backend rotates refresh tokens and blacklists the old one, so a second,
+ * concurrent POST /api/auth/refresh/ presents a dead token and fails (Dashboard alone
+ * fires ten requests that can 401 together; the lab terminal refreshes too).
+ */
+export function refreshSession() {
+  if (!refreshPromise) {
+    const { refreshToken } = useAuthStore.getState()
+    refreshPromise = axios
+      .post('/api/auth/refresh/', refreshToken ? { refresh: refreshToken } : {}, {
+        withCredentials: true,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      })
+      .then(({ data }) => {
+        useAuthStore.getState().setAuth(
+          useAuthStore.getState().user,
+          data.access,
+          data.refresh || useAuthStore.getState().refreshToken,
+        )
+        return data.access
+      })
+      // Clear before the awaiters resume so a genuinely later 401 starts a fresh refresh.
+      .finally(() => { refreshPromise = null })
+  }
+  return refreshPromise
+}
+
+/**
  * Named timeout budgets, so a caller can pick one instead of hardcoding a number.
  *
  * The default stays 45s because it is sized for the SLOWEST thing on the shared
@@ -156,35 +184,7 @@ api.interceptors.response.use(
       // an active session (cookies will carry the refresh_token automatically).
       if (refreshToken || isAuthenticated) {
         try {
-          // Single-flight refresh. Every concurrent 401 awaits the SAME promise
-          // instead of firing its own POST /api/auth/refresh/.
-          //
-          // Without this, any page issuing parallel requests that 401 together
-          // fired N refreshes — Dashboard fires ten. The backend rotates refresh
-          // tokens and blacklists the old one (ROTATE_REFRESH_TOKENS +
-          // BLACKLIST_AFTER_ROTATION), so the first call succeeded and the other
-          // nine presented a token that had just been blacklisted, failed, and hit
-          // redirectToLogin() — throwing the user to /login mid-session with
-          // "Your session has expired." on the busiest screen in the app.
-          if (!refreshPromise) {
-            const payload = refreshToken ? { refresh: refreshToken } : {}
-            refreshPromise = axios
-              .post('/api/auth/refresh/', payload, { withCredentials: true })
-              .then(({ data }) => {
-                useAuthStore.getState().setAuth(
-                  useAuthStore.getState().user,
-                  data.access,
-                  data.refresh || useAuthStore.getState().refreshToken,
-                )
-                return data.access
-              })
-              .finally(() => {
-                // Clear before the awaiters resume so a genuinely later 401 can
-                // start a fresh refresh rather than reusing a settled promise.
-                refreshPromise = null
-              })
-          }
-          const newAccess = await refreshPromise
+          const newAccess = await refreshSession()
           if (newAccess) {
             original.headers.Authorization = `Bearer ${newAccess}`
           }

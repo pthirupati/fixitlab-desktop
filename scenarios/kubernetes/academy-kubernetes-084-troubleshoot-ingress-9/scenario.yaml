@@ -1,4 +1,5 @@
-title: Ingress — Troubleshoot Lab (set 9)
+title: 'Kubernetes: products cannot pull its image, the portal Ingress points nowhere and the watcher ServiceAccount
+  is forbidden to list pods'
 slug: academy-kubernetes-084-troubleshoot-ingress-9
 technology: kubernetes
 category: Fix
@@ -11,49 +12,78 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Ingress: hosts, paths and backing services. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on hosts,
-  paths and backing services.
+  SYMPTOM:
+
+  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+
+  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify hosts, paths and backing services
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at hosts, paths and backing services.
+  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+  an image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount ops/watcher
+  can get, list and watch pods in ops, and nothing more.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Diagnose an image pull failure
+- Repair an Ingress backend
+- Grant least-privilege RBAC
+initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+  is 1.1.
+
+  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Ingress: hosts, paths and backing services.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
+    (Events section) (2) kubectl describe ingress web -n portal; kubectl get service -n portal (3) kubectl auth
+    can-i list pods -n ops --as=system:serviceaccount:ops:watcher
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get ingress -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The backend
+    names Service web-svc on port 80; the Service is web on 8080. (3) No Role or binding grants the ServiceAccount
+    anything.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get svc -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog (2) Point the backend at service web, port 8080. (3) Create a Role on pods and a RoleBinding to ops:watcher.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get endpoints -A`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
+    from an image tag that exists. (2) Ingress web routes portal.example.com to Service web on port 8080. (3) ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get ingress -A`
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-    2. In the terminal, run `kubectl get svc -A`
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    3. In the terminal, run `kubectl get endpoints -A`
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Ingress (not scored): look at hosts, paths and backing services.'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
+  image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount ops/watcher
+  can get, list and watch pods in ops, and nothing more.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -63,7 +93,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ImagePullBackOff and set image
+- Ingress rules and Service ports
+- Role and RoleBinding
 environment:
   nodes:
   - role: primary
@@ -81,23 +114,59 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Ingress (not scored): look at hosts, paths and backing services.'
+  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
   files_changed: []
   commands_run:
-  - kubectl get ingress -A
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at hosts, paths and backing services:
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
+  exists. Cause: The Deployment names tag 1.9, which was never pushed.
 
-  1. In the terminal, run `kubectl get ingress -A`
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
 
-  2. In the terminal, run `kubectl get svc -A`
 
-  3. In the terminal, run `kubectl get endpoints -A`
+  2. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend names Service web-svc
+  on port 80; the Service is web on 8080.
 
-  Write down your theory and the one output that supports it.'
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
+
+
+  3. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
+
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: products cannot pull its image, the portal Ingress points nowhere and the watcher ServiceAccount
+    is forbidden to list pods'
+  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
+    an image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more.'
+  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
+    is 1.1.
+
+    2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+
+    3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

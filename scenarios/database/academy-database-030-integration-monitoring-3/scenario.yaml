@@ -1,104 +1,346 @@
-title: Monitoring — Integration Lab (set 3)
+title: Which database volume fills first? Forecast from the last 7 days, not the last 30 / The shipment CPU alert
+  fires on every blip
 slug: academy-database-030-integration-monitoring-3
 technology: database
 category: Project
 difficulty: hard
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which database volume fills first? Forecast from the last 7 days, not the last 30): Which database volume fills first? Forecast from the last 7 days, not the last 30. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The capacity dashboard averages growth over the whole month. The sessions volume looked safe at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events are steady, archive is nearly flat.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The shipment CPU alert fires on every blip): shipments_samples has one sample per minute. The alert triggers on any sample above 84; on-call wants it only after three minutes in a row.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  OBJECTIVE: A: Compute each volume's growth rate from the last 7 samples and the days left until it is full, so a recent change (sessions) is not averaged away.
+  Task: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+    - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+    - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+    - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_alert_shipments_samples(minute) listing every minute at which the value and the two previous minutes are all above 84.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: compute growth over a recent window instead of an all-time average'
+- Alert only on three consecutive samples above the threshold
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The capacity dashboard averages growth over the whole month. The sessions volume looked safe
+  at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events
+  are steady, archive is nearly flat. solution.sql contains the starting point; the tests fail until you finish
+  it. B: shipments_samples has one sample per minute. The alert triggers on any sample above 84; on-call wants it
+  only after three minutes in a row.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: For
+    each db you need the latest day and the sample six days earlier. ROW_NUMBER() OVER (PARTITION BY db ORDER BY
+    day DESC) numbers the samples newest first: rn = 1 is the latest, rn = 7 is six days earlier. Ticket B: Look
+    at a window of the current row and the two before it.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute each volume''s growth rate from the last 7
+    samples and the days left until it is full, so a recent change (sessions) is not averaged away. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: compute growth over a recent window instead of an all-time average). Ticket B: Alert only on three consecutive
+    samples above the threshold (Alert only on three consecutive samples above the threshold; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Join volumes for size_gb. days_left = CAST((size_gb - latest) / growth AS INTEGER)
+    when growth > 0, else NULL (a CASE expression). Ticket B: Look at a window of the current row and the two before
+    it.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: MIN(value) over ROWS 2 PRECEDING above the limit, and COUNT(*) =
+    3 so the first rows do not count. Ticket A: Join volumes for size_gb. days_left = CAST((size_gb - latest) /
+    growth AS INTEGER) when growth > 0, else NULL (a CASE expression).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT * FROM days_to_full ORDER BY days_left IS NULL, days_left; sessions first with a few days left. Write the statements in solution.sql and use Run to check each one. Ticket B: SELECT minute, MIN(value) OVER (ORDER BY minute ROWS 2 PRECEDING) AS low, COUNT(*) OVER (ORDER BY minute ROWS 2 PRECEDING) AS n FROM shipments_samples; keep n = 3 AND low > 84.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+    CREATE VIEW days_to_full AS
+    WITH ranked AS (
+      SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+    ),
+    pivot AS (
+      SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+    )
+    SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+           CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+    FROM pivot p JOIN volumes v ON v.db = p.db;
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
+    -- ===== Ticket B: The shipment CPU alert fires on every blip =====
+    CREATE VIEW v_alert_shipments_samples AS SELECT minute FROM (SELECT minute, COUNT(*) OVER w AS n, MIN(value) OVER w AS low FROM shipments_samples
+      WINDOW w AS (ORDER BY minute ROWS 2 PRECEDING)) WHERE n = 3 AND low > 84;
+summary: '2 tickets at once: A: Compute each volume''s growth rate from the last 7 samples and the days left until
+  it is full, so a recent change (sessions) is not averaged away. B: Alert only on three consecutive samples above
+  the threshold'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic database literacy
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - database
-- do
+- fix
 - hands-on
+- monitoring
+- capacity
+- forecast
+- window-functions
 linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Compute growth over a recent window instead of an all-time average
+- Pivot ranked samples with conditional aggregation
+- Handle non-growing volumes explicitly
+- turn noisy thresholds into sustained-condition alerts
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Which database volume fills first? Forecast from the last 7 days, not the last 30
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The shipment CPU alert fires on every blip
+  description: Alert only on three consecutive samples above the threshold
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Alert only on three consecutive samples above the threshold
 solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Alert only on three consecutive
+    samples above the threshold'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Which database volume fills first? Forecast from the last 7 days, not the last 30): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `systemctl status postgresql`
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  Reference solution (solution.sql):
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;
 
-  3. In the terminal, run `df -h`
+  Ticket B (The shipment CPU alert fires on every blip): A window function states the rule directly: the minimum of three samples must exceed the limit.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE volumes (db TEXT PRIMARY KEY, size_gb INTEGER NOT NULL);
+      INSERT INTO volumes VALUES ('orders', 500), ('events', 2000), ('archive', 4000), ('sessions', 100);
+      CREATE TABLE usage_samples (db TEXT NOT NULL, day TEXT NOT NULL, used_gb REAL NOT NULL, PRIMARY KEY (db, day));
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'orders', date('2026-09-27', '+' || n || ' days'), 300 + n * 3.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'events', date('2026-09-27', '+' || n || ' days'), 900 + n * 31 + (n % 5) * 8 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'archive', date('2026-09-27', '+' || n || ' days'), 3000 + n * 0.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'sessions', date('2026-09-27', '+' || n || ' days'), CASE WHEN n <= 24 THEN 45 ELSE 45 + (n - 24) * 6 END FROM seq;
+    readonly: true
+  - path: ticket_b_schema_mon_consecutive_0.sql
+    content: |
+      CREATE TABLE shipments_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO shipments_samples (minute, value) VALUES
+        (1, 86),
+        (2, 69),
+        (3, 88),
+        (4, 91),
+        (5, 90),
+        (6, 96),
+        (7, 89),
+        (8, 65),
+        (9, 83),
+        (10, 85),
+        (11, 91),
+        (12, 85);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which database volume fills first? Forecast from the last 7 days, not the last 30 =====
+      -- CREATE VIEW days_to_full AS ...
 
-  Write down each dependency you can see.'
+
+      -- ===== Ticket B: The shipment CPU alert fires on every blip =====
+      -- The shipment CPU alert fires on every blip
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: sessions is the first to fill'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT db FROM days_to_full ORDER BY days_left IS NULL, days_left LIMIT 1')
+      assert r == [('sessions',)], r
+  - name: 'B: only sustained load alerts'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE shipments_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO shipments_samples (minute, value) VALUES\n  (1, 86),\n  (2, 69),\n  (3, 88),\n  (4, 91),\n  (5, 90),\n  (6, 96),\n  (7, 89),\n  (8, 65),\n  (9, 83),\n  (10, 85),\n  (11, 91),\n  (12, 85);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT minute FROM v_alert_shipments_samples ORDER BY minute') == [(5,), (6,), (7,), (12,)]
+  hidden_tests:
+  - name: 'A: growth is measured over the last 7 samples'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: round(g, 2) for d, g in rows('SELECT db, growth_gb_per_day FROM days_to_full')}
+      assert r['sessions'] == 6.0 and abs(r['orders'] - 3.5) < 0.01 and abs(r['archive'] - 0.5) < 0.01, r
+  - name: 'A: days left are whole days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: x for d, x in rows('SELECT db, days_left FROM days_to_full')}
+      assert r['sessions'] == 3 and r['orders'] == 27, r
+      assert all(v is None or isinstance(v, int) for v in r.values())
+  - name: 'A: latest usage is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: u for d, u in rows('SELECT db, used_gb FROM days_to_full')}
+      assert abs(r['orders'] - (300 + 30 * 3.5)) < 0.01, r
+  - name: 'A: a shrinking volume has NULL days_left'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE usage_samples SET used_gb = 3100 - CAST(julianday(day) - julianday('2026-09-27') AS INTEGER) WHERE db = 'archive'")
+      assert rows("SELECT days_left FROM days_to_full WHERE db = 'archive'") == [(None,)]
+  - name: 'A: one row per volume'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM days_to_full') == 4
+  - name: 'B: new samples are evaluated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE shipments_samples (minute INTEGER PRIMARY KEY, value INTEGER NOT NULL);\nINSERT INTO shipments_samples (minute, value) VALUES\n  (1, 86),\n  (2, 69),\n  (3, 88),\n  (4, 91),\n  (5, 90),\n  (6, 96),\n  (7, 89),\n  (8, 65),\n  (9, 83),\n  (10, 85),\n  (11, 91),\n  (12, 85);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.executemany('INSERT INTO shipments_samples VALUES (?, ?)', [(20, 99), (21, 99)])
+      db.execute('INSERT INTO shipments_samples VALUES (22, 84)')
+      db.executemany('INSERT INTO shipments_samples VALUES (?, ?)', [(23, 99), (24, 99), (25, 99)])
+      got = [r[0] for r in rows('SELECT minute FROM v_alert_shipments_samples') if r[0] >= 22]
+      assert got == [25], got
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+      - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+      - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+      - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Create view v_alert_shipments_samples(minute) listing every minute at which the value and the two previous minutes are all above 84.

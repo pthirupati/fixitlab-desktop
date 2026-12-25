@@ -43,24 +43,25 @@ initial_state: The restore finished without a single error. A week later support
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Compare the number of INSERT rows in the dump with SELECT COUNT(*) after running it.
-    Which customer ids are missing?
+  content: ORIENT - Run the script and count customers against the 12 rows in the dump. Which ids are missing, and
+    what do their email values have in common with rows that did load?
 - order: 2
   cost: 10
-  content: APPROACH - INSERT OR IGNORE silently skips any row that would violate a constraint. Which constraint
-    do the missing rows violate? Look at how email is declared.
+  content: 'APPROACH - Two things combine: the restored column compares emails ignoring case (COLLATE NOCASE), and
+    INSERT OR IGNORE throws away any row that breaks UNIQUE without an error.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - COLLATE NOCASE makes 'ann@shop.test' equal to 'Ann@Shop.test' for UNIQUE. Production's
-    index was case-sensitive, so restoring into a NOCASE column is not the same schema.
+  content: WHICH TOOL - Restore production's schema, UNIQUE with the default case-sensitive comparison, and use
+    plain INSERT for customers and orders so a future conflict stops the restore.
 - order: 4
   cost: 40
-  content: NARROW DOWN - Restore into the schema the backup came from, and use plain INSERT so any future
-    conflict stops the restore with an error instead of vanishing.
+  content: 'NARROW DOWN - The check view must measure the tables now: COUNT(*) and SUM(id) from customers and from
+    orders, not the manifest''s own numbers repeated.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - For the verification view, count the rows and add up the ids from the live
-    tables in a UNION ALL subquery and join it to backup_manifest on the table name.
+  content: NEAR-SOLUTION - In solution.sql remove COLLATE NOCASE and both OR IGNOREs, then CREATE VIEW restore_check
+    joining backup_manifest to (SELECT 'customers' AS t, COUNT(*), SUM(id) FROM customers UNION ALL the same for
+    orders) with ok = 1 only when both count and sum match.
 summary: Find why INSERT OR IGNORE dropped rows during a restore, restore every row, and write a verification
   view that would have caught it.
 estimated_minutes: 30
@@ -135,7 +136,7 @@ coding_spec:
       IGNORE INTO customers (id, email) VALUES\n  (1, 'ann@shop.test'),\n  (2, 'Ann@Shop.test'),\n  (3,
       'bob@shop.test'),\n  (4, 'BOB@shop.test'),\n  (5, 'cy@shop.test'),\n  (6, 'dee@shop.test'),\n  (7,
       'Dee@shop.test'),\n  (8, 'eli@shop.test'),\n  (9, 'fay@shop.test'),\n  (10, 'FAY@shop.test'),\n
-      \ (11, 'gus@shop.test'),\n  (12, 'hal@shop.test');\n\nINSERT OR IGNORE INTO orders (id, customer_id,
+      \ (11, 'gus@shop.test'),\n  (12, 'GUS@shop.test');\n\nINSERT OR IGNORE INTO orders (id, customer_id,
       total_cents) VALUES\n  (1, 6, 1111),\n  (2, 11, 1222),\n  (3, 4, 1333),\n  (4, 9, 1444),\n  (5,
       2, 1555),\n  (6, 7, 1666),\n  (7, 12, 1777),\n  (8, 5, 1888),\n  (9, 10, 1999),\n  (10, 3, 2110),\n
       \ (11, 8, 2221),\n  (12, 1, 2332),\n  (13, 6, 2443),\n  (14, 11, 2554),\n  (15, 4, 2665),\n  (16,
@@ -164,7 +165,7 @@ coding_spec:
       for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ngot = rows('SELECT id, email FROM customers
       ORDER BY id')\nassert got == [(1, 'ann@shop.test'), (2, 'Ann@Shop.test'), (3, 'bob@shop.test'),
       (4, 'BOB@shop.test'), (5, 'cy@shop.test'), (6, 'dee@shop.test'), (7, 'Dee@shop.test'), (8, 'eli@shop.test'),
-      (9, 'fay@shop.test'), (10, 'FAY@shop.test'), (11, 'gus@shop.test'), (12, 'hal@shop.test')], got\n"
+      (9, 'fay@shop.test'), (10, 'FAY@shop.test'), (11, 'gus@shop.test'), (12, 'GUS@shop.test')], got\n"
   - name: the verification view notices a missing row
     code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
       \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
@@ -207,7 +208,7 @@ solution_explanation: "One correct solution (others pass too: the grader tests b
   NULL, id_sum INTEGER NOT NULL);\n\nINSERT INTO customers (id, email) VALUES\n  (1, 'ann@shop.test'),\n
   \ (2, 'Ann@Shop.test'),\n  (3, 'bob@shop.test'),\n  (4, 'BOB@shop.test'),\n  (5, 'cy@shop.test'),\n
   \ (6, 'dee@shop.test'),\n  (7, 'Dee@shop.test'),\n  (8, 'eli@shop.test'),\n  (9, 'fay@shop.test'),\n
-  \ (10, 'FAY@shop.test'),\n  (11, 'gus@shop.test'),\n  (12, 'hal@shop.test');\n\nINSERT INTO orders (id,
+  \ (10, 'FAY@shop.test'),\n  (11, 'gus@shop.test'),\n  (12, 'GUS@shop.test');\n\nINSERT INTO orders (id,
   customer_id, total_cents) VALUES\n  (1, 6, 1111),\n  (2, 11, 1222),\n  (3, 4, 1333),\n  (4, 9, 1444),\n
   \ (5, 2, 1555),\n  (6, 7, 1666),\n  (7, 12, 1777),\n  (8, 5, 1888),\n  (9, 10, 1999),\n  (10, 3, 2110),\n
   \ (11, 8, 2221),\n  (12, 1, 2332),\n  (13, 6, 2443),\n  (14, 11, 2554),\n  (15, 4, 2665),\n  (16, 9,
@@ -223,7 +224,7 @@ solution_explanation: "One correct solution (others pass too: the grader tests b
   (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);\n\nINSERT INTO customers
   (id, email) VALUES\n  (1, 'ann@shop.test'),\n  (2, 'Ann@Shop.test'),\n  (3, 'bob@shop.test'),\n  (4,
   'BOB@shop.test'),\n  (5, 'cy@shop.test'),\n  (6, 'dee@shop.test'),\n  (7, 'Dee@shop.test'),\n  (8, 'eli@shop.test'),\n
-  \ (9, 'fay@shop.test'),\n  (10, 'FAY@shop.test'),\n  (11, 'gus@shop.test'),\n  (12, 'hal@shop.test');\n\nINSERT
+  \ (9, 'fay@shop.test'),\n  (10, 'FAY@shop.test'),\n  (11, 'gus@shop.test'),\n  (12, 'GUS@shop.test');\n\nINSERT
   INTO orders (id, customer_id, total_cents) VALUES\n  (1, 6, 1111),\n  (2, 11, 1222),\n  (3, 4, 1333),\n
   \ (4, 9, 1444),\n  (5, 2, 1555),\n  (6, 7, 1666),\n  (7, 12, 1777),\n  (8, 5, 1888),\n  (9, 10, 1999),\n
   \ (10, 3, 2110),\n  (11, 8, 2221),\n  (12, 1, 2332),\n  (13, 6, 2443),\n  (14, 11, 2554),\n  (15, 4,

@@ -11,21 +11,21 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Resilient matches ingestion pipeline. A data team relies on this code in production
-  and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:
-  FixitLab Python editor. Implement the function(s) in solution.py using only the standard library; Check
-  Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE: One malformed
-  row aborts the nightly load and nobody knows which row or why.\n\nOBJECTIVE: The nightly matches load
-  stops at the first bad row. Implement\nrun_pipeline(rows, steps) -> (output_rows, rejects), where steps
-  is a list of\n(name, kind, fn) and kind is one of:\n\n  'filter'   keep the row only if fn(row) is truthy
-  (a dropped row is NOT a reject)\n  'map'      replace the row with fn(row)\n  'validate' fn(row) returns
-  None when fine, or an error message string -> reject\n\nRules:\n  - an exception inside any step rejects
-  that row (processing continues with the next row)\n  - a reject is {'step': name, 'reason': '<ExcType>:
-  <message>', 'row': <the ORIGINAL input row>};\n    for validate errors the reason is 'ValueError: <message>'\n
-  \ - a row stops at its first failing step\n  - surviving rows keep input order; the caller's rows are
-  never mutated\n  - an unknown kind raises ValueError up front, before processing anything\n\nVERIFY:
-  Check Solution passes every visible and hidden test. Any correct implementation passes — the grader
-  checks behaviour, not wording."
+description: "CONTEXT: Resilient matches ingestion pipeline. A data team relies on this code in production\
+  \ and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:\
+  \ FixitLab Python editor. Implement the function(s) in solution.py using only the standard library;\
+  \ Check Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE:\
+  \ One malformed row aborts the nightly load and nobody knows which row or why.\n\nOBJECTIVE: The nightly\
+  \ matches load stops at the first bad row. Implement\nrun_pipeline(rows, steps) -> (output_rows, rejects),\
+  \ where steps is a list of\n(name, kind, fn) and kind is one of:\n\n  'filter'   keep the row only if\
+  \ fn(row) is truthy (a dropped row is NOT a reject)\n  'map'      replace the row with fn(row)\n  'validate'\
+  \ fn(row) returns None when fine, or an error message string -> reject\n\nRules:\n  - an exception inside\
+  \ any step rejects that row (processing continues with the next row)\n  - a reject is {'step': name,\
+  \ 'reason': '<ExcType>: <message>', 'row': <the ORIGINAL input row>};\n    for validate errors the reason\
+  \ is 'ValueError: <message>'\n  - a row stops at its first failing step\n  - surviving rows keep input\
+  \ order; the caller's rows are never mutated\n  - an unknown kind raises ValueError up front, before\
+  \ processing anything\n\nVERIFY: Check Solution passes every visible and hidden test. Any correct implementation\
+  \ passes — the grader checks behaviour, not wording."
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
@@ -35,20 +35,27 @@ initial_state: One malformed row aborts the nightly load and nobody knows which 
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — Decide the unit of failure: one row, not the whole batch.'
+  content: ORIENT — Surviving matches keep their original order even when rows between them are dropped.
 - order: 2
   cost: 10
-  content: APPROACH — Wrap each step call in try/except Exception and record where it happened.
+  content: APPROACH — Check every step's kind is 'filter', 'map' or 'validate' BEFORE looping over rows.
+    Then for each row work on copy.deepcopy(original), so a map that edits 'duration_s' in place cannot
+    change the caller's data.
 - order: 3
   cost: 25
-  content: WHICH TOOL — Work on copy.deepcopy(row) so a mutating step cannot corrupt the input.
+  content: WHICH TOOL — Run the steps in order. A falsy filter drops the row quietly; map replaces the
+    row; a validate message (for example 'missing match_id') becomes a reject. Stop at the first step
+    that drops or rejects it.
 - order: 4
   cost: 40
-  content: NARROW DOWN — Check step kinds before the loop so a typo fails fast.
+  content: 'NARROW DOWN — Wrap each step call in try/except Exception. The reject is {''step'': name,
+    ''reason'': ''%s: %s'' % (type(exc).__name__, exc), ''row'': original}, so a duration_s of ''abc''
+    for G-700 reports a ValueError from the parsing step.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION — Keep the original row for the reject record — it is what an operator will want
-    to fix.
+  content: 'NEAR-SOLUTION — In solution.py: For validate: err = fn(row); if err: raise ValueError(err)
+    inside the same try block, so a check for match_id yields ''ValueError: missing match_id''. Keep a
+    `keep` flag, append the row to the output only if it is still True, and return (out, rejects).'
 cross_technology: true
 summary: Complete the data pipelines — integration lab data science lab and verify success with the checker
 estimated_minutes: 20
@@ -96,19 +103,20 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "The nightly matches load stops at the first bad row. Implement\nrun_pipeline(rows, steps)
-    -> (output_rows, rejects), where steps is a list of\n(name, kind, fn) and kind is one of:\n\n  'filter'
-    \  keep the row only if fn(row) is truthy (a dropped row is NOT a reject)\n  'map'      replace the
-    row with fn(row)\n  'validate' fn(row) returns None when fine, or an error message string -> reject\n\nRules:\n
-    \ - an exception inside any step rejects that row (processing continues with the next row)\n  - a
-    reject is {'step': name, 'reason': '<ExcType>: <message>', 'row': <the ORIGINAL input row>};\n    for
-    validate errors the reason is 'ValueError: <message>'\n  - a row stops at its first failing step\n
-    \ - surviving rows keep input order; the caller's rows are never mutated\n  - an unknown kind raises
-    ValueError up front, before processing anything\n\nClick Run to try it, then Check Solution to grade.\n"
+  instructions: "The nightly matches load stops at the first bad row. Implement\nrun_pipeline(rows, steps)\
+    \ -> (output_rows, rejects), where steps is a list of\n(name, kind, fn) and kind is one of:\n\n  'filter'\
+    \   keep the row only if fn(row) is truthy (a dropped row is NOT a reject)\n  'map'      replace the\
+    \ row with fn(row)\n  'validate' fn(row) returns None when fine, or an error message string -> reject\n\
+    \nRules:\n  - an exception inside any step rejects that row (processing continues with the next row)\n\
+    \  - a reject is {'step': name, 'reason': '<ExcType>: <message>', 'row': <the ORIGINAL input row>};\n\
+    \    for validate errors the reason is 'ValueError: <message>'\n  - a row stops at its first failing\
+    \ step\n  - surviving rows keep input order; the caller's rows are never mutated\n  - an unknown kind\
+    \ raises ValueError up front, before processing anything\n\nClick Run to try it, then Check Solution\
+    \ to grade.\n"
   files:
   - path: solution.py
-    content: "def run_pipeline(rows, steps):\n    \"\"\"Run rows through steps; return (output_rows, rejects).\"\"\"\n
-      \   raise NotImplementedError('implement run_pipeline')\n"
+    content: "def run_pipeline(rows, steps):\n    \"\"\"Run rows through steps; return (output_rows, rejects).\"\
+      \"\"\n    raise NotImplementedError('implement run_pipeline')\n"
     readonly: false
   visible_tests:
   - name: map then filter
@@ -150,9 +158,9 @@ coding_spec:
 
       assert [r[''match_id''] for r in out] == [3, 1, 2]'
   - name: input rows are never mutated, even by a map that edits in place
-    code: "def bad(r):\n    r['duration_s'] = 99\n    return r\nrows = [{'match_id': 1, 'duration_s':
-      1}]\nout, _ = run_pipeline(rows, [('inplace', 'map', bad)])\nassert rows == [{'match_id': 1, 'duration_s':
-      1}] and out == [{'match_id': 1, 'duration_s': 99}]"
+    code: "def bad(r):\n    r['duration_s'] = 99\n    return r\nrows = [{'match_id': 1, 'duration_s':\
+      \ 1}]\nout, _ = run_pipeline(rows, [('inplace', 'map', bad)])\nassert rows == [{'match_id': 1, 'duration_s':\
+      \ 1}] and out == [{'match_id': 1, 'duration_s': 99}]"
   - name: validate steps reject with their message
     code: 'chk = (''need-id'', ''validate'', lambda r: None if r.get(''match_id'') else ''missing id'')
 
@@ -161,8 +169,8 @@ coding_spec:
       assert len(out) == 1 and rej[0][''reason''].endswith(''missing id'') and rej[0][''step''] == ''need-id'',
       rej'
   - name: an unknown step kind fails fast, before any row is processed
-    code: "try:\n    run_pipeline([], [('s', 'explode', lambda r: r)])\n    ok = False\nexcept ValueError:\n
-      \   ok = True\nassert ok"
+    code: "try:\n    run_pipeline([], [('s', 'explode', lambda r: r)])\n    ok = False\nexcept ValueError:\n\
+      \    ok = True\nassert ok"
   - name: no steps returns every row; no rows returns nothing
     code: 'rows = [{''match_id'': 1}]
 
@@ -179,23 +187,25 @@ coding_spec:
 
       assert len(rej) == 1 and rej[0][''step''] == ''a'' and calls == []'
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport
-  copy\n\n\ndef run_pipeline(rows, steps):\n    for name, kind, fn in steps:\n        if kind not in (\"filter\",
-  \"map\", \"validate\"):\n            raise ValueError(\"unknown step kind: %r\" % (kind,))\n    out,
-  rejects = [], []\n    for original in rows:\n        row = copy.deepcopy(original)\n        keep = True\n
-  \       for name, kind, fn in steps:\n            try:\n                if kind == \"filter\":\n                    if
-  not fn(row):\n                        keep = False\n                        break\n                elif
-  kind == \"map\":\n                    row = fn(row)\n                else:\n                    err
-  = fn(row)\n                    if err:\n                        raise ValueError(err)\n            except
-  Exception as exc:\n                rejects.append({\"step\": name, \"reason\": \"%s: %s\" % (type(exc).__name__,
-  exc), \"row\": original})\n                keep = False\n                break\n        if keep:\n            out.append(row)\n
-  \   return out, rejects\n\nReference solution (solution.py):\nimport copy\n\n\ndef run_pipeline(rows,
-  steps):\n    for name, kind, fn in steps:\n        if kind not in (\"filter\", \"map\", \"validate\"):\n
-  \           raise ValueError(\"unknown step kind: %r\" % (kind,))\n    out, rejects = [], []\n    for
-  original in rows:\n        row = copy.deepcopy(original)\n        keep = True\n        for name, kind,
-  fn in steps:\n            try:\n                if kind == \"filter\":\n                    if not fn(row):\n
-  \                       keep = False\n                        break\n                elif kind == \"map\":\n
-  \                   row = fn(row)\n                else:\n                    err = fn(row)\n                    if
-  err:\n                        raise ValueError(err)\n            except Exception as exc:\n                rejects.append({\"step\":
-  name, \"reason\": \"%s: %s\" % (type(exc).__name__, exc), \"row\": original})\n                keep
-  = False\n                break\n        if keep:\n            out.append(row)\n    return out, rejects"
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport\
+  \ copy\n\n\ndef run_pipeline(rows, steps):\n    for name, kind, fn in steps:\n        if kind not in\
+  \ (\"filter\", \"map\", \"validate\"):\n            raise ValueError(\"unknown step kind: %r\" % (kind,))\n\
+  \    out, rejects = [], []\n    for original in rows:\n        row = copy.deepcopy(original)\n     \
+  \   keep = True\n        for name, kind, fn in steps:\n            try:\n                if kind ==\
+  \ \"filter\":\n                    if not fn(row):\n                        keep = False\n         \
+  \               break\n                elif kind == \"map\":\n                    row = fn(row)\n  \
+  \              else:\n                    err = fn(row)\n                    if err:\n             \
+  \           raise ValueError(err)\n            except Exception as exc:\n                rejects.append({\"\
+  step\": name, \"reason\": \"%s: %s\" % (type(exc).__name__, exc), \"row\": original})\n            \
+  \    keep = False\n                break\n        if keep:\n            out.append(row)\n    return\
+  \ out, rejects\n\nReference solution (solution.py):\nimport copy\n\n\ndef run_pipeline(rows, steps):\n\
+  \    for name, kind, fn in steps:\n        if kind not in (\"filter\", \"map\", \"validate\"):\n   \
+  \         raise ValueError(\"unknown step kind: %r\" % (kind,))\n    out, rejects = [], []\n    for\
+  \ original in rows:\n        row = copy.deepcopy(original)\n        keep = True\n        for name, kind,\
+  \ fn in steps:\n            try:\n                if kind == \"filter\":\n                    if not\
+  \ fn(row):\n                        keep = False\n                        break\n                elif\
+  \ kind == \"map\":\n                    row = fn(row)\n                else:\n                    err\
+  \ = fn(row)\n                    if err:\n                        raise ValueError(err)\n          \
+  \  except Exception as exc:\n                rejects.append({\"step\": name, \"reason\": \"%s: %s\"\
+  \ % (type(exc).__name__, exc), \"row\": original})\n                keep = False\n                break\n\
+  \        if keep:\n            out.append(row)\n    return out, rejects"

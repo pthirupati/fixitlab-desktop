@@ -15,6 +15,7 @@ matters — broken state must FAIL — so the neutralization claim cannot silent
 become true later.
 """
 
+import sys
 from pathlib import Path
 
 from django.conf import settings
@@ -128,7 +129,40 @@ class AiVerticalCheckerFailClosedTests(SimpleTestCase):
         # Third exception: the graded gn-* / inf-* labs. Their grading runs in-process (gpu_engine.validate_gpu_lab, dispatched first in
         # run_validation) over the modelled GPU node; check.sh is a documented stub. Exempt ONLY while the slug is in the lab registry,
         # so a stub whose lab was deleted is flagged again.
+        from apps.vmware_sim import datacenter_labs
+        from apps.vmware_sim.baremetal_labs import LABS as BAREMETAL_LABS
         from apps.vmware_sim.gpu_labs import LABS as GPU_LABS
+
+        def _lab_slug(name: str) -> str:
+            """Registries are keyed by the scenario's slug, which for a few older folders differs from the folder name."""
+            for f in SCENARIOS_DIR.glob(f"*/{name}/scenario.yaml"):
+                return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("slug") or name
+            return name
+
+        sys.path.insert(0, str(SCENARIOS_DIR.parent / "scripts"))
+        from scan_grader_integrity import _check_is_engine_stub
+
+        def _registered_stub(name: str) -> bool:
+            return any(
+                _check_is_engine_stub(d, (d / "check.sh").read_text())
+                for d in SCENARIOS_DIR.glob(f"*/{name}") if (d / "check.sh").is_file()
+            )
+
+        def _console_fails_untouched(name: str) -> bool:
+            from apps.vmware_sim import baremetal_engine, datacenter_engine
+
+            meta = next(SCENARIOS_DIR.glob(f"*/{name}/scenario.yaml"), None)
+            kind = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("simulation_type") if meta else None
+            consoles = {"datacenter": (datacenter_engine, datacenter_engine.validate_datacenter_lab),
+                        "baremetal": (baremetal_engine, baremetal_engine.validate_baremetal_lab)}
+            if kind not in consoles:
+                return False
+            engine, validate = consoles[kind]
+            sid = f"fail-closed-{name}"
+            engine.drop_session(sid)
+            engine.get_state(sid, name)
+            passed, message = validate(sid, name)
+            return not passed and "No " not in message[:3]
 
         unexpected = [
             slug
@@ -136,7 +170,14 @@ class AiVerticalCheckerFailClosedTests(SimpleTestCase):
             if "agent" not in slug
             and not slug.startswith("ds-dashboard-")
             and not _graded_by_hidden_tests(slug)
-            and not GPU_LABS.has_lab(slug)
+            and not GPU_LABS.has_lab(_lab_slug(slug))
+            # Same rule for the bare-metal and data-centre registries, which also grade engine state in-process.
+            and not BAREMETAL_LABS.has_lab(_lab_slug(slug))
+            and not datacenter_labs.has_lab(slug)
+            # Any other in-process registry (combined tickets included): documented stub plus a registered slug.
+            and not _registered_stub(slug)
+            # Data-centre and bare-metal console labs graded on live state: exempt only if the untouched lab really fails.
+            and not _console_fails_untouched(slug)
         ]
         self.assertEqual(
             unexpected,

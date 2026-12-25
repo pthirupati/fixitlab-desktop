@@ -1,9 +1,10 @@
-title: Labels And Cardinality — Backup Lab (set 5)
+title: 'Prometheus: slow SNMP exporter timing out, alert reading a misnamed recording and unacknowledged pages repeating
+  weekly'
 slug: academy-prometheus-049-backup-labels-5
 technology: prometheus
 category: Fix
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: prometheus
 time_limit: 1200
@@ -11,54 +12,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Labels And Cardinality: label sets and series counts. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on label sets and
-  series counts.
+  SYMPTOM:
+
+  1. The snmp target fails with ''context deadline exceeded''.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. An ops alert paged once and was not sent again for a week while it kept firing.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify label sets and series counts
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at label sets and series counts.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; LedgerSLOBurn fires from the
+  recorded error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Size a scrape timeout
+- Chain an alert onto a recording rule
+- Tune notification repetition
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+  3. An ops alert paged once and was not sent again for a week while it kept firing.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Labels And Cardinality: label sets and series
-    counts.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    recording.yml next to the LedgerSLOBurn expression (3) the team="ops" route
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/labels`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) the alert queries a series
+    name that is never recorded. (3) repeat_interval is a week.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`. Compare it
-    with what the first step showed.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Compare the name the alert queries with the name the recording rule writes. (3) Look at repeat_interval
+    on the ops route.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`. Put
-    the three results together.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) LedgerSLOBurn fires
+    from the recorded error ratio. (3) The ops route repeats unresolved alerts every 1 to 12 hours.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-  counts.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; LedgerSLOBurn fires from the recorded
+  error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +85,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- scrape_timeout
+- recorded series names
+- repeat_interval
 environment:
   nodes:
   - role: primary
@@ -86,24 +106,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Labels And Cardinality (not scored): look at label sets and series
-    counts.'
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/labels
-  - curl -s http://localhost:9090/api/v1/status/tsdb
-  - curl -s "http://localhost:9090/api/v1/query?query=up"
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at label sets and series counts:
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/labels`
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/tsdb`
 
-  3. In the terminal, run `curl -s "http://localhost:9090/api/v1/query?query=up"`
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Write down what you would save and how you would restore it.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: slow SNMP exporter timing out, alert reading a misnamed recording and unacknowledged pages
+    repeating weekly'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; LedgerSLOBurn fires from the
+    recorded error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
+
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
+
+    3. An ops alert paged once and was not sent again for a week while it kept firing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

@@ -1,0 +1,206 @@
+title: 'Notifier Release: Token Name, Dockerfile and a Service With No Endpoints'
+slug: xt-docker-cicd-k8s-notifier
+technology: devops
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+estimated_minutes: 30
+max_score: 100
+xp_reward: 180
+is_free: false
+infrastructure_type: simulation
+jira_priority: Medium
+graded_family: crosstech
+tags:
+- cross-technology
+- cicd
+- k8s
+summary: 'Notifier Release: Token Name, Dockerfile and a Service With No Endpoints: The pipeline is green on the
+  current commit; Production runs that commit; The Service notifier selects its pods; http://notifier/ answers 200
+  inside staging; registry.fixitlab.local/shop/notifier:1.2.7 is built correctly; registry.fixitlab.local/shop/notifier:1.2.7
+  is in the registry.'
+what_you_will_learn:
+- Fix both lines, rebuild with the exact tag, then docker push.
+- Fix the secret name in the workflow; do not copy the token into the file.
+- Correct the Service's selector; the Deployment labels are right.
+description: 'TICKET: The notifier fix has to reach users today. The image build in /srv/notifier fails. Fix the
+  Dockerfile (the application listens on 8081), build it as registry.fixitlab.local/shop/notifier:1.2.7 and push
+  it. Since a change to the pipeline, new commits on main no longer reach production. The pipeline must build, push
+  and deploy the current commit of main. Requests to the Service notifier in namespace staging fail although its
+  pods are Running.
+
+
+  TOOLS: the CI/CD console (repository and pipeline runs); kubectl in the lab terminal or the Kubernetes console;
+  the lab terminal (the server named in the ticket).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in every tool named above, and nothing outside the
+  ticket may be disturbed. Solving only one side does not pass. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model with its own state: the check reads all of them, but the tools do not
+  push changes into one another the way real infrastructure would.'
+initial_state: (1) The image build in /srv/notifier fails. Fix the Dockerfile (the application listens on 8081),
+  build it as registry.fixitlab.local/shop/notifier:1.2.7 and push it. (2) Since a change to the pipeline, new commits
+  on main no longer reach production. The pipeline must build, push and deploy the current commit of main. (3) Requests
+  to the Service notifier in namespace staging fail although its pods are Running.
+objectives:
+- The pipeline is green on the current commit
+- Production runs that commit
+- The Service notifier selects its pods
+- http://notifier/ answers 200 inside staging
+- registry.fixitlab.local/shop/notifier:1.2.7 is built correctly
+- registry.fixitlab.local/shop/notifier:1.2.7 is in the registry
+hints:
+- order: 1
+  cost: 0
+  content: 'There are 3 separate faults, spread over the CI/CD console (repository and pipeline runs) and kubectl
+    in the lab terminal or the Kubernetes console and the lab terminal (the server named in the ticket). Look before
+    changing anything. (1) `docker build -t registry.fixitlab.local/shop/notifier:1.2.7 /srv/notifier` and the Dockerfile
+    next to it. (2) CI/CD console: the Actions runs and .github/workflows/deploy.yml. (3) `kubectl get endpoints
+    notifier -n staging` and compare the Service selector with the pod labels.'
+- order: 2
+  cost: 10
+  content: 'What is wrong: (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead
+    of 8081. (2) The registry login reads secrets.REGISTRY_PASSWORD, which does not exist; the secret is REGISTRY_TOKEN.'
+- order: 3
+  cost: 25
+  content: 'What is wrong, continued: (3) The Service selects app=notify but the pods are labelled app=notifier,
+    so it has no endpoints.'
+- order: 4
+  cost: 40
+  content: 'How to repair each one: (1) Fix both lines, rebuild with the exact tag, then docker push. (2) Fix the
+    secret name in the workflow; do not copy the token into the file. (3) Correct the Service''s selector; the Deployment
+    labels are right.'
+- order: 5
+  cost: 60
+  content: 'Exact fix:
+
+    (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8081/'' /srv/notifier/Dockerfile; docker
+    build -t registry.fixitlab.local/shop/notifier:1.2.7 /srv/notifier; docker push registry.fixitlab.local/shop/notifier:1.2.7
+
+    (2) in deploy.yml use ${{ secrets.REGISTRY_TOKEN }}
+
+    (3) kubectl patch service notifier -n staging -p ''{"spec":{"selector":{"app":"notifier"}}}''
+
+    Expected afterwards:
+
+    (1) docker push registry.fixitlab.local/shop/notifier:1.2.7 -> `1.2.7: digest: sha256:...`
+
+    (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged
+    with the commit SHA
+
+    (3) kubectl get endpoints notifier -n staging -> two pod addresses on port 8080'
+consoles:
+- cicd
+- k8s
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: cicd:b2-run
+    command: '# task:cicd:b2-run'
+    next_on: task_check
+    title: The pipeline is green on the current commit
+    instruction: Edit the workflow and commit to main. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 2
+    task: cicd:b2-live
+    command: '# task:cicd:b2-live'
+    next_on: task_check
+    title: Production runs that commit
+    instruction: Check the cluster tab. Press Check this task when you are done.
+    expected_output: the latest run in the Actions tab -> build and deploy green, and Deployment app running the
+      image tagged with the commit SHA
+  - step: 3
+    task: k8s:b3-selector
+    command: '# task:k8s:b3-selector'
+    next_on: task_check
+    title: The Service notifier selects its pods
+    instruction: kubectl patch service. Press Check this task when you are done.
+    expected_output: kubectl get endpoints notifier -n staging -> two pod addresses on port 8080
+  - step: 4
+    task: k8s:b3-reach
+    command: '# task:k8s:b3-reach'
+    next_on: task_check
+    title: http://notifier/ answers 200 inside staging
+    instruction: Test from the toolbox pod. Press Check this task when you are done.
+    expected_output: kubectl get endpoints notifier -n staging -> two pod addresses on port 8080
+  - step: 5
+    task: linux:b1-build
+    command: '# task:linux:b1-build'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/notifier:1.2.7 is built correctly
+    instruction: docker build -t. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/notifier:1.2.7 -> `1.2.7: digest: sha256:...`'
+  - step: 6
+    task: linux:b1-push
+    command: '# task:linux:b1-push'
+    next_on: task_check
+    title: registry.fixitlab.local/shop/notifier:1.2.7 is in the registry
+    instruction: docker push. Press Check this task when you are done.
+    expected_output: 'docker push registry.fixitlab.local/shop/notifier:1.2.7 -> `1.2.7: digest: sha256:...`'
+tasks:
+- id: task_1
+  title: 'Notifier Release: Token Name, Dockerfile and a Service With No Endpoints'
+  description: 'Notifier Release: Token Name, Dockerfile and a Service With No Endpoints: The pipeline is green
+    on the current commit; Production runs that commit; The Service notifier selects its pods; http://notifier/
+    answers 200 inside staging; registry.fixitlab.local/shop/notifier:1.2.7 is built correctly; registry.fixitlab.local/shop/notifier:1.2.7
+    is in the registry.'
+  background: The notifier fix has to reach users today. The image build in /srv/notifier fails. Fix the Dockerfile
+    (the application listens on 8081), build it as registry.fixitlab.local/shop/notifier:1.2.7 and push it. Since
+    a change to the pipeline, new commits on main no longer reach production. The pipeline must build, push and
+    deploy the current commit of main. Requests to the Service notifier in namespace staging fail although its pods
+    are Running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: '(1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8081/'' /srv/notifier/Dockerfile;
+    docker build -t registry.fixitlab.local/shop/notifier:1.2.7 /srv/notifier; docker push registry.fixitlab.local/shop/notifier:1.2.7
+
+    (2) in deploy.yml use ${{ secrets.REGISTRY_TOKEN }}
+
+    (3) kubectl patch service notifier -n staging -p ''{"spec":{"selector":{"app":"notifier"}}}'''
+  files_changed: []
+  commands_run:
+  - sed -i 's/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8081/' /srv/notifier/Dockerfile; docker build
+    -t registry.fixitlab.local/shop/notifier:1.2.7 /srv/notifier; docker push registry.fixitlab.local/shop/notifier:1.2.7
+  - in deploy.yml use ${{ secrets.REGISTRY_TOKEN }}
+  - kubectl patch service notifier -n staging -p '{"spec":{"selector":{"app":"notifier"}}}'
+  reference_docs: ''
+solution_explanation: 'Root causes:
+
+  (1) COPY names requirement.txt (the file is requirements.txt) and EXPOSE says 80 instead of 8081. (2) The registry
+  login reads secrets.REGISTRY_PASSWORD, which does not exist; the secret is REGISTRY_TOKEN. (3) The Service selects
+  app=notify but the pods are labelled app=notifier, so it has no endpoints.
+
+
+  Fix:
+
+  (1) sed -i ''s/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE 8081/'' /srv/notifier/Dockerfile; docker
+  build -t registry.fixitlab.local/shop/notifier:1.2.7 /srv/notifier; docker push registry.fixitlab.local/shop/notifier:1.2.7
+
+  (2) in deploy.yml use ${{ secrets.REGISTRY_TOKEN }}
+
+  (3) kubectl patch service notifier -n staging -p ''{"spec":{"selector":{"app":"notifier"}}}''
+
+
+  Expected output:
+
+  (1) docker push registry.fixitlab.local/shop/notifier:1.2.7 -> `1.2.7: digest: sha256:...`
+
+  (2) the latest run in the Actions tab -> build and deploy green, and Deployment app running the image tagged with
+  the commit SHA
+
+  (3) kubectl get endpoints notifier -n staging -> two pod addresses on port 8080'
+limitations:
+- 'Each tool is a training model with its own state: the check reads all of them, but the tools do not push changes
+  into one another the way real infrastructure would.'

@@ -1,106 +1,160 @@
-title: Kubernetes Services — Backup Lab (set 6)
+title: A disabled inbound firewall rule, a locked-out user and a missing DNS alias
 slug: academy-windows-059-backup-services-6
 technology: windows
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
 simulation_type: windows
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Windows Server Kubernetes Services: Windows services that keep a node
-  running. Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring can no longer reach
+  the agent on tcp/9182. (2) Dana Chen (dchen) typed an old password too many times and cannot sign in. (3) The
+  application is configured to use the name `files`, which does not resolve. Fix all of them without breaking or
+  loosening anything that works today.
 
 
-  ENVIRONMENT: The Windows Server practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
+  the file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01;
+  reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on Windows services
-  that keep a node running.
+  SYMPTOM: Monitoring can no longer reach the agent on tcp/9182. Dana Chen (dchen) typed an old password too many
+  times and cannot sign in. The application is configured to use the name `files`, which does not resolve.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify Windows services that keep a node running
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at Windows services that keep a node running.
+  OBJECTIVE: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
+  is an alias (CNAME) of fs01.corp.fixitlab.local.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+objectives:
+- The inbound allow rule for the monitoring agent is enabled.
+- dchen is unlocked and can sign in.
+- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- Leave everything that already works exactly as it was.
+initial_state: Monitoring can no longer reach the agent on tcp/9182. Dana Chen (dchen) typed an old password too
+  many times and cannot sign in. The application is configured to use the name `files`, which does not resolve.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Services: Windows services that
-    keep a node running.'
+  content: 'Several separate faults are present. Start here: (1) Find the rule for the agent and check Enabled.
+    (2) Look at the LockedOut property of the account. (3) Look for a record called files in the zone.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `Get-Service`. Read everything it shows.'
+  content: 'What shows each one: (1) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring
+    Agent (TCP-In)''`. (2) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (3) a missing
+    DNS alias: `Resolve-DnsName files.corp.fixitlab.local`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `Get-Process`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: ''Monitoring Agent (TCP-In)'' is disabled. Still to find after that: a locked-out
+    user, a missing DNS alias.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `netstat -an`. Put the three results together.'
+  content: 'All the causes: (1) ''Monitoring Agent (TCP-In)'' is disabled. (2) The account hit the lockout threshold
+    and is still locked. (3) No CNAME called files exists.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `Get-Service`
-
-    2. In the terminal, run `Get-Process`
-
-    3. In the terminal, run `netstat -an`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Kubernetes Services (not scored): look at Windows services that keep
-  a node running.'
-estimated_minutes: 20
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
+    (2) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (3) In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName
+    -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+summary: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
+  is an alias (CNAME) of fs01.corp.fixitlab.local.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- do
-- hands-on
+- active
+- build
+- directory
+- dns
+- file
+- integration
+- observability
+- services
+- shares
+- troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
-what_you_will_learn: *id001
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab Windows Server host
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
-  - windows
-  credentials:
-  - user: root
-    password: lab123
+what_you_will_learn:
+- Inbound traffic with no matching allow rule is dropped.
+- Lockout protects against guessing; unlocking clears it without changing the password.
+- An alias lets the server behind a name change without reconfiguring clients.
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
+  file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
+  another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'Practice walkthrough for Kubernetes Services (not scored): look at Windows services that keep
-    a node running.'
+  summary: 'In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
+    on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName
+    -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
   files_changed: []
   commands_run:
-  - Get-Service
-  - Get-Process
-  - netstat -an
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
+  - Unlock-ADAccount -Identity dchen
+  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
   reference_docs: windows-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded one of four fixed faults unrelated to its text (93
-  of 151 Windows labs required unlocking jsmith, 29 installing the DHCP role, 13 starting the Print Spooler);
-  replaced by the graded Windows labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at Windows services that keep a node running:
+solution_explanation: '1. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped.
+  In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
 
-  1. In the terminal, run `Get-Service`
+  2. A locked-out user: Lockout protects against guessing; unlocking clears it without changing the password. In
+  PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
-  2. In the terminal, run `Get-Process`
-
-  3. In the terminal, run `netstat -an`
-
-  Write down what you would save and how you would restore it.'
+  3. A missing DNS alias: An alias lets the server behind a name change without reconfiguring clients. In PowerShell
+  on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+graded_family: windows_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: fw-allow
+    command: '# task:fw-allow'
+    next_on: task_check
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
+  - step: 2
+    task: acct-locked
+    command: '# task:acct-locked'
+    next_on: task_check
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
+  - step: 3
+    task: dns-cname
+    command: '# task:dns-cname'
+    next_on: task_check
+    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+tasks:
+- id: task_1
+  title: A disabled inbound firewall rule, a locked-out user and a missing DNS alias
+  description: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
+    is an alias (CNAME) of fs01.corp.fixitlab.local.
+  background: 3 problems have been reported. (1) Monitoring can no longer reach the agent on tcp/9182. (2) Dana
+    Chen (dchen) typed an old password too many times and cannot sign in. (3) The application is configured to use
+    the name `files`, which does not resolve. Fix all of them without breaking or loosening anything that works
+    today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a disabled inbound firewall rule; a locked-out user; a missing DNS alias.'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+lab_mode: simulation

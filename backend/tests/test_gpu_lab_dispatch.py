@@ -62,10 +62,12 @@ class GpuLabDispatchTests(TestCase, AuthMixin, ScenarioMixin):
             prov.terminate(resource_id)
             ge.drop_session(str(lab.id))
 
-    def test_retired_gpu_clones_still_use_the_terminal_grader(self):
+    def test_former_gpu_clones_are_graded_on_the_node_model(self):
         prov, resource_id, lab = self._provision("academy-gpu-002-build-cuda")
         try:
-            self.assertIsNone(prov.task_results(resource_id, "academy-gpu-002-build-cuda"))
+            tasks = prov.task_results(resource_id, "academy-gpu-002-build-cuda")
+            self.assertTrue(tasks)
+            self.assertFalse(all(t["done"] for t in tasks))
         finally:
             prov.terminate(resource_id)
 

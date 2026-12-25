@@ -1,22 +1,32 @@
-title: relabel_configs drop all targets
+title: 'Prometheus: etcd certificate name, alert summary without a host and kubelet rejected by sample_limit'
 slug: prometheus-relabel-drops-everything
 category: Fix
-description: 'CONTEXT: relabel_configs drop all targets. A keep relabel rule matches nothing, dropping
-  every target. The Prometheus console renders the broken state; the configuration file /etc/prometheus/prometheus.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — A keep relabel rule matches nothing, dropping every target; Edit /etc/prometheus/prometheus.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The etcd target reports that its certificate is valid for a different name.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. The kubelet target is DOWN with ''sample limit exceeded''.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: etcd-1 is scraped with its certificate name verified; The BrokerBusy
+  summary names the broken instance; kubelet is scraped and still has a sample limit.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: hard
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,48 +35,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — A keep relabel rule matches nothing, dropping every target.
-- Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: A keep relabel rule matches nothing, dropping every target. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+objectives:
+- Verify a certificate under its real name
+- Write useful alert annotations
+- Keep a sample limit that fits the target
+initial_state: '1. The etcd target reports that its certificate is valid for a different name.
+
+  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+
+  3. The kubelet target is DOWN with ''sample limit exceeded''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A keep relabel rule matches nothing, dropping every target. The Prometheus console
-    renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
-    Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the error text of job etcd (2)
+    the annotations of BrokerBusy (3) sample_limit of job kubelet
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) the certificate is for etcd.internal but the target is addressed as etcd-1.
+    (2) the template refers to a label that does not exist. (3) the limit is far below what the exporter returns.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) The certificate is issued to etcd.internal: tell Prometheus to verify
+    that name. (2) Template with a label the series really has. (3) Raise the limit to fit the exporter (under 1000);
+    do not remove it.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — A keep relabel rule matches nothing, dropping every target; Edit
-    /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation; Run Check Solution
-    to confirm the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) etcd-1 is scraped with its certificate name verified. (2) The
+    BrokerBusy summary names the broken instance. (3) kubelet is scraped and still has a sample limit.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
-    Then: Diagnose the fault — A keep relabel rule matches nothing, dropping every target; Edit /etc/prometheus/prometheus.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Set `sample_limit: 500` on job kubelet, then reload.'
 technology: prometheus
-summary: 'relabel_configs drop all targets (practice, not scored): Open the Prometheus console from the
-  lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — A keep relabel rule
-  matches nothing, dropping every target; Edit /etc/prometheus/prometheus.yml in the terminal to apply
-  the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: etcd-1 is scraped with its certificate name verified; The BrokerBusy summary
+  names the broken instance; kubelet is scraped and still has a sample limit.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -76,7 +83,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- server_name
+- templating $labels
+- sample_limit
 environment:
   nodes:
   - role: primary
@@ -94,37 +104,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'relabel_configs drop all targets (practice, not scored): Open the Prometheus console from
-    the lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — A keep relabel
-    rule matches nothing, dropping every target; Edit /etc/prometheus/prometheus.yml in the terminal to
-    apply the documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+
+    Set `sample_limit: 500` on job kubelet, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/prometheus.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-relabel-drops-targets` (same
-  topic).'
-solution_explanation: 'A keep relabel rule matches nothing, dropping every target. The Prometheus console
-  renders the broken state; the configuration file /etc/prometheus/prometheus.yml must be corrected.
+solution_explanation: '1. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal
+  but the target is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
 
 
-  Walkthrough:
+  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
 
 
-  Goals:
+  3. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Set `sample_limit: 500` on job kubelet, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: etcd certificate name, alert summary without a host and kubelet rejected by sample_limit'
+  description: 'Resolve every reported problem: etcd-1 is scraped with its certificate name verified; The BrokerBusy
+    summary names the broken instance; kubelet is scraped and still has a sample limit.'
+  background: '1. The etcd target reports that its certificate is valid for a different name.
 
-  2. Diagnose the fault — A keep relabel rule matches nothing, dropping every target.
+    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
-  3. Edit /etc/prometheus/prometheus.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The kubelet target is DOWN with ''sample limit exceeded''.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

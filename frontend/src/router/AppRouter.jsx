@@ -2,6 +2,8 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Suspense } from 'react'
 import { lazyWithRetry } from '../utils/lazyWithRetry'
 import ErrorBoundary from '../components/ErrorBoundary'
+import RuntimeBadge from '../desktop/RuntimeBadge'
+const Workspaces = lazyWithRetry(() => import('../desktop/pages/Workspaces'))
 
 // Layout (always loaded)
 import MainLayout from '../components/layout/MainLayout'
@@ -69,6 +71,16 @@ function PageLoader() {
   )
 }
 
+/** The full-screen console, labelled with where it runs. */
+function VMwareConsole() {
+  return (
+    <>
+      <VMwareSimulator />
+      <RuntimeBadge className="fixed bottom-1 left-1 z-[95] pointer-events-none" />
+    </>
+  )
+}
+
 export default function AppRouter() {
   // Route-level error boundary keyed by pathname: a crash on one page shows the
   // recovery UI for THAT page, and navigating elsewhere remounts a fresh boundary.
@@ -80,8 +92,8 @@ export default function AppRouter() {
       <Routes>
         {/* Vmware simulator: both URL forms have live producers (LabJourneyStrip,
             TerraformWorkspaceIde, and the pure-VMware redirect in LabRunner). */}
-        <Route path="/vmware/:sessionId" element={<VMwareSimulator />} />
-        <Route path="/vmware-sim" element={<VMwareSimulator />} />
+        <Route path="/vmware/:sessionId" element={<VMwareConsole />} />
+        <Route path="/vmware-sim" element={<VMwareConsole />} />
 
         {/* The AWS console only exists embedded (AwsLabOverlay's own MemoryRouter). */}
         <Route element={<MainLayout />}>
@@ -110,6 +122,7 @@ export default function AppRouter() {
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/desktop" element={<DesktopSettings />} />
+          <Route path="/workspaces" element={<Workspaces />} />
           <Route path="/about" element={<About />} />
           <Route path="/support" element={<Support />} />
           <Route path="/faq" element={<Faq />} />

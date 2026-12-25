@@ -1,130 +1,148 @@
 title: LVM — Evacuate PV Before Disk Removal
 slug: lvm-pvmove-evacuate
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1800
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: true
 jira_priority: Medium
-topics_covered: Q14 pvmove — migrate extents off failing PV
-description: 'CONTEXT: LVM — Evacuate PV Before Disk Removal. Linux server using LVM where datalv spans
-  two PVs. The old PV (a /dev/loop device) must be evacuated with pvmove and then removed from VG fixitlab,
-  with data left intact.
+dual_terminal: false
+description: 'CONTEXT: srv-60 was handed over with open items: (1) A disk in vg_data is about to fail (see /root/DISK-ALERT.txt).
+  (2) /var/cache/prism/sessions holds hundreds of thousands of stale session files that exhaust inodes; files of
+  the last week are in use.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-60). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Inspect the PV/LV extent layout and confirm datalv uses the old PV; Evacuate all extents
-  off the old PV with pvmove; Verify the PV is empty and data intact, then vgreduce it out.
+  SYMPTOM: A disk in vg_data is about to fail (see /root/DISK-ALERT.txt). /var/cache/prism/sessions holds hundreds
+  of thousands of stale session files that exhaust inodes; files of the last week are in use.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Inspect the PV/LV extent layout and confirm datalv uses the old PV
-- Evacuate all extents off the old PV with pvmove
-- Verify the PV is empty and data intact, then vgreduce it out
-initial_state: Linux server using LVM where datalv spans two PVs. The old PV (a /dev/loop device) must
-  be evacuated with pvmove and then removed from VG fixitlab, with data left intact.
+  OBJECTIVE: Migrate the volume group to the new disk online. Delete only the stale files in /var/cache/prism/sessions.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Migrate the volume group to the new disk online
+- Delete only the stale files in /var/cache/prism/sessions
+- Verify the result on the live host before closing the ticket
+initial_state: A disk in vg_data is about to fail (see /root/DISK-ALERT.txt). /var/cache/prism/sessions holds hundreds
+  of thousands of stale session files that exhaust inodes; files of the last week are in use.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server using LVM where datalv spans two PVs. The old PV (a /dev/loop device)
-    must be evacuated with pvmove and then removed from VG fixitlab, with data left intact. Look before
-    changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `pvs`, `vgs`, `cat /root/DISK-ALERT.txt`.
+    (2) `df -i`, `ls /var/cache/prism/sessions | wc -l`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `pvs`. In the terminal, run `lvs`.
+  content: (1) Add the new PV, pvmove the extents, then remove the old PV. (2) find -mtime +N -delete removes by
+    age without expanding a huge glob.
 - order: 3
   cost: 25
-  content: 'First goal: Inspect the PV/LV extent layout and confirm datalv uses the old PV.'
+  content: 'Commands to work with: (1) pvcreate; vgextend; pvmove OLD NEW; vgreduce (2) find dir -type f -mtime
+    +N -delete'
 - order: 4
   cost: 40
-  content: 'Then: Evacuate all extents off the old PV with pvmove; Verify the PV is empty and data intact,
-    then vgreduce it out.'
+  content: 'Exact commands for the first part: pvcreate /dev/sdc; vgextend vg_data /dev/sdc; pvmove /dev/sdb /dev/sdc;
+    vgreduce vg_data /dev/sdb'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `pvs`
-
-    2. In the terminal, run `lvs`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Evacuate all extents off the old PV with pvmove; Verify the PV is empty and data intact, then
-    vgreduce it out.'
-summary: 'LVM — Evacuate PV Before Disk Removal (practice, not scored): Inspect the PV/LV extent layout
-  and confirm datalv uses the old PV; Evacuate all extents off the old PV with pvmove; Verify the PV is
-  empty and data intact, then vgreduce it out.'
-estimated_minutes: 30
-xp_reward: 100
+  content: 'Full sequence: pvcreate /dev/sdc; vgextend vg_data /dev/sdc; pvmove /dev/sdb /dev/sdc; vgreduce vg_data
+    /dev/sdb; find /var/cache/prism/sessions -type f -mtime +7 -delete'
+summary: Migrate the volume group to the new disk online. Delete only the stale files in /var/cache/prism/sessions.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- find
+- inodes
+- lvm
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Migrate the volume group to the new disk online
+- Delete only the stale files in /var/cache/prism/sessions
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-60
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: LVM — Evacuate PV Before Disk Removal
+  description: Migrate the volume group to the new disk online. Delete only the stale files in /var/cache/prism/sessions.
+  background: A disk in vg_data is about to fail (see /root/DISK-ALERT.txt). /var/cache/prism/sessions holds hundreds
+    of thousands of stale session files that exhaust inodes; files of the last week are in use.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'LVM — Evacuate PV Before Disk Removal (practice, not scored): Inspect the PV/LV extent layout
-    and confirm datalv uses the old PV; Evacuate all extents off the old PV with pvmove; Verify the PV
-    is empty and data intact, then vgreduce it out.'
+  summary: '(1) Add the new PV, pvmove the extents, then remove the old PV. (2) find -mtime +N -delete removes by
+    age without expanding a huge glob. Commands: pvcreate /dev/sdc; vgextend vg_data /dev/sdc; pvmove /dev/sdb /dev/sdc;
+    vgreduce vg_data /dev/sdb; find /var/cache/prism/sessions -type f -mtime +7 -delete'
   files_changed: []
   commands_run:
-  - pvs
-  - lvs
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted ''# broken configuration for <slug>'' sentinel file: the check''s
-  own failure text is satisfied by touching the target path and editing the sentinel (probe: touch /data/important.db
-  + sed passes, no pvmove), the documented fix alone never clears it. Replaced by the state-graded lx-*
-  labs (lx-fw-zone-persist, lx-lvm-extend-data, lx-cron-job-not-running).'
-solution_explanation: 'Linux server using LVM where datalv spans two PVs. The old PV (a /dev/loop device)
-  must be evacuated with pvmove and then removed from VG fixitlab, with data left intact.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `pvs`
-
-  2. In the terminal, run `lvs`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Inspect the PV/LV extent layout and confirm datalv uses the old PV
-
-  2. Evacuate all extents off the old PV with pvmove
-
-  3. Verify the PV is empty and data intact, then vgreduce it out'
+  - '(1) Add the new PV, pvmove the extents, then remove the old PV. (2) find -mtime +N -delete removes by age without
+    expanding a huge glob. Commands: pvcreate /dev/sdc; vgextend vg_data /dev/sdc; pvmove /dev/sdb /dev/sdc; vgreduce
+    vg_data /dev/sdb; find /var/cache/prism/sessions -type f -mtime +7 -delete'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The data extents have moved off /dev/sdb
+    instruction: The data extents have moved off /dev/sdb. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The data extents have moved off /dev/sdb
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /dev/sdc is in vg_data and /dev/sdb is not
+    instruction: /dev/sdc is in vg_data and /dev/sdb is not. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: /dev/sdc is in vg_data and /dev/sdb is not
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Session files older than a week are gone from /var/cache/prism/sessions
+    instruction: Session files older than a week are gone from /var/cache/prism/sessions. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: Session files older than a week are gone from /var/cache/prism/sessions
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Add the new PV, pvmove the extents, then remove the old PV. (2) find -mtime +N -delete
+  removes by age without expanding a huge glob. Commands: pvcreate /dev/sdc; vgextend vg_data /dev/sdc; pvmove /dev/sdb
+  /dev/sdc; vgreduce vg_data /dev/sdb; find /var/cache/prism/sessions -type f -mtime +7 -delete'

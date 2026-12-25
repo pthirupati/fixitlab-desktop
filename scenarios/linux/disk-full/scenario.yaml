@@ -1,129 +1,154 @@
 title: Disk Space Crisis
 slug: disk-full
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: medium
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
 max_score: 100
+is_free: false
 infrastructure_type: docker
-jira_priority: High
-description: 'CONTEXT: Disk Space Crisis. Linux server with a filesystem at ~98% capacity. A log_generator
-  process keeps growing logs, oversized files sit under /var/log, and hidden cache files add to the pressure;
-  the app can''t write.
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-17 was handed over with open items: (1) /var/log/quarry/debug.log has grown past a gigabyte
+  because /etc/quarry/logging.conf left DEBUG logging on. (2) df reports a nearly full root filesystem, du finds
+  nothing: a removed log of prism-api is still open.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-17). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Identify the largest files/directories consuming disk space; Find and remove hidden cache
-  files and oversized logs; Kill the log_generator process so logs stop growing, and confirm space is
-  reclaimed.
+  SYMPTOM: /var/log/quarry/debug.log has grown past a gigabyte because /etc/quarry/logging.conf left DEBUG logging
+  on. df reports a nearly full root filesystem, du finds nothing: a removed log of prism-api is still open.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the largest files/directories consuming disk space
-- Find and remove hidden cache files and oversized logs
-- Kill the log_generator process so logs stop growing, and confirm space is reclaimed
-initial_state: Linux server with a filesystem at ~98% capacity. A log_generator process keeps growing
-  logs, oversized files sit under /var/log, and hidden cache files add to the pressure; the app can't
-  write.
+  OBJECTIVE: Reclaim the space and stop the growth of quarry''s log. Release the space held by the deleted file.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Reclaim the space and stop the growth of quarry's log
+- Release the space held by the deleted file
+- Verify the result on the live host before closing the ticket
+initial_state: '/var/log/quarry/debug.log has grown past a gigabyte because /etc/quarry/logging.conf left DEBUG
+  logging on. df reports a nearly full root filesystem, du finds nothing: a removed log of prism-api is still open.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server with a filesystem at ~98% capacity. A log_generator process keeps growing
-    logs, oversized files sit under /var/log, and hidden cache files add to the pressure; the app can''t
-    write. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `du -sh /var/log/quarry`,
+    `cat /etc/quarry/logging.conf`. (2) `lsof +L1`, `df -h /`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `free -h`.
+  content: (1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) An unlinked
+    file keeps its blocks until the last process closes it.
 - order: 3
   cost: 25
-  content: 'First goal: Identify the largest files/directories consuming disk space.'
+  content: 'Commands to work with: (1) truncate -s 0 file; edit level= (2) lsof +L1; systemctl restart SERVICE'
 - order: 4
   cost: 40
-  content: 'Then: Find and remove hidden cache files and oversized logs; Kill the log_generator process
-    so logs stop growing, and confirm space is reclaimed.'
+  content: 'Exact commands for the first part: truncate -s 0 /var/log/quarry/debug.log; sed -i ''s/^level=.*/level=INFO/''
+    /etc/quarry/logging.conf'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `free -h`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Find and remove hidden cache files and oversized logs; Kill the log_generator process so logs
-    stop growing, and confirm space is reclaimed.'
-summary: 'Disk Space Crisis (practice, not scored): Identify the largest files/directories consuming disk
-  space; Find and remove hidden cache files and oversized logs; Kill the log_generator process so logs
-  stop growing, and confirm space is reclaimed.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: truncate -s 0 /var/log/quarry/debug.log; sed -i ''s/^level=.*/level=INFO/'' /etc/quarry/logging.conf;
+    systemctl restart prism-api'
+summary: Reclaim the space and stop the growth of quarry's log. Release the space held by the deleted file.
+estimated_minutes: 25
+xp_reward: 250
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- disk
+- logs
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Reclaim the space and stop the growth of quarry's log
+- Release the space held by the deleted file
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-17
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Disk Space Crisis
+  description: Reclaim the space and stop the growth of quarry's log. Release the space held by the deleted file.
+  background: '/var/log/quarry/debug.log has grown past a gigabyte because /etc/quarry/logging.conf left DEBUG logging
+    on. df reports a nearly full root filesystem, du finds nothing: a removed log of prism-api is still open.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Disk Space Crisis (practice, not scored): Identify the largest files/directories consuming
-    disk space; Find and remove hidden cache files and oversized logs; Kill the log_generator process
-    so logs stop growing, and confirm space is reclaimed.'
+  summary: '(1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) An
+    unlinked file keeps its blocks until the last process closes it. Commands: truncate -s 0 /var/log/quarry/debug.log;
+    sed -i ''s/^level=.*/level=INFO/'' /etc/quarry/logging.conf; systemctl restart prism-api'
   files_changed: []
   commands_run:
-  - ps aux
-  - free -h
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server with a filesystem at ~98% capacity. A log_generator process keeps
-  growing logs, oversized files sit under /var/log, and hidden cache files add to the pressure; the app
-  can''t write.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `free -h`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Identify the largest files/directories consuming disk space
-
-  2. Find and remove hidden cache files and oversized logs
-
-  3. Kill the log_generator process so logs stop growing, and confirm space is reclaimed'
+  - '(1) Truncating keeps the file the process has open; also fix the cause in the configuration. (2) An unlinked
+    file keeps its blocks until the last process closes it. Commands: truncate -s 0 /var/log/quarry/debug.log; sed
+    -i ''s/^level=.*/level=INFO/'' /etc/quarry/logging.conf; systemctl restart prism-api'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /var/log/quarry/debug.log no longer uses disk space
+    instruction: /var/log/quarry/debug.log no longer uses disk space. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /var/log/quarry/debug.log no longer uses disk space
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: quarry logs at INFO from now on
+    instruction: quarry logs at INFO from now on. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: quarry logs at INFO from now on
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The space of the deleted /var/log/prism-api/debug.log is released
+    instruction: The space of the deleted /var/log/prism-api/debug.log is released. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: The space of the deleted /var/log/prism-api/debug.log is released
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: prism-api.service is running again
+    instruction: prism-api.service is running again. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: prism-api.service is running again
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Truncating keeps the file the process has open; also fix the cause in the configuration.
+  (2) An unlinked file keeps its blocks until the last process closes it. Commands: truncate -s 0 /var/log/quarry/debug.log;
+  sed -i ''s/^level=.*/level=INFO/'' /etc/quarry/logging.conf; systemctl restart prism-api'

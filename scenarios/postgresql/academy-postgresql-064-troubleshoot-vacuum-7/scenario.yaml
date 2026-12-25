@@ -1,106 +1,372 @@
-title: Vacuum And Bloat — Troubleshoot Lab (set 7)
+title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back / VACUUM runs on orders
+  but dead rows do not go away'
 slug: academy-postgresql-064-troubleshoot-vacuum-7
 technology: postgresql
 category: Fix
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Vacuum And Bloat: dead rows and autovacuum settings. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for days. A manual VACUUM prints 'dead row versions cannot be removed yet, oldest xmin: 6100'. A 40-minute batch job and a short app transaction are also running.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (VACUUM runs on orders but dead rows do not go away): orders_horizon lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 86000.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on dead rows
-  and autovacuum settings.
+  OBJECTIVE: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring.
+  Task: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
 
+  After your script (and after the settings were reloaded):
+    - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+    - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+    - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+    - autovacuum stays on and statement_timeout stays 0.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify dead rows and autovacuum settings
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at dead rows and autovacuum settings.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_holders_orders_horizon(kind, name, age) with age = 86000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read pg_stat_activity to find the session that pins the xmin horizon'
+- Remove exactly the holders that keep the horizon more than 10000 transactions old
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for
+  days. A manual VACUUM prints ''dead row versions cannot be removed yet, oldest xmin: 6100''. A 40-minute batch
+  job and a short app transaction are also running. solution.sql contains the starting point; the tests fail until
+  you finish it. B: orders_horizon lists everything that can hold back the cleanup horizon with its xmin. The current
+  transaction id is 86000.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Vacuum And Bloat: dead rows and autovacuum
-    settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+    three sessions hold a snapshot. Which one is oldest and doing nothing? Ticket B: An old transaction, an abandoned
+    replication slot and a forgotten prepared transaction all pin old row versions.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Find the idle-in-transaction session whose old snapshot
+    stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: read pg_stat_activity to find the session that pins the xmin horizon). Ticket B: Remove exactly the holders
+    that keep the horizon more than 10000 transactions old (Remove exactly the holders that keep the horizon more
+    than 10000 transactions old; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW autovacuum;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is
+    no running query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events; Ticket
+    B: An old transaction, an abandoned replication slot and a forgotten prepared transaction all pin old row versions.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "VACUUM;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Age is 86000 - xmin; NULL xmin holds nothing back. Ticket A: pg_cancel_backend(3342)
+    does nothing to an idle-in-transaction session (there is no running query to cancel). Use SELECT pg_terminate_backend(3342);
+    and then VACUUM (VERBOSE) events;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify: SELECT relname, n_dead_tup, last_vacuum FROM pg_stat_user_tables; and SELECT name, setting, unit FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'; (setting in ms). Write the statements in solution.sql and use Run to check each one. Ticket B: DELETE FROM orders_horizon WHERE 86000 - xmin > 10000; and CREATE VIEW v_holders_orders_horizon with the same condition.
 
-    1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+    SELECT pg_terminate_backend(3342);
+    VACUUM (VERBOSE) events;
+    ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+    SELECT pg_reload_conf();
 
-    2. In the terminal, run `psql -c "SHOW autovacuum;"`
 
-    3. In the terminal, run `psql -c "VACUUM;"`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-estimated_minutes: 20
+    -- ===== Ticket B: VACUUM runs on orders but dead rows do not go away =====
+    DELETE FROM orders_horizon WHERE xmin IS NOT NULL AND 86000 - xmin > 10000;
+    CREATE VIEW v_holders_orders_horizon AS SELECT kind, name, 86000 - xmin AS age FROM orders_horizon WHERE 86000 - xmin > 10000 ORDER BY age DESC;
+summary: '2 tickets at once: A: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing
+  dead rows, terminate that one only, vacuum, and stop it recurring. B: Remove exactly the holders that keep the
+  horizon more than 10000 transactions old'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- vacuum
+- bloat
+- idle-in-transaction
+- pg_terminate_backend
+- xmin-horizon
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Read pg_stat_activity to find the session that pins the xmin horizon
+- Terminate (not cancel) an idle-in-transaction backend, and only the right one
+- Prevent recurrence with idle_in_transaction_session_timeout and a reload
+- find what holds back VACUUM's horizon
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: VACUUM runs on orders but dead rows do not go away
+  description: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove exactly the holders that keep the horizon more than 10000 transactions old
 solution:
-  summary: 'Practice walkthrough for Vacuum And Bloat (not scored): look at dead rows and autovacuum settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"
-  - psql -c "SHOW autovacuum;"
-  - psql -c "VACUUM;"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at dead rows and autovacuum settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Remove exactly the holders that
+    keep the horizon more than 10000 transactions old'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables;"`
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  2. In the terminal, run `psql -c "SHOW autovacuum;"`
+  Reference solution (solution.sql):
+  SELECT pg_terminate_backend(3342);
+  VACUUM (VERBOSE) events;
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+  SELECT pg_reload_conf();
 
-  3. In the terminal, run `psql -c "VACUUM;"`
+  Ticket B (VACUUM runs on orders but dead rows do not go away): VACUUM may only remove row versions older than the oldest xmin anyone still needs.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT);
+      INSERT INTO events (id, payload) VALUES (1, 'a'), (2, 'b'), (3, 'c');
+      INSERT INTO pg_catalog.pg_stat_user_tables (relid, relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count) VALUES (16401, 'events', 5000, 120000, now() - interval '3 days', 41);
+      INSERT INTO __lab.dead_xid VALUES ('events', 7000);
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('batch', 1);
+      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, backend_xmin, query) VALUES
+        ('lab', 3342, 'app',   'orders-api', '10.0.1.17', now() - interval '10 hours', now() - interval '9 hours', now() - interval '9 hours', 'idle in transaction', 6100, 'UPDATE events SET payload = ''x'' WHERE id = 1'),
+        ('lab', 3351, 'app',   'orders-api', '10.0.1.21', now() - interval '2 hours', now() - interval '20 seconds', now() - interval '19 seconds', 'idle in transaction', 7200, 'SELECT payload FROM events WHERE id = 2'),
+        ('lab', 3360, 'batch', 'nightly-etl', '10.0.2.7', now() - interval '3 hours', now() - interval '40 minutes', now() - interval '40 minutes', 'active', 7050, 'INSERT INTO events_archive SELECT * FROM events');
+    readonly: true
+  - path: ticket_b_schema_vac_horizon_5.sql
+    content: |
+      CREATE TABLE orders_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);
+      INSERT INTO orders_horizon (kind, name, state, xmin) VALUES
+        ('session', '4101', 'active', 85929),
+        ('session', '4102', 'idle in transaction', 46552),
+        ('slot', 'standby_a', 'active', 85179),
+        ('slot', 'old_etl', 'inactive', 47315),
+        ('prepared', 'tx_batch', 'prepared', 51552),
+        ('session', '4103', 'idle', NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back =====
+      -- SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+      -- VACUUM (VERBOSE) events;
 
-  Write down your theory and the one output that supports it.'
+
+      -- ===== Ticket B: VACUUM runs on orders but dead rows do not go away =====
+      -- VACUUM runs on orders but dead rows do not go away
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: events no longer has dead rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] < 1000, rows('SELECT * FROM pg_stat_user_tables')
+  - name: 'A: the oldest snapshot holder is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 3342')[0][0] == 0
+  - name: 'B: nothing old holds the horizon'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO orders_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 85929),\n  ('session', '4102', 'idle in transaction', 46552),\n  ('slot', 'standby_a', 'active', 85179),\n  ('slot', 'old_etl', 'inactive', 47315),\n  ('prepared', 'tx_batch', 'prepared', 51552),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(xmin) FROM orders_horizon') >= 76000
+  hidden_tests:
+  - name: 'A: the batch job and the short transaction survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT pid FROM pg_stat_activity WHERE pid IN (3351, 3360) ORDER BY pid') == [(3351,), (3360,)]
+  - name: 'A: the table was vacuumed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT last_vacuum IS NOT NULL, vacuum_count FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] == 1
+  - name: 'A: a session timeout is configured and loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'")[0][0])
+      assert 60000 <= v <= 3600000, 'effective idle_in_transaction_session_timeout is %d ms (did you reload?)' % v
+  - name: 'A: autovacuum is still on'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'autovacuum'")[0][0] == 'on'
+  - name: 'A: statement_timeout untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'")[0][0] == '0'
+  - name: 'A: no other session was terminated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0] == 3
+  - name: 'B: healthy holders remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO orders_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 85929),\n  ('session', '4102', 'idle in transaction', 46552),\n  ('slot', 'standby_a', 'active', 85179),\n  ('slot', 'old_etl', 'inactive', 47315),\n  ('prepared', 'tx_batch', 'prepared', 51552),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(r[0] for r in rows('SELECT name FROM orders_horizon')) == ['4101', '4103', 'standby_a']
+  - name: 'B: the view catches a new offender'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO orders_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 85929),\n  ('session', '4102', 'idle in transaction', 46552),\n  ('slot', 'standby_a', 'active', 85179),\n  ('slot', 'old_etl', 'inactive', 47315),\n  ('prepared', 'tx_batch', 'prepared', 51552),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_horizon VALUES ('slot', 'ghost', 'inactive', 56000), ('session', '9', 'active', 85995)")
+      assert rows('SELECT * FROM v_holders_orders_horizon') == [('slot', 'ghost', 30000)]
+  timeout: 30
+  instructions: |-
+    Ticket A: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
+
+    After your script (and after the settings were reloaded):
+      - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
+      - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
+      - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
+      - autovacuum stays on and statement_timeout stays 0.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_holders_orders_horizon(kind, name, age) with age = 86000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.

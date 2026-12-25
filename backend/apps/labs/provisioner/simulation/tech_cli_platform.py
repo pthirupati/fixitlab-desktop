@@ -176,7 +176,11 @@ def linkerd(shell, argv):
             return head + "pre-kubernetes-setup\n--------------------\n√ control plane namespace does not already exist\n\nStatus check results are √"
         if not installed:
             return CmdOut(head + "linkerd-existence\n-----------------\n× control plane namespace exists\n    The \"linkerd\" namespace does not exist\n\nStatus check results are ×", 1)
-        return head + "linkerd-existence\n-----------------\n√ control plane namespace exists\n√ control plane pods are ready\n\nStatus check results are √"
+        head += "linkerd-existence\n-----------------\n√ control plane namespace exists\n√ control plane pods are ready\n\n"
+        if "cert-expired" in (getattr(shell.state, "scenario_slug", "") or ""):
+            return CmdOut(head + "linkerd-identity\n----------------\n√ certificate config is valid\n× issuer cert is within its validity period\n"
+                          "    issuer certificate is not valid anymore. Expired on 2026-12-01T00:00:00Z\n\nStatus check results are ×", 1)
+        return head + "Status check results are √"
     raise unknown("linkerd", sub)
 
 

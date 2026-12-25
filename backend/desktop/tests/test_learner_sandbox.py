@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +14,7 @@ from apps.labs import code_exec
 from common import learner_sandbox
 
 
-@unittest.skipUnless(learner_sandbox.available(), "needs macOS sandbox-exec")
+@unittest.skipUnless(sys.platform == "darwin" and learner_sandbox.available(), "needs macOS sandbox-exec")
 @override_settings(LEARNER_CODE_SANDBOX=True)
 class SandboxTests(SimpleTestCase):
     def _run(self, code, interpreter=None):
@@ -22,10 +23,31 @@ class SandboxTests(SimpleTestCase):
 
     def test_ordinary_code_and_temp_files_work(self):
         rc, out, err, _ = self._run(
-            "import json, sqlite3, decimal, socket, pathlib\n"
-            "pathlib.Path('a.txt').write_text('ok'); print(pathlib.Path('a.txt').read_text())\n"
-            "s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(); c = socket.create_connection(s.getsockname()); print('local')")
-        self.assertEqual((rc, out), (0, "ok\nlocal\n"), err)
+            "import json, sqlite3, decimal, pathlib\n"
+            "pathlib.Path('a.txt').write_text('ok'); print(pathlib.Path('a.txt').read_text())")
+        self.assertEqual((rc, out), (0, "ok\n"), err)
+
+    def test_it_can_reach_local_services_but_cannot_listen(self):
+        # Seatbelt cannot limit listening to the loopback interface, so listening is refused altogether:
+        # a listener on 0.0.0.0 would be reachable from the local network.
+        import socket
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            rc, out, err, _ = self._run(
+                f"import socket; socket.create_connection(('127.0.0.1', {port}), 5); print('connected')")
+        self.assertEqual((rc, out), (0, "connected\n"), err)
+        for address in ("0.0.0.0", "127.0.0.1"):
+            rc, out, err, _ = self._run(f"import socket; s = socket.socket(); s.bind(({address!r}, 0)); s.listen()")
+            self.assertNotEqual(rc, 0, address)
+            self.assertIn("PermissionError", err, address)
+
+    def test_background_jobs_in_their_own_process_group_are_killed(self):
+        rc, out, err, _ = self._sh("set -m; (sleep 30) >/dev/null 2>&1 & echo $!")
+        self.assertEqual(rc, 0, err)
+        time.sleep(0.5)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(out.strip()), 0)
 
     def test_home_files_cannot_be_read_or_written(self):
         with tempfile.NamedTemporaryFile(dir=Path.home(), prefix=".fxl-sandbox-test-", mode="w") as secret:

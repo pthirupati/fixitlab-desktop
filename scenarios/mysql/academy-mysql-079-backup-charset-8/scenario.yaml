@@ -1,108 +1,269 @@
-title: Character Sets — Backup Lab (set 8)
 slug: academy-mysql-079-backup-charset-8
-technology: mysql
+title: Payment codes do not match because of case and stray spaces / A order label fits in characters but not in
+  bytes
+summary: '2 tickets at once: A: Normalise the codes and make them unique regardless of case B: Report oversize labels
+  by byte length and block new ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Character Sets: server, database and table character sets. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Payment codes do not match because of case and stray spaces): Lookups on payments_codes.code miss: imported codes carry leading or trailing spaces and mixed case, and the column compares byte by byte.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (A order label fits in characters but not in bytes): The downstream system limits labels to 20 BYTES; orders_labels was validated with length(), which counts characters.
 
+  OBJECTIVE: A: Trim spaces and upper-case every code in payments_codes, then add a unique index on code with the NOCASE collation so later variants are refused. B: Create view v_over_orders_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on server, database
-  and table character sets.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify server, database and table character sets
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at server, database and table character sets.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Normalise the codes and make them unique regardless of case
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Report oversize labels by byte length and block new ones
+initial_state: 'A: Lookups on payments_codes.code miss: imported codes carry leading or trailing spaces and mixed
+  case, and the column compares byte by byte. B: The downstream system limits labels to 20 BYTES; orders_labels
+  was validated with length(), which counts characters.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Character Sets: server, database and table
-    character sets.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    id, quote(code) FROM payments_codes shows the hidden spaces. Ticket B: Compare length(label) with length(CAST(label
+    AS BLOB)).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Normalise the codes and make them unique regardless
+    of case (Normalise the codes and make them unique regardless of case; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen). Ticket B: Report oversize labels by byte length and block new ones (Report
+    oversize labels by byte length and block new ones; Pass Check Solution: hidden tests cover rows and cases you
+    have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`. Compare it
-    with what the first step showed.'
+  content: 'Approach. Ticket A: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE fixes the comparison.
+    Ticket B: Compare length(label) with length(CAST(label AS BLOB)).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW DATABASES;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Casting to BLOB counts bytes; use the same expression in the view
+    and in the trigger. Ticket A: upper(trim(code)) fixes the data; a unique index with COLLATE NOCASE fixes the
+    comparison.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: UPDATE payments_codes SET code = upper(trim(code)); CREATE UNIQUE INDEX ux_payments_codes_code ON payments_codes(code COLLATE NOCASE); Ticket B: WHERE length(CAST(label AS BLOB)) > 20, and a BEFORE INSERT trigger with the same condition and RAISE(ABORT, ...).
 
-    1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Payment codes do not match because of case and stray spaces =====
+    UPDATE payments_codes SET code = upper(trim(code));
+    CREATE UNIQUE INDEX ux_payments_codes_code ON payments_codes(code COLLATE NOCASE);
 
-    2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
 
-    3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-  sets.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: A order label fits in characters but not in bytes =====
+    CREATE VIEW v_over_orders_labels AS SELECT id, length(CAST(label AS BLOB)) AS bytes FROM orders_labels WHERE length(CAST(label AS BLOB)) > 20;
+    CREATE TRIGGER orders_labels_len BEFORE INSERT ON orders_labels WHEN length(CAST(NEW.label AS BLOB)) > 20 BEGIN SELECT RAISE(ABORT, 'label too long'); END;
+what_you_will_learn:
+- choose a collation so equal-looking values compare equal
+- distinguish character length from byte length
 prerequisites:
-- Basic mysql literacy
-tags:
-- do
-- hands-on
-- mysql
+- Basic SQL
+solution:
+  summary: 'A: Normalise the codes and make them unique regardless of case B: Report oversize labels by byte length
+    and block new ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Payment codes do not match because of case and stray spaces): The collation defines equality; the stored data still has to be trimmed.
+
+  Ticket B (A order label fits in characters but not in bytes): Multibyte characters take 2 to 4 bytes, so a character limit does not enforce a byte limit.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Payment codes do not match because of case and stray spaces
+  description: Normalise the codes and make them unique regardless of case
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Normalise the codes and make them unique regardless of case
+- id: task_2
+  title: A order label fits in characters but not in bytes
+  description: Report oversize labels by byte length and block new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report oversize labels by byte length and block new ones
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- mysql
+- fix
+- hands-on
+- charset
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_cs_collation_6.sql
+    content: |
+      CREATE TABLE payments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);
+      INSERT INTO payments_codes (id, code) VALUES
+        (1, 'PAY-987'),
+        (2, 'PAY-612  '),
+        (3, ' pay-718'),
+        (4, 'pay-751'),
+        (5, 'PAY-678');
+    readonly: true
+  - path: ticket_b_schema_cs_bytes_5.sql
+    content: |
+      CREATE TABLE orders_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO orders_labels (id, label) VALUES
+        (1, 'aaaaaaaaaaaaaaaaaaaé'),
+        (2, 'bbbbbbbbbbbbbbbbbbb'),
+        (3, '中中中中中中'),
+        (4, 'aaaaaaaaaaaaaaaaaaaa'),
+        (5, 'äääääääääää'),
+        (6, '€€€€€€€');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Payment codes do not match because of case and stray spaces =====
+      -- Payment codes do not match because of case and stray spaces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: A order label fits in characters but not in bytes =====
+      -- A order label fits in characters but not in bytes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: codes are normalised'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO payments_codes (id, code) VALUES\n  (1, 'PAY-987'),\n  (2, 'PAY-612  '),\n  (3, ' pay-718'),\n  (4, 'pay-751'),\n  (5, 'PAY-678');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, code FROM payments_codes ORDER BY id') == [(1, 'PAY-987'), (2, 'PAY-612'), (3, 'PAY-718'), (4, 'PAY-751'), (5, 'PAY-678')]
+  - name: 'B: oversize labels are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO orders_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'bbbbbbbbbbbbbbbbbbb'),\n  (3, '中中中中中中'),\n  (4, 'aaaaaaaaaaaaaaaaaaaa'),\n  (5, 'äääääääääää'),\n  (6, '€€€€€€€');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_over_orders_labels')) == [(1,), (5,), (6,)]
+  hidden_tests:
+  - name: 'A: a lower-case copy is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO payments_codes (id, code) VALUES\n  (1, 'PAY-987'),\n  (2, 'PAY-612  '),\n  (3, ' pay-718'),\n  (4, 'pay-751'),\n  (5, 'PAY-678');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO payments_codes(code) VALUES ('pay-612')"), 'duplicate accepted'
+  - name: 'A: case-insensitive lookup uses the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_codes (id INTEGER PRIMARY KEY, code TEXT NOT NULL);\nINSERT INTO payments_codes (id, code) VALUES\n  (1, 'PAY-987'),\n  (2, 'PAY-612  '),\n  (3, ' pay-718'),\n  (4, 'pay-751'),\n  (5, 'PAY-678');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan("SELECT id FROM payments_codes WHERE code = 'pay-987' COLLATE NOCASE")
+      assert 'INDEX' in p, p
+  - name: 'B: a short-looking multibyte label is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO orders_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'bbbbbbbbbbbbbbbbbbb'),\n  (3, '中中中中中中'),\n  (4, 'aaaaaaaaaaaaaaaaaaaa'),\n  (5, 'äääääääääää'),\n  (6, '€€€€€€€');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO orders_labels(label) VALUES ('üüüüüüüüüüü')"), 'accepted'
+  - name: 'B: a label of exactly the limit is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO orders_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaé'),\n  (2, 'bbbbbbbbbbbbbbbbbbb'),\n  (3, '中中中中中中'),\n  (4, 'aaaaaaaaaaaaaaaaaaaa'),\n  (5, 'äääääääääää'),\n  (6, '€€€€€€€');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_labels(label) VALUES ('zzzzzzzzzzzzzzzzzzzz')")
+  timeout: 24
+  instructions: |-
+    Ticket A: Trim spaces and upper-case every code in payments_codes, then add a unique index on code with the NOCASE collation so later variants are refused.
+    Ticket B: Create view v_over_orders_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Character Sets (not scored): look at server, database and table character
-    sets.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW VARIABLES LIKE 'character_set%';"
-  - mysql -e "SHOW VARIABLES LIKE 'collation%';"
-  - mysql -e "SHOW DATABASES;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at server, database and table character sets:
-
-  1. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''character_set%'';"`
-
-  2. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''collation%'';"`
-
-  3. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  Write down what you would save and how you would restore it.'

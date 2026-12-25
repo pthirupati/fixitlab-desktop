@@ -1,22 +1,33 @@
-title: Alert missing severity labels
+title: 'Prometheus: JVM targets dropped by relabeling, network alerts merged into one page and alert summary without
+  a host'
 slug: prometheus-alert-missing-labels
 category: Fix
-description: 'CONTEXT: Alert missing severity labels. Alert has no severity label for Alertmanager routing.
-  The Prometheus console renders the broken state; the configuration file /etc/prometheus/rules/alerts.yml
-  must be corrected.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123);
-  Diagnose the fault — Alert has no severity label for Alertmanager routing; Edit /etc/prometheus/rules/alerts.yml
-  in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-  is corrected.
+  SYMPTOM:
+
+  1. The jmx job shows zero targets although one is configured.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; The net route groups notifications
+  by alertname and instance; The BrokerBusy summary names the broken instance.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 difficulty: easy
 lab_mode: simulation
 simulation_type: prometheus
@@ -25,52 +36,45 @@ time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
-- Diagnose the fault — Alert has no severity label for Alertmanager routing.
-- Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-- Run Check Solution to confirm the configuration is corrected
-initial_state: Alert has no severity label for Alertmanager routing. The Prometheus console renders the
-  broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+objectives:
+- Debug dropped targets
+- Group notifications sensibly
+- Write useful alert annotations
+initial_state: '1. The jmx job shows zero targets although one is configured.
+
+  2. Unrelated network problems on different devices arrive as one unreadable notification.
+
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Alert has no severity label for Alertmanager routing. The Prometheus console renders
-    the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected. Look
-    before changing anything.'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) group_by of the team="net" route (3) the annotations of BrokerBusy'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. In the
-    terminal, run `curl -s http://localhost:9090/api/v1/alerts`.
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) everything
+    with the same env is grouped together. (3) the template refers to a label that does not exist.'
 - order: 3
   cost: 25
-  content: 'First goal: Open the Prometheus console from the lab toolbar and sign in (lab_prometheus /
-    lab_prometheus@123).'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) group_by decides which alerts share a notification. (3) Template with a label the series really
+    has.'
 - order: 4
   cost: 40
-  content: 'Then: Diagnose the fault — Alert has no severity label for Alertmanager routing; Edit /etc/prometheus/rules/alerts.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) The net route
+    groups notifications by alertname and instance. (3) The BrokerBusy summary names the broken instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-    4. In the terminal, run `journalctl -u prometheus -n 20`
-
-    Then: Diagnose the fault — Alert has no severity label for Alertmanager routing; Edit /etc/prometheus/rules/alerts.yml
-    in the terminal to apply the documented remediation; Run Check Solution to confirm the configuration
-    is corrected.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
 technology: prometheus
-summary: 'Alert missing severity labels (practice, not scored): Open the Prometheus console from the lab
-  toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Alert has no severity
-  label for Alertmanager routing; Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented
-  remediation; Run Check Solution to confirm the configuration is corrected.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; The net route groups notifications
+  by alertname and instance; The BrokerBusy summary names the broken instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -80,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- relabel_configs keep
+- group_by
+- templating $labels
 environment:
   nodes:
   - role: primary
@@ -98,43 +105,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Alert missing severity labels (practice, not scored): Open the Prometheus console from the
-    lab toolbar and sign in (lab_prometheus / lab_prometheus@123); Diagnose the fault — Alert has no severity
-    label for Alertmanager routing; Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the
-    documented remediation; Run Check Solution to confirm the configuration is corrected.'
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/alerts
-  - curl -s http://localhost:9090/api/v1/status/config
-  - journalctl -u prometheus -n 20
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/prometheus/rules/alerts.yml
-  (no fix applied) passed the production validator in the 2026-10-26 probe; grader ignores the title''s
-  fault (check.sh only curls Prometheus health). Replaced by graded lab `prom-alertmanager-routing` (same
-  topic).'
-solution_explanation: 'Alert has no severity label for Alertmanager routing. The Prometheus console renders
-  the broken state; the configuration file /etc/prometheus/rules/alerts.yml must be corrected.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
+
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  Walkthrough:
+  2. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
-
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/alerts`
-
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
-
-  4. In the terminal, run `journalctl -u prometheus -n 20`
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
 
 
-  Goals:
+  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
 
-  1. Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+scenario_type: fix
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: JVM targets dropped by relabeling, network alerts merged into one page and alert summary without
+    a host'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; The net route groups notifications
+    by alertname and instance; The BrokerBusy summary names the broken instance.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-  2. Diagnose the fault — Alert has no severity label for Alertmanager routing.
+    2. Unrelated network problems on different devices arrive as one unreadable notification.
 
-  3. Edit /etc/prometheus/rules/alerts.yml in the terminal to apply the documented remediation
-
-  4. Run Check Solution to confirm the configuration is corrected'
+    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

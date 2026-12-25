@@ -21,7 +21,7 @@ FLOORS = {
     "grafana": 10, "html": 58, "java": 10,"javascript": 60, "kubernetes": 36, "linux": 59,
     "mysql": 39, "netapp": 39, "networking": 49, "nmap": 12, "nodejs": 15, "openstack": 30,
     "opentelemetry": 27, "peoplesoft": 30, "postgresql": 39, "prometheus": 10,
-    "prompt-engineering": 67, "python": 76, "react": 15, "rhel-linux": 21, "security": 30, "service-mesh": 27,
+    "prompt-engineering": 157, "python": 76, "react": 15, "rhel-linux": 21, "security": 30, "service-mesh": 27,
     "shell-script": 30, "soc": 30, "sqlite": 124, "terraform": 37, "vmware": 39, "windows": 51,
     "wireshark": 14,
 }

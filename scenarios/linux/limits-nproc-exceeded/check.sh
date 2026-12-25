@@ -1,5 +1,4 @@
-#!/bin/bash
-! grep -q 'nproc 5' /etc/security/limits.d/99-nproc.conf 2>/dev/null && echo PASS && exit 0
-grep -q 'nproc 1024' /etc/security/limits.d/99-nproc.conf 2>/dev/null && echo PASS && exit 0
-echo FAIL: raise nproc limits in /etc/security/limits.d/99-nproc.conf
-exit 1
+#!/usr/bin/env bash
+# limits-nproc-exceeded: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

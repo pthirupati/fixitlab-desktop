@@ -1,65 +1,101 @@
-title: Build and Run Docker Image
+title: 'Docker: notes loses data on redeploy, the status image has no built-in health check and gateway has no health
+  check'
 slug: build-docker-image-do
 technology: docker
 category: Build
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 time_limit: 900
 max_score: 100
 infrastructure_type: docker
-lab_mode: docker
+lab_mode: simulation
 simulation_type: docker
 jira_priority: Low
 is_free: false
-description: 'CONTEXT: Build and Run Docker Image. Ubuntu host with Docker installed and a project directory
-  containing application source. No image has been built for it yet.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Create or complete a Dockerfile for the application; Build a tagged image with docker build;
-  Run a container and verify the app responds on the published port.
+  SYMPTOM:
+
+  1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
+
+  3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Create or complete a Dockerfile for the application
-- Build a tagged image with docker build
-- Run a container and verify the app responds on the published port
-initial_state: Ubuntu host with Docker installed and a project directory containing application source.
-  No image has been built for it yet.
+  OBJECTIVE: Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `gateway` has a passing HTTP health check and serves port 9420.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Keep state in a named volume
+- Bake a health check into an image
+- Define a health check that exercises the service
+initial_state: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
+
+  3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu host with Docker installed and a project directory containing application
-    source. No image has been built for it yet. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    notes (2) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0 (3) docker inspect -f '{{.State.Health}}'
+    gateway
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) The data directory is inside the container''s writable layer. (2) The
+    Dockerfile has no HEALTHCHECK instruction. (3) No HEALTHCHECK is defined for `gateway`.'
 - order: 3
   cost: 25
-  content: 'First goal: Create or complete a Dockerfile for the application.'
+  content: 'How to approach each repair: (1) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
+    acme/notes:1.0 (2) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1` to the Dockerfile
+    and build acme/status:1.1. (3) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/ ||
+    exit 1" --health-interval 5s'
 - order: 4
   cost: 40
-  content: 'Then: Build a tagged image with docker build; Run a container and verify the app responds
-    on the published port.'
+  content: 'What has to be true when you finish: (1) `notes` stores /var/lib/notes on the named volume notes-data.
+    (2) acme/status:1.1 carries its own HTTP HEALTHCHECK. (3) `gateway` has a passing HTTP health check and serves
+    port 9420.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker rm -f notes
 
-    2. In the terminal, run `docker ps -a`
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    3. In the terminal, run `docker network ls`
+    Edit Dockerfile so that it reads:
 
-    Then: Build a tagged image with docker build; Run a container and verify the app responds on the published
-    port.'
-summary: 'Build and Run Docker Image (practice, not scored): Create or complete a Dockerfile for the application;
-  Build a tagged image with docker build; Run a container and verify the app responds on the published
-  port.'
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25'
+summary: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `gateway` has a passing HTTP health check and serves port 9420.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -69,7 +105,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Writable layer versus volumes
+- The HEALTHCHECK instruction
+- --health-cmd options
 environment:
   nodes:
   - role: primary
@@ -87,69 +126,79 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Build and Run Docker Image
-  description: Restore healthy behavior for Build and Run Docker Image by investigating the failure, applying
-    the smallest safe fix, and validating the outcome.
-  background: 'This docker lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Docker: notes loses data on redeploy, the status image has no built-in health check and gateway has no
+    health check'
+  description: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; acme/status:1.1
+    carries its own HTTP HEALTHCHECK; `gateway` has a passing HTTP health check and serves port 9420.'
+  background: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+
+    2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+    Dockerfile.
+
+    3. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: Validation did not pass. Re-read the objectives and Hint 2 diagnostic steps.
+    error_message: Not every reported problem is resolved yet.
 solution:
-  summary: 'Build and Run Docker Image (practice, not scored): Create or complete a Dockerfile for the
-    application; Build a tagged image with docker build; Run a container and verify the app responds on
-    the published port.'
-  files_changed: []
+  summary: 'docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25'
+  files_changed:
+  - Dockerfile
   commands_run:
-  - docker images
-  - docker ps -a
-  - docker network ls
-  reference_docs: docker-fundamentals
-guided_mode:
-  enabled: true
-  steps:
-  - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: check.sh
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
-  - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
-  - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: check.sh
-    expected_output: '`check.sh` exits successfully'
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/fixitlab/academy/build-docker-image-do.conf
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'Ubuntu host with Docker installed and a project directory containing application
-  source. No image has been built for it yet.
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker build -t acme/status:1.1 .
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory
+  is inside the container''s writable layer.
+
+  docker rm -f notes
+
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
 
-  Walkthrough:
+  2. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
 
-  1. In the terminal, run `docker images`
+  Edit Dockerfile so that it reads:
 
-  2. In the terminal, run `docker ps -a`
+  FROM nginx:1.25
 
-  3. In the terminal, run `docker network ls`
+  EXPOSE 80
+
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+  docker build -t acme/status:1.1 .
 
 
-  Goals:
+  3. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  1. Create or complete a Dockerfile for the application
+  docker rm -f gateway
 
-  2. Build a tagged image with docker build
-
-  3. Run a container and verify the app responds on the published port'
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25'
+consoles:
+- docker
+graded_family: docker-practice
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

@@ -1,133 +1,565 @@
-is_active: false
-title: Repair postgresql scheduling (lab 49)
+title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? / The
+  nightly CRM-to-billing diff never notices a phone number appearing'
 slug: postgresql-lab-49
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL scheduling: jobs that run maintenance and backups. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on jobs that
-  run maintenance and backups.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify jobs that run maintenance and backups
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at jobs that run maintenance and backups.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
+
+  TICKET B (The nightly CRM-to-billing diff never notices a phone number appearing): The nightly CRM-to-billing diff never notices a phone number appearing. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The reconciliation job reports 2 differences. Support knows of at least five: a phone number filled in, a tier cleared, an email changed, and customers present on only one side.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  OBJECTIVE: A: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
+  Task: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+    - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+    - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+    - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+  Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+  Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Rewrite a comparison that treats NULL as 'unknown' so it detects changes to and from NULL, and missing rows on either side.
+  Task: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+
+      customer_diff(id, changed_columns)
+
+  in solution.sql with one row per customer that differs:
+    - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
+    - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
+  The starter compares with <> and misses everything that involves NULL.
+
+  (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
+- 'Learn to: use NULL-safe comparison (IS DISTINCT FROM / IS NOT)'
+initial_state: 'A: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full
+  and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is ''restore
+  the last full, apply incrementals, replay binlogs to the target'', but nobody has written the plan as data. solution.sql
+  contains the starting point; the tests fail until you finish it. B: The reconciliation job reports 2 differences.
+  Support knows of at least five: a phone number filled in, a tier cleared, an email changed, and customers present
+  on only one side. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about scheduling: jobs that run maintenance and
-    backups.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Break
+    it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND verified = 1 AND taken_at
+    < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it a view (chosen_full) so
+    the later pieces can use it. Ticket B: Customer 2 has phone NULL in crm_customers and ''222'' in billing_customers.
+    What does NULL <> ''222'' evaluate to, and what does WHERE do with that?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `crontab -l`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build the point-in-time restore plan from the backup
+    catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified
+    chain, then the binary logs that cover the rest, and report what makes the plan unsafe. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: choose the newest verified full backup and an unbroken incremental chain). Ticket B: Rewrite a comparison
+    that treats NULL as ''unknown'' so it detects changes to and from NULL, and missing rows on either side. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: use NULL-safe comparison (IS DISTINCT FROM / IS NOT)).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl list-timers --all`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: The binary logs start where the last restored backup ends: last_restored = the later
+    of the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
+    AND first_event_at < target. Ticket B: Customer 2 has phone NULL in crm_customers and ''222'' in billing_customers.
+    What does NULL <> ''222'' evaluate to, and what does WHERE do with that?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SHOW autovacuum;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For matched ids build the list with one CASE per column in the order
+    email, phone, tier, concatenate with ||, and TRIM the trailing space. Ticket A: The binary logs start where
+    the last restored backup ends: last_restored = the later of the full''s time and the last chained incremental''s
+    time. A log is needed when last_event_at > last_restored AND first_event_at < target.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: plan_problems has two sources: unverified incrementals between the full and the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: customer_diff = SELECT id, TRIM(CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END || ... phone ... tier) for rows where any column IS NOT, UNION ALL the 'missing in billing' ids, UNION ALL the 'missing in crm' ids.
 
-    1. In the terminal, run `crontab -l`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+    CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
 
-    2. In the terminal, run `systemctl list-timers --all`
+    CREATE VIEW chain AS
+    SELECT b.taken_at, b.file FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+       AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
 
-    3. In the terminal, run `psql -c "SHOW autovacuum;"`
+    CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
 
-    Write down your theory and the one output that supports it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: repair scheduling on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run maintenance and backups.'
-estimated_minutes: 20
+    CREATE VIEW restore_plan AS
+    WITH parts AS (
+      SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+      UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+      UNION ALL
+      SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+    )
+    SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+    CREATE VIEW plan_problems AS
+    SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+    UNION ALL
+    SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+     WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+       AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+
+    -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
+    CREATE VIEW customer_diff AS
+    SELECT c.id,
+           TRIM(
+             (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+             (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+             (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+    FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+    WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+    UNION ALL
+    SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+    UNION ALL
+    SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+summary: '2 tickets at once: A: Build the point-in-time restore plan from the backup catalogue: the newest verified
+  full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that
+  cover the rest, and report what makes the plan unsafe. B: Rewrite a comparison that treats NULL as ''unknown''
+  so it detects changes to and from NULL, and missing rows on either side.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Choose the newest verified full backup and an unbroken incremental chain
+- Select the binary logs that overlap the interval to the target time
+- 'Report why a plan is unsafe: a broken chain or a gap in the logs'
+- Use NULL-safe comparison (IS DISTINCT FROM / IS NOT)
+- Report missing rows on both sides of a reconciliation
+- Test NULL edge cases explicitly
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are
+  the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Repair postgresql scheduling (lab 49)
-  description: Restore healthy behavior for Repair postgresql scheduling (lab 49) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The nightly CRM-to-billing diff never notices a phone number appearing
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for scheduling (not scored): look at jobs that run maintenance and backups.'
-  files_changed: []
-  commands_run:
-  - crontab -l
-  - systemctl list-timers --all
-  - psql -c "SHOW autovacuum;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at jobs that run maintenance and backups:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `crontab -l`
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
 
-  2. In the terminal, run `systemctl list-timers --all`
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
 
-  3. In the terminal, run `psql -c "SHOW autovacuum;"`
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
 
-  Write down your theory and the one output that supports it.'
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Reference solution (solution.sql):
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
+
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Ticket B (The nightly CRM-to-billing diff never notices a phone number appearing): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW customer_diff AS
+  SELECT c.id,
+         TRIM(
+           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+  UNION ALL
+  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+  UNION ALL
+  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+
+  Reference solution (solution.sql):
+  CREATE VIEW customer_diff AS
+  SELECT c.id,
+         TRIM(
+           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
+           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
+           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
+  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
+  UNION ALL
+  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
+  UNION ALL
+  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
+        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
+        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
+        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
+        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
+        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
+        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
+      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
+      INSERT INTO binlogs VALUES
+        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
+        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
+      CREATE TABLE restore_request (target_time TEXT NOT NULL);
+      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE crm_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
+      CREATE TABLE billing_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
+      INSERT INTO crm_customers VALUES
+       (1,'a@x.test','111','gold'), (2,'b@x.test',NULL,'basic'), (3,NULL,'333','gold'), (4,'d@x.test','444',NULL),
+       (5,'e@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (7,'g@x.test','777','gold');
+      INSERT INTO billing_customers VALUES
+       (1,'a@x.test','111','gold'), (2,'b@x.test','222','basic'), (3,NULL,'333','gold'), (4,'d@x.test','444','basic'),
+       (5,'e2@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (8,'h@x.test','888','gold');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
+      -- CREATE VIEW plan_problems AS ...
+
+
+      -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
+      -- Broken: <> is unknown when either side is NULL, so those rows are silently skipped.
+      CREATE VIEW customer_diff AS
+      SELECT c.id, 'changed' AS changed_columns
+      FROM crm_customers c JOIN billing_customers b ON b.id = c.id
+      WHERE c.email <> b.email OR c.phone <> b.phone OR c.tier <> b.tier;
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan lists the right files in order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
+  - name: 'A: no problems for this target'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT problem FROM plan_problems') == []
+  - name: 'B: a phone number that appeared is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(2) == 'phone', r
+  - name: 'B: NULL equal to NULL is not a difference'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert 3 not in r and 6 not in r, r
+  hidden_tests:
+  - name: 'A: a broken chain stops at the unverified incremental and is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
+      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
+      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
+  - name: 'A: an unverified full is never chosen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
+      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
+  - name: 'A: steps are consecutive from 1'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
+      assert s == list(range(1, len(s) + 1)), s
+  - name: 'A: the plan follows restore_request, not a literal time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
+  - name: 'A: tables untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
+  - name: 'B: a tier that was cleared or set is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(4) == 'tier', r
+  - name: 'B: a plain change is detected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(5) == 'email', r
+  - name: 'B: customers on only one side are reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(7) == 'missing in billing' and r.get(8) == 'missing in crm', r
+  - name: 'B: the exact set of differences'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT id FROM customer_diff ORDER BY id')] == [2, 4, 5, 7, 8]
+  - name: 'B: several columns at once keep their order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET email = 'zz', phone = NULL, tier = 'x' WHERE id = 1")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r[1] == 'email phone tier', r
+  - name: 'B: a difference reappears when data changes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET phone = NULL WHERE id = 2")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert 2 not in r, r
+  - name: 'B: an empty string is not NULL'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE billing_customers SET phone = '' WHERE id = 6")
+      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      assert r.get(6) == 'phone', r
+  - name: 'B: a new NULL-vs-NULL pair stays equal'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO crm_customers VALUES (50, NULL, NULL, NULL)")
+      db.execute("INSERT INTO billing_customers VALUES (50, NULL, NULL, NULL)")
+      assert 50 not in dict(rows('SELECT id, changed_columns FROM customer_diff'))
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+
+        customer_diff(id, changed_columns)
+
+    in solution.sql with one row per customer that differs:
+      - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
+      - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
+    The starter compares with <> and misses everything that involves NULL.
+
+    (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

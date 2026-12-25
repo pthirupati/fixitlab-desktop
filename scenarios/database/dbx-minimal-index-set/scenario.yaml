@@ -58,24 +58,26 @@ initial_state: 'Five hot queries on tickets are slow. An engineer proposed one i
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - Print the five queries and underline the columns in each WHERE and ORDER BY. Group
-    the queries by their leading equality column.
+  content: 'ORIENT - Read the workload first: SELECT id, label, sql FROM workload. For each of the five queries
+    note which tickets columns are compared with =, which with a range, and which appear in ORDER BY.'
 - order: 2
   cost: 10
-  content: APPROACH - Queries 1, 2 and 5 all filter on project_id and status; 1 also orders by created_at
-    and 5 ranges on it. Queries 3 and 4 filter on assignee_id.
+  content: 'APPROACH - An index serves any query that uses a left prefix of its columns, so queries that start with
+    the same equality column can share one. Two shared leading columns cover all five: one family by project, one
+    by assignee.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - A composite index serves any query that uses a LEFT PREFIX of its columns. (assignee_id,
-    status) also serves 'assignee_id = ?' alone.
+  content: WHICH TOOL - Queries 1, 2 and 5 all fix project_id and status; query 1 then sorts by created_at and query
+    5 ranges over it. Which single column order suits all three?
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - For the board query, equality columns first (project_id, status), then the ORDER
-    BY column (created_at): the rows then come out already sorted.'
+  content: NARROW DOWN - Queries 3 and 4 fix assignee_id, and only 3 also fixes status, so assignee_id must come
+    first. One index per column (what was proposed) cannot remove the sort in the board query.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Check the plan of each workload query after creating the indexes; the same
-    (project_id, status, created_at) index also serves the count and the range query.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE INDEX ... ON tickets(project_id, status, created_at); CREATE
+    INDEX ... ON tickets(assignee_id, status); then run EXPLAIN QUERY PLAN on each workload query and check for
+    SEARCH with no TEMP B-TREE.'
 summary: Choose the smallest set of composite indexes that serves a whole workload, proving each query
   by its plan.
 estimated_minutes: 35

@@ -1,132 +1,800 @@
-is_active: false
-title: Refactor ai-ml logging (lab 30)
+title: 'Production drift: build the PSI monitor that would have caught it / Inference deadlines: budgeted retries
+  with backoff and a safe fallback'
 slug: ai-ml-lab-30
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning logging: where training and serving write their
-  output. Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Work through the area end to end. Focus on where training and serving write their output.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
-scenario_type: fix
+difficulty: hard
+scenario_type: build
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify where training and serving write their output
-- Explain what each walkthrough step tells you
-- Write down a short summary of what you found
-initial_state: The practice lab is open. Start by looking at where training and serving write their output.
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Production drift: build the PSI monitor that would have caught it): Production drift: build the PSI monitor that would have caught it. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Precision has decayed for three weeks and no alert fired; the training and live feature distributions were never compared.
+
+  TICKET B (Inference deadlines: budgeted retries with backoff and a safe fallback): Inference deadlines: budgeted retries with backoff and a safe fallback. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. A slow model server turns every request into a 1 s hang, retries pile on, and the page that only needed a ranking shows an error instead of the default order.
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
+
+  OBJECTIVE: A: Implement the monitor in solution.py exactly as specified in the docstrings: equal-width bins from the TRAINING range, out-of-range live values clipped into the first/last bin, shares floored at 1e-4 (no renormalising), PSI = sum((a - e) * ln(a / e)); levels stable < 0.10 <= moderate < 0.25 <= major; and a check over all features that reports a missing feature instead of crashing.
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: Implement predict_with_budget in solution.py (the docstring lists every rule): the attempt timeout is the budget still left, timeouts fall back immediately, 503s retry with capped exponential backoff, bad requests propagate, and elapsed_ms never exceeds budget_ms. Time comes from the clock you are given, so the grader replays incidents exactly.
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: PSI is one of several drift statistics (KS, Jensen-Shannon); the 0.10 / 0.25 cut-offs are industry convention, not law. Samples are synthetic. A manual clock and scripted services, so the incidents are exact; no threads or sockets. Real clients also add jitter to backoff and a circuit breaker; both are omitted to keep the arithmetic checkable.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Precision has decayed for three weeks and no alert fired; the training and live feature distributions
+  were never compared. solution.py is runnable; the tests fail until you fix it. B: A slow model server turns every
+  request into a 1 s hang, retries pile on, and the page that only needed a ranking shows an error instead of the
+  default order. solution.py is runnable; the tests fail until you fix it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about logging: where training and serving write
-    their output.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. Which feature does your monitor flag? Now ask which feature you would EXPECT to be flagged, given
+    how the live data was generated. Ticket B: ORIENT — Run it. The ''slow model'' incident returns after a fixed
+    1000 ms timeout and the 503 case sleeps a fixed 100 ms; nothing is bounded by the 200 ms budget and failures
+    are swallowed by a bare except.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `journalctl -n 30`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Implement the Population Stability Index, its alert
+    levels and a per-feature check, and use them to find which input drifted between training and last night''s
+    traffic. (Reproduce the problem: press Run and read what the code or the prompt produces; Change the part of
+    solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases
+    you have not seen). Ticket B: Wrap a model call in an overall time budget: shrinking per-attempt timeouts, capped
+    exponential backoff for retryable errors only, a defined fallback, and never exceeding the SLO. (Reproduce the
+    problem: press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB
+    WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ls /var/log`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — Take edges from the training sample only: width = (max - min) / bins;
+    bin = int((v - min) / width), clipped to 0..bins-1. Use the same function for both samples. Ticket B: ORIENT
+    — Run it. The ''slow model'' incident returns after a fixed 1000 ms timeout and the 503 case sleeps a fixed
+    100 ms; nothing is bounded by the 200 ms budget and failures are swallowed by a bare except.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `tail -n 20 /var/log/messages`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — Structure: loop; compute remaining = budget_ms - (clock.now()
+    - start); if remaining <= 0 return the fallback with reason ''budget'' (attempts unchanged); attempts += 1;
+    call service(features, remaining) inside try with separate except TimeoutError and except ServiceError clauses.
+    Ticket A: WHICH TOOL — Take edges from the training sample only: width = (max - min) / bins; bin = int((v -
+    min) / width), clipped to 0..bins-1. Use the same function for both samples.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — psi = sum((a - e) * math.log(a / e)). drift_level: <0.10 stable, <0.25 moderate, else major. check_features: loop over TRAIN's names, skip missing live names with (None, 'missing'). Ticket B: NEAR-SOLUTION — Build every return through one helper that reports value, source, attempts and elapsed_ms = clock.now() - start; the service itself advances the clock only by min(latency, timeout), which is why elapsed_ms can never exceed budget_ms.
 
-    1. In the terminal, run `journalctl -n 30`
+    Reference solution (solution.py):
+    # ===== Ticket A: Production drift: build the PSI monitor that would have caught it =====
+    """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
 
-    2. In the terminal, run `ls /var/log`
+    Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+    """
+    import math
 
-    3. In the terminal, run `tail -n 20 /var/log/messages`
 
-    Write down a short summary of what you found.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: refactor logging on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for logging (not scored): look at where training and serving write their
-  output.'
-estimated_minutes: 20
+    def psi(expected, actual, bins=10):
+        """PSI between two lists of numbers.
+
+        Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+        above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+        bin must not make log() blow up); do NOT renormalise after flooring.
+        PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+        """
+        lo, hi = min(expected), max(expected)
+        width = (hi - lo) / bins
+
+        def share(values):
+            counts = [0] * bins
+            for v in values:
+                i = int((v - lo) / width) if width else 0
+                counts[min(max(i, 0), bins - 1)] += 1
+            return [max(c / len(values), 1e-4) for c in counts]
+
+        e, a = share(expected), share(actual)
+        return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+    def drift_level(value):
+        """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+        if value < 0.10:
+            return "stable"
+        if value < 0.25:
+            return "moderate"
+        return "major"
+
+
+    def check_features(train, live, bins=10):
+        """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+        A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+        out = {}
+        for name, expected in train.items():
+            if name not in live:
+                out[name] = (None, "missing")
+                continue
+            value = psi(expected, live[name], bins)
+            out[name] = (value, drift_level(value))
+        return out
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    import math
+
+
+    def _normalish(g, mean, sd):
+        return mean + sd * (sum(g.rand() for _ in range(12)) - 6)
+
+
+    def make_windows():
+        """Training window and last night's live window for three features. `income` shifted because a high-income region
+        was onboarded, `age` is stable and `visits` drifted a little."""
+        g = LCG(41)
+        train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],
+                 "income": [_normalish(g, 60000, 12000) for _ in range(2000)],
+                 "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}
+        live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],
+                "income": [_normalish(g, 78000, 15000) for _ in range(1000)],
+                "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}
+        return train, live
+
+
+    def reference_psi(expected, actual, bins=10):
+        lo, hi = min(expected), max(expected)
+        width = (hi - lo) / bins
+        def share(values):
+            counts = [0] * bins
+            for v in values:
+                i = int((v - lo) / width) if width else 0
+                counts[min(max(i, 0), bins - 1)] += 1
+            return [max(c / len(values), 1e-4) for c in counts]
+        e, a = share(expected), share(actual)
+        return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+    if __name__ == "__main__":
+        train, live = make_windows()
+        report = check_features(train, live)
+        print("monitored features:", ", ".join(train), "| reported by your check_features():", len(report))
+        for name, (value, level) in report.items():
+            print("%-8s psi=%s  %s" % (name, None if value is None else round(value, 4), level))
+        print("psi of a sample against itself (should be 0):", psi(train["age"], train["age"]))
+
+
+    # ===== Ticket B: Inference deadlines: budgeted retries with backoff and a safe fallback =====
+    """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+    a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
+
+    Edit the function in this section. Run replays three scripted incidents.
+    """
+
+
+    class ServiceError(Exception):
+        """A fast, retryable failure (HTTP 503 from the model server)."""
+
+
+    def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+        start = clock.now()
+        attempts = 0
+
+        def out(value, source, reason):
+            return {"value": value, "source": source, "attempts": attempts, "elapsed_ms": clock.now() - start, "reason": reason}
+
+        while True:
+            remaining = budget_ms - (clock.now() - start)
+            if remaining <= 0:
+                return out(fallback, "fallback", "budget")
+            attempts += 1
+            try:
+                return out(service(features, remaining), "model", None)
+            except TimeoutError:
+                return out(fallback, "fallback", "timeout")
+            except ServiceError:
+                if attempts > retries:
+                    return out(fallback, "fallback", "errors")
+                left = budget_ms - (clock.now() - start)
+                clock.sleep(max(0, min(backoff_ms * 2 ** (attempts - 1), left)))
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class FakeClock:
+        def __init__(self):
+            self.t = 0
+
+        def now(self):
+            return self.t
+
+        def sleep(self, ms):
+            self.t += ms
+
+
+    def scripted_service(clock, script, err):
+        """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).
+        `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout
+        it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""
+        steps = list(script)
+
+        def call(features, timeout_ms):
+            kind, latency, *rest = steps.pop(0)
+            if latency > timeout_ms:
+                clock.sleep(timeout_ms)
+                raise TimeoutError("no answer within %d ms" % timeout_ms)
+            clock.sleep(latency)
+            if kind == "ok":
+                return rest[0]
+            if kind == "error":
+                raise err("503")
+            raise ValueError("400 bad request")
+        call.remaining = lambda: len(steps)
+        return call
+
+
+    if __name__ == "__main__":
+        for name, script in (("healthy", [("ok", 30, 0.9)]), ("one 503 then ok", [("error", 5), ("ok", 30, 0.8)]),
+                             ("slow model", [("ok", 900, 0.7)])):
+            clock = FakeClock()
+            svc = scripted_service(clock, script, ServiceError)
+            try:
+                res = predict_with_budget(svc, {"x": 1}, 200, clock, fallback=0.5)
+            except Exception as exc:
+                res = "crashed: %r" % (exc,)
+            print("%-16s %s" % (name, res))
+summary: '2 tickets at once: A: Implement the Population Stability Index, its alert levels and a per-feature check,
+  and use them to find which input drifted between training and last night''s traffic. B: Wrap a model call in an
+  overall time budget: shrinking per-attempt timeouts, capped exponential backoff for retryable errors only, a defined
+  fallback, and never exceeding the SLO.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Detecting data drift with PSI
+- Binning from the reference distribution
+- Handling empty bins and out-of-range values
+- Per-feature monitoring and alert thresholds
+- End-to-end budgets versus per-call timeouts
+- Which errors are retryable
+- Exponential backoff that respects a deadline
+- Designing a fallback and reporting why it was used
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Refactor ai-ml logging (lab 30)
-  description: Restore healthy behavior for Refactor ai-ml logging (lab 30) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Production drift: build the PSI monitor that would have caught it'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'Inference deadlines: budgeted retries with backoff and a safe fallback'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: |-
+  Ticket A (Production drift: build the PSI monitor that would have caught it): Models fail silently when their inputs shift. PSI summarises how far a live feature histogram is from the training one: same bins from the training range, floored shares, sum of (a - e) ln(a / e). Alert on it per feature so you can tell which input moved, not just that something did.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
+
+  Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+  """
+  import math
+
+
+  def psi(expected, actual, bins=10):
+      """PSI between two lists of numbers.
+
+      Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+      above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+      bin must not make log() blow up); do NOT renormalise after flooring.
+      PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+      """
+      lo, hi = min(expected), max(expected)
+      width = (hi - lo) / bins
+
+      def share(values):
+          counts = [0] * bins
+          for v in values:
+              i = int((v - lo) / width) if width else 0
+              counts[min(max(i, 0), bins - 1)] += 1
+          return [max(c / len(values), 1e-4) for c in counts]
+
+      e, a = share(expected), share(actual)
+      return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+  def drift_level(value):
+      """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+      if value < 0.10:
+          return "stable"
+      if value < 0.25:
+          return "moderate"
+      return "major"
+
+
+  def check_features(train, live, bins=10):
+      """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+      A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+      out = {}
+      for name, expected in train.items():
+          if name not in live:
+              out[name] = (None, "missing")
+              continue
+          value = psi(expected, live[name], bins)
+          out[name] = (value, drift_level(value))
+      return out
+
+  Ticket B (Inference deadlines: budgeted retries with backoff and a safe fallback): A model call without a deadline is an unbounded dependency. The caller owns an end-to-end SLO (budget_ms) and must spend it deliberately: per-attempt timeouts shrink with the remaining budget, retries only make sense for fast transient errors, backoff is exponential and capped by the budget, and a defined fallback (a default ranking, a cached score) keeps the feature useful. Programming errors such as a malformed request must surface instead of being retried.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+  a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
+
+  Edit the function in this section. Run replays three scripted incidents.
+  """
+
+
+  class ServiceError(Exception):
+      """A fast, retryable failure (HTTP 503 from the model server)."""
+
+
+  def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+      start = clock.now()
+      attempts = 0
+
+      def out(value, source, reason):
+          return {"value": value, "source": source, "attempts": attempts, "elapsed_ms": clock.now() - start, "reason": reason}
+
+      while True:
+          remaining = budget_ms - (clock.now() - start)
+          if remaining <= 0:
+              return out(fallback, "fallback", "budget")
+          attempts += 1
+          try:
+              return out(service(features, remaining), "model", None)
+          except TimeoutError:
+              return out(fallback, "fallback", "timeout")
+          except ServiceError:
+              if attempts > retries:
+                  return out(fallback, "fallback", "errors")
+              left = budget_ms - (clock.now() - start)
+              clock.sleep(max(0, min(backoff_ms * 2 ** (attempts - 1), left)))
 solution:
-  summary: 'Practice walkthrough for logging (not scored): look at where training and serving write their
-    output.'
-  files_changed: []
-  commands_run:
-  - journalctl -n 30
-  - ls /var/log
-  - tail -n 20 /var/log/messages
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at where training and serving write their output:
+  summary: 'A: Models fail silently when their inputs shift. PSI summarises how far a live feature histogram is
+    from the training one: same bins from the training range, floored shares, sum of (a - e) ln(a / e). Alert on
+    it per feature so you can tell which input moved, not just that something did. Fix is in: psi, drift_level,
+    check_features. B: A model call without a deadline is an unbounded dependency. The caller owns an end-to-end
+    SLO (budget_ms) and must spend it deliberately: per-attempt timeouts shrink with the remaining budget, retries
+    only make sense for fast transient errors, backoff is exponential and capped by the budget, and a defined fallback
+    (a default ranking, a cached score) keeps the feature useful. Programming errors such as a malformed request
+    must surface instead of being retried. Fix is in: predict_with_budget.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Production drift: build the PSI monitor that would have caught it =====
+      """Nobody noticed that live traffic stopped looking like the training data. Build the drift monitor.
 
-  1. In the terminal, run `journalctl -n 30`
+      Population Stability Index (PSI) compares the distribution of a feature in training with the live one.
+      """
+      import math
 
-  2. In the terminal, run `ls /var/log`
 
-  3. In the terminal, run `tail -n 20 /var/log/messages`
+      def psi(expected, actual, bins=10):
+          """PSI between two lists of numbers.
 
-  Write down a short summary of what you found.'
+          Bins: `bins` equal-width bins over [min(expected), max(expected)]. A value below the minimum goes in the first bin,
+          above the maximum in the last (so nothing is dropped). Share of a bin = count / len(sample), floored at 1e-4 (an empty
+          bin must not make log() blow up); do NOT renormalise after flooring.
+          PSI = sum over bins of (actual_share - expected_share) * ln(actual_share / expected_share).
+          """
+          return 0.0
+
+
+      def drift_level(value):
+          """'stable' below 0.10, 'moderate' from 0.10 up to (not including) 0.25, 'major' from 0.25."""
+          return "stable"
+
+
+      def check_features(train, live, bins=10):
+          """For every feature name in `train` (dict name -> list): {name: (psi, level)} comparing live[name] with train[name].
+          A feature that is missing from `live` is reported as (None, 'missing') instead of raising."""
+          return {}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      import math
+
+
+      def _normalish(g, mean, sd):
+          return mean + sd * (sum(g.rand() for _ in range(12)) - 6)
+
+
+      def make_windows():
+          """Training window and last night's live window for three features. `income` shifted because a high-income region
+          was onboarded, `age` is stable and `visits` drifted a little."""
+          g = LCG(41)
+          train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],
+                   "income": [_normalish(g, 60000, 12000) for _ in range(2000)],
+                   "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}
+          live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],
+                  "income": [_normalish(g, 78000, 15000) for _ in range(1000)],
+                  "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}
+          return train, live
+
+
+      def reference_psi(expected, actual, bins=10):
+          lo, hi = min(expected), max(expected)
+          width = (hi - lo) / bins
+          def share(values):
+              counts = [0] * bins
+              for v in values:
+                  i = int((v - lo) / width) if width else 0
+                  counts[min(max(i, 0), bins - 1)] += 1
+              return [max(c / len(values), 1e-4) for c in counts]
+          e, a = share(expected), share(actual)
+          return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))
+
+
+      if __name__ == "__main__":
+          train, live = make_windows()
+          report = check_features(train, live)
+          print("monitored features:", ", ".join(train), "| reported by your check_features():", len(report))
+          for name, (value, level) in report.items():
+              print("%-8s psi=%s  %s" % (name, None if value is None else round(value, 4), level))
+          print("psi of a sample against itself (should be 0):", psi(train["age"], train["age"]))
+
+
+      # ===== Ticket B: Inference deadlines: budgeted retries with backoff and a safe fallback =====
+      """The ranking service has a 200 ms SLO. When the model server hiccups the caller retries with a fixed one-second timeout, waits
+      a fixed 100 ms between tries and never gives up, so a slow dependency turns into an outage. Put a budget around the call.
+
+      Edit the function in this section. Run replays three scripted incidents.
+      """
+
+
+      class ServiceError(Exception):
+          """A fast, retryable failure (HTTP 503 from the model server)."""
+
+
+      def predict_with_budget(service, features, budget_ms, clock, retries=2, backoff_ms=10, fallback=None):
+          """Call service(features, timeout_ms) within an overall budget of budget_ms (use clock.now() / clock.sleep(ms)).
+
+          Return {"value", "source", "attempts", "elapsed_ms", "reason"} where source is "model" or "fallback" and reason is None
+          for "model" and otherwise one of "timeout", "errors", "budget".
+
+          * every attempt gets timeout_ms = the budget still left (budget_ms - elapsed)
+          * TimeoutError -> give up at once with the fallback (reason "timeout"); the budget is gone, retrying cannot help
+          * ServiceError -> retry, at most `retries` extra attempts; sleep backoff_ms * 2**(attempts_so_far - 1) first, but never
+            longer than the budget still left; after the last attempt fall back (reason "errors")
+          * if the budget is used up before an attempt starts -> fallback (reason "budget")
+          * any other exception (a bad request) is a bug in the caller: let it propagate, do not retry
+          elapsed_ms is always <= budget_ms."""
+          attempts = 0
+          while True:
+              attempts += 1
+              try:
+                  value = service(features, 1000)
+                  return {"value": value, "source": "model", "attempts": attempts, "elapsed_ms": clock.now(), "reason": None}
+              except Exception:
+                  if attempts >= 5:
+                      raise
+                  clock.sleep(100)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class FakeClock:
+          def __init__(self):
+              self.t = 0
+
+          def now(self):
+              return self.t
+
+          def sleep(self, ms):
+              self.t += ms
+
+
+      def scripted_service(clock, script, err):
+          """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).
+          `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout
+          it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""
+          steps = list(script)
+
+          def call(features, timeout_ms):
+              kind, latency, *rest = steps.pop(0)
+              if latency > timeout_ms:
+                  clock.sleep(timeout_ms)
+                  raise TimeoutError("no answer within %d ms" % timeout_ms)
+              clock.sleep(latency)
+              if kind == "ok":
+                  return rest[0]
+              if kind == "error":
+                  raise err("503")
+              raise ValueError("400 bad request")
+          call.remaining = lambda: len(steps)
+          return call
+
+
+      if __name__ == "__main__":
+          for name, script in (("healthy", [("ok", 30, 0.9)]), ("one 503 then ok", [("error", 5), ("ok", 30, 0.8)]),
+                               ("slow model", [("ok", 900, 0.7)])):
+              clock = FakeClock()
+              svc = scripted_service(clock, script, ServiceError)
+              try:
+                  res = predict_with_budget(svc, {"x": 1}, 200, clock, fallback=0.5)
+              except Exception as exc:
+                  res = "crashed: %r" % (exc,)
+              print("%-16s %s" % (name, res))
+    readonly: false
+  visible_tests:
+  - name: 'A: identical samples have PSI of zero'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n', W.__dict__)
+      xs = [float(i) for i in range(100)]
+      assert abs(psi(xs, list(xs))) < 1e-12, psi(xs, list(xs))
+  - name: 'A: alert levels follow the thresholds'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n', W.__dict__)
+      assert [drift_level(v) for v in (0.0, 0.0999, 0.10, 0.2499, 0.25, 3.0)] == ["stable", "stable", "moderate", "moderate", "major", "major"]
+  - name: 'B: a healthy call returns the model value in one attempt'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("ok", 30, 0.9)], ServiceError), {}, 200, c, fallback=0.5)
+      assert r == {"value": 0.9, "source": "model", "attempts": 1, "elapsed_ms": 30, "reason": None}, r
+  - name: 'B: a slow model falls back at the budget instead of hanging'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("ok", 900, 0.7)], ServiceError), {}, 200, c, fallback=0.5)
+      assert r["source"] == "fallback" and r["reason"] == "timeout" and r["elapsed_ms"] == 200 and r["value"] == 0.5, r
+  hidden_tests:
+  - name: 'A: psi matches the reference on the three monitored features'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      for name in train:
+          got, want = psi(train[name], live[name]), W.reference_psi(train[name], live[name])
+          assert abs(got - want) < 1e-9, (name, got, want)
+  - name: 'A: the drifted feature is major, the stable one is stable'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      res = check_features(train, live)
+      assert res["age"][1] == "stable" and res["income"][1] == "major", res
+      assert res["visits"][1] in ("stable", "moderate")
+      assert abs(res["income"][0] - W.reference_psi(train["income"], live["income"])) < 1e-9
+  - name: 'A: empty bins are floored instead of blowing up'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i % 10) for i in range(1000)]
+      act = [0.0] * 500 + [1.0] * 500
+      got = psi(exp, act)
+      assert abs(got - W.reference_psi(exp, act)) < 1e-9 and got > 0.25, got
+  - name: 'A: values outside the training range are clipped into the edge bins, not dropped'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i) for i in range(100)]
+      act = [-50.0] * 10 + [200.0] * 10 + [50.0] * 80
+      got = psi(exp, act)
+      assert abs(got - W.reference_psi(exp, act)) < 1e-9, (got, W.reference_psi(exp, act))
+  - name: 'A: the number of bins is honoured'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      for b in (5, 20):
+          assert abs(psi(train["income"], live["income"], b) - W.reference_psi(train["income"], live["income"], b)) < 1e-9, b
+  - name: 'A: a missing live feature is reported, not raised'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      res = check_features(train, {"age": live["age"]})
+      assert res["income"] == (None, "missing") and res["visits"] == (None, "missing"), res
+      assert res["age"][1] == "stable"
+  - name: 'A: PSI is non-negative and grows with the shift'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      exp = [float(i % 50) for i in range(2000)]
+      small = psi(exp, [v + 2 for v in exp])
+      big = psi(exp, [v + 15 for v in exp])
+      assert 0 <= small < big, (small, big)
+  - name: 'A: inputs are not modified'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport math\n\n\ndef _normalish(g, mean, sd):\n    return mean + sd * (sum(g.rand() for _ in range(12)) - 6)\n\n\ndef make_windows():\n    """Training window and last night\'s live window for three features. `income` shifted because a high-income region\n    was onboarded, `age` is stable and `visits` drifted a little."""\n    g = LCG(41)\n    train = {"age": [_normalish(g, 40, 9) for _ in range(2000)],\n             "income": [_normalish(g, 60000, 12000) for _ in range(2000)],\n             "visits": [max(0.0, _normalish(g, 20, 6)) for _ in range(2000)]}\n    live = {"age": [_normalish(g, 40, 9) for _ in range(1000)],\n            "income": [_normalish(g, 78000, 15000) for _ in range(1000)],\n            "visits": [max(0.0, _normalish(g, 22, 6)) for _ in range(1000)]}\n    return train, live\n\n\ndef reference_psi(expected, actual, bins=10):\n    lo, hi = min(expected), max(expected)\n    width = (hi - lo) / bins\n    def share(values):\n        counts = [0] * bins\n        for v in values:\n            i = int((v - lo) / width) if width else 0\n            counts[min(max(i, 0), bins - 1)] += 1\n        return [max(c / len(values), 1e-4) for c in counts]\n    e, a = share(expected), share(actual)\n    return sum((ai - ei) * math.log(ai / ei) for ei, ai in zip(e, a))\n\n', W.__dict__)
+      train, live = W.make_windows()
+      snap = {k: list(v) for k, v in train.items()}
+      check_features(train, live)
+      assert train == snap
+  - name: 'B: a 503 is retried after a backoff and the later success is returned'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      r = predict_with_budget(W.scripted_service(c, [("error", 5), ("ok", 30, 0.8)], ServiceError), {}, 200, c, backoff_ms=10)
+      assert r["source"] == "model" and r["value"] == 0.8 and r["attempts"] == 2, r
+      assert r["elapsed_ms"] == 5 + 10 + 30, r
+  - name: 'B: backoff doubles per retry and the retry count is capped'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("error", 1)] * 3 + [("ok", 1, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 500, c, retries=2, backoff_ms=10, fallback=-1)
+      assert r["source"] == "fallback" and r["reason"] == "errors" and r["attempts"] == 3 and r["value"] == -1, r
+      assert r["elapsed_ms"] == 1 + 10 + 1 + 20 + 1, r
+      assert svc.remaining() == 1, "no more than retries + 1 calls may be made"
+  - name: 'B: each attempt is given only the budget that is left'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      seen = []
+      def svc(features, timeout_ms):
+          seen.append(timeout_ms)
+          c.sleep(40)
+          raise ServiceError("503")
+      predict_with_budget(svc, {}, 200, c, retries=2, backoff_ms=10)
+      assert seen == [200, 200 - 40 - 10, 200 - 40 - 10 - 40 - 20], seen
+  - name: 'B: backoff never sleeps past the budget and elapsed stays within it'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("error", 90), ("error", 90), ("ok", 5, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 100, c, retries=5, backoff_ms=50, fallback=0)
+      assert r["elapsed_ms"] <= 100, r
+      assert r["source"] == "fallback" and r["reason"] == "budget", r
+  - name: 'B: a timeout is not retried even when retries remain'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("ok", 500, 1.0), ("ok", 1, 2.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 100, c, retries=3, fallback="default")
+      assert r["reason"] == "timeout" and r["attempts"] == 1 and svc.remaining() == 1, r
+  - name: 'B: a bad request propagates immediately and is never retried'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("bad", 2), ("ok", 1, 1.0)], ServiceError)
+      try:
+          predict_with_budget(svc, {}, 100, c, retries=3)
+      except ValueError:
+          assert svc.remaining() == 1
+      else:
+          raise AssertionError("ValueError must propagate")
+  - name: 'B: elapsed time is measured from the moment of the call, not from clock zero'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      c.sleep(5000)
+      r = predict_with_budget(W.scripted_service(c, [("error", 7), ("ok", 11, 1.0)], ServiceError), {}, 200, c, backoff_ms=10)
+      assert r["elapsed_ms"] == 7 + 10 + 11 and r["source"] == "model", r
+  - name: 'B: a zero or exhausted budget never calls the service'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class FakeClock:\n    def __init__(self):\n        self.t = 0\n\n    def now(self):\n        return self.t\n\n    def sleep(self, ms):\n        self.t += ms\n\n\ndef scripted_service(clock, script, err):\n    """Each call consumes one step: ("ok", latency_ms, value) | ("error", latency_ms) | ("bad", latency_ms) (non-retryable).\n    `err` is the retryable exception class (the ServiceError of the client in solution.py). The service honours the timeout\n    it is given: if the step needs longer, the clock advances by exactly `timeout_ms` and TimeoutError is raised."""\n    steps = list(script)\n\n    def call(features, timeout_ms):\n        kind, latency, *rest = steps.pop(0)\n        if latency > timeout_ms:\n            clock.sleep(timeout_ms)\n            raise TimeoutError("no answer within %d ms" % timeout_ms)\n        clock.sleep(latency)\n        if kind == "ok":\n            return rest[0]\n        if kind == "error":\n            raise err("503")\n        raise ValueError("400 bad request")\n    call.remaining = lambda: len(steps)\n    return call\n\n', W.__dict__)
+      c = W.FakeClock()
+      svc = W.scripted_service(c, [("ok", 1, 1.0)], ServiceError)
+      r = predict_with_budget(svc, {}, 0, c, fallback="d")
+      assert r == {"value": "d", "source": "fallback", "attempts": 0, "elapsed_ms": 0, "reason": "budget"}, r
+      assert svc.remaining() == 1
+  timeout: 24
+  instructions: |
+    Ticket A: Implement the monitor in solution.py exactly as specified in the docstrings: equal-width bins from the TRAINING range, out-of-range live values clipped into the first/last bin, shares floored at 1e-4 (no renormalising), PSI = sum((a - e) * ln(a / e)); levels stable < 0.10 <= moderate < 0.25 <= major; and a check over all features that reports a missing feature instead of crashing.
+    Run prints the verdict for the three monitored features; Check Solution compares your numbers with the reference.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: Implement predict_with_budget in solution.py (the docstring lists every rule): the attempt timeout is the budget still left, timeouts fall back immediately, 503s retry with capped exponential backoff, bad requests propagate, and elapsed_ms never exceeds budget_ms. Time comes from the clock you are given, so the grader replays incidents exactly.
+    Click Run to try it, then Check Solution to grade.

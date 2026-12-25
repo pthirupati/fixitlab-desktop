@@ -1,4 +1,4 @@
-title: 'ImageDev: GPU Sanity Suite Before MAAS Publish'
+title: 'ImageDev: An Unvetted GPU Image Is Running in Production'
 slug: ai-infra-imagedev-gpu-sanity-suite
 technology: ai-infra
 category: Build
@@ -11,31 +11,45 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: 'CONTEXT: ImageDev release gate — before publishing a Packer GPU artifact to MAAS, run the
-  GPU sanity suite (deviceQuery, bandwidthTest, nvidia-smi -L, dcgmi diag -r 1). AI Infra Engineering
-  owns ImageDev gates for H100/H200/B300/AMD fleets.
+description: 'TICKET: gpu-node-01 was deployed from a custom/h100-jammy somebody uploaded by hand; it never ran
+  the GPU sanity suite. Build the image through the pipeline so the scan and sanity gates pass, publish it over
+  the hand upload, then release gpu-node-01 and redeploy it from the vetted image.
 
-  ENVIRONMENT: Lab Terminal on a baked image / canary node. Packer + Bare Metal companions.
 
-  SYMPTOM: Image built but sanity gate not run; MAAS publish blocked by ImageDev checklist.
+  ENVIRONMENT: The Packer workspace (templates and the image pipeline with its scan and GPU sanity gates) beside
+  the MAAS console that receives the image.
 
-  OBJECTIVE: Run gpu-sanity (or cuda-samples / deviceQuery + bandwidthTest + dcgmi diag); confirm ALL
-  PASS; FIXED-OK.'
+
+  SYMPTOM: gpu-node-01 runs a custom/h100-jammy whose source is a manual upload.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live console state and every constraint (nothing
+  outside the ticket disturbed) must hold. No marker file is read.
+
+
+  LIMITATIONS: A training model of a Packer image pipeline and MAAS boot resources: the templates are inspected,
+  no image is really built.'
 objectives:
-- Run ImageDev GPU sanity suite
-- Confirm deviceQuery / bandwidth / DCGM r1 PASS
-- Clear publish gate with FIXED-OK
-initial_state: Packer artifact ready; GPU sanity report missing.
+- Build the image through the pipeline with green gates
+- Publish it over the hand upload
+- Redeploy gpu-node-01
+initial_state: gpu-node-01 runs a custom/h100-jammy whose source is a manual upload.
 hints:
 - order: 1
   cost: 0
-  content: On Lab Terminal run gpu-sanity (or deviceQuery then bandwidthTest) against the baked GPU image.
+  content: Under Images, read where the current custom/h100-jammy came from.
 - order: 2
-  cost: 20
-  content: Run dcgmi diag -r 1 and nvidia-smi -L; confirm Pass for all GPUs before publishing.
+  cost: 10
+  content: An image with the right name is not the same as a vetted image.
 - order: 3
-  cost: 45
-  content: When Result shows ALL PASS, publish to MAAS if needed and leave FIXED-OK.
+  cost: 25
+  content: Run the h100 pipeline to its publish gate and publish; the resource keeps its name.
+- order: 4
+  cost: 40
+  content: A deployed machine keeps the old image until it is released and deployed again.
+- order: 5
+  cost: 60
+  content: Run the h100 pipeline, publish, release gpu-node-01, deploy custom/h100-jammy.
 consoles:
 - packer
 - baremetal
@@ -55,19 +69,46 @@ appears_in:
 - awx
 - lxd
 solution:
-  summary: Run ImageDev GPU sanity suite; Confirm deviceQuery / bandwidth / DCGM r1 PASS; Clear publish
-    gate with FIXED-OK.
+  summary: Run the h100 pipeline, publish, release gpu-node-01, deploy custom/h100-jammy.
   files_changed: []
   commands_run: []
   reference_docs: AI Infrastructure Engineering-fundamentals
-solution_explanation: 'Reference solution: Run ImageDev GPU sanity suite; Confirm deviceQuery / bandwidth
-  / DCGM r1 PASS; Clear publish gate with FIXED-OK.
+solution_explanation: 'Run the h100 pipeline, publish, release gpu-node-01, deploy custom/h100-jammy.
 
 
-  Steps:
-
-  1. Run ImageDev GPU sanity suite
-
-  2. Confirm deviceQuery / bandwidth / DCGM r1 PASS
-
-  3. Clear publish gate with FIXED-OK'
+  Checked: The pipeline''s vetted image replaced the hand-uploaded one; gpu-node-01 runs the vetted image.'
+graded_family: fleet
+summary: Build the image through the pipeline with green gates; Publish it over the hand upload; Redeploy gpu-node-01.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: publish
+    command: '# task:publish'
+    next_on: task_check
+    title: The pipeline's vetted image replaced the hand-uploaded one
+    instruction: Run the pipeline and publish. Press Check this task when you are done; the check reads the live
+      console state.
+    expected_output: The pipeline's vetted image replaced the hand-uploaded one
+  - step: 2
+    task: redeploy
+    command: '# task:redeploy'
+    next_on: task_check
+    title: gpu-node-01 runs the vetted image
+    instruction: Release, then deploy custom/h100-jammy. Press Check this task when you are done; the check reads
+      the live console state.
+    expected_output: gpu-node-01 runs the vetted image
+tasks:
+- id: task_1
+  title: 'ImageDev: An Unvetted GPU Image Is Running in Production'
+  description: Build the image through the pipeline with green gates; Publish it over the hand upload; Redeploy
+    gpu-node-01.
+  background: gpu-node-01 runs a custom/h100-jammy whose source is a manual upload.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+limitations:
+- 'A training model of a Packer image pipeline and MAAS boot resources: the templates are inspected, no image is
+  really built.'

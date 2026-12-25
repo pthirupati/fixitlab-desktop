@@ -1,82 +1,159 @@
-title: 'Dell EMC Unisphere / PowerMax: Fc — Automation Practice (set 2)'
+title: db01 Sees No Paths to the Array / hv22 runs on a single FC path
 slug: academy-dellemc-017-automation-fc-2
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the dellemc-* labs.
 technology: dellemc
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: dellemc
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2100
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Dell EMC PowerMax Fc: fibre channel ports and logins. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: '2 tickets at once: A: Create zones from db01''s initiator to FA-1D:5 and FA-2D:5, then rescan db01. B:
+  PG_hv22 has two ports and hv22 is logged in to both.'
+estimated_minutes: 35
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- dellemc
+- fabric
+- host-connectivity
+- powermax
+- zoning
+- fix
+- fc
+what_you_will_learn:
+- Fabric zoning and initiator login
+- Diagnosing a host with no logins
+- Zoning for two paths
+- Two paths need two target ports and two zones
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (db01 Sees No Paths to the Array): Ticket STG-5110: after a switch replacement db01's HBAs link up but db01 sees no storage. The array side was not touched. The database host has no storage; the batch window is at risk. db01's HBA shows link up but no storage. The masking view for db01 exists and its storage group holds the database volume. The array lists no logins for db01's initiator.
 
-  ENVIRONMENT: The Dell EMC PowerMax practice terminal and console. Changes stay inside this lab session.
+  TICKET B (hv22 runs on a single FC path): Multipath on hv22 reports one path. PG_hv22 holds only FA-14D:6, so one director failure takes the disks away.
 
+  ENVIRONMENT: FixitLab's training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere console. Nothing here touches real storage. The training Dell EMC estate (PowerMax array, DR array, PowerStore, Data Domain). Work in the Unisphere console.
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on fibre channel ports and logins.
+  OBJECTIVE: A: db01 is logged in to every port of its port group and has discovered LUN 0003. B: PG_hv22 has two ports and hv22 is logged in to both.
 
+  RULES: A: Do not change the masking view, storage group or port group. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify fibre channel ports and logins
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at fibre channel ports and logins.
+  LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths. 'Rescan host', 'Write data', 'Advance time' and the link/corruption controls stand in for host actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF are not modelled. A training model of Dell EMC management consoles (PowerMax, PowerStore, Data Domain), not Dell software: nothing was compared with a live array.
+initial_state: 'A: db01''s HBA shows link up but no storage. The masking view for db01 exists and its storage group
+  holds the database volume. The array lists no logins for db01''s initiator. B: Multipath on hv22 reports one path.
+  PG_hv22 holds only FA-14D:6, so one director failure takes the disks away.'
+objectives:
+- db01's initiator is logged in to both ports of PG_db
+- db01 has discovered LUN 0003
+- PG_hv22 contains FA-14D:6 and FA-14D:7
+- hv22 has two live paths
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Fc: fibre channel ports and logins.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Open
+    Hosts and read the line under db01''s initiator: where is it logged in? An initiator can log in only through
+    an active fabric zone to a front-end port. Open Fabric zoning and look for zones of db01''s WWPN. Ticket B:
+    Count the ports in PG_hv22 and the zones of hv22.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Dell EMC PowerMax console, open System > Front-end ports and read each port''s
-    state. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Create zones from db01''s initiator to FA-1D:5 and
+    FA-2D:5, then rescan db01. (db01''s initiator is logged in to both ports of PG_db; db01 has discovered LUN 0003).
+    Ticket B: PG_hv22 has two ports and hv22 is logged in to both. (PG_hv22 contains FA-14D:6 and FA-14D:7; hv22
+    has two live paths).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Dell EMC PowerMax console, open Host connectivity > Hosts and read the initiators.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: PG_db contains two ports. A host needs a zone to each for two paths. Fabric zoning
+    > Create zone: initiator 10:00:00:00:c9:aa:bb:02 to FA-1D:5, then again to FA-2D:5. Then Hosts > Rescan host.
+    Ticket B: Count the ports in PG_hv22 and the zones of hv22.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Dell EMC PowerMax console, open Host connectivity > Masking views and check
-    every host has two paths. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Redundancy needs the second port in the port group and a zone to
+    it. Ticket A: PG_db contains two ports. A host needs a zone to each for two paths. Fabric zoning > Create zone:
+    initiator 10:00:00:00:c9:aa:bb:02 to FA-1D:5, then again to FA-2D:5. Then Hosts > Rescan host.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Dell EMC PowerMax console, open System > Front-end ports and read each port''s state
-
-    2. In the Dell EMC PowerMax console, open Host connectivity > Hosts and read the initiators
-
-    3. In the Dell EMC PowerMax console, open Host connectivity > Masking views and check every host has
-    two paths
-
-    Write down the commands you would put in a script.'
+  content: 'Near-solution. Ticket A: Create zones from db01''s initiator to FA-1D:5 and FA-2D:5, then rescan db01.
+    The host line should now show ''logged in to FA-1D:5, FA-2D:5'' and 2 path(s). Ticket B: Add port FA-14D:7 to
+    PG_hv22, then zone hv22 to it.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: db01's initiator is logged in to both ports of PG_db
+  description: Zone db01's initiator to the front-end ports of PG_db so it can log in
+  background: Create zones from db01's initiator to FA-1D:5 and FA-2D:5, then rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01''s initiator is logged in to both ports of PG_db.'
+- id: task_2
+  title: db01 has discovered LUN 0003
+  description: Rescan db01
+  background: Create zones from db01's initiator to FA-1D:5 and FA-2D:5, then rescan db01.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: db01 has discovered LUN 0003.'
+- id: task_3
+  title: PG_hv22 contains FA-14D:6 and FA-14D:7
+  description: Add the second port to close this ticket
+  background: Two paths need two target ports and two zones
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add the second port to close this ticket
+- id: task_4
+  title: hv22 has two live paths
+  description: Zone hv22 to the second port
+  background: Two paths need two target ports and two zones
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Zone hv22 to the second port
 solution:
-  summary: 'Practice walkthrough for Fc (not scored): look at fibre channel ports and logins.'
+  summary: 'A: Create zones from db01''s initiator to FA-1D:5 and FA-2D:5, then rescan db01. B: Add port FA-14D:7
+    to PG_hv22, then zone hv22 to it.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open System > Front-end ports and read each port's state
-  - open Host connectivity > Hosts and read the initiators
-  - open Host connectivity > Masking views and check every host has two paths
+  commands_run:
+  - Create zones from db01's initiator to FA-1D:5 and FA-2D:5, then rescan db01.
+  - Add port FA-14D:7 to PG_hv22, then zone hv22 to it.
   reference_docs: dellemc-fundamentals
-solution_explanation: 'Work through these, looking at fibre channel ports and logins:
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+solution_explanation: |-
+  Ticket A (db01 Sees No Paths to the Array): Reference solution: Create zones from db01's initiator to FA-1D:5 and FA-2D:5, then rescan db01.
 
-  1. In the Dell EMC PowerMax console, open System > Front-end ports and read each port''s state
+  Commands:
+  1. Create zones from db01's initiator to FA-1D:5 and FA-2D:5, then rescan db01.
 
-  2. In the Dell EMC PowerMax console, open Host connectivity > Hosts and read the initiators
-
-  3. In the Dell EMC PowerMax console, open Host connectivity > Masking views and check every host has
-  two paths
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Fc (not scored): look at fibre channel ports and logins.'
+  Ticket B (hv22 runs on a single FC path): Redundancy needs the second port in the port group and a zone to it. Add port FA-14D:7 to PG_hv22, then zone hv22 to it.
+graded_family: practice_composite

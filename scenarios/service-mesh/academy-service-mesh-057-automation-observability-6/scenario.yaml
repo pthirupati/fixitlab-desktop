@@ -1,9 +1,10 @@
-title: 'Service Mesh: Observability — Automation Practice (set 6)'
+title: 'Service mesh: stock is slow because of an injected delay, a chaos experiment is still failing cart calls
+  and the shop site returns 404 at the gateway'
 slug: academy-service-mesh-057-automation-observability-6
 technology: service-mesh
 category: Automation
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,59 +12,126 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Observability: proxy sync status and metrics. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on proxy sync status and metrics.
+  SYMPTOM:
+
+  1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify proxy sync status and metrics
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at proxy sync status and metrics.
+  OBJECTIVE: Resolve every reported problem: Requests to stock answer in under one second; All requests to cart
+  succeed; http://shop.example.com/ answers through the ingress gateway.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Find the source of added latency
+- Recognise injected faults
+- Expose a host through a Gateway
+initial_state: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+
+  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+
+  3. http://shop.example.com/ returns 404 (namespace `retail`).'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Observability: proxy sync status and metrics.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice stock
+    -n depot -o yaml (2) kubectl get virtualservice cart -n checkout -o yaml (3) kubectl get gateway,virtualservice
+    -n retail -o yaml
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -n istio-system`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) A fault.delay of 7s was left in place. (2) A fault.abort block injects
+    HTTP 500. (3) The Gateway serves shop.example.org, not shop.example.com.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get events -A`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Remove the delay fault from the VirtualService. (2) Remove the fault
+    section from the VirtualService. (3) The Gateway server must list the host the VirtualService uses.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -n istio-system`
-
-    2. In the terminal, run `kubectl get events -A`
-
-    Write down the commands you would put in a script.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: 'What has to be true when you finish: (1) Requests to stock answer in under one second. (2) All requests
+    to cart succeed. (3) http://shop.example.com/ answers through the ingress gateway.'
+- order: 5
+  cost: 60
+  content: "Full solution:\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
+    \        host: stock\nkubectl apply -f depot.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
+    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\nEdit retail.yaml so that\
+    \ it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\n\
+    spec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n \
+    \     protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n  gateways:\n  -\
+    \ shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply -f retail.yaml"
 solution:
-  summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
-  files_changed: []
+  summary: "Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n  \
+    \      host: stock\nkubectl apply -f depot.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
+    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\nEdit retail.yaml so that\
+    \ it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\n\
+    spec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n \
+    \     protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n  gateways:\n  -\
+    \ shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply -f retail.yaml"
+  files_changed:
+  - depot.yaml
+  - checkout.yaml
+  - retail.yaml
   commands_run:
-  - kubectl get pods -n istio-system
-  - kubectl get events -A
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at proxy sync status and metrics:
+  - kubectl apply -f depot.yaml
+  - kubectl apply -f checkout.yaml
+  - kubectl apply -f retail.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. Requests to stock answer in under one second. Cause: A fault.delay of 7s was left in place.\n\
+  Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host:\
+  \ stock\nkubectl apply -f depot.yaml\n\n2. All requests to cart succeed. Cause: A fault.abort block injects HTTP\
+  \ 500.\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n   \
+  \     host: cart\nkubectl apply -f checkout.yaml\n\n3. http://shop.example.com/ answers through the ingress gateway.\
+  \ Cause: The Gateway serves shop.example.org, not shop.example.com.\nEdit retail.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n\
+  \    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n\
+  \    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n\
+  \  - route:\n    - destination:\n        host: storefront\nkubectl apply -f retail.yaml"
+what_you_will_learn:
+- Delay injection
+- The FI response flag
+- Gateway server hosts
+summary: 'Resolve every reported problem: Requests to stock answer in under one second; All requests to cart succeed;
+  http://shop.example.com/ answers through the ingress gateway.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: stock is slow because of an injected delay, a chaos experiment is still failing cart calls
+    and the shop site returns 404 at the gateway'
+  description: 'Resolve every reported problem: Requests to stock answer in under one second; All requests to cart
+    succeed; http://shop.example.com/ answers through the ingress gateway.'
+  background: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
 
-  1. In the terminal, run `kubectl get pods -n istio-system`
+    2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
-  2. In the terminal, run `kubectl get events -A`
-
-  Write down the commands you would put in a script.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Observability (not scored): look at proxy sync status and metrics.'
+    3. http://shop.example.com/ returns 404 (namespace `retail`).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

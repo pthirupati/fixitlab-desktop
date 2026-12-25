@@ -1,107 +1,274 @@
-title: Kubernetes Storage — Observability Lab (set 9)
 slug: academy-database-088-observability-storage-9
-technology: database
+title: Which booking volume fills first? / A ticket label fits in characters but not in bytes
+summary: '2 tickets at once: A: Forecast days until each volume is full B: Report oversize labels by byte length
+  and block new ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Optimize
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Kubernetes Storage: claims, volumes and storage classes used
-  by databases. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which booking volume fills first?): bookings_disks has seven daily size samples per volume. The alert only looks at percent used today and misses fast growth.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (A ticket label fits in characters but not in bytes): The downstream system limits labels to 20 BYTES; tickets_labels was validated with length(), which counts characters.
 
+  OBJECTIVE: A: Create view v_full_bookings_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out. B: Create view v_over_tickets_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on claims, volumes and storage classes
-  used by databases.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify claims, volumes and storage classes used by databases
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at claims, volumes and storage classes used
-  by databases.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Forecast days until each volume is full
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Report oversize labels by byte length and block new ones
+initial_state: 'A: bookings_disks has seven daily size samples per volume. The alert only looks at percent used
+  today and misses fast growth. B: The downstream system limits labels to 20 BYTES; tickets_labels was validated
+  with length(), which counts characters.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Kubernetes Storage: claims, volumes and storage
-    classes used by databases.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Group
+    by volume: first and last day, first and last size. Ticket B: Compare length(label) with length(CAST(label AS
+    BLOB)).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pvc -A`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Forecast days until each volume is full (Forecast days
+    until each volume is full; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket
+    B: Report oversize labels by byte length and block new ones (Report oversize labels by byte length and block
+    new ones; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: growth = change / days; guard against zero growth before dividing. Ticket B: Compare
+    length(label) with length(CAST(label AS BLOB)).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get storageclass`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Casting to BLOB counts bytes; use the same expression in the view
+    and in the trigger. Ticket A: growth = change / days; guard against zero growth before dividing.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: GROUP BY volume with MAX(used_gb) - MIN(used_gb) over MAX(day) - MIN(day), then (cap - latest)/growth, WHERE growth > 0 ORDER BY days_left. Ticket B: WHERE length(CAST(label AS BLOB)) > 20, and a BEFORE INSERT trigger with the same condition and RAISE(ABORT, ...).
 
-    1. In the terminal, run `kubectl get pvc -A`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which booking volume fills first? =====
+    CREATE VIEW v_full_bookings_disks AS SELECT volume, ROUND((cap - last) / growth, 1) AS days_left FROM (
+      SELECT volume, MAX(cap_gb) AS cap, MAX(used_gb) AS last, 1.0 * (MAX(used_gb) - MIN(used_gb)) / (MAX(day) - MIN(day)) AS growth
+      FROM bookings_disks GROUP BY volume) WHERE growth > 0 ORDER BY days_left, volume;
 
-    2. In the terminal, run `kubectl get pv`
 
-    3. In the terminal, run `kubectl get storageclass`
-
-    Write down the signal and threshold you would use.'
-summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-  classes used by databases.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: A ticket label fits in characters but not in bytes =====
+    CREATE VIEW v_over_tickets_labels AS SELECT id, length(CAST(label AS BLOB)) AS bytes FROM tickets_labels WHERE length(CAST(label AS BLOB)) > 20;
+    CREATE TRIGGER tickets_labels_len BEFORE INSERT ON tickets_labels WHEN length(CAST(NEW.label AS BLOB)) > 20 BEGIN SELECT RAISE(ABORT, 'label too long'); END;
+what_you_will_learn:
+- forecast capacity from the growth rate
+- distinguish character length from byte length
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Forecast days until each volume is full B: Report oversize labels by byte length and block new ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which booking volume fills first?): Time until full depends on free space and growth, not on the current percentage.
+
+  Ticket B (A ticket label fits in characters but not in bytes): Multibyte characters take 2 to 4 bytes, so a character limit does not enforce a byte limit.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Which booking volume fills first?
+  description: Forecast days until each volume is full
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Forecast days until each volume is full
+- id: task_2
+  title: A ticket label fits in characters but not in bytes
+  description: Report oversize labels by byte length and block new ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Report oversize labels by byte length and block new ones
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- storage
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_mon_disk_forecast_2.sql
+    content: |
+      CREATE TABLE bookings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));
+      INSERT INTO bookings_disks (volume, day, used_gb, cap_gb) VALUES
+        ('rail-vol', 0, 283, 900),
+        ('rail-vol', 1, 287, 900),
+        ('rail-vol', 2, 291, 900),
+        ('rail-vol', 3, 295, 900),
+        ('rail-vol', 4, 299, 900),
+        ('rail-vol', 5, 303, 900),
+        ('rail-vol', 6, 307, 900),
+        ('air-vol', 0, 262, 700),
+        ('air-vol', 1, 273, 700),
+        ('air-vol', 2, 284, 700),
+        ('air-vol', 3, 295, 700),
+        ('air-vol', 4, 306, 700),
+        ('air-vol', 5, 317, 700),
+        ('air-vol', 6, 328, 700),
+        ('coach-vol', 0, 206, 800),
+        ('coach-vol', 1, 206, 800),
+        ('coach-vol', 2, 206, 800),
+        ('coach-vol', 3, 206, 800),
+        ('coach-vol', 4, 206, 800),
+        ('coach-vol', 5, 206, 800),
+        ('coach-vol', 6, 206, 800),
+        ('ferry-vol', 0, 306, 600),
+        ('ferry-vol', 1, 312, 600),
+        ('ferry-vol', 2, 318, 600),
+        ('ferry-vol', 3, 324, 600),
+        ('ferry-vol', 4, 330, 600),
+        ('ferry-vol', 5, 336, 600),
+        ('ferry-vol', 6, 342, 600);
+    readonly: true
+  - path: ticket_b_schema_cs_bytes_3.sql
+    content: |
+      CREATE TABLE tickets_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO tickets_labels (id, label) VALUES
+        (1, 'aaaaaaaaaaaaaaaaaaaa'),
+        (2, '€€€€€€€'),
+        (3, 'bbbbbbbbbbbbbbbbbbb'),
+        (4, 'äääääääääää'),
+        (5, '中中中中中中'),
+        (6, 'aaaaaaaaaaaaaaaaaaaé');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which booking volume fills first? =====
+      -- Which booking volume fills first?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: A ticket label fits in characters but not in bytes =====
+      -- A ticket label fits in characters but not in bytes
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: flat volumes are left out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO bookings_disks (volume, day, used_gb, cap_gb) VALUES\n  ('rail-vol', 0, 283, 900),\n  ('rail-vol', 1, 287, 900),\n  ('rail-vol', 2, 291, 900),\n  ('rail-vol', 3, 295, 900),\n  ('rail-vol', 4, 299, 900),\n  ('rail-vol', 5, 303, 900),\n  ('rail-vol', 6, 307, 900),\n  ('air-vol', 0, 262, 700),\n  ('air-vol', 1, 273, 700),\n  ('air-vol', 2, 284, 700),\n  ('air-vol', 3, 295, 700),\n  ('air-vol', 4, 306, 700),\n  ('air-vol', 5, 317, 700),\n  ('air-vol', 6, 328, 700),\n  ('coach-vol', 0, 206, 800),\n  ('coach-vol', 1, 206, 800),\n  ('coach-vol', 2, 206, 800),\n  ('coach-vol', 3, 206, 800),\n  ('coach-vol', 4, 206, 800),\n  ('coach-vol', 5, 206, 800),\n  ('coach-vol', 6, 206, 800),\n  ('ferry-vol', 0, 306, 600),\n  ('ferry-vol', 1, 312, 600),\n  ('ferry-vol', 2, 318, 600),\n  ('ferry-vol', 3, 324, 600),\n  ('ferry-vol', 4, 330, 600),\n  ('ferry-vol', 5, 336, 600),\n  ('ferry-vol', 6, 342, 600);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM v_full_bookings_disks') == 3
+  - name: 'B: oversize labels are found'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaa'),\n  (2, '€€€€€€€'),\n  (3, 'bbbbbbbbbbbbbbbbbbb'),\n  (4, 'äääääääääää'),\n  (5, '中中中中中中'),\n  (6, 'aaaaaaaaaaaaaaaaaaaé');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT id FROM v_over_tickets_labels')) == [(2,), (4,), (6,)]
+  hidden_tests:
+  - name: 'A: forecast and order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_disks (volume TEXT NOT NULL, day INTEGER NOT NULL, used_gb INTEGER NOT NULL, cap_gb INTEGER NOT NULL, PRIMARY KEY (volume, day));\nINSERT INTO bookings_disks (volume, day, used_gb, cap_gb) VALUES\n  ('rail-vol', 0, 283, 900),\n  ('rail-vol', 1, 287, 900),\n  ('rail-vol', 2, 291, 900),\n  ('rail-vol', 3, 295, 900),\n  ('rail-vol', 4, 299, 900),\n  ('rail-vol', 5, 303, 900),\n  ('rail-vol', 6, 307, 900),\n  ('air-vol', 0, 262, 700),\n  ('air-vol', 1, 273, 700),\n  ('air-vol', 2, 284, 700),\n  ('air-vol', 3, 295, 700),\n  ('air-vol', 4, 306, 700),\n  ('air-vol', 5, 317, 700),\n  ('air-vol', 6, 328, 700),\n  ('coach-vol', 0, 206, 800),\n  ('coach-vol', 1, 206, 800),\n  ('coach-vol', 2, 206, 800),\n  ('coach-vol', 3, 206, 800),\n  ('coach-vol', 4, 206, 800),\n  ('coach-vol', 5, 206, 800),\n  ('coach-vol', 6, 206, 800),\n  ('ferry-vol', 0, 306, 600),\n  ('ferry-vol', 1, 312, 600),\n  ('ferry-vol', 2, 318, 600),\n  ('ferry-vol', 3, 324, 600),\n  ('ferry-vol', 4, 330, 600),\n  ('ferry-vol', 5, 336, 600),\n  ('ferry-vol', 6, 342, 600);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      got = rows('SELECT volume, days_left FROM v_full_bookings_disks')
+      assert [g[0] for g in got] == ['air-vol', 'ferry-vol', 'rail-vol'], got
+      assert all(abs(g[1] - w) < 0.11 for g, w in zip(got, [33.8, 43.0, 148.2])), got
+  - name: 'B: a short-looking multibyte label is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaa'),\n  (2, '€€€€€€€'),\n  (3, 'bbbbbbbbbbbbbbbbbbb'),\n  (4, 'äääääääääää'),\n  (5, '中中中中中中'),\n  (6, 'aaaaaaaaaaaaaaaaaaaé');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert raises("INSERT INTO tickets_labels(label) VALUES ('üüüüüüüüüüü')"), 'accepted'
+  - name: 'B: a label of exactly the limit is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_labels (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_labels (id, label) VALUES\n  (1, 'aaaaaaaaaaaaaaaaaaaa'),\n  (2, '€€€€€€€'),\n  (3, 'bbbbbbbbbbbbbbbbbbb'),\n  (4, 'äääääääääää'),\n  (5, '中中中中中中'),\n  (6, 'aaaaaaaaaaaaaaaaaaaé');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO tickets_labels(label) VALUES ('zzzzzzzzzzzzzzzzzzzz')")
+  timeout: 24
+  instructions: |-
+    Ticket A: Create view v_full_bookings_disks(volume, days_left) for volumes that are growing: growth per day = (last - first) / days between them, days_left = (capacity - latest used) / growth, 1 decimal. Soonest first (ties by volume name); volumes that do not grow are left out.
+    Ticket B: Create view v_over_tickets_labels(id, bytes) for labels longer than 20 bytes in UTF-8, and a trigger that rejects inserting such a label.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Kubernetes Storage (not scored): look at claims, volumes and storage
-    classes used by databases.'
-  files_changed: []
-  commands_run:
-  - kubectl get pvc -A
-  - kubectl get pv
-  - kubectl get storageclass
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at claims, volumes and storage classes used by databases:
-
-  1. In the terminal, run `kubectl get pvc -A`
-
-  2. In the terminal, run `kubectl get pv`
-
-  3. In the terminal, run `kubectl get storageclass`
-
-  Write down the signal and threshold you would use.'

@@ -1,7 +1,6 @@
 """Learner-facing seed content must never point at a retired or missing scenario.
 
-On 2026-10-26 thousands of template-clone scenarios were retired
-(``is_active: false`` in their ``scenario.yaml``; content kept). Journey steps,
+A retired scenario has ``is_active: false`` in its ``scenario.yaml``; content is kept. Journey steps,
 project stages / validation hooks / prose pointers, certification objectives,
 tutorial "linked lab" defaults and the landing-page onboarding CTA that still named
 a retired slug sent learners to a lab they could not start (and, for tutorials, a lab
@@ -24,6 +23,7 @@ import json
 import os
 import re
 import unittest
+from unittest import mock
 
 import yaml
 from django.core.management import call_command
@@ -100,8 +100,7 @@ def _strings(obj):
 class InventorySanityTests(SimpleTestCase):
     def test_inventory_is_loaded(self):
         # Guards every assertion below against passing vacuously on an empty tree.
-        self.assertGreater(len(ACTIVE), 1500)
-        self.assertGreater(len(RETIRED), 1500)
+        self.assertGreater(len(ACTIVE), 8000)
 
 
 class RetiredScenarioMapTests(SimpleTestCase):
@@ -129,12 +128,15 @@ class RetiredScenarioMapTests(SimpleTestCase):
         self.assertEqual(chained, [])
 
     def test_helpers(self):
-        some_old, (some_new, _) = next((k, v) for k, v in RETIRED_SCENARIO_MAP.items() if v[0])
+        sample = {"old-moved": ("new-lab", "same topic"), "old-gone": (None, "no replacement")}
+        patcher = mock.patch.dict(RETIRED_SCENARIO_MAP, sample)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        some_old, some_new = "old-moved", "new-lab"
         self.assertEqual(replacement_for(some_old), some_new)
         self.assertEqual(replacement_for("lx-acl-shared-dir"), "lx-acl-shared-dir")
         self.assertEqual(repoint([some_old, some_new, "lx-acl-shared-dir"]), [some_new, "lx-acl-shared-dir"])
-        none_old = next(k for k, v in RETIRED_SCENARIO_MAP.items() if v[0] is None)
-        self.assertEqual(repoint([none_old]), [])
+        self.assertEqual(repoint(["old-gone"]), [])
 
 
 class SeedDataStaticTests(SimpleTestCase):

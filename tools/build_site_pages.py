@@ -47,8 +47,7 @@ def page(name: str, meta: dict, body: str) -> str:
         for title, links in NAV["footer"])
     legal = "".join(link(h, t, "fx-marketing-footer-link") for h, t in NAV["legal"])
     mail = NAV["supportEmail"]
-    mark = ('<span class="w-[38px] h-[38px] rounded-[11px] flex items-center justify-center bg-gradient-to-br '
-            f'from-[var(--fx-ac)] to-[var(--fx-ac2)] shadow-[0_6px_20px_rgba(109,120,255,.45)]"><span aria-hidden="true" class="text-white font-extrabold leading-none" style="font-size:20px">F</span></span>')
+    mark = '<img src="/favicon.svg" alt="" width="38" height="38">'
     scripts = "".join(f'<script src="/{s}"></script>\n' for s in ["config.js", "app.js",
                                                                  *meta.get("scripts", "").split(), "site.js"])
     return f"""<!doctype html>
@@ -62,6 +61,9 @@ def page(name: str, meta: dict, body: str) -> str:
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="{meta['title']}">
 <meta property="og:description" content="{meta['description']}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="{NAV['siteUrl']}/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#080a16">
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="stylesheet" href="/styles.css">
@@ -115,7 +117,18 @@ def main() -> None:
         body = text[header.end():].replace("{{download}}", download)
         (SITE / f"{src.stem}.html").write_text(page(src.stem, meta, body), encoding="utf-8")
         count += 1
+    write_robots()
     print(f"Wrote {count} pages to site/")
+
+
+def write_robots() -> None:
+    """robots.txt and sitemap.xml for every public page (React and static)."""
+    names = {p.stem for p in SRC.glob("*.html") if not p.name.startswith("_")}
+    names |= {p.stem for p in (ROOT / "site-src").glob("*.html")}
+    urls = "".join(f"<url><loc>{NAV['siteUrl']}/{'' if n == 'index' else n}</loc></url>\n" for n in sorted(names - {"404"}))
+    (SITE / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                      + urls + "</urlset>\n", encoding="utf-8")
+    (SITE / "robots.txt").write_text(f"User-agent: *\nDisallow: /api/\nSitemap: {NAV['siteUrl']}/sitemap.xml\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

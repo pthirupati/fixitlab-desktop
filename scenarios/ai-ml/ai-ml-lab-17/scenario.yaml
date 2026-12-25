@@ -1,122 +1,743 @@
-is_active: false
-title: Configure ai-ml performance (lab 17)
+title: 'Class imbalance: the model is 98% accurate and catches nothing / Exploding gradients: clip by global norm
+  and skip corrupt steps'
 slug: ai-ml-lab-17
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning performance: CPU, memory and GPU use. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on CPU, memory and GPU
-  use.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify CPU, memory and GPU use
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at CPU, memory and GPU use.
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Class imbalance: the model is 98% accurate and catches nothing): Class imbalance: the model is 98% accurate and catches nothing. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Fraud recall is 0 even though dashboards show 98% accuracy.
+
+  TICKET B (Exploding gradients: clip by global norm and skip corrupt steps): Exploding gradients: clip by global norm and skip corrupt steps. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Loss reaches 1e30 in a few steps and then NaN; the per-element clamp somebody added does not help, and one corrupt batch poisons every weight.
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
+
+  OBJECTIVE: A: Only 2% of transactions are fraud, so a model that always answers 'not fraud' is 98% accurate and useless. The metric helpers in solution.py report accuracy where precision/recall/F1 belong, and the decision threshold is stuck at 0.5 although this model's fraud scores rarely reach it.
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: Implement in solution.py:
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Scores come from a synthetic stub model; real model calibration is messier. The threshold is chosen on the same scores it is evaluated on; in practice choose it on validation data and report on a held-out test set. The model is a scalar recurrence h = a * w**25, chosen because its gradient explodes analytically; it is not an LSTM. Real training also logs the pre-clip norm and alerts when many steps are skipped.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: Fraud recall is 0 even though dashboards show 98% accuracy. solution.py is runnable; the tests
+  fail until you fix it. B: Loss reaches 1e30 in a few steps and then NaN; the per-element clamp somebody added
+  does not help, and one corrupt batch poisons every weight. solution.py is runnable; the tests fail until you fix
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about performance: CPU, memory and GPU use.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. The accuracy line looks excellent and the recall line is 0. Hold both facts in your head: what does
+    accuracy reward when 98% of rows are one class? Ticket B: ORIENT — Run it. global_norm returns the largest absolute
+    value and clip_by_global_norm never clips, so the unclipped and the ''clipped'' run explode identically and
+    the NaN batch is applied.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ps aux`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Replace accuracy with precision, recall and F1 for
+    the rare class, then choose the decision threshold and class weights that actually catch fraud. (Reproduce the
+    problem: press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB
+    WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen). Ticket
+    B: Implement global-norm gradient clipping (direction preserved, no in-place edits) and the skip-on-non-finite
+    rule so a recurrent model trains through a corrupt batch. (Reproduce the problem: press Run and read what the
+    code or the prompt produces; Change the part of solution.py above the LAB WORLD marker until the output is right;
+    Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `free -h`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — precision_recall_f1 returns accuracy three times. Build precision =
+    tp / (tp + fp) and recall = tp / (tp + fn) from confusion(), guarding each division. Ticket B: ORIENT — Run
+    it. global_norm returns the largest absolute value and clip_by_global_norm never clips, so the unclipped and
+    the ''clipped'' run explode identically and the NaN batch is applied.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — global_norm is math.sqrt(sum(g * g for row in grads
+    for g in row)). Use g * g, not g ** 2: for huge floats the power raises OverflowError while the product becomes
+    inf, which you want to detect. Ticket A: WHICH TOOL — precision_recall_f1 returns accuracy three times. Build
+    precision = tp / (tp + fp) and recall = tp / (tp + fn) from confusion(), guarding each division.'
+- order: 5
+  cost: 60
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — best_threshold: for t in sorted(set(scores)): preds = [s >= t]; keep the t with the highest F1. class_weights: n / (2 * count_c), raising ValueError if either count is 0. Ticket B: NEAR-SOLUTION — Final branch: scale = max_norm / norm and return [[g * scale for g in row] for row in grads], norm. W.train treats a None result as a skipped step, which is how the NaN batch at step 7 is survived.
 
-    1. In the terminal, run `ps aux`
+    Reference solution (solution.py):
+    # ===== Ticket A: Class imbalance: the model is 98% accurate and catches nothing =====
+    """Fraud model: 98% accurate, catches nothing. Fix the metrics and the decision threshold.
 
-    2. In the terminal, run `free -h`
+    Positive class = fraud = 1. Predictions are 1 when score >= threshold.
+    """
 
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: configure performance on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for performance (not scored): look at CPU, memory and GPU use.'
-estimated_minutes: 20
+
+    def confusion(y_true, y_pred):
+        """Return (tp, fp, fn, tn) counting class 1 as the positive class."""
+        tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
+        fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
+        fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
+        tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)
+        return tp, fp, fn, tn
+
+
+    def precision_recall_f1(y_true, y_pred):
+        """Return (precision, recall, f1) for class 1. When a denominator is zero the value is 0.0 (never raise)."""
+        tp, fp, fn, tn = confusion(y_true, y_pred)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        return precision, recall, f1
+
+
+    def best_threshold(scores, y_true):
+        """Return the score threshold (one of the observed scores) that maximises F1 for class 1 when
+        prediction = score >= threshold."""
+        best_t, best_f1 = None, -1.0
+        for t in sorted(set(scores)):
+            preds = [1 if s >= t else 0 for s in scores]
+            f1 = precision_recall_f1(y_true, preds)[2]
+            if f1 > best_f1 + 1e-12:
+                best_t, best_f1 = t, f1
+        return best_t
+
+
+    def class_weights(y):
+        """'Balanced' weights {0: w0, 1: w1} with w_c = n_samples / (2 * count_c). Raise ValueError if a class is missing."""
+        n1 = sum(1 for v in y if v == 1)
+        n0 = len(y) - n1
+        if n0 == 0 or n1 == 0:
+            raise ValueError("both classes are required")
+        return {0: len(y) / (2 * n0), 1: len(y) / (2 * n1)}
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    def make_scored():
+        """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model's fraud probabilities: calibrated on a
+        balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""
+        y = [1 if i % 50 == 7 else 0 for i in range(1000)]
+        g = LCG(5)
+        scores = []
+        for label in y:
+            if label:
+                scores.append(round(0.12 + 0.4 * g.rand(), 4))
+            elif g.rand() > 0.04:
+                scores.append(round(0.3 * g.rand() ** 2.2, 4))
+            else:
+                scores.append(round(0.2 + 0.25 * g.rand(), 4))
+        return y, scores
+
+
+    def f1_at(y, scores, thr):
+        tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)
+        fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)
+        fn = sum(y) - tp
+        p = tp / (tp + fp) if tp + fp else 0.0
+        r = tp / (tp + fn) if tp + fn else 0.0
+        return 2 * p * r / (p + r) if p + r else 0.0
+
+
+    if __name__ == "__main__":
+        y, scores = make_scored()
+        preds = [1 if s >= 0.5 else 0 for s in scores]
+        print("fraud rate: %.1f%%" % (100 * sum(y) / len(y)))
+        print("accuracy at threshold 0.5: %.3f" % (sum(1 for a, b in zip(y, preds) if a == b) / len(y)))
+        print("precision/recall/f1 at 0.5:", tuple(round(v, 3) for v in precision_recall_f1(y, preds)))
+        t = best_threshold(scores, y)
+        print("best threshold:", t, "-> f1 %.3f" % f1_at(y, scores, t))
+        print("class weights:", class_weights(y))
+
+
+    # ===== Ticket B: Exploding gradients: clip by global norm and skip corrupt steps =====
+    """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
+
+    Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+    """
+    import math
+
+
+    def global_norm(grads):
+        return math.sqrt(sum(g * g for row in grads for g in row))
+
+
+    def clip_by_global_norm(grads, max_norm):
+        if max_norm <= 0:
+            raise ValueError("max_norm must be positive")
+        norm = global_norm(grads)
+        if not math.isfinite(norm):
+            return None, norm
+        if norm <= max_norm:
+            return [list(row) for row in grads], norm
+        scale = max_norm / norm
+        return [[g * scale for g in row] for row in grads], norm
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    import math
+
+
+    def identity_clip(grads, max_norm):
+        return grads, math.sqrt(sum(g * g for row in grads for g in row))
+
+
+    def train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):
+        """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small
+        error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).
+        clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means 'skip this step'."""
+        w, a, T = 1.2, 1.0, 25
+        hist, norms, skipped = [], [], 0
+        for step in range(steps):
+            try:
+                h = a * w ** T
+                loss = (h - 1.0) ** 2
+            except OverflowError:
+                loss = float("inf")
+            hist.append(loss)
+            if not math.isfinite(loss):
+                break
+            gw = 2 * (h - 1.0) * a * T * w ** (T - 1)
+            ga = 2 * (h - 1.0) * w ** T
+            grads = [[gw], [ga]]
+            if step == bad_step:
+                grads = [[float("nan")], [float("nan")]]
+            clipped, norm = clip_fn(grads, max_norm)
+            norms.append(norm)
+            if clipped is None:
+                skipped += 1
+                continue
+            w -= lr * clipped[0][0]
+            a -= lr * clipped[1][0]
+        return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}
+
+
+    if __name__ == "__main__":
+        raw = train(identity_clip)
+        print("unclipped: losses", ["%.3g" % v for v in raw["loss_history"][:6]], "... steps run:", len(raw["loss_history"]))
+        res = train(clip_by_global_norm, max_norm=1.0)
+        print("clipped:   steps", len(res["loss_history"]), "skipped", res["skipped"], "final loss %.3g" % res["loss_history"][-1])
+        print("largest gradient norm seen: %.3g" % max(n for n in res["norms"] if math.isfinite(n)))
+summary: '2 tickets at once: A: Replace accuracy with precision, recall and F1 for the rare class, then choose the
+  decision threshold and class weights that actually catch fraud. B: Implement global-norm gradient clipping (direction
+  preserved, no in-place edits) and the skip-on-non-finite rule so a recurrent model trains through a corrupt batch.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The accuracy paradox on imbalanced data
+- Precision, recall and F1 from a confusion matrix
+- Choosing a decision threshold by the metric that matters
+- Balanced class weights
+- Global-norm clipping versus per-element clamping
+- Why the update direction must be preserved
+- Skipping optimiser steps on non-finite gradients
+- Avoiding in-place edits of gradient buffers
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Configure ai-ml performance (lab 17)
-  description: Restore healthy behavior for Configure ai-ml performance (lab 17) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Class imbalance: the model is 98% accurate and catches nothing'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'Exploding gradients: clip by global norm and skip corrupt steps'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: |-
+  Ticket A (Class imbalance: the model is 98% accurate and catches nothing): Accuracy rewards the majority class, so on 2% fraud a constant 'no' scores 0.98. Report precision, recall and F1 for the class you care about, and treat the decision threshold as a tunable parameter selected on validation data. Class weights are the training-time counterpart of the same idea.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Fraud model: 98% accurate, catches nothing. Fix the metrics and the decision threshold.
+
+  Positive class = fraud = 1. Predictions are 1 when score >= threshold.
+  """
+
+
+  def confusion(y_true, y_pred):
+      """Return (tp, fp, fn, tn) counting class 1 as the positive class."""
+      tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
+      fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
+      fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
+      tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)
+      return tp, fp, fn, tn
+
+
+  def precision_recall_f1(y_true, y_pred):
+      """Return (precision, recall, f1) for class 1. When a denominator is zero the value is 0.0 (never raise)."""
+      tp, fp, fn, tn = confusion(y_true, y_pred)
+      precision = tp / (tp + fp) if tp + fp else 0.0
+      recall = tp / (tp + fn) if tp + fn else 0.0
+      f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+      return precision, recall, f1
+
+
+  def best_threshold(scores, y_true):
+      """Return the score threshold (one of the observed scores) that maximises F1 for class 1 when
+      prediction = score >= threshold."""
+      best_t, best_f1 = None, -1.0
+      for t in sorted(set(scores)):
+          preds = [1 if s >= t else 0 for s in scores]
+          f1 = precision_recall_f1(y_true, preds)[2]
+          if f1 > best_f1 + 1e-12:
+              best_t, best_f1 = t, f1
+      return best_t
+
+
+  def class_weights(y):
+      """'Balanced' weights {0: w0, 1: w1} with w_c = n_samples / (2 * count_c). Raise ValueError if a class is missing."""
+      n1 = sum(1 for v in y if v == 1)
+      n0 = len(y) - n1
+      if n0 == 0 or n1 == 0:
+          raise ValueError("both classes are required")
+      return {0: len(y) / (2 * n0), 1: len(y) / (2 * n1)}
+
+  Ticket B (Exploding gradients: clip by global norm and skip corrupt steps): Exploding gradients are a numerical fact of deep or recurrent products: a modest error in a weight is raised to a large power. Clipping by global norm caps the length of the update while keeping its direction, which is why frameworks implement torch.nn.utils.clip_grad_norm_ this way; per-element clamping changes the direction. A non-finite norm means the batch is corrupt, and the safe action is to skip the optimiser step entirely and count it.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
+
+  Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+  """
+  import math
+
+
+  def global_norm(grads):
+      return math.sqrt(sum(g * g for row in grads for g in row))
+
+
+  def clip_by_global_norm(grads, max_norm):
+      if max_norm <= 0:
+          raise ValueError("max_norm must be positive")
+      norm = global_norm(grads)
+      if not math.isfinite(norm):
+          return None, norm
+      if norm <= max_norm:
+          return [list(row) for row in grads], norm
+      scale = max_norm / norm
+      return [[g * scale for g in row] for row in grads], norm
 solution:
-  summary: 'Practice walkthrough for performance (not scored): look at CPU, memory and GPU use.'
-  files_changed: []
-  commands_run:
-  - ps aux
-  - free -h
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at CPU, memory and GPU use:
+  summary: 'A: Accuracy rewards the majority class, so on 2% fraud a constant ''no'' scores 0.98. Report precision,
+    recall and F1 for the class you care about, and treat the decision threshold as a tunable parameter selected
+    on validation data. Class weights are the training-time counterpart of the same idea. Fix is in: confusion,
+    precision_recall_f1, best_threshold, class_weights. B: Exploding gradients are a numerical fact of deep or recurrent
+    products: a modest error in a weight is raised to a large power. Clipping by global norm caps the length of
+    the update while keeping its direction, which is why frameworks implement torch.nn.utils.clip_grad_norm_ this
+    way; per-element clamping changes the direction. A non-finite norm means the batch is corrupt, and the safe
+    action is to skip the optimiser step entirely and count it. Fix is in: global_norm, clip_by_global_norm.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Class imbalance: the model is 98% accurate and catches nothing =====
+      """Fraud model: 98% accurate, catches nothing. Fix the metrics and the decision threshold.
 
-  1. In the terminal, run `ps aux`
+      Positive class = fraud = 1. Predictions are 1 when score >= threshold.
+      """
 
-  2. In the terminal, run `free -h`
 
-  Write down the pieces you would add.'
+      def confusion(y_true, y_pred):
+          """Return (tp, fp, fn, tn) counting class 1 as the positive class."""
+          tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
+          fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
+          fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
+          tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)
+          return tp, fp, fn, tn
+
+
+      def precision_recall_f1(y_true, y_pred):
+          """Return (precision, recall, f1) for class 1. When a denominator is zero the value is 0.0 (never raise)."""
+          tp, fp, fn, tn = confusion(y_true, y_pred)
+          accuracy = (tp + tn) / len(y_true)
+          return accuracy, accuracy, accuracy
+
+
+      def best_threshold(scores, y_true):
+          """Return the score threshold (one of the observed scores) that maximises F1 for class 1 when
+          prediction = score >= threshold."""
+          return 0.5
+
+
+      def class_weights(y):
+          """'Balanced' weights {0: w0, 1: w1} with w_c = n_samples / (2 * count_c). Raise ValueError if a class is missing."""
+          return {0: 1.0, 1: 1.0}
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      def make_scored():
+          """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model's fraud probabilities: calibrated on a
+          balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""
+          y = [1 if i % 50 == 7 else 0 for i in range(1000)]
+          g = LCG(5)
+          scores = []
+          for label in y:
+              if label:
+                  scores.append(round(0.12 + 0.4 * g.rand(), 4))
+              elif g.rand() > 0.04:
+                  scores.append(round(0.3 * g.rand() ** 2.2, 4))
+              else:
+                  scores.append(round(0.2 + 0.25 * g.rand(), 4))
+          return y, scores
+
+
+      def f1_at(y, scores, thr):
+          tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)
+          fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)
+          fn = sum(y) - tp
+          p = tp / (tp + fp) if tp + fp else 0.0
+          r = tp / (tp + fn) if tp + fn else 0.0
+          return 2 * p * r / (p + r) if p + r else 0.0
+
+
+      if __name__ == "__main__":
+          y, scores = make_scored()
+          preds = [1 if s >= 0.5 else 0 for s in scores]
+          print("fraud rate: %.1f%%" % (100 * sum(y) / len(y)))
+          print("accuracy at threshold 0.5: %.3f" % (sum(1 for a, b in zip(y, preds) if a == b) / len(y)))
+          print("precision/recall/f1 at 0.5:", tuple(round(v, 3) for v in precision_recall_f1(y, preds)))
+          t = best_threshold(scores, y)
+          print("best threshold:", t, "-> f1 %.3f" % f1_at(y, scores, t))
+          print("class weights:", class_weights(y))
+
+
+      # ===== Ticket B: Exploding gradients: clip by global norm and skip corrupt steps =====
+      """A recurrent model's loss shoots to 1e30 within a handful of steps, then NaN. Clip the gradient the way the framework does.
+
+      Edit the functions in this section. Run trains the toy recurrence unclipped and with your clipping.
+      """
+      import math
+
+
+      def global_norm(grads):
+          """grads is a list of per-parameter lists of floats. Return the L2 norm over ALL numbers together."""
+          return max(abs(g) for row in grads for g in row)
+
+
+      def clip_by_global_norm(grads, max_norm):
+          """Return (clipped_grads, norm).
+
+          * norm = global_norm(grads); max_norm must be > 0 (ValueError otherwise)
+          * if norm is not finite return (None, norm): the caller skips the whole step
+          * if norm <= max_norm return an unchanged COPY of grads
+          * otherwise multiply EVERY number by max_norm / norm (the direction is preserved, the new global norm is max_norm)
+          Never modify `grads` in place.
+          """
+          return grads, global_norm(grads)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      import math
+
+
+      def identity_clip(grads, max_norm):
+          return grads, math.sqrt(sum(g * g for row in grads for g in row))
+
+
+      def train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):
+          """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small
+          error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).
+          clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means 'skip this step'."""
+          w, a, T = 1.2, 1.0, 25
+          hist, norms, skipped = [], [], 0
+          for step in range(steps):
+              try:
+                  h = a * w ** T
+                  loss = (h - 1.0) ** 2
+              except OverflowError:
+                  loss = float("inf")
+              hist.append(loss)
+              if not math.isfinite(loss):
+                  break
+              gw = 2 * (h - 1.0) * a * T * w ** (T - 1)
+              ga = 2 * (h - 1.0) * w ** T
+              grads = [[gw], [ga]]
+              if step == bad_step:
+                  grads = [[float("nan")], [float("nan")]]
+              clipped, norm = clip_fn(grads, max_norm)
+              norms.append(norm)
+              if clipped is None:
+                  skipped += 1
+                  continue
+              w -= lr * clipped[0][0]
+              a -= lr * clipped[1][0]
+          return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}
+
+
+      if __name__ == "__main__":
+          raw = train(identity_clip)
+          print("unclipped: losses", ["%.3g" % v for v in raw["loss_history"][:6]], "... steps run:", len(raw["loss_history"]))
+          res = train(clip_by_global_norm, max_norm=1.0)
+          print("clipped:   steps", len(res["loss_history"]), "skipped", res["skipped"], "final loss %.3g" % res["loss_history"][-1])
+          print("largest gradient norm seen: %.3g" % max(n for n in res["norms"] if math.isfinite(n)))
+    readonly: false
+  visible_tests:
+  - name: 'A: precision, recall and F1 on a tiny example'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n', W.__dict__)
+      p, r, f = precision_recall_f1([1, 1, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0])
+      assert abs(p - 0.5) < 1e-9 and abs(r - 0.5) < 1e-9 and abs(f - 0.5) < 1e-9, (p, r, f)
+  - name: 'A: class_weights balances the classes'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n', W.__dict__)
+      w = class_weights([0] * 8 + [1] * 2)
+      assert abs(w[0] - 0.625) < 1e-9 and abs(w[1] - 2.5) < 1e-9, w
+  - name: 'B: global_norm is the L2 norm over all numbers'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n', W.__dict__)
+      assert abs(global_norm([[3.0], [4.0]]) - 5.0) < 1e-12
+      assert abs(global_norm([[1.0, 2.0], [2.0]]) - 3.0) < 1e-12
+  - name: 'B: training with your clipping stays finite and learns'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n', W.__dict__)
+      import math
+      r = W.train(clip_by_global_norm, max_norm=1.0)
+      assert all(math.isfinite(v) for v in r["loss_history"]), "loss became non-finite"
+      assert r["loss_history"][-1] < 1e-3, r["loss_history"][-1]
+  hidden_tests:
+  - name: 'A: an always-negative model has 98% accuracy and F1 of exactly 0'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      y, _ = W.make_scored()
+      p, r, f = precision_recall_f1(y, [0] * len(y))
+      assert (p, r, f) == (0.0, 0.0, 0.0), (p, r, f)
+      acc = sum(1 for a in y if a == 0) / len(y)
+      assert acc == 0.98
+  - name: 'A: precision and recall are not mixed up'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      p, r, f = precision_recall_f1([1, 1, 1, 1, 0, 0], [1, 1, 0, 0, 0, 0])
+      assert abs(p - 1.0) < 1e-9 and abs(r - 0.5) < 1e-9, (p, r)
+      p, r, f = precision_recall_f1([1, 0, 0, 0], [1, 1, 1, 0])
+      assert abs(p - 1 / 3) < 1e-9 and abs(r - 1.0) < 1e-9, (p, r)
+      assert abs(f - 0.5) < 1e-9, f
+  - name: 'A: zero denominators give 0.0 instead of raising'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      assert precision_recall_f1([0, 0, 0], [0, 0, 0]) == (0.0, 0.0, 0.0)
+      assert precision_recall_f1([0, 0, 0], [1, 0, 0]) == (0.0, 0.0, 0.0)
+      assert precision_recall_f1([1, 1], [0, 0]) == (0.0, 0.0, 0.0)
+  - name: 'A: the fixed 0.5 threshold catches nothing on this model'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      y, s = W.make_scored()
+      preds = [1 if v >= 0.5 else 0 for v in s]
+      assert precision_recall_f1(y, preds)[1] == 0.0
+  - name: 'A: best_threshold reaches the best achievable F1'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      y, s = W.make_scored()
+      t = best_threshold(s, y)
+      assert t in set(s), "the threshold must be one of the observed scores"
+      best = max(W.f1_at(y, s, c) for c in set(s))
+      got = W.f1_at(y, s, t)
+      assert abs(got - best) < 1e-9, (got, best)
+      assert got > 0.4, got
+      assert t < 0.5
+  - name: 'A: best_threshold works on a different dataset and on perfect scores'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      y = [0, 0, 1, 1, 0, 1]
+      s = [0.1, 0.2, 0.8, 0.9, 0.3, 0.7]
+      t = best_threshold(s, y)
+      assert W.f1_at(y, s, t) == 1.0, t
+      y2, s2 = W.make_scored()
+      y2, s2 = y2[::-1], s2[::-1]
+      t2 = best_threshold(s2, y2)
+      assert abs(W.f1_at(y2, s2, t2) - max(W.f1_at(y2, s2, c) for c in set(s2))) < 1e-9
+  - name: 'A: class_weights follows n / (2 * count) and rejects a missing class'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\'s fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else 0.0\n\n', W.__dict__)
+      w = class_weights([0] * 980 + [1] * 20)
+      assert abs(w[1] - 25.0) < 1e-9 and abs(w[0] - 1000 / 1960) < 1e-9, w
+      assert abs(w[0] * 980 - w[1] * 20) < 1e-9, "weighted class totals must be equal"
+      for bad in ([0, 0, 0], [1, 1], []):
+          try:
+              class_weights(bad)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError for %r" % (bad,))
+  - name: 'B: a large gradient is rescaled to exactly max_norm with its direction preserved'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      clipped, norm = clip_by_global_norm([[30.0, 0.0], [40.0]], 5.0)
+      assert abs(norm - 50.0) < 1e-9
+      assert abs(global_norm(clipped) - 5.0) < 1e-9
+      assert abs(clipped[0][0] - 3.0) < 1e-9 and clipped[0][1] == 0.0 and abs(clipped[1][0] - 4.0) < 1e-9
+  - name: 'B: a small gradient is returned unchanged as a copy'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      g = [[0.3, 0.4], [0.0]]
+      clipped, norm = clip_by_global_norm(g, 1.0)
+      assert abs(norm - 0.5) < 1e-12 and clipped == g and clipped is not g and clipped[0] is not g[0]
+      exact, _ = clip_by_global_norm([[3.0], [4.0]], 5.0)
+      assert exact == [[3.0], [4.0]]
+  - name: 'B: the input is never modified'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import copy
+      g = [[30.0, 10.0], [40.0]]
+      snap = copy.deepcopy(g)
+      clip_by_global_norm(g, 1.0)
+      assert g == snap
+  - name: 'B: non-finite gradients mean ''skip the step'''
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import math
+      for bad in (float("nan"), float("inf"), float("-inf")):
+          clipped, norm = clip_by_global_norm([[1.0, bad], [2.0]], 1.0)
+          assert clipped is None and not math.isfinite(norm), bad
+  - name: 'B: max_norm must be positive'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      for bad in (0, -1.0):
+          try:
+              clip_by_global_norm([[1.0]], bad)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError")
+  - name: 'B: the corrupt batch is skipped exactly once and the run converges'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      r = W.train(clip_by_global_norm, max_norm=1.0)
+      assert r["skipped"] == 1, r["skipped"]
+      assert abs(r["w"] - 1.0) < 0.05 and r["loss_history"][-1] < 1e-3
+      assert max(n for n in r["norms"] if n == n) > 100, "world sanity: gradients really are huge"
+  - name: 'B: a tighter or looser clip still trains; the identity clip does not'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('import math\n\n\ndef identity_clip(grads, max_norm):\n    return grads, math.sqrt(sum(g * g for row in grads for g in row))\n\n\ndef train(clip_fn, max_norm=1.0, lr=0.001, steps=400, bad_step=7):\n    """A 25-step linear recurrence h_T = a * w**25, loss (h_T - 1)^2. The gradient w.r.t. w contains w**24 so a small\n    error in w becomes an enormous gradient. Step `bad_step` also receives a NaN gradient (a corrupt batch).\n    clip_fn(grads, max_norm) -> (clipped_grads or None, norm); None means \'skip this step\'."""\n    w, a, T = 1.2, 1.0, 25\n    hist, norms, skipped = [], [], 0\n    for step in range(steps):\n        try:\n            h = a * w ** T\n            loss = (h - 1.0) ** 2\n        except OverflowError:\n            loss = float("inf")\n        hist.append(loss)\n        if not math.isfinite(loss):\n            break\n        gw = 2 * (h - 1.0) * a * T * w ** (T - 1)\n        ga = 2 * (h - 1.0) * w ** T\n        grads = [[gw], [ga]]\n        if step == bad_step:\n            grads = [[float("nan")], [float("nan")]]\n        clipped, norm = clip_fn(grads, max_norm)\n        norms.append(norm)\n        if clipped is None:\n            skipped += 1\n            continue\n        w -= lr * clipped[0][0]\n        a -= lr * clipped[1][0]\n    return {"loss_history": hist, "norms": norms, "skipped": skipped, "w": w, "a": a}\n\n', W.__dict__)
+      import math
+      for m in (1.0, 2.0, 5.0):
+          r = W.train(clip_by_global_norm, max_norm=m)
+          assert all(math.isfinite(v) for v in r["loss_history"]) and r["loss_history"][-1] < 1e-2, m
+      raw = W.train(W.identity_clip)
+      assert not all(math.isfinite(v) for v in raw["loss_history"]) or raw["loss_history"][-1] > 1.0
+  timeout: 24
+  instructions: |
+    Ticket A: Only 2% of transactions are fraud, so a model that always answers 'not fraud' is 98% accurate and useless. The metric helpers in solution.py report accuracy where precision/recall/F1 belong, and the decision threshold is stuck at 0.5 although this model's fraud scores rarely reach it.
+    Fix solution.py:
+      precision_recall_f1(y_true, y_pred): class 1 is positive; a zero denominator gives 0.0, never an exception.
+      best_threshold(scores, y_true): the observed score that maximises F1 (prediction = score >= threshold).
+      class_weights(y): balanced weights n / (2 * count_c); ValueError when a class is missing.
+    Run shows the accuracy trap, then Check Solution.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: Implement in solution.py:
+      global_norm(grads): L2 norm over every number of every parameter.
+      clip_by_global_norm(grads, max_norm): (clipped, norm). Scale all numbers by max_norm / norm when the norm is above max_norm, return a copy when it is not, return (None, norm) when the norm is not finite, ValueError for max_norm <= 0.
+    Run shows the unclipped and clipped training runs.
+    Click Run to try it, then Check Solution to grade.

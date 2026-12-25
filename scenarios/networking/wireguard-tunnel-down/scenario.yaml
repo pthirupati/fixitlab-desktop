@@ -1,132 +1,183 @@
 slug: wireguard-tunnel-down
-title: WireGuard VPN Tunnel Down — Fix Peer Config and Routing
+title: Branch LAN missing from OSPF, VLAN missing from a trunk's allowed list and OSPF passive interface on the
+  uplink
 technology: networking
-category: Build
+category: Fix
+scenario_type: fix
 difficulty: hard
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: WireGuard VPN Tunnel Down — Fix Peer Config and Routing. Ubuntu 22.04 with WireGuard.
-  wg0 interface is configured. Peer public key in /etc/wireguard/wg0.conf is stale (old-key-base64). Correct
-  key is in /etc/wireguard/new-peer-pubkey.txt. AllowedIPs=10.8.0.0/24 (missing 10.10.0.0/16). `wg show`
-  shows no active handshake. Remote VPN subnet is unreachable.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) BR-NW is an OSPF neighbour,
+  yet head office has no route to its LAN 10.20.0.0/24. (2) PC-TR behind switch ACC-T cannot reach its gateway although
+  management on the same uplink works. (3) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office.
+  Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Identify the stale public key in the WireGuard peer config; Update /etc/wireguard/wg0.conf
-  with the correct peer public key; Add 10.10.0.0/16 to the AllowedIPs for the peer; Bring the tunnel
-  back up and verify the handshake succeeds.
+  SYMPTOM: BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. PC-TR behind switch
+  ACC-T cannot reach its gateway although management on the same uplink works. BR-PA sends no OSPF hellos to R1,
+  so its LAN is unknown at head office.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the stale public key in the WireGuard peer config
-- Update /etc/wireguard/wg0.conf with the correct peer public key
-- Add 10.10.0.0/16 to the AllowedIPs for the peer
-- Bring the tunnel back up and verify the handshake succeeds
-initial_state: 'Ubuntu 22.04 with WireGuard. wg0 interface is configured. Peer public key in
+  OBJECTIVE: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1. The DIST-T to ACC-T trunk carries VLAN
+  60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over
+  learned routes.
 
-  /etc/wireguard/wg0.conf is stale (old-key-base64). Correct key is in
 
-  /etc/wireguard/new-peer-pubkey.txt. AllowedIPs=10.8.0.0/24 (missing 10.10.0.0/16).
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  `wg show` shows no active handshake. Remote VPN subnet is unreachable.
 
-  '
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+- Leave everything that already works exactly as it was.
+initial_state: BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. PC-TR behind switch
+  ACC-T cannot reach its gateway although management on the same uplink works. BR-PA sends no OSPF hellos to R1,
+  so its LAN is unknown at head office.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu 22.04 with WireGuard. wg0 interface is configured. Peer public key in /etc/wireguard/wg0.conf
-    is stale (old-key-base64). Correct key is in /etc/wireguard/new-peer-pubkey.txt. AllowedIPs=10.8.0.0/24
-    (missing 10.10.0.0/16). `wg show` shows no active handshake. Remote VPN subnet is unreachable. Look
-    before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ip route` on R1 lacks 10.20.0.0/24; read
+    the `network` statements on BR-NW. (2) Run `show interfaces trunk` on both DIST-T and ACC-T and compare the
+    allowed lists. (3) `show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ip -d link show`. In the terminal, run `ip neigh show`.
+  content: 'What shows each one: (1) branch LAN missing from OSPF: `show ip route`. (2) VLAN missing from a trunk''s
+    allowed list: `show interfaces trunk`. (3) OSPF passive interface on the uplink: `show ip protocols`.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify the stale public key in the WireGuard peer config.'
+  content: 'Cause of fault 1: BR-NW has a network statement for the uplink only. Still to find after that: VLAN
+    missing from a trunk''s allowed list, OSPF passive interface on the uplink.'
 - order: 4
   cost: 40
-  content: 'Then: Update /etc/wireguard/wg0.conf with the correct peer public key; Add 10.10.0.0/16 to
-    the AllowedIPs for the peer; Bring the tunnel back up and verify the handshake succeeds.'
+  content: 'All the causes: (1) BR-NW has a network statement for the uplink only. (2) DIST-T allows only VLAN 10
+    on Gi0/2; VLAN 60 has to be added without removing VLAN 10. (3) The uplink Gi0/0 of BR-PA is listed as a passive
+    interface; only the LAN port should be.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip -d link show`
-
-    2. In the terminal, run `ip neigh show`
-
-    Then: Update /etc/wireguard/wg0.conf with the correct peer public key; Add 10.10.0.0/16 to the AllowedIPs
-    for the peer; Bring the tunnel back up and verify the handshake succeeds.'
-summary: 'WireGuard VPN Tunnel Down — Fix Peer Config and Routing (practice, not scored): Identify the
-  stale public key in the WireGuard peer config; Update /etc/wireguard/wg0.conf with the correct peer
-  public key; Add 10.10.0.0/16 to the AllowedIPs for the peer; Bring the tunnel back up and verify the
-  handshake succeeds.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.
+    (2) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. (3) On BR-PA:
+    configure terminal; router ospf 1; no passive-interface gi0/0; end.'
+summary: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1. The DIST-T to ACC-T trunk carries VLAN
+  60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over
+  learned routes.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
 - networking
+- ospf
+- routing
+- switching
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- OSPF advertises a subnet only if an interface in it is enabled by a network statement.
+- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- A passive interface is advertised but never forms neighbours.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'WireGuard VPN Tunnel Down — Fix Peer Config and Routing (practice, not scored): Identify the
-    stale public key in the WireGuard peer config; Update /etc/wireguard/wg0.conf with the correct peer
-    public key; Add 10.10.0.0/16 to the AllowedIPs for the peer; Bring the tunnel back up and verify the
-    handshake succeeds.'
+  summary: 'On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end. On DIST-T: configure
+    terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. On BR-PA: configure terminal; router ospf
+    1; no passive-interface gi0/0; end.'
   files_changed: []
   commands_run:
-  - ip -d link show
-  - ip neigh show
+  - BR-NW | configure terminal
+  - BR-NW | router ospf 1
+  - BR-NW | network 10.20.0.0 0.0.0.255 area 0
+  - BR-NW | end
+  - DIST-T | configure terminal
+  - DIST-T | interface gi0/2
+  - DIST-T | switchport trunk allowed vlan add 60
+  - DIST-T | end
+  - BR-PA | configure terminal
+  - BR-PA | router ospf 1
+  - BR-PA | no passive-interface gi0/0
+  - BR-PA | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Ubuntu 22.04 with WireGuard. wg0 interface is configured. Peer public key in /etc/wireguard/wg0.conf
-  is stale (old-key-base64). Correct key is in /etc/wireguard/new-peer-pubkey.txt. AllowedIPs=10.8.0.0/24
-  (missing 10.10.0.0/16). `wg show` shows no active handshake. Remote VPN subnet is unreachable.
+solution_explanation: '1. Branch LAN missing from OSPF: OSPF advertises a subnet only if an interface in it is enabled
+  by a network statement. On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.
 
+  2. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
+  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ip -d link show`
-
-  2. In the terminal, run `ip neigh show`
-
-
-  Goals:
-
-  1. Identify the stale public key in the WireGuard peer config
-
-  2. Update /etc/wireguard/wg0.conf with the correct peer public key
-
-  3. Add 10.10.0.0/16 to the AllowedIPs for the peer
-
-  4. Bring the tunnel back up and verify the handshake succeeds'
+  3. OSPF passive interface on the uplink: A passive interface is advertised but never forms neighbours. On BR-PA:
+  configure terminal; router ospf 1; no passive-interface gi0/0; end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Branch LAN missing from OSPF, VLAN missing from a trunk's allowed list and OSPF passive interface on the
+    uplink
+  description: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1. The DIST-T to ACC-T trunk carries
+    VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches
+    SRV1 over learned routes.
+  background: 3 problems have been reported. (1) BR-NW is an OSPF neighbour, yet head office has no route to its
+    LAN 10.20.0.0/24. (2) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink
+    works. (3) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office. Fix all of them without breaking
+    or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: branch LAN missing from OSPF; VLAN missing from a trunk''s allowed list; OSPF
+      passive interface on the uplink.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ospf-network
+    command: '# task:ospf-network'
+    next_on: task_check
+    title: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1
+    instruction: '`show ip route` on R1 lacks 10.20.0.0/24; read the `network` statements on BR-NW. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1
+  - step: 2
+    task: trunk-allowed
+    command: '# task:trunk-allowed'
+    next_on: task_check
+    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
+    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
+  - step: 3
+    task: ospf-passive
+    command: '# task:ospf-passive'
+    next_on: task_check
+    title: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes

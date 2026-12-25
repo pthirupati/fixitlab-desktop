@@ -52,7 +52,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-from common import learner_sandbox
+from django.conf import settings
+
+from common import learner_sandbox, sql_guard
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +248,7 @@ def language_runtime_available(language: str) -> bool:
 
 # ── low-level: run one program in a sandbox ────────────────────────────────
 
-def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = True):
+def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = True, new_keyring: bool = False):
     """Drop the child into its own process group and apply resource limits.
 
     Running in a new session means a timeout can kill the WHOLE group (so a
@@ -271,6 +273,8 @@ def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = Tru
         os.setsid()
     except OSError:
         pass
+    if new_keyring:
+        learner_sandbox.new_session_keyring()
     # No core dumps (a crash could otherwise spill process memory to disk) and a
     # tight umask so any file the child writes isn't group/world readable.
     try:
@@ -336,16 +340,26 @@ def _run_program(
     stdin_data: str = "",
     limit_address_space: bool = True,
     limit_processes: bool = True,
+    sql_harness: bool = False,
 ) -> tuple[int | None, str, str, bool]:
-    """Run argv in cwd. Returns (returncode, stdout, stderr, timed_out)."""
+    """Run argv in cwd. Returns (returncode, stdout, stderr, timed_out).
+
+    ``sql_harness`` marks a child that runs only our own SQL harness: the learner's part is SQL text, confined inside
+    SQLite by common/sql_guard.py, so it may start where there is no OS sandbox. Never set it for learner programs.
+    """
+    bare = sql_harness and bool(learner_sandbox.refusal())
+    # No process cap out here in two cases, because it counts every process and thread of the user: under bubblewrap
+    # it goes inside the sandbox (bwrap itself could not start), and a bare SQL child could not start its watchdog
+    # thread. Learner SQL cannot start processes.
+    boxed = sys.platform == "linux" and bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and not bare
     preexec = (
         functools.partial(_posix_preexec, limit_address_space=limit_address_space,
-                          limit_processes=limit_processes)
+                          limit_processes=limit_processes and not boxed and not bare, new_keyring=boxed)
         if os.name == "posix" else None
     )
     try:
         proc = subprocess.Popen(
-            learner_sandbox.wrap(argv, cwd),
+            argv if bare else learner_sandbox.wrap(argv, cwd, max_processes=_MAX_PROCESSES if limit_processes else 0),
             cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -357,6 +371,8 @@ def _run_program(
             encoding="utf-8",
             errors="replace",  # learner code may print arbitrary bytes
         )
+    except learner_sandbox.SandboxUnavailable as exc:
+        return None, "", str(exc), False
     except (OSError, ValueError) as exc:
         return None, "", f"failed to start runtime: {exc}", False
 
@@ -366,7 +382,28 @@ def _run_program(
         _kill_process_tree(proc)
         return None, "", f"runtime error: {exc}", False
 
+    finally:
+        if sys.platform == "darwin":
+            _kill_session(proc.pid)  # Linux: bubblewrap's process namespace ends them
+
     return proc.returncode, stdout, stderr, timed_out
+
+
+def _kill_session(leader: int) -> None:
+    """Kill what a finished program left running, also jobs that moved to their own process group (`set -m`).
+
+    The child is started as a session leader, so its descendants keep its pid as their session id.
+    """
+    try:
+        listed = subprocess.run(["/bin/ps", "-A", "-o", "pid="], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    for pid in map(int, listed.split()):
+        try:
+            if pid != os.getpid() and os.getsid(pid) == leader:
+                os.kill(pid, signal.SIGKILL)
+        except OSError:
+            continue
 
 
 # Kept per stream. The verdict is printed last, so the end matters as much as the start.
@@ -523,6 +560,9 @@ def _build_python_harness(
 
 _SQL_HARNESS_TEMPLATE = '''\
 import json, sys, sqlite3, traceback
+_guard = {{}}
+exec(compile({guard_src}, "sql_guard", "exec"), _guard)
+_guard["confine_process"]()
 _USER_SRC = {user_src}
 _TESTS = json.loads({payload})
 _DIALECT = {dialect!r}
@@ -657,6 +697,12 @@ def _dialect_source() -> str:
         return fh.read()
 
 
+def _guard_source() -> str:
+    """Source text of common/sql_guard.py, run by every SQL harness before the learner's SQL."""
+    with open(sql_guard.__file__.removesuffix("c"), encoding="utf-8") as fh:
+        return fh.read()
+
+
 def _norm_dialect(dialect: str | None) -> str:
     d = str(dialect or "").strip().lower()
     return {"postgres": "postgresql", "pg": "postgresql", "mariadb": "mysql"}.get(d, d) if d in ("mysql", "postgresql", "postgres", "pg", "mariadb") else ""
@@ -687,13 +733,16 @@ def _build_sql_harness(user_code: str, tests: list[dict], result_prefix: str | N
     dia = _norm_dialect(dialect)
     body = _SQL_HARNESS_TEMPLATE.format(
         user_src=repr(user_code), payload=repr(payload), prefix=(result_prefix or _PY_RESULT_PREFIX), dialect=dia,
-        fixture_src=repr(fixture or ""), files_json=repr(json.dumps(files or {})), files0_json=repr(json.dumps(files0 if files0 is not None else (files or {}))),
+        guard_src=repr(_guard_source()), fixture_src=repr(fixture or ""), files_json=repr(json.dumps(files or {})), files0_json=repr(json.dumps(files0 if files0 is not None else (files or {}))),
     )
     return (_dialect_source() + "\n\n" + body) if dia else body
 
 
 _SQL_RUN_TEMPLATE = '''\
 import json, sys, sqlite3
+_guard = {{}}
+exec(compile({guard_src}, "sql_guard", "exec"), _guard)
+_guard["confine_process"]()
 _SRC = {user_src}
 _SETUP = {setup_src}
 _SILENT = {silent_src}
@@ -705,14 +754,6 @@ _MAX_ROWS = 60
 _out = []
 _con = sqlite3.connect(":memory:", isolation_level=None)   # autocommit, like executescript in grading (VACUUM must work)
 _eng = None
-
-
-def _deny_attach(action, a1, a2, a3, a4):
-    # A Run must stay in its own throwaway in-memory database: no ATTACH of a named file. (VACUUM itself attaches an
-    # anonymous temporary database with an empty name, which stays allowed.)
-    if action == sqlite3.SQLITE_ATTACH and a1 not in ("", ":memory:"):
-        return sqlite3.SQLITE_DENY
-    return sqlite3.SQLITE_OK
 
 
 def _emit(obj):
@@ -776,8 +817,6 @@ def _schema():
 try:
     if _DIALECT:
         _eng = Engine(_con, _DIALECT, _FILES, _FILES0)
-    else:
-        _con.set_authorizer(_deny_attach)
     _n = 0
     if _SETUP.strip():
         # read-only fixture (schema and data of the lab): applied silently, only a failure is reported
@@ -865,7 +904,7 @@ def run_sql_script(user_code: str, timeout: int = 8, setup: str = "", *, dialect
         return {"ok": False, "error": "Nothing to run.", "statements": []}
     dia = _norm_dialect(dialect)
     harness = _SQL_RUN_TEMPLATE.format(user_src=repr(user_code or ""), setup_src=repr(setup or ""), silent_src=repr(silent_prefix or ""),
-                                       dialect=dia, want_schema=bool(want_schema), prefix=_PY_RESULT_PREFIX,
+                                       dialect=dia, want_schema=bool(want_schema), prefix=_PY_RESULT_PREFIX, guard_src=repr(_guard_source()),
                                        files_json=repr(json.dumps(files or {})), files0_json=repr(json.dumps(files0 if files0 is not None else (files or {}))))
     if dia:
         harness = _dialect_source() + "\n\n" + harness
@@ -1206,9 +1245,15 @@ def _execute(
             "container sandbox required in production; in-process grading refused"
         )
 
+    # "sql" is only ever the generated SQL harness (grade_submission, run_sql_script); see _run_program.
+    sql_harness = language == "sql"
+    why = learner_sandbox.refusal()
+    if why and not sql_harness:  # no usable OS sandbox: callers report this instead of a failed test
+        raise InProcessExecutionForbidden(why)
+
     return _run_program(
         argv, workdir, timeout, limit_address_space=limit_address_space,
-        limit_processes=limit_processes,
+        limit_processes=limit_processes, sql_harness=sql_harness,
     )
 
 
@@ -1331,8 +1376,9 @@ def grade_submission(
             return GradeResult(
                 ran=False, all_passed=False, needs_review=True,
                 error_code="sandbox_unavailable",
-                error="Code grading sandbox is offline. Your submission was not "
-                      "auto-graded and needs review. Retry in a few minutes.",
+                error=learner_sandbox.refusal() or (
+                    "Code grading sandbox is offline. Your submission was not "
+                    "auto-graded and needs review. Retry in a few minutes."),
                 # Ops detail stays in logs (DOCKER_SOCKET / alpine images) — never
                 # leak infrastructure diagnostics into the learner UI.
             )

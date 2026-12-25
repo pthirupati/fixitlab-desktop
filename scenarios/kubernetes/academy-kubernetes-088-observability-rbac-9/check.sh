@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-grep -q FIXED-OK /opt/fixitlab/academy/academy-kubernetes-088-observability-rbac-9.conf
+# Graded lab: validation runs in-process through the Kubernetes lab registry, on the simulated state.
+# This stub only satisfies the scenario file contract.
 exit 0

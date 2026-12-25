@@ -1,136 +1,509 @@
-is_active: false
-title: Restore sqlite networking (lab 22)
+title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync / Two tellers,
+  one balance: the lost update'
 slug: sqlite-lab-22
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite networking: why the file should not sit on a network share.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on why the file should
-  not sit on a network share.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify why the file should not sit on a network share
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at why the file should not sit on a network
-  share.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact substrings, and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went stale the first time an article was edited.
+
+  TICKET B (Two tellers, one balance: the lost update): Two tellers, one balance: the lost update. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Two tellers opened account 1 at the same time, both saw 10,000, both saved a new balance. The second save silently overwrote the first: a withdrawal vanished.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers, and rank results with bm25.
+  Task: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+  After your script:
+    - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+    - a prefix search 'repl*' finds article 5;
+    - inserting, updating and deleting rows in articles is reflected in search results immediately;
+    - articles itself is unchanged (8 rows).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make concurrent read-modify-write updates safe by enforcing a version check inside the database.
+  Task: Every writer follows the same protocol: read (balance, version), compute the new balance, then
+
+      UPDATE accounts SET balance_cents = :new, version = :version_read + 1 WHERE id = :id;
+
+  Today nothing checks that the row is still at the version the writer read, so the later of two concurrent writers wins and the earlier write is lost. You cannot rely on every application to be careful: enforce it in the database with a trigger in solution.sql.
+
+  Rules for an UPDATE of accounts:
+    - it must carry version = (current version) + 1; anything else (a stale version, no version bump, skipping ahead) is rejected with an error and changes nothing;
+    - a balance below zero is rejected;
+    - inserts, and writers that follow the protocol, keep working, on every account independently.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory'). SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: build an FTS5 external-content index and load it'
+- 'Learn to: recognise the lost-update anomaly in a read-modify-write cycle'
+initial_state: 'A: The help-centre search runs WHERE body LIKE ''%word%'' over every article, finds only exact substrings,
+  and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went
+  stale the first time an article was edited. solution.sql contains the starting point; the tests fail until you
+  finish it. B: Two tellers opened account 1 at the same time, both saw 10,000, both saved a new balance. The second
+  save silently overwrote the first: a withdrawal vanished. solution.sql contains the starting point; the tests
+  fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about networking: why the file should not sit on
-    a network share.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: A
+    LIKE ''%word%'' scan cannot use an index and has no relevance. SQLite''s full-text engine is FTS5: CREATE VIRTUAL
+    TABLE articles_fts USING fts5(title, body, content=''articles'', content_rowid=''id''); Ticket B: Replay it:
+    both tellers read account 1 at version 1. After A saves version 2, B saves a balance computed from the old row.
+    What in B''s UPDATE reveals that it is stale?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `df -hT`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Create an FTS5 index over articles, keep it in step
+    with INSERT, UPDATE and DELETE using triggers, and rank results with bm25. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: build an
+    FTS5 external-content index and load it). Ticket B: Make concurrent read-modify-write updates safe by enforcing
+    a version check inside the database. (Complete solution.sql so the visible tests pass; Pass Check Solution:
+    hidden tests run your SQL against data you have not seen; Learn to: recognise the lost-update anomaly in a read-modify-write
+    cycle).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mount`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Insert trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT
+    INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END; Ticket B: Replay it: both tellers
+    read account 1 at version 1. After A saves version 2, B saves a balance computed from the old row. What in B''s
+    UPDATE reveals that it is stale?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: A BEFORE UPDATE trigger on accounts may run SELECT RAISE(ABORT,
+    ''message'') WHERE <condition>, which cancels the statement and leaves the row unchanged. Ticket A: Insert trigger:
+    CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT INTO articles_fts(rowid, title, body) VALUES
+    (new.id, new.title, new.body); END;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Rank with ORDER BY bm25(articles_fts, 10.0, 1.0) (one weight per column: title counts 10x; lower is better). Check: SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts); and the prefix form MATCH 'repl*'. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'stale version') WHERE NEW.version <> OLD.version + 1; SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0; END;
 
-    1. In the terminal, run `df -hT`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+    CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+    INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+    CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
+    CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    END;
+    CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
 
-    2. In the terminal, run `mount`
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
-
-    Write down what you would save and how you would restore it.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: restore networking on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a network
-  share.'
-estimated_minutes: 20
+    -- ===== Ticket B: Two tellers, one balance: the lost update =====
+    CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+    BEGIN
+      SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+      WHERE NEW.version <> OLD.version + 1;
+      SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+    END;
+summary: '2 tickets at once: A: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE
+  using triggers, and rank results with bm25. B: Make concurrent read-modify-write updates safe by enforcing a version
+  check inside the database.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Build an FTS5 external-content index and load it
+- Keep it in sync with insert, update and delete triggers (the 'delete' command)
+- Rank with bm25 and use prefix queries
+- Recognise the lost-update anomaly in a read-modify-write cycle
+- Enforce optimistic locking in the database instead of trusting clients
+- Use RAISE(ABORT) so a rejected statement leaves no partial effect
+limitations:
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL
+  and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Restore sqlite networking (lab 22)
-  description: Restore healthy behavior for Restore sqlite networking (lab 22) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'Two tellers, one balance: the lost update'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for networking (not scored): look at why the file should not sit on a
-    network share.'
-  files_changed: []
-  commands_run:
-  - df -hT
-  - mount
-  - sqlite3 app.db "PRAGMA journal_mode;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at why the file should not sit on a network share:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `df -hT`
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
 
-  2. In the terminal, run `mount`
+  Reference solution (solution.sql):
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA journal_mode;"`
+  Ticket B (Two tellers, one balance: the lost update): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what you would save and how you would restore it.'
+  CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+  BEGIN
+    SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+    WHERE NEW.version <> OLD.version + 1;
+    SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+  END;
+
+  Reference solution (solution.sql):
+  CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+  BEGIN
+    SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+    WHERE NEW.version <> OLD.version + 1;
+    SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE articles (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);
+      INSERT INTO articles (id, title, body) VALUES
+       (1, 'WAL mode explained', 'SQLite write-ahead logging lets readers and one writer work at the same time. The wal file is checkpointed back into the database.'),
+       (2, 'Choosing a journal mode', 'DELETE, TRUNCATE, PERSIST, MEMORY, WAL and OFF are the journal modes of SQLite. Use WAL for concurrent readers.'),
+       (3, 'Backups with VACUUM INTO', 'VACUUM INTO writes a compacted copy of the database file. It is a safe way to take an online backup.'),
+       (4, 'Index design for filters', 'Put equality columns first, then the range column. Covering indexes avoid reading table rows.'),
+       (5, 'Replication is not built in', 'SQLite has no replication. Litestream streams the wal file to object storage for disaster recovery.'),
+       (6, 'Foreign keys are off by default', 'Run PRAGMA foreign_keys = ON for every connection. Without it SQLite accepts orphan rows.'),
+       (7, 'Full text search with FTS5', 'FTS5 virtual tables index text. Use MATCH to search and bm25 to rank results. Prefix queries use a star.'),
+       (8, 'Date and time functions', 'SQLite stores dates as text, real numbers or integers. strftime and date functions convert between them.');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY,
+        owner TEXT NOT NULL,
+        balance_cents INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO accounts(id, owner, balance_cents) VALUES (1, 'north', 10000), (2, 'south', 5000), (3, 'east', 750);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+      -- CREATE VIRTUAL TABLE articles_fts USING fts5(...);
+      -- then INSERT the existing rows into the index and add the three sync triggers
+
+
+      -- ===== Ticket B: Two tellers, one balance: the lost update =====
+      -- accounts exists (see schema.sql). Add the guard.
+    readonly: false
+  visible_tests:
+  - name: 'A: a search returns the most relevant article first'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0)")
+      assert r and r[0][0] == 1, r
+  - name: 'A: prefix search works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'repl*'")] == [5]
+  - name: 'B: a writer that follows the protocol succeeds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  - name: 'B: a stale writer is rejected and the first write survives'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      # both tellers read version 1
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')   # teller A
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')  # teller B, stale
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  hidden_tests:
+  - name: 'A: it is an FTS5 table over the articles content'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql_ = scalar("SELECT sql FROM sqlite_master WHERE name = 'articles_fts'")
+      assert 'fts5' in sql_.lower() and 'content' in sql_.lower(), sql_
+  - name: 'A: every existing article is searchable'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'sqlite OR fts5 OR index OR vacuum'")) == [1, 2, 3, 4, 5, 6, 7, 8]
+  - name: 'A: an inserted article is found at once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO articles (id, title, body) VALUES (9, 'Tuning checkpoints', 'Adjust wal_autocheckpoint to control checkpoint frequency.')")
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'checkpoint*' ORDER BY rowid")][-1] == 9
+  - name: 'A: an updated article is re-indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE articles SET body = 'Nothing about that topic remains here.' WHERE id = 5")
+      assert rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'litestream'") == []
+      assert 5 in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'remains'")]
+  - name: 'A: a deleted article disappears from search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM articles WHERE id = 1')
+      assert 1 not in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal'")]
+  - name: 'A: three sync triggers exist on articles'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'articles'") == 3
+  - name: 'A: the base table is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM articles') == 8
+  - name: 'B: a rejected writer can re-read and retry'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')
+      v = scalar('SELECT version FROM accounts WHERE id = 1')
+      db.execute('UPDATE accounts SET balance_cents = 8500, version = ? WHERE id = 1', (v + 1,))
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(8500, 3)]
+  - name: 'B: a writer that forgets the version is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = balance_cents - 10 WHERE id = 1')
+      assert scalar('SELECT balance_cents FROM accounts WHERE id = 1') == 10000
+  - name: 'B: skipping versions ahead is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = 1, version = 5 WHERE id = 1')
+  - name: 'B: overdrafts are rejected even with the right version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = -1, version = 2 WHERE id = 3')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 3') == [(750, 1)]
+  - name: 'B: accounts are independent'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 4000, version = 2 WHERE id = 2')
+      db.execute('UPDATE accounts SET balance_cents = 9500, version = 2 WHERE id = 1')
+      assert scalar('SELECT SUM(version) FROM accounts') == 2 + 2 + 1
+  - name: 'B: new accounts can still be opened and then updated'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO accounts(owner, balance_cents) VALUES ('west', 100)")
+      assert scalar("SELECT version FROM accounts WHERE owner = 'west'") == 1
+      db.execute("UPDATE accounts SET balance_cents = 50, version = 2 WHERE owner = 'west'")
+      assert scalar("SELECT balance_cents FROM accounts WHERE owner = 'west'") == 50
+  - name: 'B: the data itself was not altered by the fix'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, balance_cents, version FROM accounts ORDER BY id') == [(1, 10000, 1), (2, 5000, 1), (3, 750, 1)]
+  timeout: 30
+  instructions: |
+    Ticket A: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+    After your script:
+      - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+      - a prefix search 'repl*' finds article 5;
+      - inserting, updating and deleting rows in articles is reflected in search results immediately;
+      - articles itself is unchanged (8 rows).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Every writer follows the same protocol: read (balance, version), compute the new balance, then
+
+        UPDATE accounts SET balance_cents = :new, version = :version_read + 1 WHERE id = :id;
+
+    Today nothing checks that the row is still at the version the writer read, so the later of two concurrent writers wins and the earlier write is lost. You cannot rely on every application to be careful: enforce it in the database with a trigger in solution.sql.
+
+    Rules for an UPDATE of accounts:
+      - it must carry version = (current version) + 1; anything else (a stale version, no version bump, skipping ahead) is rejected with an error and changes nothing;
+      - a balance below zero is rejected;
+      - inserts, and writers that follow the protocol, keep working, on every account independently.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

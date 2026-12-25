@@ -12,7 +12,8 @@ import {
 const PI = Math.PI
 const PART_COLOR = {
   gpu: '#3f4a5a', cpu: '#9aa5b4', dimm: '#1f7a4a', drive: '#6b7280', nic: '#2f855a', psu: '#7b8494', fan: '#1c222d',
-  controller: '#14532d', sfp: '#a8b0bd', tapedrive: '#374151',
+  controller: '#14532d', sfp: '#a8b0bd', tapedrive: '#374151', board: '#14532d', rail: '#9aa3b0', cma: '#4b5563',
+  heatsink: '#c2c9d4', gpubase: '#1e3a2f', nvswitch: '#b08d2f', pcisw: '#1f6f4a', bmcmod: '#1d4ed8', dpu: '#0f766e',
 }
 const BEZEL = { NVIDIA: ['#8a7440', '#f8fafc'], Dell: ['#232833', '#cbd5e1'], HPE: ['#14463c', '#d1fae5'], AMD: ['#3a1f22', '#fecaca'] }
 const RED = '#ef4444'
@@ -22,6 +23,8 @@ const BLUE = '#38bdf8'
 const OFF = '#1f2937'
 
 const faceTurn = (rack) => (rack.face === 1 ? 0 : PI)
+/** Rows A and B past the live racks are the learner's own floor space. */
+export const isBay = (hall, rack) => Boolean(hall.colo?.bays?.includes(rack.id))
 const partIndex = (device, part) => {
   const same = device.parts.filter((p) => p.kind === part.kind)
   return [same.indexOf(part), same.length]
@@ -32,6 +35,7 @@ export function ledList(hall) {
   const out = []
   const add = (at, color, blink = 'solid', size = 0.012) => out.push({ at, color, blink, size })
   for (const device of hall.devices) {
+    if (device.racked === false) continue // on the service lift, unpowered
     const rack = rackOf(device)
     const c = deviceCenter(device)
     const h = deviceHeight(device)
@@ -41,6 +45,7 @@ export function ledList(hall) {
     add(front(CHASSIS.w / 2 - 0.044, top), device.health === 'critical' ? RED : device.health === 'warning' ? AMBER : BLUE,
       device.health === 'critical' ? 'fast' : device.health === 'warning' ? 'slow' : 'solid')
     add(front(CHASSIS.w / 2 - 0.066, top), device.status === 'up' ? GREEN : OFF, 'activity')
+    if (device.identify) add(front(-CHASSIS.w / 2 + 0.022, top), BLUE, 'slow', 0.024) // unit ID light
     if (h > 0.06) {
       device.parts.filter((p) => p.kind === 'drive').forEach((p, i, all) => {
         const cols = Math.min(all.length, 12)
@@ -60,7 +65,16 @@ export function ledList(hall) {
         !p.present ? OFF : p.health !== 'ok' ? AMBER : device.psu_live.includes(p.id) ? GREEN : OFF, p.health !== 'ok' ? 'slow' : 'solid', 0.008)
     })
   }
+  for (const item of hall.colo?.items || []) {
+    const rack = item.bay && RACKS.find((r) => r.id === item.bay)
+    if (!rack) continue
+    const y = FLOOR_H + RACK.base + (item.u - 1) * U + (item.units * U) / 2
+    const z = rack.z + rack.face * 0.45
+    add([rack.x + rack.face * 0.2, y, z], item.failed ? RED : item.on ? GREEN : AMBER, item.failed ? 'fast' : 'solid')
+    add([rack.x + rack.face * 0.17, y, z], item.online ? GREEN : OFF, 'activity')
+  }
   for (const rack of RACKS) {
+    if (isBay(hall, rack) && !hall.colo.racks[rack.id]) continue
     const mine = hall.devices.filter((d) => d.rack === rack.id)
     const bad = mine.some((d) => d.health === 'critical') ? RED : mine.some((d) => d.health === 'warning') ? AMBER : GREEN
     add([rack.x, FLOOR_H + RACK.h + 0.045, rack.z + rack.face * 0.4], bad, bad === RED ? 'fast' : bad === AMBER ? 'slow' : 'solid', 0.05)
@@ -68,7 +82,7 @@ export function ledList(hall) {
       const live = p.on && hall.ups.find((u) => u.feed === p.feed)?.online
       add([rack.x + (p.feed === 'A' ? -1 : 1) * rack.face * 0.285, FLOOR_H + 1.86, rack.z - rack.face * 0.55], live ? GREEN : RED, live ? 'solid' : 'fast', 0.022)
     })
-    if (!rack.live) {
+    if (!rack.live && !isBay(hall, rack)) {
       for (let i = 0; i < 12; i += 1) {
         const y = FLOOR_H + 0.22 + i * U * 3.4
         add([rack.x + 0.19, y, rack.z + rack.face * 0.425], GREEN, 'activity')
@@ -119,7 +133,59 @@ export function Leds({ hall }) {
 }
 
 // ── racks ────────────────────────────────────────────────────────────────────
-function Rack({ rack, hall }) {
+const ITEM_COLOR = { web: '#334155', storage: '#3f3a2c', gpu: '#2a3f36', switch: '#1e3a5f' }
+
+/** An unrented bay: floor tape and a sign. Click it to stand a rack there. */
+function EmptyBay({ rack, onSelect }) {
+  return (
+    <group position={[rack.x, FLOOR_H, rack.z]} rotation={[0, faceTurn(rack), 0]} {...usable(`Empty bay ${rack.id}: stand a rack here`, () => onSelect({ bay: rack.id }))}>
+      <Box size={[RACK.w - 0.06, 0.012, RACK.d - 0.06]} color="#334155" at={[0, 0.006, 0]} />
+      {[-1, 1].map((s) => <Box key={s} size={[0.025, 0.016, RACK.d - 0.04]} color="#facc15" basic at={[s * (RACK.w / 2 - 0.04), 0.008, 0]} />)}
+      <Sign text={`Bay ${rack.id} · free`} width={0.44} at={[0, 0.35, RACK.d / 2 - 0.05]} color="#fde68a" />
+    </group>
+  )
+}
+
+/** The hardware the learner has racked: faceplates, their supply colour and the cables actually run. */
+function OwnHardware({ rack, items, onSelect }) {
+  return items.map((item) => {
+    const h = item.units * U - 0.006
+    const y = RACK.base + (item.u - 1) * U + h / 2
+    const uplink = items.find((i) => i.id === item.uplink)
+    return (
+      <group key={item.id} position={[0, y, 0]}>
+        <group {...usable(`${item.name}${item.problem ? ` · ${item.problem}` : ''}`, () => onSelect({ item: item.id, bay: rack.id }))}>
+          <Box size={[CHASSIS.w, h, CHASSIS.d]} color={ITEM_COLOR[item.item]} metal={0.6} at={[0, 0, 0]} />
+          <Sign text={item.name.split(' ').slice(0, 2).join(' ')} width={0.2} at={[-0.08, 0, CHASSIS.d / 2 + 0.004]} />
+          {item.item === 'gpu' && [0.06, 0.12, 0.18].map((x) => <Rotor key={x} spin={item.on} radius={0.027} at={[x, 0, CHASSIS.d / 2 + 0.006]} />)}
+        </group>
+        {item.feeds.map((feed) => (
+          <Box key={feed} size={[0.012, 0.012, 0.09]} color={feed === 'A' ? '#c0392b' : '#2563eb'} at={[feed === 'A' ? -0.2 : 0.2, 0, -CHASSIS.d / 2 - 0.045]} />
+        ))}
+        {uplink && (
+          <Box size={[0.008, Math.abs((uplink.u - item.u) * U) + 0.01, 0.008]} color="#e2e8f0"
+            at={[0.12, ((uplink.u - item.u) * U) / 2, -CHASSIS.d / 2 - 0.02]} />
+        )}
+        {item.fibre && <Box size={[0.008, RACK.h - y, 0.008]} color="#22d3ee" at={[0.15, (RACK.h - y) / 2, -CHASSIS.d / 2 - 0.03]} />}
+      </group>
+    )
+  })
+}
+
+/** Patch panel with numbered ports at the top of each live rack. */
+function PatchPanel({ rack }) {
+  const y = RACK.base + 40.5 * U
+  return (
+    <group position={[0, y, RACK.d / 2 - 0.07]}>
+      <Box size={[CHASSIS.w, U * 0.9, 0.03]} color="#111827" at={[0, 0, 0]} />
+      {Array.from({ length: 12 }, (_, i) => <Box key={i} size={[0.018, 0.016, 0.006]} color={i % 4 ? '#475569' : '#facc15'} at={[-0.1 + i * 0.026, 0, 0.018]} />)}
+      <Sign text={`PP-${rack.id}`} width={0.09} at={[-0.18, 0, 0.018]} />
+    </group>
+  )
+}
+
+function Rack({ rack, hall, onSelect }) {
+  const mine = isBay(hall, rack) ? (hall.colo.items || []).filter((i) => i.bay === rack.id) : []
   const used = hall.devices.filter((d) => d.rack === rack.id).map((d) => [d.u, d.u + d.height])
   const pdus = hall.pdus.filter((p) => p.rack === rack.id)
   const blanks = rack.live ? Array.from({ length: 41 }, (_, i) => i + 1).filter((u) => used.every(([a, b]) => u < a || u >= b)) : []
@@ -133,11 +199,14 @@ function Rack({ rack, hall }) {
       <Box size={[RACK.w, 0.08, RACK.d]} color="#141922" at={[0, 0.04, 0]} />
       {[-1, 1].map((s) => <Box key={s} size={[0.012, RACK.h - 0.1, RACK.d - 0.06]} color="#1c2330" at={[s * RACK.w / 2, RACK.h / 2, 0]} />)}
       <Sign text={`Rack ${rack.id}`} width={0.4} at={[0, RACK.h + 0.12, RACK.d / 2]} />
+      {rack.live && <PatchPanel rack={rack} />}
+      {isBay(hall, rack) && <OwnHardware rack={rack} items={mine} onSelect={onSelect} />}
+      {isBay(hall, rack) && hall.colo.racks[rack.id]?.tripped && <Sign text="BREAKER TRIPPED" width={0.4} at={[0, 1.5, RACK.d / 2 + 0.02]} color="#fca5a5" bg="#7f1d1d" />}
       {pdus.map((p) => (
         <Box key={p.id} size={[0.05, 1.7, 0.05]} color={p.feed === 'A' ? '#7f1d1d' : '#1e3a8a'} at={[(p.feed === 'A' ? -1 : 1) * 0.285, 0.98, -RACK.d / 2 - 0.02]} />
       ))}
       {blanks.map((u) => <Box key={u} size={[CHASSIS.w, U * 0.86, 0.01]} color="#232b3a" at={[0, RACK.base + (u - 0.5) * U, RACK.d / 2 - 0.06]} />)}
-      {!rack.live && Array.from({ length: 12 }, (_, i) => (
+      {!rack.live && !isBay(hall, rack) && Array.from({ length: 12 }, (_, i) => (
         <group key={i} position={[0, 0.22 + i * U * 3.4, 0]}>
           <Box size={[CHASSIS.w, U * 2.6, 0.84]} color={i % 4 === 3 ? '#2b3444' : '#222a36'} at={[0, 0, 0]} />
           <Box size={[0.26, U * 1.3, 0.004]} color="#0b0f16" at={[-0.06, 0, 0.422]} />
@@ -146,7 +215,15 @@ function Rack({ rack, hall }) {
     </group>
   )
 }
-export const Racks = ({ hall }) => RACKS.map((r) => <Rack key={r.id} rack={r} hall={hall} />)
+export const Racks = ({ hall, onSelect }) => RACKS.map((r) => (
+  <group key={r.id}>
+    {/* soft contact shadow so racks sit on the floor */}
+    <mesh position={[r.x, FLOOR_H + 0.004, r.z]} rotation={[-PI / 2, 0, 0]} material={mat('#000000', { basic: true, opacity: 0.28 })} raycast={() => null}>
+      <planeGeometry args={[RACK.w + 0.06, RACK.d + 0.22]} />
+    </mesh>
+    {isBay(hall, r) && !hall.colo.racks[r.id] ? <EmptyBay rack={r} onSelect={onSelect} /> : <Rack rack={r} hall={hall} onSelect={onSelect} />}
+  </group>
+))
 
 // ── devices ──────────────────────────────────────────────────────────────────
 function Part({ part, box, powered, selected, onPick, deviceId }) {
@@ -173,6 +250,20 @@ function Part({ part, box, powered, selected, onPick, deviceId }) {
       {part.kind === 'gpu' && <Box size={[w * 1.02, 0.012, 0.014]} color="#c8a046" metal={0.9} rough={0.3} at={[0, h / 2, d / 2 - 0.008]} />}
       {part.kind === 'cpu' && <Box size={[w * 0.7, 0.01, d * 0.7]} color="#d4af37" metal={0.9} rough={0.25} at={[0, h / 2 + 0.005, 0]} />}
       {part.kind === 'dimm' && <Box size={[w * 1.05, 0.005, d * 0.9]} color="#111827" at={[0, h / 2 + 0.002, 0]} />}
+      {part.kind === 'board' && [[-0.17, 0.08], [0.17, 0.08], [0, -0.24], [-0.06, -0.06], [0.07, -0.05]].map(([x, z]) => (
+        <Box key={`${x}${z}`} size={[0.05, 0.008, 0.05]} color="#1f2937" at={[x, h / 2 + 0.004, z]} />
+      ))}
+      {part.kind === 'rail' && [-0.3, 0, 0.3].map((z) => <Box key={z} size={[w * 1.15, h * 0.5, 0.03]} color="#475569" metal={0.9} at={[0, 0, z]} />)}
+      {part.kind === 'cma' && (
+        <group>
+          {[-1, 1].map((s) => <Box key={s} size={[0.02, h, 0.11]} color="#374151" metal={0.8} at={[s * w / 2, 0, 0.045]} />)}
+          {[-0.13, 0, 0.13].map((x) => <Box key={x} size={[0.012, h * 2.2, d * 1.3]} color="#0b0f16" at={[x, 0, 0]} />)}
+        </group>
+      )}
+      {part.kind === 'heatsink' && Array.from({ length: 9 }, (_, i) => (
+        <Box key={i} size={[0.003, 0.016, d * 0.95]} color="#e2e8f0" metal={0.9} rough={0.3} at={[-w / 2 + 0.006 + i * (w - 0.012) / 8, h / 2 + 0.008, 0]} />
+      ))}
+      {part.kind === 'nvswitch' && <Box size={[w * 0.6, 0.012, d * 0.7]} color="#d4af37" metal={0.9} rough={0.25} at={[0, h / 2 + 0.006, 0]} />}
       {part.kind === 'fan' && <Rotor spin={powered && !failed} radius={Math.min(w, d) * 0.42} at={[0, h / 2 + 0.002, 0]} turn={[-PI / 2, 0, 0]} />}
       {part.kind === 'controller' && [[-0.05, -0.06], [0.05, 0.02], [-0.02, 0.07]].map(([x, z]) => <Box key={x} size={[0.05, 0.012, 0.05]} color="#1f2937" at={[x, h / 2 + 0.006, z]} />)}
       {['drive', 'psu', 'nic', 'sfp', 'tapedrive'].includes(part.kind) && (
@@ -208,6 +299,32 @@ function Bezel({ device, height }) {
   )
 }
 
+/** What tells the makes apart from across the aisle: handles, grilles, panels and badges. */
+export const FRONTS = {
+  Dell: (w, h) => [
+    { size: [0.014, h * 0.8, 0.026], at: [-w / 2 + 0.012, 0], color: '#0b0f16' },
+    { size: [0.014, h * 0.8, 0.026], at: [w / 2 - 0.012, 0], color: '#0b0f16' },
+    { size: [0.09, Math.min(0.03, h * 0.45), 0.004], at: [0.02, 0], color: '#38bdf8' }, // front LCD
+    ...[-3, -2, -1].map((i) => ({ size: [0.03, h * 0.7, 0.004], at: [i * 0.045 + 0.02, 0], color: '#111827' })),
+  ],
+  HPE: (w, h) => [
+    { size: [w * 0.96, 0.008, 0.006], at: [0, h / 2 - 0.008], color: '#01a982' },
+    { size: [0.05, Math.min(0.024, h * 0.4), 0.02], at: [w / 2 - 0.05, -h / 4], color: '#01a982' }, // pull tab
+    ...[0, 1, 2, 3, 4, 5].map((i) => ({ size: [0.008, h * 0.6, 0.004], at: [-0.02 + i * 0.022, 0], color: '#0f172a' })),
+  ],
+  NVIDIA: (w, h) => [
+    { size: [w * 0.98, 0.012, 0.014], at: [0, h / 2 - 0.006], color: '#c8a046' },
+    { size: [w * 0.98, 0.012, 0.014], at: [0, -h / 2 + 0.006], color: '#c8a046' },
+    { size: [0.02, h * 0.86, 0.03], at: [-w / 2 + 0.03, 0], color: '#c8a046' },
+    { size: [0.02, h * 0.86, 0.03], at: [w / 2 - 0.03, 0], color: '#c8a046' },
+    { size: [w * 0.5, h * 0.55, 0.003], at: [0.02, 0], color: '#3f3a2c' }, // foam grille
+  ],
+  AMD: (w, h) => [
+    { size: [0.012, h * 0.9, 0.008], at: [-w / 2 + 0.01, 0], color: '#ed1c24' },
+    ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [-1, 1].map((r) => ({ size: [0.016, Math.min(0.016, h * 0.3), 0.004], at: [-0.04 + i * 0.026, r * h * 0.2 + (i % 2) * 0.006], color: '#0b0f16' }))),
+  ],
+}
+
 function Device({ device, pulled, selection, onSelect }) {
   const height = deviceHeight(device)
   const rack = rackOf(device)
@@ -216,6 +333,8 @@ function Device({ device, pulled, selection, onSelect }) {
   const wall = Math.min(0.008, height / 4)
   const choose = usable(`${device.id} · ${device.model}`, () => onSelect({ device: device.id }))
   const parts = pulled ? device.parts : []
+  // Visible on a closed chassis too: rear supplies and the cable arm.
+  const outer = pulled ? [] : device.parts.filter((p) => p.kind === 'psu' || p.kind === 'cma')
   return (
     <group position={deviceCenter(device, pulled)} rotation={[0, faceTurn(rack), 0]}>
       <group {...choose}>
@@ -226,6 +345,9 @@ function Device({ device, pulled, selection, onSelect }) {
             <Box size={[CHASSIS.w, height, wall]} color="#3b4350" at={[0, 0, CHASSIS.d / 2 - 0.004]} />
             <Box size={[CHASSIS.w, height, wall]} color="#2b313c" at={[0, 0, -CHASSIS.d / 2 + 0.004]} />
             <Bezel device={device} height={height} />
+            {device.kind !== 'switch' && device.kind !== 'router' && (FRONTS[device.vendor]?.(CHASSIS.w, height) || []).map((f, i) => (
+              <Box key={i} size={f.size} color={f.color} metal={0.7} rough={0.35} at={[f.at[0], f.at[1], CHASSIS.d / 2 + 0.014]} />
+            ))}
           </>
         )}
         {/* Lid covers boards and cards; front bays, optics and supplies stay reachable. */}
@@ -235,7 +357,10 @@ function Device({ device, pulled, selection, onSelect }) {
             {pulled && <Sign text={`${device.id} · lid closed`} width={0.26} flat at={[0, height / 2 + 0.006, -0.085]} />}
           </group>
         )}
-        {pulled && <Box size={[CHASSIS.w - 0.02, 0.004, 0.55]} color="#14532d" at={[0, -height / 2 + 0.006, -0.04]} />}
+        {/* machines with a removable system board draw it as a part */}
+        {pulled && !device.parts.some((p) => p.kind === 'board') && (
+          <Box size={[CHASSIS.w - 0.02, 0.004, 0.55]} color="#14532d" at={[0, -height / 2 + 0.006, -0.04]} />
+        )}
       </group>
       {/* rear ports */}
       {device.cables.map((c) => {
@@ -250,10 +375,11 @@ function Device({ device, pulled, selection, onSelect }) {
         <Part key={p.id} part={p} box={partBox(p, height, ...partIndex(device, p))} powered={powered} selected={selPart === p.id}
           deviceId={device.id} onPick={() => onSelect({ device: device.id, part: p.id })} />
       ))}
-      {!pulled && device.parts.filter((p) => p.kind === 'psu').map((p) => {
+      {outer.map((p) => {
         const b = partBox(p, height, ...partIndex(device, p))
+        const box = p.kind === 'cma' ? b : { pos: [b.pos[0], b.pos[1], -CHASSIS.d / 2 - 0.005], size: [b.size[0], b.size[1], 0.022] }
         return (
-          <Part key={p.id} part={p} box={{ pos: [b.pos[0], b.pos[1], -CHASSIS.d / 2 - 0.005], size: [b.size[0], b.size[1], 0.022] }}
+          <Part key={p.id} part={p} box={box}
             powered={powered} selected={selPart === p.id} deviceId={device.id} onPick={() => onSelect({ device: device.id, part: p.id })} />
         )
       })}
@@ -262,7 +388,8 @@ function Device({ device, pulled, selection, onSelect }) {
 }
 
 export function Devices({ hall, pulledId, selection, onSelect }) {
-  return hall.devices.map((d) => <Device key={d.id} device={d} pulled={d.id === pulledId} selection={selection} onSelect={onSelect} />)
+  // A chassis taken out of its rack stays on the lift whether or not you are looking at it.
+  return hall.devices.map((d) => <Device key={d.id} device={d} pulled={d.id === pulledId || d.racked === false} selection={selection} onSelect={onSelect} />)
 }
 
 /** The scissor lift a pulled chassis rests on. */
@@ -288,6 +415,7 @@ function Cable({ points, radius, color, emissive, low, label, onPick, loose }) {
   return (
     <group {...usable(label, onPick)}>
       <mesh geometry={geo} material={mat(color, { rough: 0.55, emissive })} />
+      {points.length > 1 && <Box size={[radius * 3.2, radius * 3.2, radius * 3.2]} color="#fde047" at={points[loose ? points.length - 2 : 1]} />}
       {loose && <Box size={[0.045, 0.03, 0.065]} color="#f97316" emissive="#7c2d12" at={points[points.length - 1]} />}
     </group>
   )

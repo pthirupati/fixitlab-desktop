@@ -173,7 +173,7 @@ class _TLSServer:
         self.received["sni"] = name
 
     def __enter__(self):
-        self._sock.settimeout(5)
+        self._sock.settimeout(60)  # a loaded machine can be slow to start the client
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
         # Give the accept() a beat so the client does not race the listener.

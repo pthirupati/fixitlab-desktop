@@ -1,105 +1,184 @@
-title: Tcp Analysis — Build Lab (set 1)
+title: A download cut off by a reset, connection attempts that are never answered and data leaving inside DNS queries
 slug: academy-wireshark-002-build-tcp
 technology: wireshark
-category: Build
+category: Fix
 difficulty: easy
 scenario_type: do
-lab_mode: simulation
 simulation_type: wireshark
-time_limit: 900
+time_limit: 1440
 max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Wireshark Tcp Analysis: the handshake and connection state. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) The reporting job cannot connect to its database and times out. (3) Security flags unusual
+  DNS volume from 10.0.0.30. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on the handshake and connection
-  state.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. The reporting job cannot connect to its database
+  and times out. Security flags unusual DNS volume from 10.0.0.30.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the handshake and connection state
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at the handshake and connection state.
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Isolate the unanswered connection
+  attempts and record the address of the server that never replies. Isolate the suspicious lookups and record the
+  registered domain that receives them.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+objectives:
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Isolate the suspicious lookups and record the registered domain that receives them.
+- Leave everything that already works exactly as it was.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. The reporting job cannot connect to its database
+  and times out. Security flags unusual DNS volume from 10.0.0.30.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Tcp Analysis: the handshake and connection
-    state.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. (3) Compare the query names
+    from 10.0.0.30: long random-looking labels under one domain.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, apply the display filter `tcp.flags.syn==1`. Read everything
-    it shows.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) connection attempts
+    that are never answered: `tcp.flags.syn == 1 && tcp.flags.ack == 0`. (3) data leaving inside DNS queries: `dns
+    && ip.addr == 10.0.0.30`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ss -tan`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: connection attempts that are never answered, data leaving inside DNS queries.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the Wireshark console, apply the display filter `tcp`. Put the three results together.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) The SYNs are silently dropped: a filter or a dead host, not a closed port. (3) The host encodes data in
+    subdomain labels of one domain: DNS tunnelling.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
-
-    2. In the terminal, run `ss -tan`
-
-    3. In the Wireshark console, apply the display filter `tcp`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
-estimated_minutes: 15
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `tcp.flags.syn == 1 && ip.dst ==
+    10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10. (3) Apply the display filter
+    `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries'' = badcdn.example.'
+summary: Isolate the reset that kills the export and record which host sent it. Isolate the unanswered connection
+  attempts and record the address of the server that never replies. Isolate the suspicious lookups and record the
+  registered domain that receives them.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- do
-- hands-on
+- backup
+- capture
+- dns
+- export
+- security
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Tcp Analysis (not scored): look at the handshake and connection state.'
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record
+    'Address of the server that never answers' = 10.0.5.10. Apply the display filter `dns.qry.name contains "badcdn.example"`
+    and record 'Domain that receives the encoded queries' = badcdn.example.
   files_changed: []
   commands_run:
-  - ss -tan
-  console_steps:
-  - apply the display filter `tcp.flags.syn==1`
-  - apply the display filter `tcp`
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at the handshake and connection state:
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  1. In the Wireshark console, apply the display filter `tcp.flags.syn==1`
+  2. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.
 
-  2. In the terminal, run `ss -tan`
-
-  3. In the Wireshark console, apply the display filter `tcp`
-
-  Write down the pieces you would add.'
+  3. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+  - step: 2
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
+    next_on: task_check
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
+  - step: 3
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
+    next_on: task_check
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+tasks:
+- id: task_1
+  title: A download cut off by a reset, connection attempts that are never answered and data leaving inside DNS
+    queries
+  description: Isolate the reset that kills the export and record which host sent it. Isolate the unanswered connection
+    attempts and record the address of the server that never replies. Isolate the suspicious lookups and record
+    the registered domain that receives them.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) The
+    reporting job cannot connect to its database and times out. (3) Security flags unusual DNS volume from 10.0.0.30.
+    Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a download cut off by a reset; connection attempts that are never answered; data
+      leaving inside DNS queries.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

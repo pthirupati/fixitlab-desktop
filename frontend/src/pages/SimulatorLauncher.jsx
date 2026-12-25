@@ -43,7 +43,7 @@ export default function SimulatorLauncher() {
                   <Icon size={22} />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="font-semibold text-white group-hover:text-accent-cyan transition-colors">{sim.name}</h3>
+                  <h2 className="font-semibold text-white group-hover:text-accent-cyan transition-colors">{sim.name}</h2>
                   <p className="text-xs text-surface-400 mt-1 leading-relaxed">{sim.desc}</p>
                   <span className="text-[11px] font-medium text-surface-500 group-hover:text-accent-cyan transition-colors mt-2 inline-flex items-center gap-1">
                     Browse {sim.name} scenarios

@@ -1,4 +1,5 @@
-title: Fix Kubernetes Service Port Mismatch
+title: 'Kubernetes: sender is missing its ConfigMap, rates has an invalid setting and cruncher cannot use its dedicated
+  node'
 slug: k8s-manifest-port-fix
 technology: kubernetes
 category: Fix
@@ -7,60 +8,83 @@ scenario_type: fix
 time_limit: 1200
 max_score: 100
 infrastructure_type: docker
-lab_mode: docker
+lab_mode: simulation
 simulation_type: kubernetes
 jira_priority: High
 is_free: false
-description: 'CONTEXT: Fix Kubernetes Service Port Mismatch. Kubernetes cluster. A Service routes to healthy
-  pods, but its targetPort (e.g. 8080) doesn''t match the container''s listening port (e.g. 80), so requests
-  are refused.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Confirm the pods are Ready but Service requests are refused; Compare the Service targetPort
-  with the container''s listening port; Fix the targetPort so the Service reaches the application.
+  SYMPTOM:
+
+  1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is smtp.internal.example.
+
+  2. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm the pods are Ready but Service requests are refused
-- Compare the Service targetPort with the container's listening port
-- Fix the targetPort so the Service reaches the application
-initial_state: Kubernetes cluster. A Service routes to healthy pods, but its targetPort (e.g. 8080) doesn't
-  match the container's listening port (e.g. 80), so requests are refused.
+  OBJECTIVE: Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and
+  sender runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it; cruncher runs on
+  the dedicated node batch-1, which keeps its taint.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Supply configuration through a ConfigMap
+- Correct a ConfigMap and roll the pods
+- Tolerate a taint instead of removing it
+initial_state: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+  smtp.internal.example.
+
+  2. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Kubernetes cluster. A Service routes to healthy pods, but its targetPort (e.g. 8080)
-    doesn''t match the container''s listening port (e.g. 80), so requests are refused. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n mail
+    (2) kubectl logs -n shipping deploy/rates; kubectl get configmap rates-config -n shipping -o yaml (3) kubectl
+    describe node batch-1; kubectl describe pod -n batch
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `kubectl get svc -A`. In the terminal, run `kubectl get
-    endpoints -A`.
+  content: 'What is wrong underneath: (1) The Deployment reads key smtp_host from a ConfigMap that does not exist.
+    (2) The ConfigMap holds MODE=fast- (a typo). (3) The node is tainted dedicated=batch and the pods do not tolerate
+    it.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the pods are Ready but Service requests are refused.'
+  content: 'How to approach each repair: (1) kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+    (2) Patch the ConfigMap, then restart the rollout so the pods read the new value. (3) Add a toleration for dedicated=batch:NoSchedule
+    to the pod template.'
 - order: 4
   cost: 40
-  content: 'Then: Compare the Service targetPort with the container''s listening port; Fix the targetPort
-    so the Service reaches the application.'
+  content: 'What has to be true when you finish: (1) ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas. (2) rates-config sets MODE=fast and the rates pods are ready on it. (3) cruncher
+    runs on the dedicated node batch-1, which keeps its taint.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get svc -A`
+    kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
-    2. In the terminal, run `kubectl get endpoints -A`
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-    Then: Compare the Service targetPort with the container''s listening port; Fix the targetPort so the
-    Service reaches the application.'
-summary: 'Fix Kubernetes Service Port Mismatch (practice, not scored): Confirm the pods are Ready but
-  Service requests are refused; Compare the Service targetPort with the container''s listening port; Fix
-  the targetPort so the Service reaches the application.'
+    kubectl rollout restart deployment/rates -n shipping
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+summary: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example and sender
+  runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it; cruncher runs on the dedicated
+  node batch-1, which keeps its taint.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -70,7 +94,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- configMapKeyRef
+- Environment from a ConfigMap is read at start
+- Taints and tolerations
 environment:
   nodes:
   - role: primary
@@ -89,41 +116,57 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Fix Kubernetes Service Port Mismatch
-  description: Restore healthy behavior for Fix Kubernetes Service Port Mismatch by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This kubernetes lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Kubernetes: sender is missing its ConfigMap, rates has an invalid setting and cruncher cannot use its
+    dedicated node'
+  description: 'Resolve every reported problem: ConfigMap sender-config provides smtp_host=smtp.internal.example
+    and sender runs 2 ready replicas; rates-config sets MODE=fast and the rates pods are ready on it; cruncher runs
+    on the dedicated node batch-1, which keeps its taint.'
+  background: '1. `sender` in namespace `mail` is stuck in CreateContainerConfigError. The relay it must use is
+    smtp.internal.example.
+
+    2. `rates` in namespace `shipping` fails to start correctly. The documented setting is MODE=fast.
+
+    3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: Validation did not pass. Re-read the objectives and Hint 2 diagnostic steps.
+    error_message: Not every reported problem is resolved yet.
 solution:
-  summary: 'Fix Kubernetes Service Port Mismatch (practice, not scored): Confirm the pods are Ready but
-    Service requests are refused; Compare the Service targetPort with the container''s listening port;
-    Fix the targetPort so the Service reaches the application.'
+  summary: 'kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+
+    kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
+
+    kubectl rollout restart deployment/rates -n shipping
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
   files_changed: []
   commands_run:
-  - kubectl get svc -A
-  - kubectl get endpoints -A
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Validator matches no check on this lab's check.sh (not passable through the engine, so
-  cannot be shown solvable). Replaced by graded lab `k8s-service-selector-typo` (same topic).
-solution_explanation: 'Kubernetes cluster. A Service routes to healthy pods, but its targetPort (e.g.
-  8080) doesn''t match the container''s listening port (e.g. 80), so requests are refused.
+  - kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
+  - 'kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}'''
+  - kubectl rollout restart deployment/rates -n shipping
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. ConfigMap sender-config provides smtp_host=smtp.internal.example and sender runs 2 ready
+  replicas. Cause: The Deployment reads key smtp_host from a ConfigMap that does not exist.
+
+  kubectl create configmap sender-config -n mail --from-literal=smtp_host=smtp.internal.example
 
 
-  Walkthrough:
+  2. rates-config sets MODE=fast and the rates pods are ready on it. Cause: The ConfigMap holds MODE=fast- (a typo).
 
-  1. In the terminal, run `kubectl get svc -A`
+  kubectl patch configmap rates-config -n shipping --type=merge -p ''{"data": {"MODE": "fast"}}''
 
-  2. In the terminal, run `kubectl get endpoints -A`
+  kubectl rollout restart deployment/rates -n shipping
 
 
-  Goals:
+  3. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  1. Confirm the pods are Ready but Service requests are refused
-
-  2. Compare the Service targetPort with the container''s listening port
-
-  3. Fix the targetPort so the Service reaches the application'
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+graded_family: kubernetes-practice
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

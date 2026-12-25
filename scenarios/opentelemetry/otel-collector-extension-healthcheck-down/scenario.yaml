@@ -1,4 +1,5 @@
-title: Orchestrator Kills Collector on Failed Health Check
+title: 'OpenTelemetry: log export targets the wrong Loki port, frontend speaks gRPC to the HTTP port and checkout
+  exports to localhost'
 slug: otel-collector-extension-healthcheck-down
 technology: opentelemetry
 category: Fix
@@ -11,57 +12,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Orchestrator Kills Collector on Failed Health Check. The Collector is restarted
-  every minute by its supervisor. The liveness probe hits `/` on port 13133 but the health_check extension
-  is either not enabled or bound to a different port, so the probe always fails.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: The health_check endpoint returns healthy on the probed port; The disabled/misbound health_check
-  extension is confirmed as root cause; The Collector stops crash-restarting once liveness passes.
+  SYMPTOM:
+
+  1. No application logs have appeared in Loki.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- The health_check endpoint returns healthy on the probed port
-- The disabled/misbound health_check extension is confirmed as root cause
-- The Collector stops crash-restarting once liveness passes
-initial_state: The Collector is restarted every minute by its supervisor. The liveness probe hits `/`
-  on port 13133 but the health_check extension is either not enabled or bound to a different port, so
-  the probe always fails.
+  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Telemetry from frontend reaches the Collector; Telemetry
+  from checkout reaches the Collector.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Repair a log exporter
+- Match protocol and port
+- Use the Collector Service address
+initial_state: '1. No application logs have appeared in Loki.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: The Collector is restarted every minute by its supervisor. The liveness probe hits
-    `/` on port 13133 but the health_check extension is either not enabled or bound to a different port,
-    so the probe always fails. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
+    refused) (2) the frontend environment in services.yaml (3) the checkout endpoint in services.yaml
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl status otelcol`. In the terminal, run `journalctl
-    -u otelcol -n 20`.
+  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) OTLP/gRPC is sent to the HTTP port
+    4318. (3) The endpoint is localhost, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'First goal: The health_check endpoint returns healthy on the probed port.'
+  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Protocol and port must agree: gRPC
+    uses 4317, http/protobuf uses 4318. (3) The Collector runs in its own pod: use the Service name otel-collector.'
 - order: 4
   cost: 40
-  content: 'Then: The disabled/misbound health_check extension is confirmed as root cause; The Collector
-    stops crash-restarting once liveness passes.'
+  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Telemetry from frontend reaches the Collector.
+    (3) Telemetry from checkout reaches the Collector.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `systemctl status otelcol`
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    2. In the terminal, run `journalctl -u otelcol -n 20`
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    Then: The disabled/misbound health_check extension is confirmed as root cause; The Collector stops
-    crash-restarting once liveness passes.'
-summary: 'Orchestrator Kills Collector on Failed Health Check (practice, not scored): The health_check
-  endpoint returns healthy on the probed port; The disabled/misbound health_check extension is confirmed
-  as root cause; The Collector stops crash-restarting once liveness passes.'
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+summary: 'Resolve every reported problem: Logs reach Loki; Telemetry from frontend reaches the Collector; Telemetry
+  from checkout reaches the Collector.'
 estimated_minutes: 25
 xp_reward: 100
 prerequisites:
@@ -72,7 +89,10 @@ tags:
 - hands-on
 - simulation
 linked_tutorial: jaeger-tracing-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The otlphttp exporter
+- OTLP transports
+- In-cluster endpoints
 environment:
   nodes:
   - role: primary
@@ -90,33 +110,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Orchestrator Kills Collector on Failed Health Check (practice, not scored): The health_check
-    endpoint returns healthy on the probed port; The disabled/misbound health_check extension is confirmed
-    as root cause; The Collector stops crash-restarting once liveness passes.'
-  files_changed: []
+  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - systemctl status otelcol
-  - journalctl -u otelcol -n 20
-  reference_docs: opentelemetry-fundamentals
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
-solution_explanation: 'The Collector is restarted every minute by its supervisor. The liveness probe hits
-  `/` on port 13133 but the health_check extension is either not enabled or bound to a different port,
-  so the probe always fails.
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
 
-  Walkthrough:
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  1. In the terminal, run `systemctl status otelcol`
-
-  2. In the terminal, run `journalctl -u otelcol -n 20`
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
 
-  Goals:
+  3. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
 
-  1. The health_check endpoint returns healthy on the probed port
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
-  2. The disabled/misbound health_check extension is confirmed as root cause
 
-  3. The Collector stops crash-restarting once liveness passes'
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: log export targets the wrong Loki port, frontend speaks gRPC to the HTTP port and checkout
+    exports to localhost'
+  description: 'Resolve every reported problem: Logs reach Loki; Telemetry from frontend reaches the Collector;
+    Telemetry from checkout reaches the Collector.'
+  background: '1. No application logs have appeared in Loki.
+
+    2. `frontend` exports fail with a protocol error.
+
+    3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

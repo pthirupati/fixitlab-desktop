@@ -3,107 +3,184 @@ slug: shell-readonly-clobber
 technology: shell-script
 category: Build
 difficulty: easy
+scenario_type: fix
 lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: rhel
+time_limit: 900
 max_score: 100
 is_free: true
-jira_priority: High
+infrastructure_type: docker
+jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: Script Clobbers Readonly Output File. An ops shell script that clobbers an existing
-  output file with a careless redirect.
+description: 'CONTEXT: The team script readonly_clobber.sh has defects reported by its users. `export`: an existing
+  report is overwritten. `discard`: files are deleted for good. `purge`: the dry run deletes the files.
 
 
-  ENVIRONMENT: The Shell Scripting practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm the script clobbers the output; Use safe redirection / noclobber / append; Verify
-  the script is corrected.
+  SYMPTOM: `export`: an existing report is overwritten. `discard`: files are deleted for good. `purge`: the dry
+  run deletes the files.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: An ops shell script that clobbers an existing output file with a careless redirect.
-objectives: &id001
-- Confirm the script clobbers the output
-- Use safe redirection / noclobber / append
-- Verify the script is corrected
+  OBJECTIVE: Repair the subcommands `export`, `discard`, `purge` of readonly_clobber.sh so each behaves as README.txt
+  says.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- 'export: write `snapshot` to OUT; if OUT already exists leave it untouched, print an error on stderr and exit
+  3.'
+- 'discard: move every named file into the folder .trash (never overwrite an earlier one with the same name: append
+  .1, .2 ...).'
+- 'purge: delete the *.tmp files in DIR; with -n only print their names, one per line, and delete nothing.'
+initial_state: '`export`: an existing report is overwritten. `discard`: files are deleted for good. `purge`: the
+  dry run deletes the files.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: An ops shell script that clobbers an existing output file with a careless redirect.
-    Look before changing anything.'
+  content: Read README.txt, then try `export`, `discard`, `purge` of readonly_clobber.sh by hand with awkward input
+    (spaces, empty values, failing helpers) and compare with the contract.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ls -l /opt`. In the terminal, run `bash --version`.
+  content: 'export: Test for the file (or use set -C) before redirecting. discard: mv into a trash folder, checking
+    for an existing name first. purge: Parse the flag first and branch before the destructive command.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the script clobbers the output.'
+  content: 'Constructs to use in readonly_clobber.sh: export: [ -e "$1" ] && { echo exists >&2; return 3; }  discard:
+    while [ -e ".trash/$name" ]; do ... done; mv -- "$f" ".trash/$name"  purge: if [ "$1" = -n ]; then dry=1; shift;
+    fi'
 - order: 4
   cost: 40
-  content: 'Then: Use safe redirection / noclobber / append; Verify the script is corrected.'
+  content: "A correct version of the `export` part of readonly_clobber.sh:\nexport_cmd() {\n  [ -e \"$1\" ] && {\
+    \ echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}"
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ls -l /opt`
-
-    2. In the terminal, run `bash --version`
-
-    Then: Use safe redirection / noclobber / append; Verify the script is corrected.'
-summary: 'Script Clobbers Readonly Output File (practice, not scored): Confirm the script clobbers the
-  output; Use safe redirection / noclobber / append; Verify the script is corrected.'
-estimated_minutes: 20
-xp_reward: 100
+  content: "Correct versions of the other parts of readonly_clobber.sh:\ndiscard_cmd() {\n  mkdir -p .trash\n  local\
+    \ f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n    while [ -e \".trash/$name\"\
+    \ ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\n  done\n}\npurge_cmd() {\n \
+    \ local dry=0 f\n  if [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"/*.tmp; do\n    [ -e \"\
+    $f\" ] || continue\n    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n  done\n}"
+summary: Repair the subcommands `export`, `discard`, `purge` of readonly_clobber.sh so each behaves as README.txt
+  says.
+estimated_minutes: 15
+xp_reward: 150
 prerequisites:
 - Basic shell script literacy
 tags:
-- fix
-- hands-on
-- shell-script
+- bash
+- export
+- discard
+- purge
 linked_tutorial: bash-shell-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'not overwriting output: Test for the file (or use set -C) before redirecting.'
+- 'move to trash: mv into a trash folder, checking for an existing name first.'
+- 'dry run: Parse the flag first and branch before the destructive command.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab bash lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - shell script
-  - systemctl
+  - awk
+  - sed
+  - grep
+  - find
   credentials:
-  - user: root
+  - user: student
     password: lab123
+tasks:
+- id: task_1
+  title: Script Clobbers Readonly Output File
+  description: Repair the subcommands `export`, `discard`, `purge` of readonly_clobber.sh so each behaves as README.txt
+    says.
+  background: '`export`: an existing report is overwritten. `discard`: files are deleted for good. `purge`: the
+    dry run deletes the files.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Script Clobbers Readonly Output File (practice, not scored): Confirm the script clobbers the
-    output; Use safe redirection / noclobber / append; Verify the script is corrected.'
+  summary: "export: Test for the file (or use set -C) before redirecting. discard: mv into a trash folder, checking\
+    \ for an existing name first. purge: Parse the flag first and branch before the destructive command.\n\n#!/usr/bin/env\
+    \ bash\n# readonly_clobber.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\n\
+    export_cmd() {\n  [ -e \"$1\" ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\ndiscard_cmd()\
+    \ {\n  mkdir -p .trash\n  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n  \
+    \  i=1\n    while [ -e \".trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\
+    \n  done\n}\n\npurge_cmd() {\n  local dry=0 f\n  if [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"\
+    ./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"\
+    $f\"; fi\n  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    export) export_cmd\
+    \ \"$@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n    *) echo \"usage: readonly_clobber.sh\
+    \ {export|discard|purge} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
   files_changed: []
   commands_run:
-  - ls -l /opt
-  - bash --version
-  reference_docs: shell-script-fundamentals
-is_active: false
-retired_reason: Grader probes unit:<none-named> but the lab is about shell; it cannot tell whether the
-  lab's own fault was fixed. Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'An ops shell script that clobbers an existing output file with a careless redirect.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `ls -l /opt`
-
-  2. In the terminal, run `bash --version`
-
-
-  Goals:
-
-  1. Confirm the script clobbers the output
-
-  2. Use safe redirection / noclobber / append
-
-  3. Verify the script is corrected'
+  - "export: Test for the file (or use set -C) before redirecting. discard: mv into a trash folder, checking for\
+    \ an existing name first. purge: Parse the flag first and branch before the destructive command.\n\n#!/usr/bin/env\
+    \ bash\n# readonly_clobber.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\n\
+    export_cmd() {\n  [ -e \"$1\" ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\ndiscard_cmd()\
+    \ {\n  mkdir -p .trash\n  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n  \
+    \  i=1\n    while [ -e \".trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\
+    \n  done\n}\n\npurge_cmd() {\n  local dry=0 f\n  if [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"\
+    ./$1\"/*.tmp; do\n    [ -e \"$f\" ] || continue\n    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"\
+    $f\"; fi\n  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    export) export_cmd\
+    \ \"$@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n    *) echo \"usage: readonly_clobber.sh\
+    \ {export|discard|purge} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: '`export` behaves as described (not overwriting output)'
+    instruction: '`export` behaves as described (not overwriting output). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.'
+    expected_output: '`export` behaves as described (not overwriting output)'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: '`discard` behaves as described (move to trash)'
+    instruction: '`discard` behaves as described (move to trash). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.'
+    expected_output: '`discard` behaves as described (move to trash)'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: '`purge` behaves as described (dry run)'
+    instruction: '`purge` behaves as described (dry run). Work in the terminal, then press Check this task; the
+      check reads the live state of the host.'
+    expected_output: '`purge` behaves as described (dry run)'
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.
+graded_family: shell_practice
+solution_explanation: "export: Test for the file (or use set -C) before redirecting. discard: mv into a trash folder,\
+  \ checking for an existing name first. purge: Parse the flag first and branch before the destructive command.\n\
+  \n#!/usr/bin/env bash\n# readonly_clobber.sh SUBCOMMAND [ARGS...]   (the contract of each subcommand is in README.txt)\n\
+  \nexport_cmd() {\n  [ -e \"$1\" ] && { echo \"$1 exists\" >&2; return 3; }\n  echo snapshot > \"$1\"\n}\n\ndiscard_cmd()\
+  \ {\n  mkdir -p .trash\n  local f base name i\n  for f in \"$@\"; do\n    base=${f##*/}\n    name=$base\n    i=1\n\
+  \    while [ -e \".trash/$name\" ]; do name=\"$base.$i\"; i=$((i+1)); done\n    mv -- \"$f\" \".trash/$name\"\n\
+  \  done\n}\n\npurge_cmd() {\n  local dry=0 f\n  if [ \"${1:-}\" = -n ]; then dry=1; shift; fi\n  for f in \"./$1\"\
+  /*.tmp; do\n    [ -e \"$f\" ] || continue\n    if [ $dry -eq 1 ]; then echo \"${f##*/}\"; else rm -- \"$f\"; fi\n\
+  \  done\n}\n\nmain() {\n  local cmd=${1:-}\n  [ $# -gt 0 ] && shift\n  case $cmd in\n    export) export_cmd \"\
+  $@\" ;;\n    discard) discard_cmd \"$@\" ;;\n    purge) purge_cmd \"$@\" ;;\n    *) echo \"usage: readonly_clobber.sh\
+  \ {export|discard|purge} ...\" >&2; exit 64 ;;\n  esac\n}\nmain \"$@\"\n"

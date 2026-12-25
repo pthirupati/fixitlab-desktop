@@ -1,132 +1,649 @@
-is_active: false
-title: Configure sqlite performance (lab 18)
+title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync / Restoring
+  last night''s backup makes a mess of the audit trail'
 slug: sqlite-lab-18
 technology: sqlite
 category: Fix
-description: 'CONTEXT: Practice on SQLite performance: query plans and indexes. Nothing is marked pass
-  or fail, so explore freely.
-
-
-  ENVIRONMENT: The SQLite practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on query plans and indexes.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3300
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify query plans and indexes
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at query plans and indexes.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact substrings, and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went stale the first time an article was edited.
+
+  TICKET B (Restoring last night's backup makes a mess of the audit trail): Restoring last night's backup makes a mess of the audit trail. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The restore script stops with 'FOREIGN KEY constraint failed'. When someone forced it through, the audit log gained 12 phantom 'created' entries and the next new order reused the id of a deleted one.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers, and rank results with bm25.
+  Task: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+  After your script:
+    - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+    - a prefix search 'repl*' finds article 5;
+    - inserting, updating and deleting rows in articles is reflected in search results immediately;
+    - articles itself is unchanged (8 rows).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Repair a logical backup script so it restores every row, keeps the audit log exact and never reuses an order id.
+  Task: solution.sql contains the logical backup (schema, trigger and data). Restoring it must produce the database exactly as it was when the backup was taken:
+
+    - the script runs to the end with PRAGMA foreign_keys = ON at the start and keeps every foreign key declared;
+    - 8 customers, 12 orders and EXACTLY the 3 audit rows of the backup (loading history must not create new audit rows);
+    - the audit trigger exists afterwards and works: a new order writes one 'created' row;
+    - orders is AUTOINCREMENT and ids went up to 40 in the live system: the next new order must get id 41, not 13.
+
+  Do not change the data, do not remove constraints, and do not delete rows to make the load succeed. Use Run to see which statement fails first.
+
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory'). A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role) but the three failure modes are the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: build an FTS5 external-content index and load it'
+- 'Learn to: order a logical restore by dependency'
+initial_state: 'A: The help-centre search runs WHERE body LIKE ''%word%'' over every article, finds only exact substrings,
+  and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went
+  stale the first time an article was edited. solution.sql contains the starting point; the tests fail until you
+  finish it. B: The restore script stops with ''FOREIGN KEY constraint failed''. When someone forced it through,
+  the audit log gained 12 phantom ''created'' entries and the next new order reused the id of a deleted one. solution.sql
+  contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about performance: query plans and indexes.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: A
+    LIKE ''%word%'' scan cannot use an index and has no relevance. SQLite''s full-text engine is FTS5: CREATE VIRTUAL
+    TABLE articles_fts USING fts5(title, body, content=''articles'', content_rowid=''id''); Ticket B: Run the dump
+    as it is and note the first statement that fails. Which table is being loaded, and which row does its foreign
+    key need to exist already?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`. Read everything
-    it shows.'
+  content: 'What has to be true when you are done. Ticket A: Create an FTS5 index over articles, keep it in step
+    with INSERT, UPDATE and DELETE using triggers, and rank results with bm25. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: build an
+    FTS5 external-content index and load it). Ticket B: Repair a logical backup script so it restores every row,
+    keeps the audit log exact and never reuses an order id. (Complete solution.sql so the visible tests pass; Pass
+    Check Solution: hidden tests run your SQL against data you have not seen; Learn to: order a logical restore
+    by dependency).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Insert trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT
+    INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END; Ticket B: Run the dump as it
+    is and note the first statement that fails. Which table is being loaded, and which row does its foreign key
+    need to exist already?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Move the customers INSERT above the orders INSERT, and move CREATE
+    TRIGGER trg_orders_audit below all data so loading does not add ''created'' rows to audit_log. Ticket A: Insert
+    trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT INTO articles_fts(rowid, title, body)
+    VALUES (new.id, new.title, new.body); END;'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Rank with ORDER BY bm25(articles_fts, 10.0, 1.0) (one weight per column: title counts 10x; lower is better). Check: SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts); and the prefix form MATCH 'repl*'. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql order it: tables, customers, orders, audit_log, UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders'; and the trigger last. Keep PRAGMA foreign_keys = ON and every constraint.
 
-    1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+    CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+    INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+    CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
+    CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    END;
+    CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+      INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+      INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    END;
 
-    2. In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`
 
-    3. In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`
+    -- ===== Ticket B: Restoring last night's backup makes a mess of the audit trail =====
+    PRAGMA foreign_keys = ON;
 
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on sqlite scenario: configure performance on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for performance (not scored): look at query plans and indexes.'
-estimated_minutes: 20
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+    CREATE TABLE orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL REFERENCES customers(id),
+      total_cents INTEGER NOT NULL);
+    CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+    INSERT INTO customers (id, name, email) VALUES
+      (1, 'Customer 1', 'c1@mail.test'),
+      (2, 'Customer 2', 'c2@mail.test'),
+      (3, 'Customer 3', 'c3@mail.test'),
+      (4, 'Customer 4', 'c4@mail.test'),
+      (5, 'Customer 5', 'c5@mail.test'),
+      (6, 'Customer 6', 'c6@mail.test'),
+      (7, 'Customer 7', 'c7@mail.test'),
+      (8, 'Customer 8', 'c8@mail.test');
+
+    INSERT INTO orders (id, customer_id, total_cents) VALUES
+      (4, 6, 1817),
+      (6, 3, 2134),
+      (10, 8, 2451),
+      (12, 5, 2768),
+      (16, 2, 3085),
+      (18, 7, 3402),
+      (22, 4, 3719),
+      (24, 1, 4036),
+      (28, 6, 4353),
+      (30, 3, 4670),
+      (34, 8, 4987),
+      (36, 5, 5304);
+
+    INSERT INTO audit_log (id, event, order_id, at) VALUES
+      (1, 'created', 4, '2026-03-02 10:00:00'),
+      (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+      (3, 'created', 40, '2026-05-30 17:45:00');
+
+    -- the live database had handed out ids up to 40: never reuse them
+    UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+    -- the trigger goes in LAST so loading history does not write new audit rows
+    CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+    BEGIN
+      INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+    END;
+summary: '2 tickets at once: A: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE
+  using triggers, and rank results with bm25. B: Repair a logical backup script so it restores every row, keeps
+  the audit log exact and never reuses an order id.'
+estimated_minutes: 55
 xp_reward: 100
 prerequisites:
-- Basic sqlite literacy
+- Basic SQLite SQL literacy
 tags:
 - fix
 - hands-on
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Build an FTS5 external-content index and load it
+- Keep it in sync with insert, update and delete triggers (the 'delete' command)
+- Rank with bm25 and use prefix queries
+- Order a logical restore by dependency
+- Keep triggers from rewriting history while loading it
+- Restore AUTOINCREMENT counters so ids are never reused
+limitations:
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role)
+  but the three failure modes are the same.
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQLite database file
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - sqlite
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Configure sqlite performance (lab 18)
-  description: Restore healthy behavior for Configure sqlite performance (lab 18) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Restoring last night's backup makes a mess of the audit trail
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for performance (not scored): look at query plans and indexes.'
-  files_changed: []
-  commands_run:
-  - sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"
-  - sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"
-  - sqlite3 app.db "PRAGMA optimize;"
-  reference_docs: sqlite-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at query plans and indexes:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `sqlite3 app.db "CREATE TABLE IF NOT EXISTS t(x);"`
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
 
-  2. In the terminal, run `sqlite3 app.db "EXPLAIN QUERY PLAN SELECT * FROM t WHERE x=1;"`
+  Reference solution (solution.sql):
+  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
+  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
+  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
+  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  END;
+  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
+    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  END;
 
-  3. In the terminal, run `sqlite3 app.db "PRAGMA optimize;"`
+  Ticket B (Restoring last night's backup makes a mess of the audit trail): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down the pieces you would add.'
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+  INSERT INTO customers (id, name, email) VALUES
+    (1, 'Customer 1', 'c1@mail.test'),
+    (2, 'Customer 2', 'c2@mail.test'),
+    (3, 'Customer 3', 'c3@mail.test'),
+    (4, 'Customer 4', 'c4@mail.test'),
+    (5, 'Customer 5', 'c5@mail.test'),
+    (6, 'Customer 6', 'c6@mail.test'),
+    (7, 'Customer 7', 'c7@mail.test'),
+    (8, 'Customer 8', 'c8@mail.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (4, 6, 1817),
+    (6, 3, 2134),
+    (10, 8, 2451),
+    (12, 5, 2768),
+    (16, 2, 3085),
+    (18, 7, 3402),
+    (22, 4, 3719),
+    (24, 1, 4036),
+    (28, 6, 4353),
+    (30, 3, 4670),
+    (34, 8, 4987),
+    (36, 5, 5304);
+
+  INSERT INTO audit_log (id, event, order_id, at) VALUES
+    (1, 'created', 4, '2026-03-02 10:00:00'),
+    (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+    (3, 'created', 40, '2026-05-30 17:45:00');
+
+  -- the live database had handed out ids up to 40: never reuse them
+  UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+  -- the trigger goes in LAST so loading history does not write new audit rows
+  CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+  BEGIN
+    INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+  END;
+
+  Reference solution (solution.sql):
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+  INSERT INTO customers (id, name, email) VALUES
+    (1, 'Customer 1', 'c1@mail.test'),
+    (2, 'Customer 2', 'c2@mail.test'),
+    (3, 'Customer 3', 'c3@mail.test'),
+    (4, 'Customer 4', 'c4@mail.test'),
+    (5, 'Customer 5', 'c5@mail.test'),
+    (6, 'Customer 6', 'c6@mail.test'),
+    (7, 'Customer 7', 'c7@mail.test'),
+    (8, 'Customer 8', 'c8@mail.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (4, 6, 1817),
+    (6, 3, 2134),
+    (10, 8, 2451),
+    (12, 5, 2768),
+    (16, 2, 3085),
+    (18, 7, 3402),
+    (22, 4, 3719),
+    (24, 1, 4036),
+    (28, 6, 4353),
+    (30, 3, 4670),
+    (34, 8, 4987),
+    (36, 5, 5304);
+
+  INSERT INTO audit_log (id, event, order_id, at) VALUES
+    (1, 'created', 4, '2026-03-02 10:00:00'),
+    (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+    (3, 'created', 40, '2026-05-30 17:45:00');
+
+  -- the live database had handed out ids up to 40: never reuse them
+  UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+  -- the trigger goes in LAST so loading history does not write new audit rows
+  CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+  BEGIN
+    INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+  END;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE articles (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);
+      INSERT INTO articles (id, title, body) VALUES
+       (1, 'WAL mode explained', 'SQLite write-ahead logging lets readers and one writer work at the same time. The wal file is checkpointed back into the database.'),
+       (2, 'Choosing a journal mode', 'DELETE, TRUNCATE, PERSIST, MEMORY, WAL and OFF are the journal modes of SQLite. Use WAL for concurrent readers.'),
+       (3, 'Backups with VACUUM INTO', 'VACUUM INTO writes a compacted copy of the database file. It is a safe way to take an online backup.'),
+       (4, 'Index design for filters', 'Put equality columns first, then the range column. Covering indexes avoid reading table rows.'),
+       (5, 'Replication is not built in', 'SQLite has no replication. Litestream streams the wal file to object storage for disaster recovery.'),
+       (6, 'Foreign keys are off by default', 'Run PRAGMA foreign_keys = ON for every connection. Without it SQLite accepts orphan rows.'),
+       (7, 'Full text search with FTS5', 'FTS5 virtual tables index text. Use MATCH to search and bm25 to rank results. Prefix queries use a star.'),
+       (8, 'Date and time functions', 'SQLite stores dates as text, real numbers or integers. strftime and date functions convert between them.');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync =====
+      -- CREATE VIRTUAL TABLE articles_fts USING fts5(...);
+      -- then INSERT the existing rows into the index and add the three sync triggers
+
+
+      -- ===== Ticket B: Restoring last night's backup makes a mess of the audit trail =====
+      -- logical backup taken 2026-06-01 from the live shop (orders ids went up to 40, then rows were deleted)
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL REFERENCES customers(id),
+        total_cents INTEGER NOT NULL);
+      CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+      CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+      BEGIN
+        INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+      END;
+
+      INSERT INTO orders (id, customer_id, total_cents) VALUES
+        (4, 6, 1817),
+        (6, 3, 2134),
+        (10, 8, 2451),
+        (12, 5, 2768),
+        (16, 2, 3085),
+        (18, 7, 3402),
+        (22, 4, 3719),
+        (24, 1, 4036),
+        (28, 6, 4353),
+        (30, 3, 4670),
+        (34, 8, 4987),
+        (36, 5, 5304);
+
+      INSERT INTO customers (id, name, email) VALUES
+        (1, 'Customer 1', 'c1@mail.test'),
+        (2, 'Customer 2', 'c2@mail.test'),
+        (3, 'Customer 3', 'c3@mail.test'),
+        (4, 'Customer 4', 'c4@mail.test'),
+        (5, 'Customer 5', 'c5@mail.test'),
+        (6, 'Customer 6', 'c6@mail.test'),
+        (7, 'Customer 7', 'c7@mail.test'),
+        (8, 'Customer 8', 'c8@mail.test');
+
+      INSERT INTO audit_log (id, event, order_id, at) VALUES
+        (1, 'created', 4, '2026-03-02 10:00:00'),
+        (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+        (3, 'created', 40, '2026-05-30 17:45:00');
+    readonly: false
+  visible_tests:
+  - name: 'A: a search returns the most relevant article first'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0)")
+      assert r and r[0][0] == 1, r
+  - name: 'A: prefix search works'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'repl*'")] == [5]
+  - name: 'B: the restore loads without error'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 12, scalar('SELECT COUNT(*) FROM orders')
+  - name: 'B: customers, orders and audit rows are all restored'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 8
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 3, scalar('SELECT COUNT(*) FROM audit_log')
+  hidden_tests:
+  - name: 'A: it is an FTS5 table over the articles content'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql_ = scalar("SELECT sql FROM sqlite_master WHERE name = 'articles_fts'")
+      assert 'fts5' in sql_.lower() and 'content' in sql_.lower(), sql_
+  - name: 'A: every existing article is searchable'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'sqlite OR fts5 OR index OR vacuum'")) == [1, 2, 3, 4, 5, 6, 7, 8]
+  - name: 'A: an inserted article is found at once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO articles (id, title, body) VALUES (9, 'Tuning checkpoints', 'Adjust wal_autocheckpoint to control checkpoint frequency.')")
+      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'checkpoint*' ORDER BY rowid")][-1] == 9
+  - name: 'A: an updated article is re-indexed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE articles SET body = 'Nothing about that topic remains here.' WHERE id = 5")
+      assert rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'litestream'") == []
+      assert 5 in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'remains'")]
+  - name: 'A: a deleted article disappears from search'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM articles WHERE id = 1')
+      assert 1 not in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal'")]
+  - name: 'A: three sync triggers exist on articles'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'articles'") == 3
+  - name: 'A: the base table is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM articles') == 8
+  - name: 'B: the audit log is exactly the backed-up history'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT id, event, order_id FROM audit_log ORDER BY id')
+      assert r == [(1, 'created', 4), (2, 'cancelled', 4), (3, 'created', 40)], r
+  - name: 'B: the next order id is 41'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (1, 100)')
+      assert scalar('SELECT MAX(id) FROM orders') == 41, rows('SELECT id FROM orders ORDER BY id DESC LIMIT 2')
+  - name: 'B: the audit trigger works after the restore'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (2, 100)')
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 4
+      assert scalar("SELECT COUNT(*) FROM audit_log WHERE event = 'created' AND order_id = 41") == 1
+  - name: 'B: every order total is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 42726
+  - name: 'B: the foreign key and unique constraints are still declared'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' for r in fk), fk
+      assert raises("INSERT INTO customers(name, email) VALUES ('x', 'c1@mail.test')")
+  - name: 'B: no orphan rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == []
+  - name: 'B: a new order for a missing customer is rejected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (999, 1)')
+  timeout: 30
+  instructions: |
+    Ticket A: Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
+
+    After your script:
+      - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
+      - a prefix search 'repl*' finds article 5;
+      - inserting, updating and deleting rows in articles is reflected in search results immediately;
+      - articles itself is unchanged (8 rows).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: solution.sql contains the logical backup (schema, trigger and data). Restoring it must produce the database exactly as it was when the backup was taken:
+
+      - the script runs to the end with PRAGMA foreign_keys = ON at the start and keeps every foreign key declared;
+      - 8 customers, 12 orders and EXACTLY the 3 audit rows of the backup (loading history must not create new audit rows);
+      - the audit trigger exists afterwards and works: a new order writes one 'created' row;
+      - orders is AUTOINCREMENT and ids went up to 40 in the live system: the next new order must get id 41, not 13.
+
+    Do not change the data, do not remove constraints, and do not delete rows to make the load succeed. Use Run to see which statement fails first.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

@@ -1,104 +1,325 @@
-title: Monitoring — Integration Lab (set 4)
 slug: academy-database-040-integration-monitoring-4
-technology: database
-category: Project
+title: 'Which shipment statement is really costing the server time? / I/O stalls every few seconds: invoice checkpoints
+  are forced by WAL volume'
+summary: '2 tickets at once: A: Build a view that ranks shipment statements by total time with their share of all
+  time B: Make checkpoints time-driven and spread out'
 difficulty: hard
-scenario_type: do
+time_limit: 1800
+estimated_minutes: 30
+category: Project
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Monitoring: service health, size and activity. Nothing is
-  marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Which shipment statement is really costing the server time?): shipments_digest holds per-statement totals. The team keeps tuning the slowest single call, which runs twice a day, while the server stays busy.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (I/O stalls every few seconds: invoice checkpoints are forced by WAL volume): The server writes 4 MB of WAL per second and logs 'checkpoints are occurring too frequently'.
 
+  OBJECTIVE: A: Create view v_top_shipments_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal. B: Edit invoice_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 4 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on service health, size and activity.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify service health, size and activity
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at service health, size and activity.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file.
+objectives:
+- Build a view that ranks shipment statements by total time with their share of all time
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Make checkpoints time-driven and spread out
+initial_state: 'A: shipments_digest holds per-statement totals. The team keeps tuning the slowest single call, which
+  runs twice a day, while the server stays busy. B: The server writes 4 MB of WAL per second and logs ''checkpoints
+  are occurring too frequently''.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Monitoring: service health, size and activity.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Sort
+    shipments_digest by total_ms, then by total_ms / calls. They name different statements. Ticket B: A checkpoint
+    starts after checkpoint_timeout or when max_wal_size is reached, whichever comes first.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `systemctl status postgresql`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Build a view that ranks shipment statements by total
+    time with their share of all time (Build a view that ranks shipment statements by total time with their share
+    of all time; Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Make checkpoints
+    time-driven and spread out (Make checkpoints time-driven and spread out; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Rank on the total; the share is total_ms divided by a scalar subquery with SUM(total_ms).
+    Multiply by 100.0 to avoid integer division. Ticket B: A checkpoint starts after checkpoint_timeout or when
+    max_wal_size is reached, whichever comes first.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WAL in one interval = 4 MB/s x 60 x minutes. Ticket A: Rank on the
+    total; the share is total_ms divided by a scalar subquery with SUM(total_ms). Multiply by 100.0 to avoid integer
+    division.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE VIEW v_top_shipments_digest AS SELECT name, total_ms, ROUND(1.0*total_ms/calls,1) AS avg_ms, ROUND(100.0*total_ms/(SELECT SUM(total_ms) FROM shipments_digest),1) AS pct FROM shipments_digest ORDER BY total_ms DESC LIMIT 3; Ticket B: For example checkpoint_timeout = 15min, max_wal_size = 10GB, checkpoint_completion_target = 0.9 in invoice_checkpoint.conf.
 
-    1. In the terminal, run `systemctl status postgresql`
+    Reference solution (invoice_checkpoint.conf):
+    max_wal_size = 10GB
+    checkpoint_timeout = 15min
+    checkpoint_completion_target = 0.9
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
 
-    3. In the terminal, run `df -h`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Which shipment statement is really costing the server time? =====
+    CREATE VIEW v_top_shipments_digest AS SELECT name, total_ms, ROUND(1.0 * total_ms / calls, 1) AS avg_ms,
+      ROUND(100.0 * total_ms / (SELECT SUM(total_ms) FROM shipments_digest), 1) AS pct FROM shipments_digest ORDER BY total_ms DESC LIMIT 3;
 
-    Write down each dependency you can see.'
-cross_technology: true
-summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: I/O stalls every few seconds: invoice checkpoints are forced by WAL volume =====
+    -- I/O stalls every few seconds: invoice checkpoints are forced by WAL volume
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- rank slow statements by total time, not by one call
+- size max_wal_size from the WAL rate
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Build a view that ranks shipment statements by total time with their share of all time B: Make checkpoints
+    time-driven and spread out'
+  files_changed:
+  - solution.sql
+  - invoice_checkpoint.conf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Which shipment statement is really costing the server time?): Total time is what the server spends; a slow statement that runs twice matters less than a quick one that runs 90,000 times.
+
+  Ticket B (I/O stalls every few seconds: invoice checkpoints are forced by WAL volume): Frequent forced checkpoints flush everything at once and amplify full-page writes.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file.'
+tasks:
+- id: task_1
+  title: Which shipment statement is really costing the server time?
+  description: Build a view that ranks shipment statements by total time with their share of all time
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Build a view that ranks shipment statements by total time with their share of all time
+- id: task_2
+  title: 'I/O stalls every few seconds: invoice checkpoints are forced by WAL volume'
+  description: Make checkpoints time-driven and spread out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make checkpoints time-driven and spread out
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- monitoring
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_slow_digest_0.sql
+    content: |
+      CREATE TABLE shipments_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);
+      INSERT INTO shipments_digest (id, name, calls, total_ms, rows_sent) VALUES
+        (1, 'shipment_cleanup', 100, 1900, 200),
+        (2, 'shipment_login', 90000, 3600000, 90000),
+        (3, 'shipment_ping', 380, 5700, 1140),
+        (4, 'shipment_report', 130, 1300, 260),
+        (5, 'shipment_export', 2, 18000, 2),
+        (6, 'shipment_lookup', 120, 2040, 120),
+        (7, 'shipment_search', 270, 1620, 540),
+        (8, 'shipment_sync', 380, 10260, 1140);
+    readonly: true
+  - path: ticket_b_schema_wal_checkpoint_1.sql
+    content: |
+      CREATE TABLE invoices_wal_rate (mb_per_s INTEGER);
+      INSERT INTO invoices_wal_rate VALUES (4);
+    readonly: true
+  - path: invoice_checkpoint.conf
+    content: |
+      max_wal_size = 1GB
+      checkpoint_timeout = 5min
+      checkpoint_completion_target = 0.3
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Which shipment statement is really costing the server time? =====
+      -- Which shipment statement is really costing the server time?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: I/O stalls every few seconds: invoice checkpoints are forced by WAL volume =====
+      -- I/O stalls every few seconds: invoice checkpoints are forced by WAL volume
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the top statement is the one with the most total time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO shipments_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'shipment_cleanup', 100, 1900, 200),\n  (2, 'shipment_login', 90000, 3600000, 90000),\n  (3, 'shipment_ping', 380, 5700, 1140),\n  (4, 'shipment_report', 130, 1300, 260),\n  (5, 'shipment_export', 2, 18000, 2),\n  (6, 'shipment_lookup', 120, 2040, 120),\n  (7, 'shipment_search', 270, 1620, 540),\n  (8, 'shipment_sync', 380, 10260, 1140);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM v_top_shipments_digest LIMIT 1') == [('shipment_login',)]
+  - name: 'B: checkpoints are spaced out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_wal_rate (mb_per_s INTEGER);\nINSERT INTO invoices_wal_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['invoice_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('checkpoint_timeout').replace('min', '')) >= 15
+  hidden_tests:
+  - name: 'A: the three rows and their numbers'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO shipments_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'shipment_cleanup', 100, 1900, 200),\n  (2, 'shipment_login', 90000, 3600000, 90000),\n  (3, 'shipment_ping', 380, 5700, 1140),\n  (4, 'shipment_report', 130, 1300, 260),\n  (5, 'shipment_export', 2, 18000, 2),\n  (6, 'shipment_lookup', 120, 2040, 120),\n  (7, 'shipment_search', 270, 1620, 540),\n  (8, 'shipment_sync', 380, 10260, 1140);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      tot = scalar('SELECT SUM(total_ms) FROM shipments_digest')
+      want = [(n, tm, round(tm / c, 1), round(100 * tm / tot, 1)) for n, c, tm in orig().execute('SELECT name, calls, total_ms FROM shipments_digest ORDER BY total_ms DESC LIMIT 3')]
+      got = rows('SELECT name, total_ms, avg_ms, pct FROM v_top_shipments_digest')
+      assert got == want, got
+  - name: 'A: the view follows new traffic'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO shipments_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'shipment_cleanup', 100, 1900, 200),\n  (2, 'shipment_login', 90000, 3600000, 90000),\n  (3, 'shipment_ping', 380, 5700, 1140),\n  (4, 'shipment_report', 130, 1300, 260),\n  (5, 'shipment_export', 2, 18000, 2),\n  (6, 'shipment_lookup', 120, 2040, 120),\n  (7, 'shipment_search', 270, 1620, 540),\n  (8, 'shipment_sync', 380, 10260, 1140);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO shipments_digest VALUES (99, 'burst', 10, 99000000, 10)")
+      assert rows('SELECT name FROM v_top_shipments_digest LIMIT 1') == [('burst',)]
+  - name: 'B: WAL volume does not force an early checkpoint'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_wal_rate (mb_per_s INTEGER);\nINSERT INTO invoices_wal_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['invoice_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      t = int(cfg('checkpoint_timeout').replace('min', ''))
+      assert size(cfg('max_wal_size')) >= 4 * 60 * t * 1024 ** 2
+  - name: 'B: writes are spread over the interval'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE invoices_wal_rate (mb_per_s INTEGER);\nINSERT INTO invoices_wal_rate VALUES (4);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['invoice_checkpoint.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert 0.7 <= float(cfg('checkpoint_completion_target')) <= 0.9
+  timeout: 24
+  dialect: postgresql
+  instructions: |-
+    Ticket A: Create view v_top_shipments_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.
+    Ticket B: Edit invoice_checkpoint.conf: checkpoint_timeout at least 15min, max_wal_size large enough to hold all WAL written during that time (at 4 MB/s), and checkpoint_completion_target between 0.7 and 0.9.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Monitoring (not scored): look at service health, size and activity.'
-  files_changed: []
-  commands_run:
-  - systemctl status postgresql
-  - psql -c "SELECT * FROM pg_stat_database;"
-  - df -h
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at service health, size and activity:
-
-  1. In the terminal, run `systemctl status postgresql`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down each dependency you can see.'

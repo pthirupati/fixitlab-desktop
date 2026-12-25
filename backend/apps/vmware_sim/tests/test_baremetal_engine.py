@@ -455,7 +455,7 @@ class BaremetalLifecycleTests(TestCase):
 
     # ── Packer Image Factory pipeline ──────────────────────────────────────
     def test_packer_factory_pipeline_publish_boot_resource(self):
-        sid = self._session("ai-infra-packer-gpu-image-factory")
+        sid = self._session("ai-infra-packer-gpu-image-factory-ungraded")
         st = bm.get_state(sid)["state"]
         self.assertIn("needs_custom_image_deploy", st.get("broken") or {})
 

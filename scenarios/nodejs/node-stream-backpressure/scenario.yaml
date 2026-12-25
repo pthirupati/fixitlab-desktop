@@ -1,87 +1,143 @@
-is_active: false
-title: Fix stream backpressure
+title: 'Node: pause the producer until drain'
 slug: node-stream-backpressure
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Fix stream backpressure. File upload stream buffers entire file in RAM.
+description: 'CONTEXT: Ticket: Node: pause the producer until drain.
 
 
-  ENVIRONMENT: The Node.js practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
 
 
-  OBJECTIVE: Understand the current failure mode affecting Fix stream backpressure; Restore expected service
-  behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
+  SYMPTOM / STARTING STATE: solution.js has a first version of `pump` that gives wrong results or misses
+  cases. It must make `(()=>{const log=[]; let wake=null; pump([''a'',''b'',''c''], {write:c=>{log.push(c);
+  return c...` give `[["a", "b"], ["a", "b", "c", "end", 3]]`, among the other checks.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Fix pump(chunks, sink, done) so a slow destination is not flooded.
+
+  chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full; sink.once(''drain'',
+  fn) calls fn
+
+  when there is room again. After a write returns false, write nothing more until drain fires, then continue
+  with the next chunk
+
+  (the refused chunk was already queued, so never write it twice). When every chunk has been written and
+  no drain is outstanding,
+
+  call sink.end() once and then done(number of chunks).
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
+simulation_type: nodejs
 coding_mode: true
 jira_priority: Medium
 time_limit: 1200
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Understand the current failure mode affecting Fix stream backpressure
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
-initial_state: File upload stream buffers entire file in RAM.
+objectives:
+- Fix pump(chunks, sink, done) so a slow destination is not flooded.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: solution.js has a first version of `pump` that gives wrong results or misses cases. It
+  must make `(()=>{const log=[]; let wake=null; pump(['a','b','c'], {write:c=>{log.push(c); return c...`
+  give `[["a", "b"], ["a", "b", "c", "end", 3]]`, among the other checks.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: File upload stream buffers entire file in RAM. Look before changing anything.'
+  content: 'Read the task closely:
+
+    Fix pump(chunks, sink, done) so a slow destination is not flooded.
+
+    chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full;
+    sink.once(''drain'', fn) calls fn
+
+    when there is room again. After a write returns false, write nothing more until drain fires, then
+    continue with the next chunk
+
+    (the refused chunk was already queued, so never write it twice). When every ...'
 - order: 2
   cost: 10
-  content: Start here. Read the task and the starter file in the editor. Press Run / Preview and read
-    the output.
+  content: 'Press Run and study the first failing check. A passing answer satisfies:
+
+    (()=>{const log=[]; let wake=null; pump([''a'',''b'',''c''], {write:c=>{log.push(c); return c!==''b''},
+    once:(e,f)=>{wake=f}, end:()=>log.push(''end'')}, n=>log.push(n)); const before=log.slice(); wake();
+    return [before, log]})()
+
+    should give [["a", "b"], ["a", "b", "c", "end", 3]]'
 - order: 3
   cost: 25
-  content: 'First goal: Understand the current failure mode affecting Fix stream backpressure.'
+  content: '`pump` already runs but is wrong: find what disagrees with the task and fix it. One rule that
+    is easy to miss: When every chunk has been written and no drain is outstanding, call sink.end() once
+    and then done(number of chunks).'
 - order: 4
   cost: 40
-  content: 'Then: Restore expected service behavior with a minimal, documented change; Verify the fix
-    holds under a realistic smoke test.'
+  content: 'One line of a working answer:
+
+    if (!sink.write(chunks[i++])) return sink.once(''drain'', next);'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. Read the task and the starter file in the editor
-
-    2. Press Run / Preview and read the output
-
-    3. Change one thing at a time until the behaviour matches the objectives
-
-    Then: Restore expected service behavior with a minimal, documented change; Verify the fix holds under
-    a realistic smoke test.'
+  content: "Reference solution (solution.js):\nfunction pump(chunks, sink, done) {\n  let i = 0;\n  (function\
+    \ next() {\n    while (i < chunks.length) {\n      if (!sink.write(chunks[i++])) return sink.once('drain',\
+    \ next);\n    }\n    sink.end();\n    done(chunks.length);\n  })();\n}"
 coding_spec:
-  language: python
-  entrypoint: solution.py
+  language: javascript
+  entrypoint: solution.js
   kind: fix
-  instructions: File upload stream buffers entire file in RAM.
+  instructions: 'Fix pump(chunks, sink, done) so a slow destination is not flooded.
+
+    chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full;
+    sink.once(''drain'', fn) calls fn
+
+    when there is room again. After a write returns false, write nothing more until drain fires, then
+    continue with the next chunk
+
+    (the refused chunk was already queued, so never write it twice). When every chunk has been written
+    and no drain is outstanding,
+
+    call sink.end() once and then done(number of chunks).
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
+  - path: solution.js
+    content: "function pump(chunks, sink, done) {\n  for (const chunk of chunks) sink.write(chunk);\n\
+      \  sink.end();\n  done(chunks.length);\n}\n"
     readonly: false
   visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
+  - name: case 1
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const log=[]; let wake=null; pump(['a','b','c'], {write:c=>{log.push(c); return
+      c!=='b'}, once:(e,f)=>{wake=f}, end:()=>log.push('end')}, n=>log.push(n)); const before=log.slice();
+      wake(); return [before, log]})()); assert(__eq(__got, ([["a", "b"], ["a", "b", "c", "end", 3]])),
+      'got ' + JSON.stringify(__got));
   hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  - name: s89_case_1
-    code: assert(true);
-  - name: s89_case_2
-    code: assert(typeof solution === "function" || typeof solution !== "undefined");
-  - name: s89_case_3
-    code: assert(true);
+  - name: case 2
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const log=[]; pump([1,2], {write:c=>{log.push(c); return true}, once:()=>{},
+      end:()=>log.push('end')}, n=>log.push('done:'+n)); return log})()); assert(__eq(__got, ([1, 2, "end",
+      "done:2"])), 'got ' + JSON.stringify(__got));
+  - name: case 3
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const log=[], q=[]; pump(['x','y'], {write:c=>{log.push(c); return false}, once:(e,f)=>q.push(e,
+      f), end:()=>log.push('end')}, ()=>{}); const a=log.slice(); q[1](); const b=log.slice(); q[3]();
+      return [a, b, log, q[0]]})()); assert(__eq(__got, ([["x"], ["x", "y"], ["x", "y", "end"], "drain"])),
+      'got ' + JSON.stringify(__got));
+  - name: case 4
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{let waiting=[], n=0, ended=0; pump([1,2,3,4,5], {write:()=>{n++; return false},
+      once:(e,f)=>waiting.push(f), end:()=>ended++}, ()=>{}); while(waiting.length) waiting.shift()();
+      return [n, ended]})()); assert(__eq(__got, ([5, 1])), 'got ' + JSON.stringify(__got));
+  - name: case 5
+    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
+      const __got=((()=>{const log=[]; pump([], {write:()=>true, once:()=>{}, end:()=>log.push('end')},
+      n=>log.push(n)); return log})()); assert(__eq(__got, (["end", 0])), 'got ' + JSON.stringify(__got));
   timeout: 8
-summary: 'Fix stream backpressure (practice, not scored): Understand the current failure mode affecting
-  Fix stream backpressure; Restore expected service behavior with a minimal, documented change; Verify
-  the fix holds under a realistic smoke test.'
+summary: 'Node: pause the producer until drain: write pump so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,7 +147,10 @@ tags:
 - hands-on
 - nodejs
 linked_tutorial: nodejs-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Fix pump(chunks, sink, done) so a slow destination is not flooded.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -110,44 +169,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Fix stream backpressure
-  description: Restore healthy behavior for Fix stream backpressure by investigating the failure, applying
-    the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Node: pause the producer until drain'
+  description: Fix pump(chunks, sink, done) so a slow destination is not flooded.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: 'Fix stream backpressure (practice, not scored): Understand the current failure mode affecting
-    Fix stream backpressure; Restore expected service behavior with a minimal, documented change; Verify
-    the fix holds under a realistic smoke test.'
-  files_changed: []
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
   commands_run: []
-  manual_steps:
-  - Read the task and the starter file in the editor
-  - Press Run / Preview and read the output
-  - Change one thing at a time until the behaviour matches the objectives
   reference_docs: nodejs-fundamentals
-retired_reason: 'Retired before the 2026-10 coding-lab audit: the stub and tests are Python (language:
-  python) filed under a JavaScript-family technology, unrelated to the lab title.'
-solution_explanation: 'File upload stream buffers entire file in RAM.
-
-
-  Walkthrough:
-
-  1. Read the task and the starter file in the editor
-
-  2. Press Run / Preview and read the output
-
-  3. Change one thing at a time until the behaviour matches the objectives
-
-
-  Goals:
-
-  1. Understand the current failure mode affecting Fix stream backpressure
-
-  2. Restore expected service behavior with a minimal, documented change
-
-  3. Verify the fix holds under a realistic smoke test'
+solution_explanation: "Reference solution (solution.js):\nfunction pump(chunks, sink, done) {\n  let i\
+  \ = 0;\n  (function next() {\n    while (i < chunks.length) {\n      if (!sink.write(chunks[i++])) return\
+  \ sink.once('drain', next);\n    }\n    sink.end();\n    done(chunks.length);\n  })();\n}"

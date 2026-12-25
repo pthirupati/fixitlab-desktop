@@ -6,6 +6,8 @@ coreutils a GPU operator types. Domain commands (nvidia-smi, docker, kubectl, sy
 from __future__ import annotations
 
 import fnmatch
+import ast
+import operator
 import re
 import shlex
 import time
@@ -122,6 +124,27 @@ def stamp(S: dict) -> str:
 
 
 # ── parsing ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def arithmetic(expr: str, env: dict) -> int | None:
+    """Integer $(( )) with + - * / % and brackets; None for anything else."""
+    expr = re.sub(r"\$?\b([A-Za-z_]\w*)", lambda m: env.get(m.group(1)) or "0", expr)
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: lambda a, b: int(a / b),
+           ast.Mod: lambda a, b: a - b * int(a / b), ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+    def walk(node) -> int:
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value
+        if isinstance(node, ast.BinOp):
+            return ops[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp):
+            return ops[type(node.op)](walk(node.operand))
+        raise ValueError
+
+    try:
+        return walk(ast.parse(expr.strip(), mode="eval").body) if len(expr) < 200 else None
+    except (SyntaxError, ValueError, KeyError, ZeroDivisionError, RecursionError, OverflowError):
+        return None
+
+
 def expand_vars(S: dict, line: str, env: dict, depth: int) -> str:
     out, i, sq = [], 0, False
     while i < len(line):
@@ -130,6 +153,13 @@ def expand_vars(S: dict, line: str, env: dict, depth: int) -> str:
             sq = not sq
             out.append(c)
         elif c == "$" and not sq:
+            if line.startswith("$((", i):
+                j = line.find("))", i + 3)
+                value = None if j < 0 else arithmetic(line[i + 3:j], env)
+                if value is not None:
+                    out.append(str(value))
+                    i = j + 2
+                    continue
             if line.startswith("$(", i):
                 j, lvl = i + 2, 1
                 while j < len(line) and lvl:

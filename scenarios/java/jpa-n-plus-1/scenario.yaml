@@ -6,65 +6,67 @@ difficulty: hard
 time_limit: 1200
 max_score: 100
 lab_mode: simulation
-simulation_type: java
+simulation_type: secops
 infrastructure_type: simulation
 jira_priority: High
 is_free: false
-description: 'CONTEXT: JPA N+1 Query Storm Hammering the Database. Config at /app/src/main/resources/application.yml
-  has SQL logging off; the order-list path lazily loads line items, producing an N+1 query storm.
+description: 'CONTEXT: JPA N+1 Query Storm Hammering the Database.
 
 
-  ENVIRONMENT: The Java practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and the logs captured during the incident, and a console where
+  `review` checks your files. No JVM, compiler or build tool runs in this lab.
 
 
-  OBJECTIVE: Enable SQL logging and confirm 1 + N queries per list call; Identify the lazily-loaded association
-  causing the per-row queries; Use JOIN FETCH or an @EntityGraph to batch the load; Verify the list endpoint
-  now issues a small constant number of queries.
+  TICKET: Listing a customer''s 200 orders runs 201 queries. Load the order lines with the orders in findByCustomerId,
+  set a batch fetch size (10 to 100) as a safety net for other lazy paths, and log SQL at debug so the query count
+  can be seen.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Enable SQL logging and confirm 1 + N queries per list call
-- Identify the lazily-loaded association causing the per-row queries
-- Use JOIN FETCH or an @EntityGraph to batch the load
-- Verify the list endpoint now issues a small constant number of queries
-initial_state: 'Config at /app/src/main/resources/application.yml has SQL logging off; the order-list
-  path lazily loads line items, producing an N+1 query storm.
+  OBJECTIVE: findByCustomerId fetches the lines together with the orders; Other lazy associations are fetched in
+  batches of 10 to 100; SQL statements are logged at debug.
 
-  '
+
+  HOW IT IS GRADED: every objective must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- findByCustomerId fetches the lines together with the orders
+- Other lazy associations are fetched in batches of 10 to 100
+- SQL statements are logged at debug
+initial_state: Listing a customer's 200 orders runs 201 queries. Load the order lines with the orders in findByCustomerId,
+  set a batch fetch size (10 to 100) as a safety net for other lazy paths, and log SQL at debug so the query count
+  can be seen.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Config at /app/src/main/resources/application.yml has SQL logging off; the order-list
-    path lazily loads line items, producing an N+1 query storm. Look before changing anything.'
+  content: 'JPA N+1 Query Storm Hammering the Database: 3 requirements, listed in README.md; the first is "findByCustomerId
+    fetches the lines together with the orders". The evidence in logs/sql.log includes: select o.* from orders o
+    where o.customer_id=? Run `review` in the console to see what is not met yet.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ps aux`. In the terminal, run `ss -tlnp`.
+  content: Where to look. In src/main/java/com/example/order/OrderRepository.java, check @EntityGraph or a join
+    fetch @Query on that method. In src/main/resources/application.yml, check spring.jpa.properties.hibernate.default_batch_fetch_size.
+    In src/main/resources/application.yml, check logging.level for org.hibernate.SQL.
 - order: 3
-  cost: 25
-  content: 'First goal: Enable SQL logging and confirm 1 + N queries per list call.'
+  cost: 20
+  content: Background. Loading a collection per parent row is the N+1 pattern. Fetch it in the parent query.
 - order: 4
-  cost: 40
-  content: 'Then: Identify the lazily-loaded association causing the per-row queries; Use JOIN FETCH or
-    an @EntityGraph to batch the load; Verify the list endpoint now issues a small constant number of
-    queries.'
+  cost: 35
+  content: 'Start with src/main/java/com/example/order/OrderRepository.java: add @EntityGraph(attributePaths = "lines")
+    above findByCustomerId, with its import. Then apply the same care to: Other lazy associations are fetched in
+    batches of 10 to 100; SQL statements are logged at debug.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ps aux`
-
-    2. In the terminal, run `ss -tlnp`
-
-    3. In the terminal, run `journalctl -n 30`
-
-    Then: Identify the lazily-loaded association causing the per-row queries; Use JOIN FETCH or an @EntityGraph
-    to batch the load; Verify the list endpoint now issues a small constant number of queries.'
-summary: 'JPA N+1 Query Storm Hammering the Database (practice, not scored): Enable SQL logging and confirm
-  1 + N queries per list call; Identify the lazily-loaded association causing the per-row queries; Use
-  JOIN FETCH or an @EntityGraph to batch the load; Verify the list endpoint now issues a small constant
-  number of queries.'
+  cost: 50
+  content: "Full solution. (1) src/main/java/com/example/order/OrderRepository.java: add @EntityGraph(attributePaths
+    = \"lines\") above findByCustomerId, with its import. (2) src/main/resources/application.yml: add default_batch_fetch_size:
+    50. (3) src/main/resources/application.yml: add logging.level.org.hibernate.SQL: debug.\n\nComplete corrected
+    src/main/java/com/example/order/OrderRepository.java:\npackage com.example.order;\n\nimport java.util.List;\nimport
+    org.springframework.data.jpa.repository.EntityGraph;\nimport org.springframework.data.jpa.repository.JpaRepository;\n\npublic
+    interface OrderRepository extends JpaRepository<Order, Long> {\n    @EntityGraph(attributePaths = \"lines\")\n
+    \   List<Order> findByCustomerId(Long customerId);\n}\n\nComplete corrected src/main/resources/application.yml:\nspring:\n
+    \ jpa:\n    open-in-view: false\n    properties:\n      hibernate:\n        default_batch_fetch_size: 50\nlogging:\n
+    \ level:\n    org.hibernate.SQL: debug\n\nRun `review` until every line passes, then press Check."
+summary: findByCustomerId fetches the lines together with the orders; Other lazy associations are fetched in batches
+  of 10 to 100; SQL statements are logged at debug.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -74,58 +76,81 @@ tags:
 - hands-on
 - java
 linked_tutorial: java-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Loading a collection per parent row is the N+1 pattern. Fetch it in the parent query.
 environment:
   nodes:
   - role: primary
-    os: FixitLab Java project
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - java
-  - journalctl
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'JPA N+1 Query Storm Hammering the Database (practice, not scored): Enable SQL logging and
-    confirm 1 + N queries per list call; Identify the lazily-loaded association causing the per-row queries;
-    Use JOIN FETCH or an @EntityGraph to batch the load; Verify the list endpoint now issues a small constant
-    number of queries.'
-  files_changed: []
+  summary: 'src/main/java/com/example/order/OrderRepository.java: add @EntityGraph(attributePaths = "lines") above
+    findByCustomerId, with its import. src/main/resources/application.yml: add default_batch_fetch_size: 50. src/main/resources/application.yml:
+    add logging.level.org.hibernate.SQL: debug.'
+  files_changed:
+  - src/main/java/com/example/order/OrderRepository.java
+  - src/main/resources/application.yml
   commands_run:
-  - ps aux
-  - ss -tlnp
-  - journalctl -n 30
-  reference_docs: java-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string on a one-line placeholder file (''# broken
-  configuration ... needs the documented fix''): the check passes after `echo FIXED-OK >> <file>` with
-  no diagnosis and no fix (probed against the production validator, 2026-10-26); the Java academy coding
-  labs (graded by running the learner''s code against tests) are the real Java content'
-solution_explanation: 'Config at /app/src/main/resources/application.yml has SQL logging off; the order-list
-  path lazily loads line items, producing an N+1 query storm.
+  - review
+  reference_docs: java-zero-hero
+solution_explanation: '1. src/main/java/com/example/order/OrderRepository.java: add @EntityGraph(attributePaths
+  = "lines") above findByCustomerId, with its import.
+
+  2. src/main/resources/application.yml: add default_batch_fetch_size: 50.
+
+  3. src/main/resources/application.yml: add logging.level.org.hibernate.SQL: debug.
 
 
-  Walkthrough:
-
-  1. In the terminal, run `ps aux`
-
-  2. In the terminal, run `ss -tlnp`
-
-  3. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Enable SQL logging and confirm 1 + N queries per list call
-
-  2. Identify the lazily-loaded association causing the per-row queries
-
-  3. Use JOIN FETCH or an @EntityGraph to batch the load
-
-  4. Verify the list endpoint now issues a small constant number of queries'
+  Why: Loading a collection per parent row is the N+1 pattern. Fetch it in the parent query.'
+scenario_type: do
+dual_terminal: false
+graded_family: practice_java_labs
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: findByCustomerId fetches the lines together with the orders
+    instruction: 'Edit src/main/java/com/example/order/OrderRepository.java: @EntityGraph or a join fetch @Query
+      on that method. Press Check this task when you are done.'
+    expected_output: findByCustomerId fetches the lines together with the orders
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Other lazy associations are fetched in batches of 10 to 100
+    instruction: 'Edit src/main/resources/application.yml: spring.jpa.properties.hibernate.default_batch_fetch_size.
+      Press Check this task when you are done.'
+    expected_output: Other lazy associations are fetched in batches of 10 to 100
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: SQL statements are logged at debug
+    instruction: 'Edit src/main/resources/application.yml: logging.level for org.hibernate.SQL. Press Check this
+      task when you are done.'
+    expected_output: SQL statements are logged at debug
+tasks:
+- id: task_1
+  title: JPA N+1 Query Storm Hammering the Database
+  description: findByCustomerId fetches the lines together with the orders; Other lazy associations are fetched
+    in batches of 10 to 100; SQL statements are logged at debug.
+  background: Listing a customer's 200 orders runs 201 queries. Load the order lines with the orders in findByCustomerId,
+    set a batch fetch size (10 to 100) as a safety net for other lazy paths, and log SQL at debug so the query count
+    can be seen.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every requirement is met yet.
+limitations:
+- 'No JVM, compiler or build tool runs here: your configuration and source files are parsed and checked.'
+- Only the behaviour named in the tasks is judged, so an unusual but valid rewrite of Java code may not be recognised.

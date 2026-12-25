@@ -1,9 +1,9 @@
-title: Container Logs — Automation Lab (set 2)
+title: 'Docker: gateway has no health check, thumbnailer is OOM killed and transcoder hogs every CPU'
 slug: academy-docker-017-automation-logs-2
 technology: docker
 category: Build
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: docker
 time_limit: 1200
@@ -11,52 +11,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Container Logs: what a container printed before it stopped.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Turn the manual checks into a repeatable list. Focus on what a container printed before it
-  stopped.
+  SYMPTOM:
+
+  1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
+
+  2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify what a container printed before it stopped
-- Explain what each walkthrough step tells you
-- Write down the commands you would put in a script
-initial_state: The practice lab is open. Start by looking at what a container printed before it stopped.
+  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; `thumbnailer`
+  runs within a 300-768 MiB limit and answers on port 9320; `transcoder` is limited to 1.5 CPUs or fewer.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Define a health check that exercises the service
+- Recognise an OOM kill and size the limit correctly
+- Limit the CPU share of a noisy neighbour
+initial_state: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+  reports no health status.
+
+  2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+  3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Container Logs: what a container printed
-    before it stopped.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.Health}}'
+    gateway (2) docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' thumbnailer (3) docker inspect -f '{{.HostConfig.NanoCpus}}'
+    transcoder
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker ps -a`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) `thumbnailer` is limited
+    to 128 MiB, below its working set, so the kernel kills it (exit 137). (3) `transcoder` has no CPU limit.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker logs $(docker ps -aq | head -1)`. Compare it with what
-    the first step showed.'
+  content: 'How to approach each repair: (1) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
+    || exit 1" --health-interval 5s (2) docker update --memory 512m --memory-swap 512m thumbnailer, then docker
+    start thumbnailer. (3) docker update --cpus 1 transcoder'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker system df`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `gateway` has a passing HTTP health check and serves port 9420.
+    (2) `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. (3) `transcoder` is limited to 1.5
+    CPUs or fewer.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker ps -a`
+    docker rm -f gateway
 
-    2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
 
-    3. In the terminal, run `docker system df`
+    docker update --memory 512m --memory-swap 512m thumbnailer
 
-    Write down the commands you would put in a script.'
-summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-  it stopped.'
+    docker start thumbnailer
+
+    docker update --cpus 1 transcoder'
+summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; `thumbnailer`
+  runs within a 300-768 MiB limit and answers on port 9320; `transcoder` is limited to 1.5 CPUs or fewer.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +93,10 @@ tags:
 - docker
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- --health-cmd options
+- Reading OOMKilled and exit code 137
+- CPU limits with docker update
 environment:
   nodes:
   - role: primary
@@ -83,24 +113,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Container Logs (not scored): look at what a container printed before
-    it stopped.'
+  summary: 'docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer
+
+    docker update --cpus 1 transcoder'
   files_changed: []
   commands_run:
-  - docker ps -a
-  - docker logs $(docker ps -aq | head -1)
-  - docker system df
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at what a container printed before it stopped:
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  - docker update --cpus 1 transcoder
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK
+  is defined for `gateway`.
 
-  1. In the terminal, run `docker ps -a`
+  docker rm -f gateway
 
-  2. In the terminal, run `docker logs $(docker ps -aq | head -1)`
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
 
-  3. In the terminal, run `docker system df`
 
-  Write down the commands you would put in a script.'
+  2. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
+  128 MiB, below its working set, so the kernel kills it (exit 137).
+
+  docker update --memory 512m --memory-swap 512m thumbnailer
+
+  docker start thumbnailer
+
+
+  3. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
+
+  docker update --cpus 1 transcoder'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: gateway has no health check, thumbnailer is OOM killed and transcoder hogs every CPU'
+  description: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420;
+    `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320; `transcoder` is limited to 1.5 CPUs
+    or fewer.'
+  background: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+    reports no health status.
+
+    2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+
+    3. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

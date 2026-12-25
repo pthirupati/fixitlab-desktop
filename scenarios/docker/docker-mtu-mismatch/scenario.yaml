@@ -1,4 +1,4 @@
-title: Container Network MTU Mismatch
+title: 'Docker: docs does not answer on 9380, ledger cannot write its volume and collector can overwrite host configuration'
 slug: docker-mtu-mismatch
 technology: docker
 category: Build
@@ -10,55 +10,83 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Container Network MTU Mismatch. A host whose Docker network MTU is wrong for the
-  underlay.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Large flows from containers hang; Apply the documented fix in /etc/docker/daemon.json;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose Docker network MTU is wrong for the underlay.
-objectives: &id001
-- 'Confirm the issue: Large flows from containers hang'
-- Apply the documented fix in /etc/docker/daemon.json
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: http://localhost:9380 is served by `docs`; `ledger` runs as its non-root
+  user on volume ledger-data; `collector` mounts the host configuration directory read-only.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+  2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+  be kept.
+
+  3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.'
+objectives:
+- Map a host port to the port the application really listens on
+- Fix volume ownership without running the service as root
+- Mount host configuration read-only
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose Docker network MTU is wrong for the underlay. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port docs; docker inspect
+    -f '{{.Config.ExposedPorts}}' docs (2) docker logs ledger; docker run --rm -v ledger-data:/data alpine ls -ln
+    /data (3) docker inspect -f '{{.Mounts}}' collector
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -u docker -n 20`. In the terminal, run `docker
-    info`.
+  content: 'What is wrong underneath: (1) Host port 9380 is mapped to container port 80 while the application listens
+    on 3000. (2) The files in the volume belong to root, and the application user cannot write them. (3) The bind
+    mount was made without :ro.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Large flows from containers hang.'
+  content: 'How to approach each repair: (1) The application listens on 3000 inside the container: recreate with
+    -p 9380:3000. (2) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data alpine chown
+    -R 10002:10002 /data, then docker start ledger. (3) docker rm -f collector; docker run -d --name collector -v
+    /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) http://localhost:9380 is served by `docs`. (2) `ledger` runs
+    as its non-root user on volume ledger-data. (3) `collector` mounts the host configuration directory read-only.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `journalctl -u docker -n 20`
+    docker rm -f docs
 
-    2. In the terminal, run `docker info`
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
-    3. In the terminal, run `systemctl status docker`
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-    4. In the terminal, run `docker network ls`
+    docker start ledger
 
-    Put this in /etc/docker/daemon.json:
+    docker rm -f collector
 
-    "mtu": 1450'
-summary: 'Container Network MTU Mismatch (practice, not scored): Confirm the issue: Large flows from containers
-  hang; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
+summary: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `ledger` runs as its non-root
+  user on volume ledger-data; `collector` mounts the host configuration directory read-only.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +96,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Port publishing
+- Volume files keep their numeric owner
+- The ro mount flag
 environment:
   nodes:
   - role: primary
@@ -85,35 +116,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Container Network MTU Mismatch (practice, not scored): Confirm the issue: Large flows from
-    containers hang; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is
-    corrected.'
-  files_changed:
-  - /etc/docker/daemon.json
+  summary: 'docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+
+    docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+
+    docker start ledger
+
+    docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
+  files_changed: []
   commands_run:
-  - journalctl -u docker -n 20
-  - docker info
-  - systemctl status docker
-  - docker network ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/docker/daemon.json (no
-  container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host whose Docker network MTU is wrong for the underlay.
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
+  - docker start ledger
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container
+  port 80 while the application listens on 3000.
+
+  docker rm -f docs
+
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0
 
 
-  Walkthrough:
+  2. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume belong to root, and
+  the application user cannot write them.
 
-  1. In the terminal, run `journalctl -u docker -n 20`
+  docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
-  2. In the terminal, run `docker info`
-
-  3. In the terminal, run `systemctl status docker`
-
-  4. In the terminal, run `docker network ls`
+  docker start ledger
 
 
-  Put this in /etc/docker/daemon.json:
+  3. `collector` mounts the host configuration directory read-only. Cause: The bind mount was made without :ro.
 
-  "mtu": 1450'
+  docker rm -f collector
+
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: docs does not answer on 9380, ledger cannot write its volume and collector can overwrite host
+    configuration'
+  description: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `ledger` runs as its
+    non-root user on volume ledger-data; `collector` mounts the host configuration directory read-only.'
+  background: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+
+    2. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
+    be kept.
+
+    3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

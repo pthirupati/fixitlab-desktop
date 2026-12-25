@@ -1,94 +1,152 @@
-title: 'AI Infrastructure Engineering: Nvidia-Smi Monitoring — Troubleshooting Drill (set 9)'
-slug: academy-ai-infra-084-troubleshoot-nvidia-smi-9
-technology: ai-infra
-category: Troubleshooting
-difficulty: hard
-scenario_type: fix
 lab_mode: simulation
 simulation_type: gpu
-time_limit: 1200
-max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on AI Infrastructure Nvidia-Smi Monitoring: utilisation, memory and temperature
-  per GPU. Nothing is marked pass or fail, so explore freely.
+max_score: 100
+consoles:
+- gpu
+- terminal
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+dual_terminal: false
+title: H100 NVLink lane down / XID 48 double-bit ECC error
+summary: '2 tickets at once: A: nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with a GPU
+  reset after clients stop. B: dmesg shows Xid 48 on GPU 6. Capture the evidence, drain and reset.'
+initial_state: 'A: nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with a GPU reset after
+  clients stop. B: dmesg shows Xid 48 on GPU 6. Capture the evidence, drain and reset.'
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (H100 NVLink lane down): nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with a GPU reset after clients stop.
 
-  ENVIRONMENT: The AI Infrastructure practice terminal. Changes stay inside this lab session.
+  TICKET B (XID 48 double-bit ECC error): dmesg shows Xid 48 on GPU 6. Capture the evidence, drain and reset.
 
+  ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on utilisation,
-  memory and temperature per GPU.
+  OBJECTIVE: A: Resolved on the running system: H100 NVLink lane down; Confirmed with `nvidia-smi nvlink --status -i 2 -l 7`: H100 NVLink lane down. B: Resolved on the running system: XID 48 double-bit ECC error; Confirmed with `nvidia-smi -q -i 6 -d ECC`: XID 48 double-bit ECC error.
 
+  RULES: A: Change only what the fault needs and keep the rest of each configuration file. B: Change only what the fault needs and keep the rest of each configuration file. Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify utilisation, memory and temperature per GPU
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at utilisation, memory and temperature per GPU.
+  LIMITATIONS: A training model of a Linux server: only the commands and options the lab needs are implemented, and no hardware is touched.
+objectives:
+- 'Resolved on the running system: H100 NVLink lane down'
+- 'Confirmed with `nvidia-smi nvlink --status -i 2 -l 7`: H100 NVLink lane down'
+- 'Resolved on the running system: XID 48 double-bit ECC error'
+- 'Confirmed with `nvidia-smi -q -i 6 -d ECC`: XID 48 double-bit ECC error'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 20
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nvidia-Smi Monitoring: utilisation, memory
-    and temperature per GPU.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with `nvidia-smi nvlink --status -i 2 -l 7` and check it against the symptom: nvidia-smi nvlink reports link
+    7 of GPU 2 inactive; the fabric recovers with a GPU reset after clients stop. Ticket B: Start with `nvidia-smi
+    -q -i 6 -d ECC` and check it against the symptom: dmesg shows Xid 48 on GPU 6.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `nvidia-smi`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: nvidia-smi nvlink reports link 7 of GPU 2 inactive;
+    the fabric recovers with a GPU reset after clients stop. (Resolved on the running system: H100 NVLink lane down;
+    Confirmed with `nvidia-smi nvlink --status -i 2 -l 7`: H100 NVLink lane down). Ticket B: dmesg shows Xid 48
+    on GPU 6. Capture the evidence, drain and reset. (Resolved on the running system: XID 48 double-bit ECC error;
+    Confirmed with `nvidia-smi -q -i 6 -d ECC`: XID 48 double-bit ECC error).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu
-    --format=csv`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For ''nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with
+    a GPU reset after clients stop'': work on `systemctl stop inference-worker ...`; `nvidia-smi --gpu-reset -i
+    ...`. Confirm with `nvidia-smi nvlink --status -i 2 -l 7`. Ticket B: Start with `nvidia-smi -q -i 6 -d ECC`
+    and check it against the symptom: dmesg shows Xid 48 on GPU 6.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `nvidia-smi topo -m`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: For ''dmesg shows Xid 48 on GPU 6'': work on `nvidia-bug-report.sh
+    --output-file /root/xid48.log.gz ...`; `kubectl drain gpu-node-07 ...`; `nvidia-smi --gpu-reset -i ...`. Confirm
+    with `nvidia-smi -q -i 6 -d ECC`. Ticket A: For ''nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric
+    recovers with a GPU reset after clients stop'': work on `systemctl stop inference-worker ...`; `nvidia-smi --gpu-reset
+    -i ...`. Confirm with `nvidia-smi nvlink --status -i 2 -l 7`.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `nvidia-smi`
-
-    2. In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv`
-
-    3. In the terminal, run `nvidia-smi topo -m`
-
-    Write down your theory and the one output that supports it.'
-consoles:
-- terminal
-- baremetal
-hosted_as: baremetal
-lab_servers:
-- id: gpu-node-01
-  role: primary
-  hostname: gpu-node-01
-  persona: linux
-appears_in:
-- terminal
-- baremetal
-is_active: false
-retired_reason: 'Graded only by a planted FIXED-OK marker string: the check passes after `echo FIXED-OK
-  >> <file>` with no diagnosis and no fix; replaced by the engine-graded gn-* (GPU) and inf-* (AI infrastructure)
-  labs, see docs/implementation-progress.md'
+  content: 'Near-solution. Ticket A: Commands: systemctl stop inference-worker ; nvidia-smi --gpu-reset -i 2 ; nvidia-smi
+    nvlink --status -i 2 -l 7 Ticket B: Commands: nvidia-bug-report.sh --output-file /root/xid48.log.gz ; kubectl
+    drain gpu-node-07 --ignore-daemonsets ; nvidia-smi --gpu-reset -i 6 ; kubectl uncordon gpu-node-07 ; nvidia-smi
+    -q -i 6 -d ECC'
+what_you_will_learn:
+- H100 NVLink lane down
+- XID 48 double-bit ECC error
+prerequisites:
+- Basic Linux command line
 solution:
-  summary: 'Practice walkthrough for Nvidia-Smi Monitoring (not scored): look at utilisation, memory and
-    temperature per GPU.'
+  summary: 'A: systemctl stop inference-worker ; nvidia-smi --gpu-reset -i 2 ; nvidia-smi nvlink --status -i 2 -l
+    7 B: nvidia-bug-report.sh --output-file /root/xid48.log.gz ; kubectl drain gpu-node-07 --ignore-daemonsets ;
+    nvidia-smi --gpu-reset -i 6 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 6 -d ECC'
   files_changed: []
   commands_run:
-  - nvidia-smi
-  - nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv
-  - nvidia-smi topo -m
-  reference_docs: ai-infra-fundamentals
-solution_explanation: 'Work through these, looking at utilisation, memory and temperature per GPU:
+  - systemctl stop inference-worker
+  - nvidia-smi --gpu-reset -i 2
+  - nvidia-smi nvlink --status -i 2 -l 7
+  - nvidia-bug-report.sh --output-file /root/xid48.log.gz
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - nvidia-smi --gpu-reset -i 6
+  - kubectl uncordon gpu-node-07
+  - nvidia-smi -q -i 6 -d ECC
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (H100 NVLink lane down): For 'nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with a GPU reset after clients stop': work on `systemctl stop inference-worker ...`; `nvidia-smi --gpu-reset -i ...`. Confirm with `nvidia-smi nvlink --status -i 2 -l 7`. Commands, in order: systemctl stop inference-worker ; nvidia-smi --gpu-reset -i 2 ; nvidia-smi nvlink --status -i 2 -l 7
 
-  1. In the terminal, run `nvidia-smi`
-
-  2. In the terminal, run `nvidia-smi --query-gpu=index,name,utilization.gpu,temperature.gpu --format=csv`
-
-  3. In the terminal, run `nvidia-smi topo -m`
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nvidia-Smi Monitoring (not scored): look at utilisation, memory and
-  temperature per GPU.'
+  Ticket B (XID 48 double-bit ECC error): For 'dmesg shows Xid 48 on GPU 6': work on `nvidia-bug-report.sh --output-file /root/xid48.log.gz ...`; `kubectl drain gpu-node-07 ...`; `nvidia-smi --gpu-reset -i ...`. Confirm with `nvidia-smi -q -i 6 -d ECC`. Commands, in order: nvidia-bug-report.sh --output-file /root/xid48.log.gz ; kubectl drain gpu-node-07 --ignore-daemonsets ; nvidia-smi --gpu-reset -i 6 ; kubectl uncordon gpu-node-07 ; nvidia-smi -q -i 6 -d ECC
+tasks:
+- id: task_1
+  title: 'Resolved on the running system: H100 NVLink lane down'
+  description: 'Start with: nvidia-smi nvlink --status -i 2 -l 7'
+  background: H100 NVLink lane down
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi nvlink --status -i 2 -l 7'
+- id: task_2
+  title: 'Confirmed with `nvidia-smi nvlink --status -i 2 -l 7`: H100 NVLink lane down'
+  description: Run nvidia-smi nvlink --status -i 2 -l 7 after the change.
+  background: H100 NVLink lane down
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi nvlink --status -i 2 -l 7 after the change.
+- id: task_3
+  title: 'Resolved on the running system: XID 48 double-bit ECC error'
+  description: 'Start with: nvidia-smi -q -i 6 -d ECC'
+  background: XID 48 double-bit ECC error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Start with: nvidia-smi -q -i 6 -d ECC'
+- id: task_4
+  title: 'Confirmed with `nvidia-smi -q -i 6 -d ECC`: XID 48 double-bit ECC error'
+  description: Run nvidia-smi -q -i 6 -d ECC after the change.
+  background: XID 48 double-bit ECC error
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Run nvidia-smi -q -i 6 -d ECC after the change.
+slug: academy-ai-infra-084-troubleshoot-nvidia-smi-9
+technology: ai-infra
+category: Troubleshooting
+scenario_type: fix
+is_free: false
+tags:
+- fix
+- hands-on
+- ai-infra
+- nvidia-smi
+jira_priority: Medium
+graded_family: practice_composite

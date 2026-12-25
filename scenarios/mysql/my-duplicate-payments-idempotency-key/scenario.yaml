@@ -42,24 +42,25 @@ initial_state: A gateway timeout made clients retry. Payments with the same idem
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Find the duplicates first: SELECT idem_key, COUNT(*) FROM payments WHERE idem_key
-    IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1.'
+  content: 'ORIENT - SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL
+    group: are those 40 rows duplicates of each other?'
 - order: 2
   cost: 10
-  content: APPROACH - To keep the earliest, keep MIN(id) per key and delete every other row whose key
-    is not NULL.
+  content: 'APPROACH - Clean up and then prevent: delete the later copies of each non-NULL idem_key, keeping the
+    smallest id, then let a UNIQUE index refuse new copies.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - A UNIQUE index treats each NULL as a different value, so any number of legacy
-    NULL-key rows are allowed alongside it.
+  content: WHICH TOOL - GROUP BY puts all NULL keys in one group, so a plain 'keep MIN(id) per key' would delete
+    39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Do not group NULLs together: GROUP BY idem_key puts all 40 NULL rows in one
-    group, and MIN(id) would delete 39 real payments.'
+  content: NARROW DOWN - A UNIQUE index treats NULLs as distinct, so legacy and future keyless rows stay allowed.
+    Building it before the delete fails on the existing duplicates.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Create the unique index after the delete, otherwise it fails on the existing
-    duplicates.
+  content: 'NEAR-SOLUTION - In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT
+    MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON
+    payments(idem_key);'
 summary: Remove the duplicate charges created by retries and make duplicates impossible, without touching
   the legacy payments that have no key.
 estimated_minutes: 25

@@ -1,4 +1,5 @@
-title: 'OpenStack: Quotas — Integration Lab (set 13)'
+title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and the public address
+  still points at the old server'
 slug: academy-openstack-130-integration-quotas-13
 technology: openstack
 category: Cross-Technology
@@ -6,78 +7,136 @@ difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenStack Quotas: project limits against current use. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: The private cloud team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The OpenStack practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline OpenStack cloud. Use Horizon in the lab or the openstack CLI there. No real cloud
+  is contacted.
 
 
-  OBJECTIVE: Find what this depends on and what depends on it. Focus on project limits against current
-  use.
+  SYMPTOM: Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has a
+  failing DIMM and render-01 still runs on it. DNS resolves to 172.24.4.160, which is still on portal-old.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify project limits against current use
-- Explain what each walkthrough step tells you
-- Write down each dependency you can see
-initial_state: The practice lab is open. Start by looking at project limits against current use.
+  OBJECTIVE: Enable the nova-compute service on compute-02. Disable nova-compute on compute-03 and live migrate
+  render-01 to another host. Move floating IP 172.24.4.160 from portal-old to portal-new.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
+  and it was never compared with a live deployment. Build and migration times are seconds.'
+objectives:
+- Enable the nova-compute service on compute-02.
+- Disable nova-compute on compute-03 and live migrate render-01 to another host.
+- Move floating IP 172.24.4.160 from portal-old to portal-new.
+initial_state: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03
+  has a failing DIMM and render-01 still runs on it. DNS resolves to 172.24.4.160, which is still on portal-old.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Quotas: project limits against current use.'
+  content: Where to look. (1) Admin > Compute services (openstack compute service list). (2) Admin > Hypervisors,
+    and render-01's host. (3) Network > Floating IPs.
 - order: 2
   cost: 10
-  content: 'Step 1: In the OpenStack console, open Admin views and read used against limit under Projects
-    and quotas. Read everything it shows.'
+  content: What is wrong. (1) nova-compute on compute-02 is disabled. (2) compute-03 is still schedulable and hosts
+    render-01. (3) 172.24.4.160 is associated with portal-old.
 - order: 3
   cost: 25
-  content: 'Step 2: In the OpenStack console''s Cloud shell (sign in first), run `openstack server list`.
-    Compare it with what the first step showed.'
+  content: Which control changes it. (1) openstack compute service set --enable (2) Disable the compute service,
+    then openstack server migrate --live-migration (3) Disassociate it, then associate it with the new server.
 - order: 4
   cost: 40
-  content: 'Step 3: In the OpenStack console''s Cloud shell (sign in first), run `openstack volume list`.
-    Put the three results together.'
+  content: Target state. (1) compute-02 service status enabled. (2) compute-03 disabled; render-01 ACTIVE on another
+    host. (3) 172.24.4.160 on portal-new.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the OpenStack console, open Admin views and read used against limit under Projects and quotas
+    1. a compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
 
-    2. In the OpenStack console''s Cloud shell (sign in first), run `openstack server list`
+    2. a host due for repair still runs a server: Disable the compute service, then openstack server migrate --live-migration
+    compute-03 disabled; render-01 ACTIVE on another host.
 
-    3. In the OpenStack console''s Cloud shell (sign in first), run `openstack volume list`
-
-    Write down each dependency you can see.'
+    3. the public address still points at the old server: Disassociate it, then associate it with the new server.
+    172.24.4.160 on portal-new.'
 cross_technology: true
-is_active: false
-retired_reason: Template clone that could not be graded (149 of 151 openstack scenarios returned NO_VALIDATION_SCRIPT);
-  replaced by the graded os-* labs, see docs/implementation-progress.md
 solution:
-  summary: 'Practice walkthrough for Quotas (not scored): look at project limits against current use.'
+  summary: 'A compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
+    A host due for repair still runs a server: Disable the compute service, then openstack server migrate --live-migration
+    compute-03 disabled; render-01 ACTIVE on another host. The public address still points at the old server: Disassociate
+    it, then associate it with the new server. 172.24.4.160 on portal-new.'
   files_changed: []
-  commands_run: []
-  console_commands:
-  - openstack server list
-  - openstack volume list
-  console_steps:
-  - open Admin views and read used against limit under Projects and quotas
+  commands_run:
+  - set_compute_service(host='compute-02', enable=True)
+  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
+  - live_migrate(instance_id='render-01')
+  - disassociate_floating_ip(address='172.24.4.160')
+  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
   reference_docs: openstack-fundamentals
-solution_explanation: 'Work through these, looking at project limits against current use:
+solution_explanation: '1. nova-compute on compute-02 is disabled. openstack compute service set --enable compute-02
+  service status enabled.
 
-  1. In the OpenStack console, open Admin views and read used against limit under Projects and quotas
+  2. compute-03 is still schedulable and hosts render-01. Disable the compute service, then openstack server migrate
+  --live-migration compute-03 disabled; render-01 ACTIVE on another host.
 
-  2. In the OpenStack console''s Cloud shell (sign in first), run `openstack server list`
-
-  3. In the OpenStack console''s Cloud shell (sign in first), run `openstack volume list`
-
-  Write down each dependency you can see.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Quotas (not scored): look at project limits against current use.'
+  3. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the new server. 172.24.4.160
+  on portal-new.'
+what_you_will_learn:
+- nova-compute on compute-02 is disabled.
+- compute-03 is still schedulable and hosts render-01.
+- 172.24.4.160 is associated with portal-old.
+summary: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; the public
+  address still points at the old server.'
+estimated_minutes: 36
+graded_family: openstack_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: host_enable
+    command: '# task:host_enable'
+    next_on: task_check
+    title: Enable the nova-compute service on compute-02.
+    instruction: openstack compute service set --enable Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the nova-compute service on compute-02.
+  - step: 2
+    task: host_drain
+    command: '# task:host_drain'
+    next_on: task_check
+    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    instruction: Disable the compute service, then openstack server migrate --live-migration Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+  - step: 3
+    task: fip_move
+    command: '# task:fip_move'
+    next_on: task_check
+    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
+tasks:
+- id: task_1
+  title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and the public address
+    still points at the old server'
+  description: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; the
+    public address still points at the old server.'
+  background: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has
+    a failing DIMM and render-01 still runs on it. DNS resolves to 172.24.4.160, which is still on portal-old.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path, and it was never
+  compared with a live deployment. Build and migration times are seconds.'

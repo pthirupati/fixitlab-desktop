@@ -1,132 +1,780 @@
-is_active: false
-title: Scale ai-ml permissions (lab 28)
+title: 'Serving in training mode: batch-norm statistics and dropout in eval / Mislabeled training data: find the
+  rows that disagree with all their neighbours'
 slug: ai-ml-lab-28
 technology: ai-ml
 category: Fix
-description: 'CONTEXT: Practice on AI & Machine Learning permissions: who can read the model and the data.
-  Nothing is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on who can read the model and
-  the data.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
 coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify who can read the model and the data
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at who can read the model and the data.
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Serving in training mode: batch-norm statistics and dropout in eval): Serving in training mode: batch-norm statistics and dropout in eval. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. The same request returns different scores depending on what else is in the batch, and a fraction of features are randomly zeroed in production.
+
+  TICKET B (Mislabeled training data: find the rows that disagree with all their neighbours): Mislabeled training data: find the rows that disagree with all their neighbours. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. Training accuracy plateaus at 90% however long the model trains; spot checks show a handful of images carry the wrong tag.
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
+
+  OBJECTIVE: A: Fix solution.py (docstrings hold the exact rules):
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: Implement in solution.py:
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Layers operate on Python lists of floats; no learnable scale and shift, no autograd. The momentum/unbiased-variance conventions follow PyTorch's BatchNorm1d. Two synthetic Gaussian blobs; real noise is rarely uniform and needs per-class analysis and human review. kNN disagreement finds isolated flips, not systematically mislabeled clusters.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: 'A: The same request returns different scores depending on what else is in the batch, and a fraction
+  of features are randomly zeroed in production. solution.py is runnable; the tests fail until you fix it. B: Training
+  accuracy plateaus at 90% however long the model trains; spot checks show a handful of images carry the wrong tag.
+  solution.py is runnable; the tests fail until you fix it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about permissions: who can read the model and the
-    data.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. The row scored alone differs from the same row inside a batch, and eval() changes nothing. Two layers
+    ignore the mode: BatchNorm1d always uses the current batch and dropout is always active. Ticket B: ORIENT —
+    Run it. 12 of 120 labels were flipped by the annotator, so a model that memorises (1-nearest-neighbour) inherits
+    those errors. suspect_labels returns [] so nothing is cleaned yet.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `id`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Implement batch-norm with running statistics (momentum
+    and unbiased variance), inverted dropout, and a model whose eval() switches every layer so serving is deterministic
+    and independent of the batch. (Reproduce the problem: press Run and read what the code or the prompt produces;
+    Change the part of solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden
+    tests cover cases you have not seen). Ticket B: Flag likely label errors with a leave-one-out nearest-neighbour
+    disagreement test (never counting the row itself), then drop them without disturbing the rest. (Reproduce the
+    problem: press Run and read what the code or the prompt produces; Change the part of solution.py above the LAB
+    WORLD marker until the output is right; Pass Check Solution: hidden tests cover cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ls -l /opt`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — BatchNorm1d.forward: if self.training compute mean and biased var over
+    the batch, update running_mean/running_var with the momentum rule (unbiased: var * n / (n - 1)) and raise ValueError
+    for n < 2; else use self.running_mean and self.running_var. Ticket B: ORIENT — Run it. 12 of 120 labels were
+    flipped by the annotator, so a model that memorises (1-nearest-neighbour) inherits those errors. suspect_labels
+    returns [] so nothing is cleaned yet.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ls -ld /var/lib`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: WHICH TOOL — For each i build `others` = every index except i (the
+    row would otherwise be its own nearest neighbour with distance 0 and always agree), sort it by (squared distance,
+    index) and keep the first k. Ticket A: WHICH TOOL — BatchNorm1d.forward: if self.training compute mean and biased
+    var over the batch, update running_mean/running_var with the momentum rule (unbiased: var * n / (n - 1)) and
+    raise ValueError for n < 2; else use self.running_mean and self.running_var.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — Net.train(mode) must set self.training AND self.bn.training; Net.forward passes self.training (not a hard-coded True) to dropout. That propagation is the classic bug behind model.eval() 'not working'. Ticket B: NEAR-SOLUTION — drop_rows: gone = set(indices); keep = [i for i in range(len(X)) if i not in gone]; return [X[i] for i in keep], [y[i] for i in keep]. Return new lists, do not delete from the inputs.
 
-    1. In the terminal, run `id`
+    Reference solution (solution.py):
+    # ===== Ticket A: Serving in training mode: batch-norm statistics and dropout in eval =====
+    """A model that is perfect on the validation notebook gives a different answer for the same input depending on what else is
+    in the request batch, and drops values at random in production. A layer is in training mode while serving.
 
-    2. In the terminal, run `ls -l /opt`
+    Edit the classes in this section. Run shows the same row scored alone and inside a bigger batch.
+    """
+    import math
+    import random
 
-    3. In the terminal, run `ls -ld /var/lib`
 
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on ai-ml scenario: scale permissions on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for permissions (not scored): look at who can read the model and the data.'
-estimated_minutes: 20
+    class BatchNorm1d:
+        def __init__(self, features, momentum=0.1, eps=1e-5):
+            self.features, self.momentum, self.eps = features, momentum, eps
+            self.running_mean = [0.0] * features
+            self.running_var = [1.0] * features
+            self.training = True
+
+        def forward(self, batch):
+            if self.training:
+                n = len(batch)
+                if n < 2:
+                    raise ValueError("need more than one row per batch in training mode")
+                cols = list(zip(*batch))
+                mean = [sum(c) / n for c in cols]
+                var = [sum((v - m) ** 2 for v in c) / n for c, m in zip(cols, mean)]
+                mo = self.momentum
+                self.running_mean = [(1 - mo) * r + mo * m for r, m in zip(self.running_mean, mean)]
+                self.running_var = [(1 - mo) * r + mo * v * n / (n - 1) for r, v in zip(self.running_var, var)]
+            else:
+                mean, var = self.running_mean, self.running_var
+            return [[(x - m) / math.sqrt(v + self.eps) for x, m, v in zip(row, mean, var)] for row in batch]
+
+
+    def dropout(x, p, training, rng):
+        if not 0 <= p < 1:
+            raise ValueError("p must satisfy 0 <= p < 1")
+        if not training or p == 0:
+            return list(x)
+        return [0.0 if rng.random() < p else v / (1 - p) for v in x]
+
+
+    class Net:
+        def __init__(self, features, p=0.5):
+            self.bn = BatchNorm1d(features)
+            self.p = p
+            self.training = True
+
+        def train(self, mode=True):
+            self.training = mode
+            self.bn.training = mode
+            return self
+
+        def eval(self):
+            return self.train(False)
+
+        def forward(self, batch, rng):
+            return [dropout(row, self.p, self.training, rng) for row in self.bn.forward(batch)]
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    def make_batch():
+        """Eight 2-feature samples used to warm up the running statistics."""
+        return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]
+
+
+    if __name__ == "__main__":
+        batch = make_batch()
+        net = Net(2, p=0.5)
+        for _ in range(30):
+            net.forward(batch, random.Random(0))
+        net.eval()
+        row = [4.5, 17.0]
+        alone = net.forward([row], random.Random(1))[0]
+        inside = net.forward([row] + batch, random.Random(2))[0]
+        print("running_mean:", [round(m, 2) for m in net.bn.running_mean], "(true feature means 4.5 and 17.0)")
+        print("same row scored alone    :", [round(v, 3) for v in alone])
+        print("same row inside a batch  :", [round(v, 3) for v in inside])
+        print("deterministic in eval?   :", alone == inside)
+
+
+    # ===== Ticket B: Mislabeled training data: find the rows that disagree with all their neighbours =====
+    """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+    Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+    """
+
+
+    def suspect_labels(X, y, k=5, agree=0.8):
+        out = []
+        for i, x in enumerate(X):
+            others = [j for j in range(len(X)) if j != i]
+            others.sort(key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, X[j])), j))
+            near = others[:k]
+            differ = sum(1 for j in near if y[j] != y[i]) / len(near)
+            if differ >= agree:
+                out.append(i)
+        return out
+
+
+    def drop_rows(X, y, indices):
+        gone = set(indices)
+        keep = [i for i in range(len(X)) if i not in gone]
+        return [X[i] for i in keep], [y[i] for i in keep]
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    def make_data():
+        """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""
+        g = LCG(5)
+        X, y = [], []
+        for i in range(120):
+            c = i % 2
+            cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)
+            X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])
+            y.append(c)
+        flipped = sorted(g.shuffle(range(120))[:12])
+        for i in flipped:
+            y[i] = 1 - y[i]
+        return X, y, flipped
+
+
+    def knn_accuracy(train_X, train_y, test_X, test_y, k=3):
+        hits = 0
+        for x, t in zip(test_X, test_y):
+            near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]
+            vote = sum(train_y[j] for j in near) * 2 > k
+            hits += int(vote) == t
+        return hits / len(test_y)
+
+
+    if __name__ == "__main__":
+        X, y, flipped = make_data()
+        print("rows:", len(X), "| labels flipped by the annotator:", len(flipped))
+        print("1-nearest accuracy on the TRUE labels using the noisy training set is limited by those", len(flipped), "labels")
+        found = suspect_labels(X, y)
+        print("suspect_labels found", len(found), "rows:", found)
+        X2, y2 = drop_rows(X, y, found)
+        print("rows after dropping:", len(X2))
+summary: '2 tickets at once: A: Implement batch-norm with running statistics (momentum and unbiased variance), inverted
+  dropout, and a model whose eval() switches every layer so serving is deterministic and independent of the batch.
+  B: Flag likely label errors with a leave-one-out nearest-neighbour disagreement test (never counting the row itself),
+  then drop them without disturbing the rest.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- What BatchNorm does differently in train and eval
+- Momentum updates and unbiased running variance
+- Inverted dropout and why training scales by 1/(1-p)
+- Propagating train()/eval() to child layers
+- Why label noise limits accuracy and how to screen for it
+- Leave-one-out neighbourhood disagreement
+- Deterministic tie-breaking so cleaning is reproducible
+- Dropping rows without mutating the dataset
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Scale ai-ml permissions (lab 28)
-  description: Restore healthy behavior for Scale ai-ml permissions (lab 28) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This ai ml lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Serving in training mode: batch-norm statistics and dropout in eval'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
   validation:
     type: custom_script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: 'Mislabeled training data: find the rows that disagree with all their neighbours'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: |-
+  Ticket A (Serving in training mode: batch-norm statistics and dropout in eval): model.eval() exists because two common layers behave differently at training and serving time. BatchNorm normalises with batch statistics while training and with running estimates while serving; if the layer stays in training mode a request's answer depends on its batch neighbours and the running statistics keep drifting. Dropout must be the identity at serving time, and training-time dropout is scaled by 1/(1-p) so the expected activation is unchanged. The mode has to be propagated to every sub-module.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """A model that is perfect on the validation notebook gives a different answer for the same input depending on what else is
+  in the request batch, and drops values at random in production. A layer is in training mode while serving.
+
+  Edit the classes in this section. Run shows the same row scored alone and inside a bigger batch.
+  """
+  import math
+  import random
+
+
+  class BatchNorm1d:
+      def __init__(self, features, momentum=0.1, eps=1e-5):
+          self.features, self.momentum, self.eps = features, momentum, eps
+          self.running_mean = [0.0] * features
+          self.running_var = [1.0] * features
+          self.training = True
+
+      def forward(self, batch):
+          if self.training:
+              n = len(batch)
+              if n < 2:
+                  raise ValueError("need more than one row per batch in training mode")
+              cols = list(zip(*batch))
+              mean = [sum(c) / n for c in cols]
+              var = [sum((v - m) ** 2 for v in c) / n for c, m in zip(cols, mean)]
+              mo = self.momentum
+              self.running_mean = [(1 - mo) * r + mo * m for r, m in zip(self.running_mean, mean)]
+              self.running_var = [(1 - mo) * r + mo * v * n / (n - 1) for r, v in zip(self.running_var, var)]
+          else:
+              mean, var = self.running_mean, self.running_var
+          return [[(x - m) / math.sqrt(v + self.eps) for x, m, v in zip(row, mean, var)] for row in batch]
+
+
+  def dropout(x, p, training, rng):
+      if not 0 <= p < 1:
+          raise ValueError("p must satisfy 0 <= p < 1")
+      if not training or p == 0:
+          return list(x)
+      return [0.0 if rng.random() < p else v / (1 - p) for v in x]
+
+
+  class Net:
+      def __init__(self, features, p=0.5):
+          self.bn = BatchNorm1d(features)
+          self.p = p
+          self.training = True
+
+      def train(self, mode=True):
+          self.training = mode
+          self.bn.training = mode
+          return self
+
+      def eval(self):
+          return self.train(False)
+
+      def forward(self, batch, rng):
+          return [dropout(row, self.p, self.training, rng) for row in self.bn.forward(batch)]
+
+  Ticket B (Mislabeled training data: find the rows that disagree with all their neighbours): Label noise caps the quality of every model downstream and is invisible in aggregate metrics. A cheap, model-free screen is neighbourhood disagreement: a point whose k nearest neighbours mostly carry another label is a candidate for relabelling. The key detail is excluding the row itself (leave-one-out); otherwise every point 'agrees with itself' and nothing is ever flagged. Flagged rows should go to a human, or be dropped, before training.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+  Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+  """
+
+
+  def suspect_labels(X, y, k=5, agree=0.8):
+      out = []
+      for i, x in enumerate(X):
+          others = [j for j in range(len(X)) if j != i]
+          others.sort(key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, X[j])), j))
+          near = others[:k]
+          differ = sum(1 for j in near if y[j] != y[i]) / len(near)
+          if differ >= agree:
+              out.append(i)
+      return out
+
+
+  def drop_rows(X, y, indices):
+      gone = set(indices)
+      keep = [i for i in range(len(X)) if i not in gone]
+      return [X[i] for i in keep], [y[i] for i in keep]
 solution:
-  summary: 'Practice walkthrough for permissions (not scored): look at who can read the model and the
-    data.'
-  files_changed: []
-  commands_run:
-  - id
-  - ls -l /opt
-  - ls -ld /var/lib
-  reference_docs: ai-ml-fundamentals
-retired_reason: Template lab graded only by a self-declared marker file (FIX_MARKER / FIXED-OK) with no
-  modelled fault, so it cannot tell broken from fixed; retired, see docs/lab-inventory/defects.md D-001
-solution_explanation: 'Work through these, looking at who can read the model and the data:
+  summary: 'A: model.eval() exists because two common layers behave differently at training and serving time. BatchNorm
+    normalises with batch statistics while training and with running estimates while serving; if the layer stays
+    in training mode a request''s answer depends on its batch neighbours and the running statistics keep drifting.
+    Dropout must be the identity at serving time, and training-time dropout is scaled by 1/(1-p) so the expected
+    activation is unchanged. The mode has to be propagated to every sub-module. Fix is in: forward, dropout, train,
+    eval. B: Label noise caps the quality of every model downstream and is invisible in aggregate metrics. A cheap,
+    model-free screen is neighbourhood disagreement: a point whose k nearest neighbours mostly carry another label
+    is a candidate for relabelling. The key detail is excluding the row itself (leave-one-out); otherwise every
+    point ''agrees with itself'' and nothing is ever flagged. Flagged rows should go to a human, or be dropped,
+    before training. Fix is in: suspect_labels, drop_rows.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Serving in training mode: batch-norm statistics and dropout in eval =====
+      """A model that is perfect on the validation notebook gives a different answer for the same input depending on what else is
+      in the request batch, and drops values at random in production. A layer is in training mode while serving.
 
-  1. In the terminal, run `id`
+      Edit the classes in this section. Run shows the same row scored alone and inside a bigger batch.
+      """
+      import math
+      import random
 
-  2. In the terminal, run `ls -l /opt`
 
-  3. In the terminal, run `ls -ld /var/lib`
+      class BatchNorm1d:
+          """Normalise each feature of a batch (a list of equal-length lists). No learnable scale/shift.
 
-  Write down which values you would watch.'
+          train mode: use the batch mean and BIASED variance (divide by n) to normalise and update the running statistics:
+              running_mean = (1 - momentum) * running_mean + momentum * batch_mean
+              running_var  = (1 - momentum) * running_var  + momentum * batch_var * n / (n - 1)      (unbiased)
+              a training batch with one row raises ValueError
+          eval mode: normalise with running_mean and running_var and change nothing.
+          out = (x - mean) / sqrt(var + eps). Initial running_mean = 0, running_var = 1 per feature.
+          """
+
+          def __init__(self, features, momentum=0.1, eps=1e-5):
+              self.features, self.momentum, self.eps = features, momentum, eps
+              self.running_mean = [0.0] * features
+              self.running_var = [1.0] * features
+              self.training = True
+
+          def forward(self, batch):
+              n = len(batch)
+              cols = list(zip(*batch))
+              mean = [sum(c) / n for c in cols]
+              var = [sum((v - m) ** 2 for v in c) / n for c, m in zip(cols, mean)]
+              return [[(x - m) / math.sqrt(v + self.eps) for x, m, v in zip(row, mean, var)] for row in batch]
+
+
+      def dropout(x, p, training, rng):
+          """Inverted dropout on a list of floats. Training: drop an element (0.0) when rng.random() < p, scale survivors by
+          1 / (1 - p). Eval, or p == 0: return a plain copy. ValueError unless 0 <= p < 1."""
+          return [0.0 if rng.random() < p else v / (1 - p) for v in x]
+
+
+      class Net:
+          """BatchNorm1d followed by dropout. train(mode) and eval() must switch EVERY layer."""
+
+          def __init__(self, features, p=0.5):
+              self.bn = BatchNorm1d(features)
+              self.p = p
+              self.training = True
+
+          def train(self, mode=True):
+              self.training = mode
+              return self
+
+          def eval(self):
+              return self.train(False)
+
+          def forward(self, batch, rng):
+              return [dropout(row, self.p, True, rng) for row in self.bn.forward(batch)]
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      def make_batch():
+          """Eight 2-feature samples used to warm up the running statistics."""
+          return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]
+
+
+      if __name__ == "__main__":
+          batch = make_batch()
+          net = Net(2, p=0.5)
+          for _ in range(30):
+              net.forward(batch, random.Random(0))
+          net.eval()
+          row = [4.5, 17.0]
+          alone = net.forward([row], random.Random(1))[0]
+          inside = net.forward([row] + batch, random.Random(2))[0]
+          print("running_mean:", [round(m, 2) for m in net.bn.running_mean], "(true feature means 4.5 and 17.0)")
+          print("same row scored alone    :", [round(v, 3) for v in alone])
+          print("same row inside a batch  :", [round(v, 3) for v in inside])
+          print("deterministic in eval?   :", alone == inside)
+
+
+      # ===== Ticket B: Mislabeled training data: find the rows that disagree with all their neighbours =====
+      """Image-tagging labels were typed by hand and some are wrong. Find the suspicious rows before they reach training.
+
+      Edit the functions in this section. Run prints how a nearest-neighbour model copes with the noisy labels.
+      """
+
+
+      def suspect_labels(X, y, k=5, agree=0.8):
+          """Return the sorted indices i whose label looks wrong.
+
+          For row i take its k nearest OTHER rows (squared Euclidean distance, ties broken by the lower index; never the row
+          itself). Row i is suspect when the share of those neighbours whose label differs from y[i] is >= agree.
+          """
+          return []
+
+
+      def drop_rows(X, y, indices):
+          """New (X, y) without the rows at `indices`, order kept."""
+          return X, y
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      def make_data():
+          """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""
+          g = LCG(5)
+          X, y = [], []
+          for i in range(120):
+              c = i % 2
+              cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)
+              X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])
+              y.append(c)
+          flipped = sorted(g.shuffle(range(120))[:12])
+          for i in flipped:
+              y[i] = 1 - y[i]
+          return X, y, flipped
+
+
+      def knn_accuracy(train_X, train_y, test_X, test_y, k=3):
+          hits = 0
+          for x, t in zip(test_X, test_y):
+              near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]
+              vote = sum(train_y[j] for j in near) * 2 > k
+              hits += int(vote) == t
+          return hits / len(test_y)
+
+
+      if __name__ == "__main__":
+          X, y, flipped = make_data()
+          print("rows:", len(X), "| labels flipped by the annotator:", len(flipped))
+          print("1-nearest accuracy on the TRUE labels using the noisy training set is limited by those", len(flipped), "labels")
+          found = suspect_labels(X, y)
+          print("suspect_labels found", len(found), "rows:", found)
+          X2, y2 = drop_rows(X, y, found)
+          print("rows after dropping:", len(X2))
+    readonly: false
+  visible_tests:
+  - name: 'A: eval output for a row does not depend on its batch neighbours'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n', W.__dict__)
+      import random
+      net = Net(2, p=0.5)
+      for _ in range(20):
+          net.forward(W.make_batch(), random.Random(0))
+      net.eval()
+      row = [4.5, 17.0]
+      a = net.forward([row], random.Random(1))[0]
+      b = net.forward([row] + W.make_batch(), random.Random(2))[0]
+      assert a == b, (a, b)
+  - name: 'A: dropout is the identity in eval mode'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n', W.__dict__)
+      import random
+      assert dropout([1.0, 2.0, 3.0], 0.5, False, random.Random(0)) == [1.0, 2.0, 3.0]
+  - name: 'B: most of the flipped labels are found'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      found = suspect_labels(X, y)
+      assert len(set(found) & set(flipped)) >= 10, "found only %d of %d" % (len(set(found) & set(flipped)), len(flipped))
+  - name: 'B: drop_rows removes exactly the requested rows'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n', W.__dict__)
+      X, y, _ = W.make_data()
+      X2, y2 = drop_rows(X, y, [0, 5])
+      assert len(X2) == len(y2) == len(X) - 2 and X2[0] == X[1]
+  hidden_tests:
+  - name: 'A: training mode normalises with the batch (zero mean, unit variance) and updates running stats'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      bn = BatchNorm1d(2)
+      out = bn.forward(W.make_batch())
+      for f in range(2):
+          col = [r[f] for r in out]
+          assert abs(sum(col) / len(col)) < 1e-9
+          assert abs(sum(v * v for v in col) / len(col) - 1) < 1e-4
+      assert abs(bn.running_mean[0] - 0.45) < 1e-9 and abs(bn.running_mean[1] - 1.7) < 1e-9, bn.running_mean
+      assert abs(bn.running_var[0] - (0.9 * 1.0 + 0.1 * 5.25 * 8 / 7)) < 1e-9, bn.running_var
+  - name: 'A: running statistics converge to the data statistics with momentum'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      bn = BatchNorm1d(2, momentum=0.2)
+      for _ in range(200):
+          bn.forward(W.make_batch())
+      assert abs(bn.running_mean[0] - 4.5) < 1e-6 and abs(bn.running_mean[1] - 17.0) < 1e-6
+      assert abs(bn.running_var[0] - 6.0) < 1e-4 and abs(bn.running_var[1] - 24.0) < 1e-3
+  - name: 'A: eval mode uses and never changes the running statistics'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      bn = BatchNorm1d(2)
+      bn.running_mean, bn.running_var = [4.5, 17.0], [6.0, 24.0]
+      bn.training = False
+      before = (list(bn.running_mean), list(bn.running_var))
+      out = bn.forward([[4.5, 17.0], [10.5, 17.0 + 24.0 ** 0.5]])
+      assert abs(out[0][0]) < 1e-9 and abs(out[0][1]) < 1e-9
+      assert abs(out[1][0] - 6.0 / (6.0 + 1e-5) ** 0.5) < 1e-9 and abs(out[1][1] - 24.0 ** 0.5 / (24.0 + 1e-5) ** 0.5) < 1e-9
+      assert (bn.running_mean, bn.running_var) == before
+  - name: 'A: a one-row training batch is rejected (variance is undefined)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      bn = BatchNorm1d(2)
+      try:
+          bn.forward([[1.0, 2.0]])
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("expected ValueError")
+  - name: 'A: inverted dropout keeps the expected value in training and validates p'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      import random
+      rnd = random.Random(0)
+      x = [2.0] * 4000
+      y = dropout(x, 0.25, True, rnd)
+      assert set(y) == {0.0, 2.0 / 0.75}
+      assert abs(sum(y) / len(y) - 2.0) < 0.1
+      assert dropout(x[:3], 0.0, True, rnd) == [2.0, 2.0, 2.0]
+      for bad in (-0.1, 1.0, 1.5):
+          try:
+              dropout([1.0], bad, True, rnd)
+          except ValueError:
+              continue
+          raise AssertionError("expected ValueError for p=%r" % bad)
+  - name: 'A: dropout never consumes randomness in eval and returns a copy'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      import random
+      rnd = random.Random(5)
+      state = rnd.getstate()
+      x = [1.0, 2.0]
+      y = dropout(x, 0.5, False, rnd)
+      assert y == x and y is not x and rnd.getstate() == state
+  - name: 'A: Net.eval() switches every layer and train() switches them back'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      import random
+      net = Net(2, p=0.5)
+      net.eval()
+      assert net.training is False and net.bn.training is False
+      net.train()
+      assert net.training is True and net.bn.training is True
+      net.eval()
+      rnd = random.Random(0)
+      out = net.forward(W.make_batch(), rnd)
+      assert len(out) == 8 and all(v != 0.0 for row in out for v in row), "dropout still active in eval"
+      assert net.forward(W.make_batch(), random.Random(1)) == net.forward(W.make_batch(), random.Random(2))
+  - name: 'A: serving the same row twice, with different random seeds and neighbours, gives one answer'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('def make_batch():\n    """Eight 2-feature samples used to warm up the running statistics."""\n    return [[1.0, 10.0], [2.0, 12.0], [3.0, 14.0], [4.0, 16.0], [5.0, 18.0], [6.0, 20.0], [7.0, 22.0], [8.0, 24.0]]\n\n', W.__dict__)
+      import random
+      net = Net(2, p=0.5)
+      for i in range(30):
+          net.forward(W.make_batch(), random.Random(i))
+      net.eval()
+      outs = {tuple(net.forward([[3.0, 14.0]] + W.make_batch()[:k], random.Random(k))[0]) for k in range(0, 8)}
+      assert len(outs) == 1, outs
+  - name: 'B: precision: clean rows are not accused'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      found = suspect_labels(X, y)
+      false_alarms = [i for i in found if i not in flipped]
+      assert len(false_alarms) <= 2, false_alarms
+      assert set(flipped) <= set(found), "missed flips: %s" % sorted(set(flipped) - set(found))
+  - name: 'B: a row is never its own neighbour'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [0.1], [0.2], [5.0]]
+      y = [0, 0, 1, 1]
+      assert suspect_labels(X, y, k=2, agree=1.0) == [2], suspect_labels(X, y, k=2, agree=1.0)
+  - name: 'B: agree is a real threshold on the share of disagreeing neighbours'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [0.1], [0.2], [0.3], [0.4], [9.0]]
+      y = [0, 0, 1, 1, 0, 1]
+      assert suspect_labels(X, y, k=4, agree=0.75) == [2, 3], suspect_labels(X, y, k=4, agree=0.75)
+      assert suspect_labels(X, y, k=4, agree=1.0) == []
+      assert suspect_labels(X, y, k=4, agree=0.5) == [0, 1, 2, 3, 4, 5]
+  - name: 'B: k is respected: a larger neighbourhood changes who is suspect'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]]
+      y = [0, 0, 1, 0, 0, 0]
+      assert suspect_labels(X, y, k=1, agree=1.0) == [2, 3], suspect_labels(X, y, k=1, agree=1.0)
+      assert suspect_labels(X, y, k=3, agree=1.0) == [2], suspect_labels(X, y, k=3, agree=1.0)
+  - name: 'B: ties in distance go to the lower index (deterministic output)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X = [[0.0], [1.0], [-1.0], [5.0]]
+      y = [0, 1, 0, 1]
+      assert suspect_labels(X, y, k=1, agree=1.0) == [0, 1], suspect_labels(X, y, k=1, agree=1.0)
+  - name: 'B: dropping the suspects does not touch the input and keeps order'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      import copy
+      X, y, _ = W.make_data()
+      sx, sy = copy.deepcopy(X), copy.deepcopy(y)
+      found = suspect_labels(X, y)
+      X2, y2 = drop_rows(X, y, found)
+      assert X == sx and y == sy
+      assert len(X2) == len(X) - len(found)
+      assert [r for i, r in enumerate(X) if i not in set(found)] == X2
+      assert drop_rows(X, y, []) == (X, y) and drop_rows(X, y, []) is not None
+  - name: 'B: a model trained on the filtered set is more accurate on the true labels'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    """Two well separated 2-D blobs, then 12 of the 120 labels flipped by a careless annotator. Returns X, y, flipped."""\n    g = LCG(5)\n    X, y = [], []\n    for i in range(120):\n        c = i % 2\n        cx, cy = (0.0, 0.0) if c == 0 else (4.0, 4.0)\n        X.append([round(cx + (g.rand() - 0.5) * 2.4, 3), round(cy + (g.rand() - 0.5) * 2.4, 3)])\n        y.append(c)\n    flipped = sorted(g.shuffle(range(120))[:12])\n    for i in flipped:\n        y[i] = 1 - y[i]\n    return X, y, flipped\n\n\ndef knn_accuracy(train_X, train_y, test_X, test_y, k=3):\n    hits = 0\n    for x, t in zip(test_X, test_y):\n        near = sorted(range(len(train_X)), key=lambda j: (sum((a - b) ** 2 for a, b in zip(x, train_X[j])), j))[:k]\n        vote = sum(train_y[j] for j in near) * 2 > k\n        hits += int(vote) == t\n    return hits / len(test_y)\n\n', W.__dict__)
+      X, y, flipped = W.make_data()
+      true_y = [1 - v if i in set(flipped) else v for i, v in enumerate(y)]
+      noisy = W.knn_accuracy(X, y, X, true_y, k=1)
+      X2, y2 = drop_rows(X, y, suspect_labels(X, y))
+      clean = W.knn_accuracy(X2, y2, X, true_y, k=1)
+      assert clean > noisy + 0.05, (noisy, clean)
+  timeout: 24
+  instructions: |
+    Ticket A: Fix solution.py (docstrings hold the exact rules):
+      BatchNorm1d.forward: batch statistics + running-statistics update in training, running statistics only in eval.
+      dropout(x, p, training, rng): inverted dropout, identity in eval, ValueError unless 0 <= p < 1.
+      Net.train(mode)/eval(): switch the BatchNorm layer too, and forward must respect the mode.
+    Success = in eval mode a row's output does not depend on the batch around it and nothing is randomly dropped.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: Implement in solution.py:
+      suspect_labels(X, y, k=5, agree=0.8): sorted indices whose k nearest OTHER rows (squared Euclidean distance, ties by lower index) disagree with y[i] in at least `agree` of cases.
+      drop_rows(X, y, indices): new (X, y) without those rows, order kept.
+    Success = nearly all flipped labels are found with very few false alarms.
+    Click Run to try it, then Check Solution to grade.

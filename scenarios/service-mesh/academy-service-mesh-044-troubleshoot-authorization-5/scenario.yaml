@@ -1,4 +1,5 @@
-title: 'Service Mesh: Authorization — Troubleshooting Drill (set 5)'
+title: 'Service mesh: a deny rule blocks reads, anyone can modify audit records and invoices routes to a service
+  that does not exist'
 slug: academy-service-mesh-044-troubleshoot-authorization-5
 technology: service-mesh
 category: Troubleshooting
@@ -11,67 +12,123 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Service Mesh Authorization: which workloads may call which. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on which workloads
-  may call which.
+  SYMPTOM:
+
+  1. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
+
+  2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which workloads may call which
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at which workloads may call which.
+  OBJECTIVE: Resolve every reported problem: documents can be read (GET) but DELETE is refused; audit accepts GET
+  only; POST and DELETE get 403; Requests to invoices succeed.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Narrow a DENY policy
+- Write a least-privilege policy
+- Fix a route destination
+initial_state: '1. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
+
+  2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Authorization: which workloads may call which.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get authorizationpolicy
+    -n library -o yaml (2) kubectl get authorizationpolicy -n records (3) istioctl analyze -n accounts
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get authorizationpolicies -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The DENY rule also lists GET. (2) No authorization policy exists. (3)
+    The route destination is `invoice`, which is not a service.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get pods -A`. Compare it with what the first step showed.'
+  content: 'How to approach each repair: (1) The DENY rule should list only DELETE. (2) Add an ALLOW AuthorizationPolicy
+    selecting app=audit whose only operation is GET (write it in records.yaml). (3) The route destination must be
+    the Kubernetes service name.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `istioctl analyze`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) documents can be read (GET) but DELETE is refused. (2) audit
+    accepts GET only; POST and DELETE get 403. (3) Requests to invoices succeed.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get authorizationpolicies -A`
-
-    2. In the terminal, run `kubectl get pods -A`
-
-    3. In the terminal, run `istioctl analyze`
-
-    Write down your theory and the one output that supports it.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nEdit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\n\
+    metadata:\n  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n\
+    \  action: DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+    Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
+    \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\
+    Edit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n\
+    \        host: invoices\nkubectl apply -f accounts.yaml"
 solution:
-  summary: 'Practice walkthrough for Authorization (not scored): look at which workloads may call which.'
-  files_changed: []
+  summary: "Edit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n  action:\
+    \ DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+    Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
+    \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\
+    Edit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n\
+    \        host: invoices\nkubectl apply -f accounts.yaml"
+  files_changed:
+  - library.yaml
+  - records.yaml
+  - accounts.yaml
   commands_run:
-  - kubectl get authorizationpolicies -A
-  - kubectl get pods -A
-  - istioctl analyze
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at which workloads may call which:
+  - kubectl apply -f library.yaml
+  - kubectl apply -f records.yaml
+  - kubectl apply -f accounts.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. documents can be read (GET) but DELETE is refused. Cause: The DENY rule also lists GET.\n\
+  Edit library.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+  \  name: docs-guard\n  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n  action:\
+  \ DENY\n  rules:\n  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml\n\
+  \n2. audit accepts GET only; POST and DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml\
+  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n\
+  \  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  -\
+  \ to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml\n\n3. Requests to invoices\
+  \ succeed. Cause: The route destination is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\n\
+  spec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply\
+  \ -f accounts.yaml"
+what_you_will_learn:
+- DENY is evaluated before ALLOW
+- An ALLOW policy denies everything it does not list
+- istioctl analyze
+summary: 'Resolve every reported problem: documents can be read (GET) but DELETE is refused; audit accepts GET only;
+  POST and DELETE get 403; Requests to invoices succeed.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: a deny rule blocks reads, anyone can modify audit records and invoices routes to a service
+    that does not exist'
+  description: 'Resolve every reported problem: documents can be read (GET) but DELETE is refused; audit accepts
+    GET only; POST and DELETE get 403; Requests to invoices succeed.'
+  background: '1. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
 
-  1. In the terminal, run `kubectl get authorizationpolicies -A`
+    2. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
 
-  2. In the terminal, run `kubectl get pods -A`
-
-  3. In the terminal, run `istioctl analyze`
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Authorization (not scored): look at which workloads may call which.'
+    3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

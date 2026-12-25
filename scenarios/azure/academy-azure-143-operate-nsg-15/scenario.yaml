@@ -1,4 +1,4 @@
-title: 'Microsoft Azure: Nsg — Daily Operations (set 15)'
+title: 'Nsg: SSH is open to the internet, the analyst cannot read blobs and the pipeline cannot read its secret'
 slug: academy-azure-143-operate-nsg-15
 technology: azure
 category: Operations
@@ -6,74 +6,136 @@ difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
-time_limit: 1200
+time_limit: 4320
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Microsoft Azure Nsg: network security groups and their rules. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separate problems.
 
 
-  ENVIRONMENT: The Microsoft Azure practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s offline Azure subscription (resource group rg-fixitlab-prod, East US). Sign in to the
+  portal in the lab console or use az there. No real Azure API is called.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on network security groups
-  and their rules.
+  SYMPTOM: Defender reports SSH on the admin subnet reachable from anywhere. The analyst gets 403 reading the reports
+  account although they can see it in the portal. The release pipeline fails with Forbidden when it reads from kv-release.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify network security groups and their rules
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at network security groups and their rules.
+  OBJECTIVE: Limit SSH on nsg-admin to the office range. Grant the analyst Storage Blob Data Reader on stfixitreports
+  only. Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
+  may be damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
+  apply at once and only the behaviours this lab needs are modelled.'
+objectives:
+- Limit SSH on nsg-admin to the office range.
+- Grant the analyst Storage Blob Data Reader on stfixitreports only.
+- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+initial_state: Defender reports SSH on the admin subnet reachable from anywhere. The analyst gets 403 reading the
+  reports account although they can see it in the portal. The release pipeline fails with Forbidden when it reads
+  from kv-release.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nsg: network security groups and their rules.'
+  content: Where to look. (1) Network security groups > nsg-admin, Inbound rules. (2) Storage account stfixitreports
+    > Access control (IAM). (3) Key vaults > kv-release > Access policies.
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `az network nsg list -o table`. Read everything it shows.'
+  content: What is wrong. (1) The rule allow-ssh-any on nsg-admin allows 22 from any source. (2) analyst@fixitlab.onmicrosoft.com
+    has Reader (management plane) but no data-plane role. (3) kv-release uses vault access policies and none exists
+    for sp-release-pipeline.
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `az network nic list -o table`. Compare it with what the first
-    step showed.'
+  content: Which control changes it. (1) Edit allow-ssh-any (az network nsg rule update). (2) Add a role assignment
+    scoped to the storage account. (3) Set an access policy (az keyvault set-policy).
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `az vm list -o table`. Put the three results together.'
+  content: Target state. (1) Source of allow-ssh-any is 198.51.100.0/24. (2) Role Storage Blob Data Reader, scope
+    the stfixitreports account (not the subscription). (3) Secret permissions get and list only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. In the terminal, run `az network nsg list -o table`
+    1. SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is
+    198.51.100.0/24.
 
-    2. In the terminal, run `az network nic list -o table`
+    2. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
+    Reader, scope the stfixitreports account (not the subscription).
 
-    3. In the terminal, run `az vm list -o table`
-
-    Write down which values you would watch.'
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (117 of 147 academy-azure-*
-  had no validation, 15 required the same unattached disk and 15 the same NSG fix); replaced by the graded
-  az-* labs, see docs/implementation-progress.md
+    3. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
+    and list only.'
 solution:
-  summary: 'Practice walkthrough for Nsg (not scored): look at network security groups and their rules.'
+  summary: 'SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any
+    is 198.51.100.0/24. The analyst cannot read blobs: Add a role assignment scoped to the storage account. Role
+    Storage Blob Data Reader, scope the stfixitreports account (not the subscription). The pipeline cannot read
+    its secret: Set an access policy (az keyvault set-policy). Secret permissions get and list only.'
   files_changed: []
   commands_run:
-  - az network nsg list -o table
-  - az network nic list -o table
-  - az vm list -o table
+  - update_nsg_rule(nsg_name='nsg-admin', name='allow-ssh-any', source='198.51.100.0/24')
+  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
+  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
   reference_docs: azure-fundamentals
-solution_explanation: 'Work through these, looking at network security groups and their rules:
+solution_explanation: '1. The rule allow-ssh-any on nsg-admin allows 22 from any source. Edit allow-ssh-any (az
+  network nsg rule update). Source of allow-ssh-any is 198.51.100.0/24.
 
-  1. In the terminal, run `az network nsg list -o table`
+  2. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role. Add a role assignment
+  scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
 
-  2. In the terminal, run `az network nic list -o table`
-
-  3. In the terminal, run `az vm list -o table`
-
-  Write down which values you would watch.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nsg (not scored): look at network security groups and their rules.'
+  3. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
+  set-policy). Secret permissions get and list only.'
+what_you_will_learn:
+- The rule allow-ssh-any on nsg-admin allows 22 from any source.
+- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
+- kv-release uses vault access policies and none exists for sp-release-pipeline.
+summary: 'Fix 3 problems: SSH is open to the internet; the analyst cannot read blobs; the pipeline cannot read its
+  secret.'
+estimated_minutes: 36
+graded_family: azure_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: nsg_ssh
+    command: '# task:nsg_ssh'
+    next_on: task_check
+    title: Limit SSH on nsg-admin to the office range.
+    instruction: Edit allow-ssh-any (az network nsg rule update). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Limit SSH on nsg-admin to the office range.
+  - step: 2
+    task: role_blob
+    command: '# task:role_blob'
+    next_on: task_check
+    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+  - step: 3
+    task: kv_policy
+    command: '# task:kv_policy'
+    next_on: task_check
+    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+tasks:
+- id: task_1
+  title: 'Nsg: SSH is open to the internet, the analyst cannot read blobs and the pipeline cannot read its secret'
+  description: 'Fix 3 problems: SSH is open to the internet; the analyst cannot read blobs; the pipeline cannot
+    read its secret.'
+  background: Defender reports SSH on the admin subnet reachable from anywhere. The analyst gets 403 reading the
+    reports account although they can see it in the portal. The release pipeline fails with Forbidden when it reads
+    from kv-release.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete yet.
+limitations:
+- 'A training model of the Azure portal and CLI: it was never compared with a real subscription, changes apply at
+  once and only the behaviours this lab needs are modelled.'

@@ -42,26 +42,25 @@ initial_state: 'Two tellers opened account 1 at the same time, both saw 10,000, 
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Replay the incident by hand: both tellers read version 1. Teller A writes version
-    2. What version does the row have when teller B''s UPDATE arrives, and what version is B trying to
-    write?'
+  content: 'ORIENT - Replay it: both tellers read account 1 at version 1. After A saves version 2, B saves a balance
+    computed from the old row. What in B''s UPDATE reveals that it is stale?'
 - order: 2
   cost: 10
-  content: 'APPROACH - A stale writer announces itself: its new version is not (current version + 1).
-    You can compare NEW.version with OLD.version inside a trigger.'
+  content: APPROACH - A writer that follows the protocol always sends version = current version + 1. A stale one
+    sends a number the row has already reached. The database can compare NEW.version with OLD.version itself.
 - order: 3
   cost: 25
-  content: WHICH TOOL - CREATE TRIGGER ... BEFORE UPDATE ON accounts BEGIN ... END; and SELECT RAISE(ABORT,
-    'message') WHERE <bad condition>; aborts the statement and rolls its changes back.
+  content: WHICH TOOL - A BEFORE UPDATE trigger on accounts may run SELECT RAISE(ABORT, 'message') WHERE <condition>,
+    which cancels the statement and leaves the row unchanged.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Use two guards in one trigger: one for NEW.version <> OLD.version + 1 and one
-    for NEW.balance_cents < 0.'
+  content: 'NARROW DOWN - Two conditions: NEW.version <> OLD.version + 1 (covers stale, missing bump and skipping
+    ahead) and NEW.balance_cents < 0.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - This is optimistic locking. The same idea on other engines is 'UPDATE ... WHERE
-    id = ? AND version = ?' and checking that one row changed; the trigger makes the check impossible
-    to forget.
+  content: 'NEAR-SOLUTION - In solution.sql: CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts BEGIN SELECT
+    RAISE(ABORT, ''stale version'') WHERE NEW.version <> OLD.version + 1; SELECT RAISE(ABORT, ''insufficient funds'')
+    WHERE NEW.balance_cents < 0; END;'
 summary: Make concurrent read-modify-write updates safe by enforcing a version check inside the database.
 estimated_minutes: 30
 xp_reward: 200

@@ -1,107 +1,438 @@
-title: Database Indexes — Learn Lab (set 7)
+title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page
+  / Wrapping the column in a function makes the index useless'
 slug: academy-mysql-061-learn-indexes-7
 technology: mysql
 category: Learn
-difficulty: easy
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on MySQL Database Indexes: indexes and whether queries use them. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even though it is never scanned.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
 
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on indexes and whether queries use
-  them.
+  OBJECTIVE: A: Use scan counts and the index definitions to drop unused and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign key).
+  Task: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+    - uq_customers_email is kept (it enforces uniqueness);
+    - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+    - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+    - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+    - no data changes.
 
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify indexes and whether queries use them
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at indexes and whether queries use them.
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: separate unused, redundant and constraint-enforcing indexes'
+- 'Learn to: recognise a non-sargable predicate'
+initial_state: 'A: Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned
+  in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even
+  though it is never scanned. solution.sql contains the starting point; the tests fail until you finish it. B: ''Logins
+  on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql contains the starting
+  point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Indexes: indexes and whether queries
-    use them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM index_usage ORDER BY scans_90d; and PRAGMA index_list(orders). An index with 0 scans costs every INSERT
+    and UPDATE and helps no query. Check each index''s note too. Ticket B: Run EXPLAIN QUERY PLAN SELECT * FROM
+    logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s WHERE clause actually compare?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW DATABASES;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Use scan counts and the index definitions to drop unused
+    and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign
+    key). (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: separate unused, redundant and constraint-enforcing indexes). Ticket B: Rewrite
+    a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+    (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data
+    you have not seen; Learn to: recognise a non-sargable predicate).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`.
-    Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half
+    the table via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.
+    Ticket B: Run EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what
+    does the view''s WHERE clause actually compare?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: A day is a range of strings: everything from the first possible
+    text of the 14th up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last
+    moment. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half the table
+    via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DROP INDEX idx_customers_region; DROP INDEX idx_orders_customer; DROP INDEX idx_orders_status; DROP INDEX idx_orders_created; DROP INDEX idx_orders_total; Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'.
 
-    1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+    DROP INDEX idx_customers_region;
+    DROP INDEX idx_orders_customer;
+    DROP INDEX idx_orders_status;
+    DROP INDEX idx_orders_created;
+    DROP INDEX idx_orders_total;
 
-    2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
 
-    3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
-
-    Write down what normal looks like.'
-summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-  use them.'
-estimated_minutes: 15
+    -- ===== Ticket B: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
+summary: '2 tickets at once: A: Use scan counts and the index definitions to drop unused and redundant indexes,
+  keeping the unique constraint and the one that serves the busy query (and the foreign key). B: Rewrite a day filter
+  that applies a function to the indexed column into a range the index can use, with identical results.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- indexes
+- database
+- index
+- audit
+- write-amplification
+- foreign-keys
+- sargable
+- ranges
+- query-plan
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Separate unused, redundant and constraint-enforcing indexes
+- Keep the index that serves both a hot query and the foreign key
+- Verify the plans after dropping
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history
+    page'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Wrapping the column in a function makes the index useless
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for Database Indexes (not scored): look at indexes and whether queries
-    use them.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW DATABASES;"
-  - mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"
-  - mysql -e "EXPLAIN SELECT 1;"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at indexes and whether queries use them:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW DATABASES;"`
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  2. In the terminal, run `mysql -e "SELECT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS;"`
+  Reference solution (solution.sql):
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  3. In the terminal, run `mysql -e "EXPLAIN SELECT 1;"`
+  Ticket B (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down what normal looks like.'
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
+
+  Reference solution (solution.sql):
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL, region TEXT NOT NULL);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'c' || n || '@x.com', 'r' || (n % 5) FROM seq;
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + n % 300, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, '2026-' || substr('0' || (1 + n % 12), -2) || '-01', 100 + n FROM seq;
+      CREATE UNIQUE INDEX uq_customers_email ON customers (email);
+      CREATE INDEX idx_customers_region ON customers (region);
+      CREATE INDEX idx_orders_customer ON orders (customer_id);
+      CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);
+      CREATE INDEX idx_orders_status ON orders (status);
+      CREATE INDEX idx_orders_created ON orders (created_at);
+      CREATE INDEX idx_orders_total ON orders (total_cents);
+      CREATE TABLE index_usage (index_name TEXT PRIMARY KEY, scans_90d INTEGER NOT NULL, note TEXT);
+      INSERT INTO index_usage VALUES
+        ('uq_customers_email', 0, 'enforces uniqueness of email'), ('idx_customers_region', 0, NULL), ('idx_orders_customer', 12, 'prefix of idx_orders_customer_created'),
+        ('idx_orders_customer_created', 48210, 'customer history page'), ('idx_orders_status', 3, 'low selectivity: 2 values'), ('idx_orders_created', 0, NULL), ('idx_orders_total', 0, NULL);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+      -- SELECT * FROM index_usage ORDER BY scans_90d;
+      -- DROP INDEX ...;
+
+
+      -- ===== Ticket B: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
+    readonly: false
+  visible_tests:
+  - name: 'A: the unique index survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'uq_customers_email' in indexes('customers')
+  - name: 'A: the history query still uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at')
+      assert 'idx_orders_customer_created' in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: the day filter searches the index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'B: it still returns the rows of the day'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  hidden_tests:
+  - name: 'A: exactly the useful indexes remain on orders'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('orders') if 'autoindex' not in i) == ['idx_orders_customer_created']
+  - name: 'A: customers keeps only the unique index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(i for i in indexes('customers') if 'autoindex' not in i) == ['uq_customers_email']
+  - name: 'A: uniqueness is still enforced'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers VALUES (9999, 'c1@x.com', 'r1')")
+  - name: 'A: deleting by customer uses an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan('DELETE FROM orders WHERE customer_id = 7')
+      assert 'USING' in p and 'INDEX' in p, p
+  - name: 'A: no data was changed'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM customers') == 300
+  - name: 'B: exactly the same ids as the function version'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'B: midnight is in, the next midnight is out'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'B: the last moment of the day is in'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'B: it does not use a function on the column'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'B: the table and index are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'B: the view exposes the same columns'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  timeout: 30
+  instructions: |
+    Ticket A: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+      - uq_customers_email is kept (it enforces uniqueness);
+      - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+      - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+      - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+      - no data changes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
+
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

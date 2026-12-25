@@ -1,72 +1,172 @@
-title: 'Physical Data Center (DCIM): Switches — Security Practice (set 6)'
+title: 'DR Site Unreachable: BGP Transit Peering Is Down / Ports 1 and 2 of sw-tor-01 are shut down'
 slug: academy-datacenter-056-security-switches-6
 technology: datacenter
 category: Security
-difficulty: medium
 scenario_type: fix
+difficulty: hard
 lab_mode: simulation
 simulation_type: datacenter
-time_limit: 1200
+infrastructure_type: docker
+time_limit: 2400
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Data Center Switches: neighbouring switch ports seen from the host.
-  Nothing is marked pass or fail, so explore freely.
+dual_terminal: false
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (DR Site Unreachable: BGP Transit Peering Is Down): The data-centre operations team has raised a ticket: DR Site Unreachable: BGP Transit Peering Is Down. Replication to the DR site (10.99.0.10) has stopped. The only path is the BGP session on agg-sw-01 towards the internet edge. The aggregation switch itself is healthy and the rest of the data centre can still talk to it.
 
-  ENVIRONMENT: The Data Center practice terminal. Changes stay inside this lab session.
+  TICKET B (Ports 1 and 2 of sw-tor-01 are shut down): Ethernet1 and Ethernet2 on sw-tor-01 were shut for a change and never re-enabled.
 
+  ENVIRONMENT: FixitLab's DCIM floor console: the MDF network room with core-sw-01, agg-sw-01, tor-sw-01 and ib-sw-01, a Switch CLI and traffic tools (ping, traceroute, iperf) sourced from the NOC, the optical plant (fibre entrance, meet-me room, cable room), the MAAS panel in the burn-in and staging rooms, and each server's storage tab. In these labs db-prod-01 is single-homed behind the ToR and gpu-node-01 behind the IB leaf. The training hall fixitlab-dc1 (racks R01-R10). Work in the data-centre console.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on neighbouring switch
-  ports seen from the host.
+  OBJECTIVE: A: Diagnose a transit BGP session that is down for more than one reason, repair every cause and prove the DR site answers.
 
+  HOW IT IS GRADED: every task in the lab's checklist must be true on the live facility state and every constraint (no other equipment powered down or disturbed) must hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file. B: Both ports are up.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify neighbouring switch ports seen from the host
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at neighbouring switch ports seen from the host.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A training model of switch ports, fibre trunks and network protocols, not packet-level networking: reachability is computed from link, VLAN, trunk and protocol state, ping/traceroute/iperf are sourced from the NOC and return modelled results, and it was never compared with a real fabric. Restore BGP is a one-step training-model control, so the lab also grades the underlying link and your recorded diagnosis; transit is modelled through agg-sw-01 only. A model of a data-centre floor, not measurements from real hardware: electrical, optical and mechanical behaviour is simplified to component state.
+initial_state: 'A: Replication to the DR site (10.99.0.10) has stopped. The only path is the BGP session on agg-sw-01
+  towards the internet edge. The aggregation switch itself is healthy and the rest of the data centre can still
+  talk to it. B: Ethernet1 and Ethernet2 on sw-tor-01 were shut for a change and never re-enabled.'
+objectives:
+- Trace the path to the DR site and see where it stops
+- Read the BGP summary and the interface table of agg-sw-01
+- Bring the transit uplink back up from the CLI
+- Re-establish the BGP session once its link is back
+- Prove the DR site answers and leave unrelated links and protocols alone
+- Ethernet1 is up
+- Ethernet2 is up
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Switches: neighbouring switch ports seen
-    from the host.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: A
+    BGP session needs a working link underneath it. Check the transport before blaming the protocol. Ticket B: show
+    interfaces on sw-tor-01.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ip neigh show`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Diagnose a transit BGP session that is down for more
+    than one reason, repair every cause and prove the DR site answers. (Trace the path to the DR site and see where
+    it stops; Read the BGP summary and the interface table of agg-sw-01; Bring the transit uplink back up from the
+    CLI; Re-establish the BGP session once its link is back; Prove the DR site answers and leave unrelated links
+    and protocols alone). Ticket B: Both ports are up. (Ethernet1 is up; Ethernet2 is up).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `ip -br link`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: The summary shows the peer Idle, and the interface table shows the transit port
+    down: two separate problems. Ticket B: show interfaces on sw-tor-01.'
 - order: 4
   cost: 40
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip neigh show`
-
-    2. In the terminal, run `ip -br link`
-
-    Write down anything you would tighten.'
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (118 of 150 required
-  replacing the PSU in srv-r01-u14); replaced by the graded dc-* labs, see docs/implementation-progress.md
+  content: 'Approach, the other side. Ticket B: Enter each interface and re-enable it. Ticket A: The summary shows
+    the peer Idle, and the interface table shows the transit port down: two separate problems.'
+- order: 5
+  cost: 60
+  content: 'Near-solution. Ticket A: Use Restore BGP once the link is up, check the summary no longer shows Idle,
+    then ping the DR site. Restoring protocols on other switches is not part of this fix. Actions: traceroute 10.99.0.10
+    stops at agg-sw-01; show ip bgp summary shows Idle and show interfaces shows port 2 down; interface Ethernet2,
+    no shutdown; Restore BGP; ping 10.99.0.10 answers. Ticket B: On sw-tor-01: interface Ethernet1 / no shutdown;
+    interface Ethernet2 / no shutdown.'
+summary: '2 tickets at once: A: Diagnose a transit BGP session that is down for more than one reason, repair every
+  cause and prove the DR site answers. B: Both ports are up.'
+estimated_minutes: 40
+xp_reward: 170
+prerequisites:
+- Basic hardware troubleshooting concepts
+tags:
+- fix
+- hands-on
+- datacenter
+- network
+- bgp
+- physical
+- switches
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Separating a transport fault from a protocol fault under a BGP session
+- Reading BGP neighbour state and interface state together
+- Restoring peering in the right order
+- Proving external reachability end to end
+- Shut ports left behind are a common change-window miss
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Physical Data Center (DCIM) environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: 'DR Site Unreachable: BGP Transit Peering Is Down'
+  description: Diagnose a transit BGP session that is down for more than one reason, repair every cause and prove
+    the DR site answers.
+  background: Replication to the DR site (10.99.0.10) has stopped. The only path is the BGP session on agg-sw-01
+    towards the internet edge. The aggregation switch itself is healthy and the rest of the data centre can still
+    talk to it.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The DR site is still unreachable, the link or BGP session is not restored, the diagnosis was
+      not recorded, or an unrelated link or protocol was changed.
+- id: task_2
+  title: Ethernet1 is up
+  description: Re-enable it to close this ticket
+  background: Shut ports left behind are a common change-window miss
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Re-enable it to close this ticket
+- id: task_3
+  title: Ethernet2 is up
+  description: Re-enable it to close this ticket
+  background: Shut ports left behind are a common change-window miss
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Re-enable it to close this ticket
 solution:
-  summary: 'Practice walkthrough for Switches (not scored): look at neighbouring switch ports seen from
-    the host.'
+  summary: 'A: traceroute 10.99.0.10 stops at agg-sw-01; show ip bgp summary shows Idle and show interfaces shows
+    port 2 down; interface Ethernet2, no shutdown; Restore BGP; ping 10.99.0.10 answers. B: On sw-tor-01: interface
+    Ethernet1 / no shutdown; interface Ethernet2 / no shutdown.'
   files_changed: []
   commands_run:
-  - ip neigh show
-  - ip -br link
+  - traceroute 10.99.0.10 stops at agg-sw-01; show ip bgp summary shows Idle and show interfaces shows port 2 down;
+    interface Ethernet2, no shutdown; Restore BGP; ping 10.99.0.10 answers.
+  - 'On sw-tor-01: interface Ethernet1 / no shutdown; interface Ethernet2 / no shutdown.'
   reference_docs: datacenter-fundamentals
-solution_explanation: 'Work through these, looking at neighbouring switch ports seen from the host:
+consoles:
+- datacenter
+- terminal
+- bmc
+lab_servers:
+- id: srv-r02-u10
+  role: primary
+  hostname: db-prod-01
+  persona: baremetal
+  physical_location:
+    room: Data Hall A
+    rack: R02
+    u_position: 10
+  appears_in:
+  - datacenter
+  - terminal
+  - bmc
+limitations:
+- 'A training model of switch ports, fibre trunks and network protocols, not packet-level networking: reachability
+  is computed from link, VLAN, trunk and protocol state, ping/traceroute/iperf are sourced from the NOC and return
+  modelled results, and it was never compared with a real fabric.'
+- Restore BGP is a one-step training-model control, so the lab also grades the underlying link and your recorded
+  diagnosis; transit is modelled through agg-sw-01 only.
+solution_explanation: |-
+  Ticket A (DR Site Unreachable: BGP Transit Peering Is Down): Reference solution: traceroute 10.99.0.10 stops at agg-sw-01; show ip bgp summary shows Idle and show interfaces shows port 2 down; interface Ethernet2, no shutdown; Restore BGP; ping 10.99.0.10 answers.
 
-  1. In the terminal, run `ip neigh show`
+  Commands:
+  1. traceroute 10.99.0.10 stops at agg-sw-01; show ip bgp summary shows Idle and show interfaces shows port 2 down; interface Ethernet2, no shutdown; Restore BGP; ping 10.99.0.10 answers.
 
-  2. In the terminal, run `ip -br link`
-
-  Write down anything you would tighten.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Switches (not scored): look at neighbouring switch ports seen from
-  the host.'
+  Ticket B (Ports 1 and 2 of sw-tor-01 are shut down): Enter each interface and re-enable it. On sw-tor-01: interface Ethernet1 / no shutdown; interface Ethernet2 / no shutdown.
+graded_family: practice_composite

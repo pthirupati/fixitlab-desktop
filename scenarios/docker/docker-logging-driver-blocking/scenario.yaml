@@ -1,4 +1,4 @@
-title: Blocking Log Driver Stalls Containers
+title: 'Docker: proxy runs a floating tag, chatty fills the disk with logs and thumbnailer is OOM killed'
 slug: docker-logging-driver-blocking
 technology: docker
 category: Build
@@ -10,53 +10,85 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Blocking Log Driver Stalls Containers. A host whose Docker log driver blocks on
-  a slow endpoint.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Containers hang on logging; Apply the documented fix in /etc/docker/daemon.json;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A host whose Docker log driver blocks on a slow endpoint.
-objectives: &id001
-- 'Confirm the issue: Containers hang on logging'
-- Apply the documented fix in /etc/docker/daemon.json
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `chatty` rotates
+  its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `thumbnailer` runs within a
+  300-768 MiB limit and answers on port 9320.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+  approved release is 1.25.
+
+  2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+objectives:
+- Pin a deployment to a specific tag
+- Configure container log rotation
+- Recognise an OOM kill and size the limit correctly
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A host whose Docker log driver blocks on a slow endpoint. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps --format '{{.Names}}
+    {{.Image}}' (2) docker inspect -f '{{.HostConfig.LogConfig}}' chatty (3) docker inspect -f '{{.State.OOMKilled}}
+    {{.State.ExitCode}}' thumbnailer
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -u docker -n 20`. In the terminal, run `docker
-    info`.
+  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) `chatty` uses json-file
+    logging with no rotation options. (3) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel
+    kills it (exit 137).'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Containers hang on logging.'
+  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) Log options
+    are fixed at creation: docker rm -f chatty, then run it with --log-opt max-size=10m --log-opt max-file=3. (3)
+    docker update --memory 512m --memory-swap 512m thumbnailer, then docker start thumbnailer.'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) `proxy` runs the pinned image nginx:1.25 on port 9460. (2)
+    `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. (3) `thumbnailer`
+    runs within a 300-768 MiB limit and answers on port 9320.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `journalctl -u docker -n 20`
+    docker pull nginx:1.25
 
-    2. In the terminal, run `docker info`
+    docker rm -f proxy
 
-    3. In the terminal, run `systemctl status docker`
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    Put this in /etc/docker/daemon.json:
+    docker rm -f chatty
 
-    "log-opts": {"mode": "non-blocking", "max-buffer-size": "4m"}'
-summary: 'Blocking Log Driver Stalls Containers (practice, not scored): Confirm the issue: Containers
-  hang on logging; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is corrected.'
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `chatty` rotates
+  its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `thumbnailer` runs within a
+  300-768 MiB limit and answers on port 9320.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +98,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- latest is only a default tag name
+- Log driver options cannot be changed in place
+- Reading OOMKilled and exit code 137
 environment:
   nodes:
   - role: primary
@@ -83,32 +118,72 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Blocking Log Driver Stalls Containers (practice, not scored): Confirm the issue: Containers
-    hang on logging; Apply the documented fix in /etc/docker/daemon.json; Verify the configuration is
-    corrected.'
-  files_changed:
-  - /etc/docker/daemon.json
+  summary: 'docker pull nginx:1.25
+
+    docker rm -f proxy
+
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+  files_changed: []
   commands_run:
-  - journalctl -u docker -n 20
-  - docker info
-  - systemctl status docker
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /etc/docker/daemon.json (no
-  container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A host whose Docker log driver blocks on a slow endpoint.
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable
+  `latest` tag.
+
+  docker pull nginx:1.25
+
+  docker rm -f proxy
+
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  Walkthrough:
+  2. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty`
+  uses json-file logging with no rotation options.
 
-  1. In the terminal, run `journalctl -u docker -n 20`
+  docker rm -f chatty
 
-  2. In the terminal, run `docker info`
-
-  3. In the terminal, run `systemctl status docker`
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
 
-  Put this in /etc/docker/daemon.json:
+  3. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
+  128 MiB, below its working set, so the kernel kills it (exit 137).
 
-  "log-opts": {"mode": "non-blocking", "max-buffer-size": "4m"}'
+  docker update --memory 512m --memory-swap 512m thumbnailer
+
+  docker start thumbnailer'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: proxy runs a floating tag, chatty fills the disk with logs and thumbnailer is OOM killed'
+  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `chatty`
+    rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy; `thumbnailer` runs
+    within a 300-768 MiB limit and answers on port 9320.'
+  background: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+    approved release is 1.25.
+
+    2. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+    3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

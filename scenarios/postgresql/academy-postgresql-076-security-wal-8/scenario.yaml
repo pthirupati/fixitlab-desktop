@@ -1,104 +1,442 @@
-title: Write-Ahead Log — Security Lab (set 8)
+title: 'pg_wal holds 186 GB because a decommissioned server''s slot still exists / The order server cannot do point-in-time
+  recovery: WAL is not archived'
 slug: academy-postgresql-076-security-wal-8
 technology: postgresql
 category: Harden
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Write-Ahead Log: WAL settings and position. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (pg_wal holds 186 GB because a decommissioned server's slot still exists): pg_wal holds 186 GB because a decommissioned server's slot still exists. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector restarts every night.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (The order server cannot do point-in-time recovery: WAL is not archived): Backups are nightly only. The runbook wants every WAL segment archived to /backup/order/wal/ and a standby attached later.
 
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on WAL settings and position.
+  OBJECTIVE: A: Identify which of three inactive/active replication slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain.
+  Task: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
 
+  After your script:
+    - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+    - WAL retained on disk fell below 20 GB;
+    - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify WAL settings and position
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at WAL settings and position.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Edit order_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/order/wal/%f only when that file does not exist yet, and at least 2 WAL senders.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server is a model: the tests read your configuration file.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: tell abandoned slots from slots that are only temporarily inactive'
+- Enable WAL archiving that never overwrites an archived segment
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one
+  slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector
+  restarts every night. solution.sql contains the starting point; the tests fail until you finish it. B: Backups
+  are nightly only. The runbook wants every WAL segment archived to /backup/order/wal/ and a standby attached later.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Write-Ahead Log: WAL settings and position.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    slot_name, slot_type, active, active_pid, restart_lsn FROM pg_replication_slots; and SELECT * FROM slot_notes;
+    Which slot''s owner no longer exists? Which one is merely between connector restarts? Ticket B: Which settings
+    in order_wal.conf must change before any segment can be archived?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW wal_level;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Identify which of three inactive/active replication
+    slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: tell abandoned slots from slots that are only temporarily inactive). Ticket B: Enable WAL archiving that
+    never overwrites an archived segment (Enable WAL archiving that never overwrites an archived segment; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW max_wal_size;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).
+    Ticket B: Which settings in order_wal.conf must change before any segment can be archived?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: archive_command gets %p (path) and %f (file name). It must fail,
+    not overwrite, when the target exists. Ticket A: Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Verify with SELECT slot_name FROM pg_replication_slots; and SELECT name, setting, unit FROM pg_settings WHERE name = 'max_slot_wal_keep_size'; Write the statements in solution.sql and use Run to check each one. Ticket B: archive_command = 'test ! -f /backup/order/wal/%f && cp %p /backup/order/wal/%f' with wal_level = replica and archive_mode = on.
 
-    1. In the terminal, run `psql -c "SHOW wal_level;"`
+    Reference solution (order_wal.conf):
+    wal_level = replica
+    archive_mode = on
+    archive_command = 'test ! -f /backup/order/wal/%f && cp %p /backup/order/wal/%f'
+    max_wal_senders = 5
 
-    2. In the terminal, run `psql -c "SHOW max_wal_size;"`
 
-    3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+    SELECT pg_drop_replication_slot('old_reporting');
+    ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+    SELECT pg_reload_conf();
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-estimated_minutes: 20
+
+    -- ===== Ticket B: The order server cannot do point-in-time recovery: WAL is not archived =====
+    -- The order server cannot do point-in-time recovery: WAL is not archived
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Identify which of three inactive/active replication slots is abandoned, drop only
+  that one, and cap how much WAL a slot may ever retain. B: Enable WAL archiving that never overwrites an archived
+  segment'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- wal
+- replication-slots
+- disk
+- max_slot_wal_keep_size
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Tell abandoned slots from slots that are only temporarily inactive
+- Drop a slot safely and know why an active slot cannot be dropped
+- Bound slot retention with max_slot_wal_keep_size and a reload
+- configure safe WAL archiving
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server is a model: the tests read your configuration file.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: pg_wal holds 186 GB because a decommissioned server's slot still exists
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'The order server cannot do point-in-time recovery: WAL is not archived'
+  description: Enable WAL archiving that never overwrites an archived segment
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Enable WAL archiving that never overwrites an archived segment
 solution:
-  summary: 'Practice walkthrough for Write-Ahead Log (not scored): look at WAL settings and position.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW wal_level;"
-  - psql -c "SHOW max_wal_size;"
-  - psql -c "SELECT pg_current_wal_lsn();"
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at WAL settings and position:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Enable WAL archiving that never
+    overwrites an archived segment'
+  files_changed:
+  - solution.sql
+  - order_wal.conf
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (pg_wal holds 186 GB because a decommissioned server's slot still exists): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW wal_level;"`
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
 
-  2. In the terminal, run `psql -c "SHOW max_wal_size;"`
+  Reference solution (solution.sql):
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
 
-  3. In the terminal, run `psql -c "SELECT pg_current_wal_lsn();"`
+  Ticket B (The order server cannot do point-in-time recovery: WAL is not archived): PITR needs a complete, immutable chain of segments.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE slot_notes (slot_name TEXT PRIMARY KEY, owner TEXT, note TEXT);
+      INSERT INTO slot_notes VALUES
+        ('standby1',      'db-standby-1',    'streaming standby, in service'),
+        ('old_reporting', 'reporting-db01',  'server decommissioned 2026-09-02, nothing reads this slot any more'),
+        ('cdc_orders',    'debezium',        'CDC connector, restarts nightly at 03:00, resumes from this slot');
+      INSERT INTO pg_catalog.pg_replication_slots (slot_name, plugin, slot_type, active, active_pid, restart_lsn, wal_status, safe_wal_size) VALUES
+        ('standby1',      NULL,       'physical', 1, 5120, '0/9F000000', 'reserved', NULL),
+        ('old_reporting', NULL,       'physical', 0, NULL, '0/05000000', 'reserved', NULL),
+        ('cdc_orders',    'pgoutput', 'logical',  0, NULL, '0/9E000000', 'reserved', NULL);
+      INSERT INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sent_lsn, replay_lsn, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', '0/9F000000', '0/9F000000', 'async');
+      UPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';
+      UPDATE pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';
+      CREATE TEMP TRIGGER slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'
+      BEGIN
+        UPDATE server_state SET v = '4000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: ticket_b_schema_wal_archive_conf_5.sql
+    content: |
+      CREATE TABLE orders_wal_target (path TEXT);
+      INSERT INTO orders_wal_target VALUES ('/backup/order/wal');
+    readonly: true
+  - path: order_wal.conf
+    content: |
+      wal_level = minimal
+      archive_mode = off
+      archive_command = ''
+      max_wal_senders = 0
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+      -- SELECT slot_name, slot_type, active, restart_lsn FROM pg_replication_slots;
+      -- SELECT * FROM slot_notes;
 
-  Write down anything you would tighten.'
+
+      -- ===== Ticket B: The order server cannot do point-in-time recovery: WAL is not archived =====
+      -- The order server cannot do point-in-time recovery: WAL is not archived
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the abandoned slot is gone'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name = 'old_reporting'")[0][0] == 0
+  - name: 'A: the standby and CDC slots remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT slot_name FROM pg_replication_slots ORDER BY slot_name') == [('cdc_orders',), ('standby1',)]
+  - name: 'B: archiving is switched on'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_wal_target (path TEXT);\nINSERT INTO orders_wal_target VALUES ('/backup/order/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('archive_mode') in ('on', 'always')
+      assert cfg('wal_level') in ('replica', 'logical')
+  hidden_tests:
+  - name: 'A: WAL on disk dropped'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 20 * 1024 ** 3
+  - name: 'A: slot retention is capped and loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'max_slot_wal_keep_size'")[0][0])
+      assert 1000 <= v <= 200000, v
+  - name: 'A: the streaming standby is still connected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_stat_replication WHERE pid = 5120')[0][0] == 1
+  - name: 'A: the standby slot is still active'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT active FROM pg_replication_slots WHERE slot_name = 'standby1'")[0][0] == 1
+  - name: 'A: the CDC slot kept its position'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'cdc_orders'")[0][0] == '0/9E000000'
+  - name: 'B: the command copies the segment to the archive'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_wal_target (path TEXT);\nINSERT INTO orders_wal_target VALUES ('/backup/order/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      c = cfg('archive_command')
+      steps = [s.strip() for s in c.split('&&')]
+      copy = steps[-1].split()
+      assert copy[0] == 'cp' and copy[1] == '%p', 'the last step must copy the WAL file %p'
+      assert copy[2] == '/backup/order/wal/%f', 'destination must be /backup/order/wal/%f, got ' + copy[2]
+  - name: 'B: an existing segment is never overwritten'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_wal_target (path TEXT);\nINSERT INTO orders_wal_target VALUES ('/backup/order/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      c = cfg('archive_command')
+      assert c.split('&&')[0].split() == ['test', '!', '-f', '/backup/order/wal/%f'], c
+  - name: 'B: a standby can connect later'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_wal_target (path TEXT);\nINSERT INTO orders_wal_target VALUES ('/backup/order/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['order_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('max_wal_senders')) >= 2
+  timeout: 30
+  instructions: |-
+    Ticket A: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
+
+    After your script:
+      - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+      - WAL retained on disk fell below 20 GB;
+      - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Edit order_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/order/wal/%f only when that file does not exist yet, and at least 2 WAL senders.

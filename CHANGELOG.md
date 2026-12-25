@@ -1,111 +1,112 @@
 # Changelog
 
-Notable changes to FixitLab, newest first.
+Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
+installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions
-here are **product milestones, not git tags** — the repo carries no semver tags
-(audit Z6-15), and pretending otherwise would make this file lie on day one.
-
-> This file was created in August 2026 by moving the release history out of
-> `frontend/src/pages/Changelog.jsx`, where it lived as a hardcoded
-> `FALLBACK_RELEASES` array. The page had markdown-parsing support but nothing to
-> parse, so the fallback was always what shipped. Entries before v2.5 are that
-> history, preserved as written.
-
-## [Unreleased]
+## [0.1.6] - 2026-12-25
 
 ### Added
-- Feature-flag layer (`settings.FEATURES` + `config.features.feature_enabled`),
-  so a risky change can ship dark and be switched off with a `FEATURE_*`
-  environment variable instead of a redeploy. Flags are re-read on every call —
-  reading them at import time caches the value for the worker's life and makes
-  flipping a flag look like it did nothing.
-- Rollback drill mode: `rollback.yml` now takes `dry_run` (defaulting to **on**)
-  that reports which commit would be restored and, critically, which migrations
-  it added. The rollback scripts do not reverse migrations, so rolling back
-  across a forward-incompatible one leaves the code and schema disagreeing.
+- Linux sandbox for learner code, using bubblewrap. Without bubblewrap on Linux, and on
+  Windows, JavaScript, HTML, Python and shell programs are not run, and the app says why.
+- CI security checks: Python and npm dependency audit, secret scan of the full history,
+  CodeQL, and software bills of materials attached to each release.
+- Contribution and support guides.
+- A home screen with workspaces and a GPU Academy link; labs are marked local or simulated.
+- AI datacenter: buy, rack, cable and power your own servers, and seven graded hall labs.
+- New labs: two-sided incidents that need two tools, and QEMU/KVM virtualisation faults.
+- Practice labs for DevOps, GitOps, Ansible, supply chain security, security and SOC are now
+  graded. Their checks read your files; nothing is really executed.
 
 ### Changed
-- Third-party GitHub Actions that receive credentials (`action-doctl`,
-  `build-push-action`, `github-script`) are pinned to commit SHAs rather than
-  mutable tags. `digitalocean/action-doctl@v2` was a *branch*, so upstream could
-  change what CI ran against our DigitalOcean token without a commit here.
-- Dependency scanning fails on CRITICAL findings instead of being advisory-only.
-  Severity now comes from the OSV API: pip-audit's JSON carries no severity
-  field at all, and grepping the description text produced a false positive on a
-  advisory whose remediation prose contained the phrase "for critical
-  deployments".
-- Mid-deploy metadata pushes retry with a rebase instead of `|| true`. A
-  swallowed push meant the next run read a stale droplet IP and could target the
-  wrong host.
+- Interview listening and turn-taking reworked.
+- Lab content and simulators overhauled; the AI datacenter can be walked through.
+- Templated hints rewritten; combined-ticket labs now grade faults on their own topic.
+- The website no longer shows a download map or counts downloads.
+- The typed hands-on task in English interview rounds is off.
+- End-of-module quizzes are built from each lesson's own commands, troubleshooting notes
+  and sections, instead of general operations questions.
+- Certification tracks are named and described as practice tracks. They no longer claim
+  that every objective has a lab: several objectives in CKS, AWS, Azure and Google Cloud
+  tracks have none yet.
+- Contact addresses: fixitlab.admin@gmail.com, and fixitlab.techsupport@gmail.com for
+  technical support.
+- A release is built only when the tag matches the app version and the desktop tests pass.
 
-### Known gaps
-- Still no semver tags and no version surfaced in the app, so entries here
-  cannot yet be tied to a release. Still no error budgets. (audit Z6-15)
+### Security
+- The macOS sandbox also refuses incoming connections.
+- Learner SQL is kept inside its own database. In 0.1.5 the SQL playground could read and
+  write other files on your computer; update to close this.
+- Workflow actions are pinned to commits, and only the publishing job can write to the
+  repository.
 
-- Two-factor authentication (TOTP, RFC 6238). Mandatory for staff accounts,
-  recommended for accounts holding resume or interview data, optional otherwise.
-  Recovery codes, replay protection, and enforcement on social sign-in too.
-- Activation funnel in the admin panel, derived from first-party data — signup →
-  lab started → first command → completion → purchase, with per-technology
-  conversion and time-to-activation.
-- Browser crash reporting routed into the existing server-side error pipeline.
-- Installable web app: manifest, maskable icons, apple-touch-icon.
-- Structured data (`Course`, `Organization`, `BreadcrumbList`) for search results.
-- Cookie and local-storage disclosure in the privacy policy; terms and privacy
-  acceptance now recorded against a version.
-- Small-screen warning before starting a lab, so a phone user is told what a lab
-  needs before a daily slot is spent.
-- GST place of supply, export zero-rating, and a gapless per-financial-year tax
-  invoice series.
-- Python linting (ruff) and a missing-migration gate in CI.
+## [0.1.5] - 2026-12-24
+
+### Added
+- Interviews spoken in English, Hindi or Telugu with on-device voices. Camera and
+  microphone are opt-in.
+- AI GPU hall in the 3D datacenter.
+- In-place updates on macOS and Linux.
+- macOS sandbox for learner code.
+- New website with downloads and tutorials.
 
 ### Changed
-- Subscriptions now cancel at period end instead of revoking access immediately.
-- Password reset no longer reveals whether an account exists.
-- Ratings require completing the lab, and averages are suppressed below three
-  ratings.
-- Blog content moved to the database; the bundled copy is now an offline fallback
-  only.
-- PostgreSQL retuned for the 8 GB data node.
+- Every technology page lists all of its labs; Jira opens in a side panel; the sidebar
+  and lab panel collapse.
 
 ### Fixed
-- Deleting an account no longer destroys other people's replies in threads they
-  started.
-- Ten React labs described LLM context windows instead of React Context, caused by
-  a duplicate key in the copy generator.
-- Cache invalidation targeted a key the API had stopped writing, so catalog edits
-  were invisible for the full TTL.
-- Terminal output is now bounded server-side; a runaway command could previously
-  saturate a worker.
-- "Perfect Score" was awarded to essentially every completion.
+- A resumed lab no longer grades a stale copy of the machine, so a correct fix made after
+  reopening the app passes.
+- The 3D datacenter no longer leaks memory or times out in the middle of a repair.
 
-## [v2.4] — June 2026 — Teams, coupons & security
-- Enterprise seat licensing with org invites and per-member analytics
-- Coupon codes at checkout for technology and interview plans
-- Admin security dashboards, audit logs, and rate limiting
-- Community threads now support screenshot attachments
+### Security
+- Update lists must be signed.
 
-## [v2.3] — May 2026 — AI Interview Studio
-- Multi-round voice interviews (technical, manager, HR, leadership)
-- Resume-aware questions with adaptive STAR scoring and reports
-- FIXIT-INT certificates with public verification
-- Pro and Premium interview plans, separate from lab subscriptions
+## [0.1.4] - 2026-12-23
 
-## [v2.2] — April 2026 — Jira incident workflow
-- Personal Jira ticket per learner per scenario with status timeline
-- Bot account creates and transitions issues via the Jira REST API
-- Bidirectional webhook sync of status and comments
-- Built-in AI-powered mode when Jira is not configured
+### Added
+- Voice mock interviews, with speech recognition on this computer.
+- Website with home, tutorials, downloads and support pages.
 
-## [v2.1] — March 2026 — Cloud labs & faster spin-up
-- AWS EC2 and DigitalOcean lab modes for cloud-native scenarios
-- Instant AI-powered RHEL environments — ready in seconds
-- Dual-pane terminals and SSH-client scenarios for networking
-- Per-scenario blocked-command guardrails and session recording
+### Changed
+- Every lab is available. The 5,919 retired template labs are unscored practice labs.
+- New app icon. Electron 45, which requires macOS 13 or newer.
 
-## [v2.0] — February 2026 — Browser terminal labs
-- Full xterm.js shell over WebSocket — real commands in any browser
-- Auto-validation checks your fix inside the environment
-- Global and per-technology leaderboards with timed scoring
-- Bookmarks, achievements, and downloadable completion certificates
+### Fixed
+- AWS console errors, code grading, lab progress records, tutorials and playgrounds.
+- Camera, microphone and new-window links work in the app.
+- Content updates no longer block sign-in; server Docker cleanup never runs locally.
+- The Intel Mac build uses libraries that run on macOS 13.
+
+### Security
+- Guard on requests to the local engine and a tighter content policy.
+
+## [0.1.3] - 2026-12-23
+
+### Fixed
+- HTTPS works in the packaged app, so update checks and downloads succeed.
+
+## [0.1.2] - 2026-12-23
+
+### Added
+- Online/offline indicator, in-app update download, Linux AppImage, scenario validator
+  and documentation.
+
+### Changed
+- All content is open, without paid tiers.
+
+## [0.1.1] - 2026-12-22
+
+### Changed
+- Desktop-only interface: admin, billing, sign-in and marketing screens removed;
+  responsive layout.
+
+### Fixed
+- macOS no longer reports the app as damaged (the bundle signature was invalid).
+- Progress survives a power loss.
+- Top bar overlap.
+
+## [0.1.0] - 2026-12-22
+
+First desktop edition: the engine, content and interface running entirely on your own
+computer, with a setup wizard, updates and a landing page. Builds for macOS (Apple silicon
+and Intel), Windows and Linux.

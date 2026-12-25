@@ -1,5 +1,4 @@
-#!/bin/bash
-/usr/local/bin/myapp 2>/dev/null && echo PASS && exit 0
-ldconfig -p 2>/dev/null | grep -q libfixit && /usr/local/bin/myapp && echo PASS && exit 0
-echo FAIL: restore /etc/ld.so.conf.d/fixitlab.conf and run ldconfig
-exit 1
+#!/usr/bin/env bash
+# ldconfig-missing-library: graded in-process (SimulationProvisioner.run_validation -> linux_labs.validate_linux_lab).
+# Reads the live host state; this file only satisfies the scenario file contract.
+exit 0

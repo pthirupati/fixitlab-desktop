@@ -1,133 +1,473 @@
-is_active: false
-title: Configure postgresql caching (lab 50)
+title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client / The
+  app role can read payroll and truncate orders'
 slug: postgresql-lab-50
 technology: postgresql
 category: Fix
-description: 'CONTEXT: Practice on PostgreSQL caching: buffer and planner cache settings. Nothing is marked
-  pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on buffer and planner cache
-  settings.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3600
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify buffer and planner cache settings
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at buffer and planner cache settings.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): Four services, 21 instances, 200 connections: size every pool so the server never refuses a client. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections: clients get 'too many connections'. The platform team wants pool sizes derived from a budget.
+
+  TICKET B (The app role can read payroll and truncate orders): The app role can read payroll and truncate orders. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A security scan shows the application login can SELECT payroll and TRUNCATE orders. Nobody granted it directly: some of it arrives through a shared group role and some through PUBLIC.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  OBJECTIVE: A: Compute a per-instance pool size from the server's connection budget, a headroom percentage, service weights and minimums, and prove the total fits.
+  Task: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+    - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+    - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+    - total_connections = instances * pool_per_instance.
+  Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Reduce an application role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.
+  Task: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+  In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+    - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+      No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+    - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+    - nobody except dba can read payroll any more.
+  Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: derive pool sizes from a connection budget with headroom'
+- 'Learn to: trace effective privileges through role membership and PUBLIC'
+initial_state: 'A: Each team picked its own pool size, and after a deploy added instances the total exceeded max_connections:
+  clients get ''too many connections''. The platform team wants pool sizes derived from a budget. solution.sql contains
+  the starting point; the tests fail until you finish it. B: A security scan shows the application login can SELECT
+  payroll and TRUNCATE orders. Nobody granted it directly: some of it arrives through a shared group role and some
+  through PUBLIC. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about caching: buffer and planner cache settings.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Start
+    with the budget as a single number from the server row: (max_connections - reserved_superuser) * (100 - headroom_pct)
+    / 100, rounded down (integer arithmetic). Ticket B: SELECT * FROM effective_privileges WHERE role = ''app_rw'',
+    then trace each row to grants: is the grantee app_rw itself, a group from role_members, or PUBLIC?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW shared_buffers;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute a per-instance pool size from the server''s
+    connection budget, a headroom percentage, service weights and minimums, and prove the total fits. (Complete
+    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
+    not seen; Learn to: derive pool sizes from a connection budget with headroom). Ticket B: Reduce an application
+    role to exactly the privileges it needs through three different leaks, without breaking the ETL or DBA roles.
+    (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data
+    you have not seen; Learn to: trace effective privileges through role membership and PUBLIC).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SHOW effective_cache_size;"`. Compare it with what
-    the first step showed.'
+  content: 'Approach. Ticket A: Apply the floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the
+    scalar MAX(a, b), or a CASE). total_connections = instances * pool_per_instance. Ticket B: SELECT * FROM effective_privileges
+    WHERE role = ''app_rw'', then trace each row to grants: is the grantee app_rw itself, a group from role_members,
+    or PUBLIC?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`. Put the three results
-    together.'
+  content: 'Approach, the other side. Ticket B: Editing readwrite_all''s grants would also strip dba. Remove app_rw''s
+    membership instead and give the role its own grants for orders, customers and products. Ticket A: Apply the
+    floor of min_pool with MAX(per_instance, min_pool) (in SQLite use the scalar MAX(a, b), or a CASE). total_connections
+    = instances * pool_per_instance.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Check SELECT SUM(total_connections) FROM pool_plan; <= 175 and that changing max_connections or instances in the tables changes the plan (the view must not hard-code numbers). Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: DELETE FROM role_members WHERE member = 'app_rw'; INSERT app_rw SELECT/INSERT/UPDATE on orders and customers and SELECT on products; DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE'; DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
 
-    1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+    CREATE VIEW pool_plan AS
+    WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+    w AS (SELECT SUM(weight) AS total_weight FROM services)
+    SELECT s.name AS service, s.instances AS instances,
+           MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+           s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+    FROM services s, b, w;
 
-    2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
 
-    3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
-
-    Write down the pieces you would add.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on postgresql scenario: configure caching on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-estimated_minutes: 20
+    -- ===== Ticket B: The app role can read payroll and truncate orders =====
+    -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+    DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+    INSERT INTO grants VALUES
+     ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+     ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+     ('app_rw','products','SELECT');
+    -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+    DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+    DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+summary: '2 tickets at once: A: Compute a per-instance pool size from the server''s connection budget, a headroom
+  percentage, service weights and minimums, and prove the total fits. B: Reduce an application role to exactly the
+  privileges it needs through three different leaks, without breaking the ETL or DBA roles.'
+estimated_minutes: 60
 xp_reward: 100
 prerequisites:
-- Basic postgresql literacy
+- Basic database administration SQL literacy
+- Basic PostgreSQL SQL literacy
 tags:
 - fix
 - hands-on
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Derive pool sizes from a connection budget with headroom
+- Allocate proportionally and round down so the total cannot exceed the budget
+- Keep minimums visible when the budget is impossible
+- Trace effective privileges through role membership and PUBLIC
+- Fix leaks at their source instead of patching one role
+- Prove no collateral damage by comparing other roles' effective rights
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'GRANT/REVOKE statements are not executed: the catalog is a modelled table set and effective_privileges is a simplification
+  (no column privileges, default privileges, NOINHERIT, WITH GRANT OPTION or ownership).'
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Configure postgresql caching (lab 50)
-  description: Restore healthy behavior for Configure postgresql caching (lab 50) by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'Four services, 21 instances, 200 connections: size every pool so the server never refuses a client'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: The app role can read payroll and truncate orders
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for caching (not scored): look at buffer and planner cache settings.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW shared_buffers;"
-  - psql -c "SHOW effective_cache_size;"
-  - psql -c "SELECT * FROM pg_stat_database;"
-  reference_docs: postgresql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at buffer and planner cache settings:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Four services, 21 instances, 200 connections: size every pool so the server never refuses a client): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `psql -c "SHOW shared_buffers;"`
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  2. In the terminal, run `psql -c "SHOW effective_cache_size;"`
+  Reference solution (solution.sql):
+  CREATE VIEW pool_plan AS
+  WITH b AS (SELECT (max_connections - reserved_superuser) * (100 - headroom_pct) / 100 AS budget FROM servers LIMIT 1),
+  w AS (SELECT SUM(weight) AS total_weight FROM services)
+  SELECT s.name AS service, s.instances AS instances,
+         MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS pool_per_instance,
+         s.instances * MAX((b.budget * s.weight / w.total_weight) / s.instances, s.min_pool) AS total_connections
+  FROM services s, b, w;
 
-  3. In the terminal, run `psql -c "SELECT * FROM pg_stat_database;"`
+  Ticket B (The app role can read payroll and truncate orders): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down the pieces you would add.'
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+
+  Reference solution (solution.sql):
+  -- The shared group role is too broad for the app: take the app out of it and give it exactly what it needs.
+  DELETE FROM role_members WHERE member = 'app_rw' AND role = 'readwrite_all';
+  INSERT INTO grants VALUES
+   ('app_rw','orders','SELECT'),('app_rw','orders','INSERT'),('app_rw','orders','UPDATE'),
+   ('app_rw','customers','SELECT'),('app_rw','customers','INSERT'),('app_rw','customers','UPDATE'),
+   ('app_rw','products','SELECT');
+  -- the direct TRUNCATE grant and the world-readable payroll are the other two leaks
+  DELETE FROM grants WHERE grantee = 'app_rw' AND privilege = 'TRUNCATE';
+  DELETE FROM grants WHERE grantee = 'PUBLIC' AND object = 'payroll';
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE servers (name TEXT PRIMARY KEY, max_connections INTEGER NOT NULL, reserved_superuser INTEGER NOT NULL, headroom_pct INTEGER NOT NULL);
+      INSERT INTO servers VALUES ('db-primary', 200, 5, 10);
+      CREATE TABLE services (name TEXT PRIMARY KEY, instances INTEGER NOT NULL, weight INTEGER NOT NULL, min_pool INTEGER NOT NULL);
+      INSERT INTO services VALUES ('orders-api', 12, 5, 2), ('billing', 4, 3, 2), ('reports', 2, 1, 1), ('admin-ui', 3, 1, 1);
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      -- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.
+      CREATE TABLE roles (name TEXT PRIMARY KEY);
+      CREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));
+      CREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));
+      INSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');
+      INSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');
+      INSERT INTO grants VALUES
+       ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),
+       ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),
+       ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),
+       ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),
+       ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),
+       ('PUBLIC','payroll','SELECT'),
+       ('app_rw','orders','TRUNCATE');
+      CREATE VIEW effective_privileges AS
+      WITH RECURSIVE member_of(member, role) AS (
+        SELECT name, name FROM roles
+        UNION
+        SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)
+      SELECT DISTINCT m.member AS role, g.object, g.privilege
+      FROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Four services, 21 instances, 200 connections: size every pool so the server never refuses a client =====
+      -- CREATE VIEW pool_plan AS ...   (use the servers and services tables: do not hard-code 175)
+
+
+      -- ===== Ticket B: The app role can read payroll and truncate orders =====
+      -- GRANT = INSERT INTO grants, REVOKE = DELETE FROM grants, membership = role_members.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan fits the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175, rows('SELECT * FROM pool_plan')
+  - name: 'B: app_rw has exactly the privileges the application needs'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'app_rw'"))
+      want = sorted([('orders', 'SELECT'), ('orders', 'INSERT'), ('orders', 'UPDATE'), ('customers', 'SELECT'), ('customers', 'INSERT'), ('customers', 'UPDATE'), ('products', 'SELECT')])
+      assert got == want, (got, want)
+  - name: 'B: payroll is not readable by app_rw'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND object = 'payroll'") == []
+  hidden_tests:
+  - name: 'A: per-instance pools'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert {r[0]: r[1] for r in rows('SELECT service, pool_per_instance FROM pool_plan')} == {'orders-api': 7, 'billing': 13, 'reports': 8, 'admin-ui': 5}
+  - name: 'A: proportional shares (by weight)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {s: t for s, t in rows('SELECT service, total_connections FROM pool_plan')}
+      assert r['orders-api'] >= r['billing'] >= r['reports'], r
+      assert r['orders-api'] <= 175 * 5 // 10 + 12, r
+  - name: 'A: minimum pools are respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert all(p >= m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+  - name: 'A: it follows the data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 100")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= int((100 - 5) * 90 / 100)
+  - name: 'A: adding an instance keeps the total inside the budget'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE services SET instances = instances + 4 WHERE name = 'orders-api'")
+      assert rows('SELECT SUM(total_connections) FROM pool_plan')[0][0] <= 175
+  - name: 'A: an impossible budget still returns the minimums'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE servers SET max_connections = 20")
+      assert all(p == m for p, m in rows('SELECT p.pool_per_instance, s.min_pool FROM pool_plan p JOIN services s ON s.name = p.service'))
+      assert rows('SELECT COUNT(*) FROM pool_plan')[0][0] == 4
+  - name: 'B: etl_reader is unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'etl_reader' AND object <> 'payroll'"))
+      assert got == want and want, (got, want)
+  - name: 'B: dba keeps everything it had on the data tables and payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\n-- MODELLED catalog: roles, membership (INHERIT) and object privileges. effective_privileges is the rule the server applies.\nCREATE TABLE roles (name TEXT PRIMARY KEY);\nCREATE TABLE role_members (member TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (member, role));\nCREATE TABLE grants (grantee TEXT NOT NULL, object TEXT NOT NULL, privilege TEXT NOT NULL, PRIMARY KEY (grantee, object, privilege));\nINSERT INTO roles VALUES ('app_rw'), ('etl_reader'), ('dba'), ('readwrite_all'), ('readonly_all');\nINSERT INTO role_members VALUES ('app_rw', 'readwrite_all'), ('etl_reader', 'readonly_all'), ('dba', 'readwrite_all');\nINSERT INTO grants VALUES\n ('readwrite_all','orders','SELECT'),('readwrite_all','orders','INSERT'),('readwrite_all','orders','UPDATE'),('readwrite_all','orders','DELETE'),\n ('readwrite_all','customers','SELECT'),('readwrite_all','customers','INSERT'),('readwrite_all','customers','UPDATE'),('readwrite_all','customers','DELETE'),\n ('readwrite_all','products','SELECT'),('readwrite_all','products','INSERT'),('readwrite_all','products','UPDATE'),('readwrite_all','products','DELETE'),\n ('readwrite_all','payroll','SELECT'),('readwrite_all','payroll','INSERT'),('readwrite_all','payroll','UPDATE'),('readwrite_all','payroll','DELETE'),\n ('readonly_all','orders','SELECT'),('readonly_all','customers','SELECT'),('readonly_all','products','SELECT'),\n ('PUBLIC','payroll','SELECT'),\n ('app_rw','orders','TRUNCATE');\nCREATE VIEW effective_privileges AS\nWITH RECURSIVE member_of(member, role) AS (\n  SELECT name, name FROM roles\n  UNION\n  SELECT m.member, rm.role FROM member_of m JOIN role_members rm ON rm.member = m.role)\nSELECT DISTINCT m.member AS role, g.object, g.privilege\nFROM member_of m JOIN grants g ON g.grantee = m.role OR g.grantee = 'PUBLIC';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = sorted(o.execute("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'").fetchall())
+      got = sorted(rows("SELECT object, privilege FROM effective_privileges WHERE role = 'dba'"))
+      assert got == want and ('payroll', 'SELECT') in got, (set(want) - set(got))
+  - name: 'B: nobody but dba can read payroll'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows("SELECT DISTINCT role FROM effective_privileges WHERE object = 'payroll' AND privilege = 'SELECT'")]
+      assert sorted(r) == ['dba', 'readwrite_all'], r
+  - name: 'B: app_rw cannot delete or truncate'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'app_rw' AND privilege IN ('DELETE', 'TRUNCATE')") == []
+  - name: 'B: etl_reader still cannot write'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT 1 FROM effective_privileges WHERE role = 'etl_reader' AND privilege <> 'SELECT'") == []
+  - name: 'B: the catalog definition and role list were not tampered with'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM roles') == 5
+      assert 'WITH RECURSIVE member_of' in scalar("SELECT sql FROM sqlite_master WHERE name = 'effective_privileges'")
+  timeout: 30
+  instructions: |
+    Ticket A: Create a view pool_plan(service, instances, pool_per_instance, total_connections):
+      - budget = max_connections - reserved_superuser, reduced by headroom_pct percent (rounded down): (200 - 5) * 90% = 175;
+      - split the budget across services in proportion to weight (weight * 1.0 / sum of weights), converted to a per-instance pool: floor(share / instances), but never below the service's min_pool;
+      - total_connections = instances * pool_per_instance.
+    Then the sum of total_connections over all services must be <= the budget. If the minimum pools make the budget impossible, the view must still return the minimum (do not hide it).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: roles, role_members and grants are a MODELLED copy of the privilege catalog; the view effective_privileges(role, object, privilege) applies the server's rule: a role has what it was granted, what every role it is a member of was granted, and what PUBLIC was granted.
+
+    In solution.sql, change the catalog (GRANT and REVOKE are modelled as INSERT and DELETE on these tables) so that:
+      - app_rw can exactly: SELECT, INSERT, UPDATE on orders and customers (UPDATE and INSERT included), and SELECT on products.
+        No DELETE, no TRUNCATE, nothing on payroll, nothing else.
+      - etl_reader and dba keep EXACTLY the privileges they have now (collateral damage fails the lab).
+      - nobody except dba can read payroll any more.
+    Do not edit effective_privileges or the roles table. Verify with SELECT * FROM effective_privileges WHERE role = 'app_rw'.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

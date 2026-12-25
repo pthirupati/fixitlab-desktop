@@ -1,118 +1,166 @@
 title: fstab Wrong UUID — /mnt/data Won't Mount
 slug: fstab-bad-uuid
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: true
 jira_priority: Medium
-topics_covered: Q9 fstab UUID — blkid, fix mount entry
-description: 'CONTEXT: fstab Wrong UUID — /mnt/data Won''t Mount. Linux server where /etc/fstab has a
-  stale/wrong UUID for the /mnt/data volume, so it doesn''t mount on boot and /mnt/data shows empty.
+dual_terminal: false
+description: 'CONTEXT: srv-12 was handed over with open items: (1) /scratch is not mounted and `mount -a` fails:
+  its fstab line has a wrong filesystem type. (2) The host was OOM-killed; add a 2048 MiB swap file at /opt/swap.img,
+  secured and permanent.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-12). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm /mnt/data isn''t mounted and find the wrong UUID in fstab; Look up the device''s
-  real UUID and correct the fstab entry; Run mount -a and verify the data is accessible.
+  SYMPTOM: /scratch is not mounted and `mount -a` fails: its fstab line has a wrong filesystem type. The host was
+  OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm /mnt/data isn't mounted and find the wrong UUID in fstab
-- Look up the device's real UUID and correct the fstab entry
-- Run mount -a and verify the data is accessible
-initial_state: Linux server where /etc/fstab has a stale/wrong UUID for the /mnt/data volume, so it doesn't
-  mount on boot and /mnt/data shows empty.
+  OBJECTIVE: Repair the fstab entry and mount /scratch. Add persistent swap at /opt/swap.img.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Repair the fstab entry and mount /scratch
+- Add persistent swap at /opt/swap.img
+- Verify the result on the live host before closing the ticket
+initial_state: '/scratch is not mounted and `mount -a` fails: its fstab line has a wrong filesystem type. The host
+  was OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where /etc/fstab has a stale/wrong UUID for the /mnt/data volume, so
-    it doesn''t mount on boot and /mnt/data shows empty. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `mount -a`, `blkid /dev/sdd1`,
+    `cat /etc/fstab`. (2) `free -h`, `swapon --show`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `findmnt`. In the terminal, run `mount`.
+  content: (1) Compare the fstab line with blkid; a bad mandatory entry also breaks the next boot. (2) Allocate,
+    restrict to 0600, mkswap, swapon, then add to fstab.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm /mnt/data isn''t mounted and find the wrong UUID in fstab.'
+  content: 'Commands to work with: (1) edit the line, then mount the mount point (2) fallocate -l nM file; chmod
+    600; mkswap; swapon; fstab line'
 - order: 4
   cost: 40
-  content: 'Then: Look up the device''s real UUID and correct the fstab entry; Run mount -a and verify
-    the data is accessible.'
+  content: 'Exact commands for the first part: sed -i ''s|/scratch ext4|/scratch xfs|'' /etc/fstab; mount /scratch'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `findmnt`
-
-    2. In the terminal, run `mount`
-
-    Then: Look up the device''s real UUID and correct the fstab entry; Run mount -a and verify the data
-    is accessible.'
-summary: 'fstab Wrong UUID — /mnt/data Won''t Mount (practice, not scored): Confirm /mnt/data isn''t mounted
-  and find the wrong UUID in fstab; Look up the device''s real UUID and correct the fstab entry; Run mount
-  -a and verify the data is accessible.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|/scratch ext4|/scratch xfs|'' /etc/fstab; mount /scratch; fallocate -l 2048M
+    /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img; echo ''/opt/swap.img none
+    swap defaults 0 0'' >> /etc/fstab'
+summary: Repair the fstab entry and mount /scratch. Add persistent swap at /opt/swap.img.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- fstab
+- swap
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Repair the fstab entry and mount /scratch
+- Add persistent swap at /opt/swap.img
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-12
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: fstab Wrong UUID — /mnt/data Won't Mount
+  description: Repair the fstab entry and mount /scratch. Add persistent swap at /opt/swap.img.
+  background: '/scratch is not mounted and `mount -a` fails: its fstab line has a wrong filesystem type. The host
+    was OOM-killed; add a 2048 MiB swap file at /opt/swap.img, secured and permanent.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'fstab Wrong UUID — /mnt/data Won''t Mount (practice, not scored): Confirm /mnt/data isn''t
-    mounted and find the wrong UUID in fstab; Look up the device''s real UUID and correct the fstab entry;
-    Run mount -a and verify the data is accessible.'
+  summary: '(1) Compare the fstab line with blkid; a bad mandatory entry also breaks the next boot. (2) Allocate,
+    restrict to 0600, mkswap, swapon, then add to fstab. Commands: sed -i ''s|/scratch ext4|/scratch xfs|'' /etc/fstab;
+    mount /scratch; fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img;
+    echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab'
   files_changed: []
   commands_run:
-  - findmnt
-  - mount
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: 'Graded only by a planted ''# broken configuration for <slug>'' sentinel file: the check''s
-  own failure text is satisfied by touching the target path and editing the sentinel (probe: touch /mnt/data/production.dat
-  + sed passes, fstab never edited (the simulated host has no /etc/fstab)), the documented fix alone never
-  clears it. Replaced by the state-graded lx-* labs (lx-fw-zone-persist, lx-lvm-extend-data, lx-cron-job-not-running).'
-solution_explanation: 'Linux server where /etc/fstab has a stale/wrong UUID for the /mnt/data volume,
-  so it doesn''t mount on boot and /mnt/data shows empty.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `findmnt`
-
-  2. In the terminal, run `mount`
-
-
-  Goals:
-
-  1. Confirm /mnt/data isn''t mounted and find the wrong UUID in fstab
-
-  2. Look up the device''s real UUID and correct the fstab entry
-
-  3. Run mount -a and verify the data is accessible'
+  - '(1) Compare the fstab line with blkid; a bad mandatory entry also breaks the next boot. (2) Allocate, restrict
+    to 0600, mkswap, swapon, then add to fstab. Commands: sed -i ''s|/scratch ext4|/scratch xfs|'' /etc/fstab; mount
+    /scratch; fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon /opt/swap.img;
+    echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /etc/fstab describes the /scratch disk correctly
+    instruction: /etc/fstab describes the /scratch disk correctly. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/fstab describes the /scratch disk correctly
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: /scratch is mounted from the data disk
+    instruction: /scratch is mounted from the data disk. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: /scratch is mounted from the data disk
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /opt/swap.img is active swap
+    instruction: /opt/swap.img is active swap. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: /opt/swap.img is active swap
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /opt/swap.img is readable only by root (0600)
+    instruction: /opt/swap.img is readable only by root (0600). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /opt/swap.img is readable only by root (0600)
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: It is re-activated at boot (/etc/fstab)
+    instruction: It is re-activated at boot (/etc/fstab). Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: It is re-activated at boot (/etc/fstab)
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Compare the fstab line with blkid; a bad mandatory entry also breaks the next boot. (2)
+  Allocate, restrict to 0600, mkswap, swapon, then add to fstab. Commands: sed -i ''s|/scratch ext4|/scratch xfs|''
+  /etc/fstab; mount /scratch; fallocate -l 2048M /opt/swap.img; chmod 600 /opt/swap.img; mkswap /opt/swap.img; swapon
+  /opt/swap.img; echo ''/opt/swap.img none swap defaults 0 0'' >> /etc/fstab'

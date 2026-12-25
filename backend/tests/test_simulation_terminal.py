@@ -6,6 +6,7 @@ from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.labs.provisioner.simulation.boot_sequence import BootState, NEW_KERNEL, OLD_KERNEL
 from apps.labs.provisioner.simulation.terminal_input import TerminalLineEditor
 from apps.labs.provisioner.simulation.validation import validate_simulation_state, resolve_simulation_validation_script
+from tests.engine_fixture import use_engine_preset
 
 
 class TerminalInputTests(SimpleTestCase):
@@ -43,12 +44,14 @@ class BootSequenceTests(SimpleTestCase):
         self.assertIn("grub", out.lower())
 
     def test_patching_starts_in_shell_not_grub(self):
+        use_engine_preset(self, "sim-rhel-patching")
         engine = UnifiedSimulationEngine(scenario_slug="sim-rhel-patching", simulation_type="rhel")
         self.assertTrue(engine.boot.start_at_shell)
         self.assertTrue(engine.boot.logged_in)
         self.assertEqual(engine.boot.phase, "shell")
 
     def test_patching_full_workflow(self):
+        use_engine_preset(self, "sim-rhel-patching")
         engine = UnifiedSimulationEngine(scenario_slug="sim-rhel-patching", simulation_type="rhel")
         shell = engine.shell
         shell.state.ops_backup_taken = True
@@ -73,6 +76,7 @@ class BootSequenceTests(SimpleTestCase):
         self.assertTrue(ok, msg)
 
     def test_lvm_requires_jira_disk(self):
+        use_engine_preset(self, "sim-rhel-lvm-extend")
         engine = UnifiedSimulationEngine(scenario_slug="sim-rhel-lvm-extend", simulation_type="rhel")
         shell = engine.shell
         out = shell.run("pvcreate /dev/sdb")
@@ -92,6 +96,7 @@ class BootSequenceTests(SimpleTestCase):
         self.assertTrue(ok, msg)
 
     def test_initramfs_fix_with_dracut(self):
+        use_engine_preset(self, "sim-rhel-initramfs-dracut")
         boot = UnifiedSimulationEngine(scenario_slug="sim-rhel-initramfs-dracut", simulation_type="rhel")
         out = boot._handle_boot("dracut -f")
         self.assertIn("initramfs", out.lower())

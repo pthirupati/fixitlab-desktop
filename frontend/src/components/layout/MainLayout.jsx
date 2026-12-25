@@ -3,7 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
   Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
-  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen,
+  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
@@ -11,6 +11,7 @@ import { FixitLogo } from '../design'
 import { useModalA11y } from '../ConfirmModal'
 import ConnectionBadge from '../../desktop/ConnectionBadge'
 import { usePersistentState } from '../../hooks/usePersistentState'
+import { useSearchExtras } from '../../desktop/searchExtras'
 
 const navItems = [
   { path: '/', icon: Home, label: 'Home' },
@@ -19,6 +20,7 @@ const navItems = [
   { path: '/scenarios', icon: Target, label: 'Scenarios' },
   { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/workspaces', icon: FileText, label: 'Workspaces' },
   { path: '/playgrounds', icon: Terminal, label: 'Playgrounds' },
   { path: '/simulators', icon: Monitor, label: 'Simulators' },
   { path: '/certifications', icon: Award, label: 'Certifications' },
@@ -124,6 +126,7 @@ export default function MainLayout() {
   const [searchResults, setSearchResults] = useState(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const extras = useSearchExtras(searchQuery)
   const searchRef = useRef(null)
   const searchInputRef = useRef(null)
   const shortcutsPanelRef = useModalA11y(showShortcuts, () => setShowShortcuts(false))
@@ -216,7 +219,7 @@ export default function MainLayout() {
       </div>
 
       {/* Desktop sidebar — fixed height, nav scrolls internally */}
-      <aside className={`hidden min-[1100px]:flex min-[1100px]:flex-col ${collapsed ? 'w-[68px]' : 'w-[248px]'} shrink-0 h-screen fx-sidebar z-30 transition-[width] duration-150`}>
+      <aside aria-label="Sidebar" className={`hidden min-[1100px]:flex min-[1100px]:flex-col ${collapsed ? 'w-[68px]' : 'w-[248px]'} shrink-0 h-screen fx-sidebar z-30 transition-[width] duration-150`}>
         <SidebarContent
           navVisible={navVisible}
           location={location}
@@ -281,8 +284,8 @@ export default function MainLayout() {
                 <input
                   ref={searchInputRef}
                   type="text"
-                  placeholder="Search scenarios… (⌘K / Ctrl+K)"
-                  aria-label="Search scenarios"
+                  placeholder="Search labs, tutorials, projects (⌘K)"
+                  aria-label="Search labs, tutorials and projects"
                   value={searchQuery}
                   onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true) }}
                   onFocus={() => setSearchOpen(true)}
@@ -318,6 +321,16 @@ export default function MainLayout() {
                         See every matching lab (Enter)
                       </Link>
                     )}
+                    {extras.map((item) => (
+                      <Link key={item.to} to={item.to} onClick={() => { setSearchOpen(false); setSearchQuery('') }}
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-surface-800/50 border-b border-surface-800/50 last:border-0">
+                        <BookOpen size={16} className="text-accent-purple shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm text-white truncate">{item.title}</p>
+                          <p className="text-xs text-surface-500">{item.kind}</p>
+                        </div>
+                      </Link>
+                    ))}
                     {(searchResults.scenarios?.length > 0 || searchResults.results?.length > 0) ? (
                       (searchResults.scenarios || searchResults.results || []).map((item, i) => (
                         <Link
@@ -333,7 +346,7 @@ export default function MainLayout() {
                           </div>
                         </Link>
                       ))
-                    ) : (
+                    ) : (searchResults.failed || extras.length === 0) && (
                       <p role="status" className="px-4 py-6 text-sm text-surface-400 text-center">
                         {searchResults.failed ? 'Search is unavailable right now. Try again.' : <>No results for &ldquo;{searchQuery}&rdquo;</>}
                       </p>

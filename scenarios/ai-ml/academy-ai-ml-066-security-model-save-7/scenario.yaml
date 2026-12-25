@@ -1,4 +1,5 @@
-title: Model Persistence — Security Lab (set 7)
+title: 'Reproducibility: per-stream seeds that survive process restarts and neighbouring code / A truncated booking
+  model file was loaded without complaint'
 slug: academy-ai-ml-066-security-model-save-7
 technology: ai-ml
 category: Harden
@@ -6,101 +7,481 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: python
-time_limit: 1200
+coding_mode: true
+time_limit: 3000
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on AI & Machine Learning Model Persistence: saved model files, their size
-  and permissions. Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Reproducibility: per-stream seeds that survive process restarts and neighbouring code): Reproducibility: per-stream seeds that survive process restarts and neighbouring code. A team that ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor. The same seed gives different weights on every run and in every worker; adding a data-augmentation line shifts the weights of an unrelated experiment.
 
-  ENVIRONMENT: The AI & Machine Learning practice terminal. Changes stay inside this lab session.
+  TICKET B (A truncated booking model file was loaded without complaint): A copy that flipped or lost bytes still parses into weights, so the service served nonsense.
 
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part changes nothing.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on saved model files,
-  their size and permissions.
+  OBJECTIVE: A: Fix in solution.py:
 
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time. B: bookings_unpack(bookings_pack(weights)) must return the weights; bookings_unpack must raise ValueError if any byte of the stored blob changed or the end is missing.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify saved model files, their size and permissions
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at saved model files, their size and permissions.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: A single-process stub: real GPU training also needs deterministic kernels and fixed data-loader worker seeds. numpy/torch generators follow the same pattern (Generator per stream) but are not available in this sandbox. Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+- Store an integrity checksum with the model and verify it on load
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The same seed gives different weights on every run and in every worker; adding a data-augmentation
+  line shifts the weights of an unrelated experiment. solution.py is runnable; the tests fail until you fix it.
+  B: A copy that flipped or lost bytes still parses into weights, so the service served nonsense.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Model Persistence: saved model files, their
-    size and permissions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: ORIENT
+    — Run it. The two ''identical'' runs differ because make_rngs seeds and shares the global random module and
+    derive_seed uses hash(), which Python randomises for strings in every process. Ticket B: Parsing successfully
+    does not prove the file is the one you wrote.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /opt`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Replace the global random state and process-dependent
+    hash() with named, independent random streams seeded from a stable digest, so an experiment is reproducible
+    alone and next to other code. (Reproduce the problem: press Run and read what the code or the prompt produces;
+    Change the part of solution.py above the LAB WORLD marker until the output is right; Pass Check Solution: hidden
+    tests cover cases you have not seen). Ticket B: Store an integrity checksum with the model and verify it on
+    load (Store an integrity checksum with the model and verify it on load; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `find / -name "*.pkl"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: WHICH TOOL — derive_seed: hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+    converted with int.from_bytes(digest, "big"). blake2b is deterministic everywhere, unlike hash(). Ticket B:
+    Parsing successfully does not prove the file is the one you wrote.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Store a SHA-256 of the body next to it and recompute it before parsing.
+    Ticket A: WHICH TOOL — derive_seed: hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+    converted with int.from_bytes(digest, "big"). blake2b is deterministic everywhere, unlike hash().'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: NEAR-SOLUTION — run_experiment just calls train(make_rngs(base_seed), data) once the generators are isolated; delete the random.seed(base_seed) line, which reseeds the global generator for every caller in the process. Ticket B: digest + b'\n' + body; on load split on the first newline and compare hashlib.sha256(body).hexdigest().
 
-    1. In the terminal, run `ls -l /opt`
+    Reference solution (solution.py):
+    # ===== Ticket A: Reproducibility: per-stream seeds that survive process restarts and neighbouring code =====
+    """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
 
-    2. In the terminal, run `find / -name "*.pkl"`
+    Edit the functions in this section. Run trains twice and prints both results.
+    """
+    import hashlib
+    import random
 
-    3. In the terminal, run `df -h`
+    STREAMS = ("init", "shuffle", "dropout", "augment")
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Model Persistence (not scored): look at saved model files, their size
-  and permissions.'
-estimated_minutes: 20
+
+    def derive_seed(base_seed, name):
+        digest = hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+        return int.from_bytes(digest, "big")
+
+
+    def make_rngs(base_seed):
+        return {name: random.Random(derive_seed(base_seed, name)) for name in STREAMS}
+
+
+    def run_experiment(base_seed, data):
+        return train(make_rngs(base_seed), data)
+
+
+    # ==========================================================================
+    # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+    # ==========================================================================
+    class LCG:
+        """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+        def __init__(self, seed):
+            self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+        def rand(self):
+            self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+            return self.s / 2147483648.0
+        def shuffle(self, items):
+            items = list(items)
+            for i in range(len(items) - 1, 0, -1):
+                j = int(self.rand() * (i + 1))
+                items[i], items[j] = items[j], items[i]
+            return items
+
+    def make_data():
+        g = LCG(3)
+        out = []
+        for _ in range(40):
+            x = round(g.rand() * 4 - 2, 4)
+            out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))
+        return out
+
+
+    def train(rngs, data, steps=30, lr=0.1):
+        """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""
+        w = rngs["init"].uniform(-1, 1)
+        b = rngs["init"].uniform(-1, 1)
+        for _ in range(steps):
+            order = list(range(len(data)))
+            rngs["shuffle"].shuffle(order)
+            for i in order[:8]:
+                if rngs["dropout"].random() < 0.1:
+                    continue
+                x, y = data[i]
+                err = w * x + b - y
+                w -= lr * err * x
+                b -= lr * err
+        return {"w": w, "b": b}
+
+
+    if __name__ == "__main__":
+        data = make_data()
+        a = run_experiment(7, data)
+        random.random()
+        b = run_experiment(7, data)
+        print("run 1:", {k: round(v, 6) for k, v in a.items()})
+        print("run 2:", {k: round(v, 6) for k, v in b.items()})
+        print("identical:", a == b)
+        print("derive_seed(7, 'init') =", derive_seed(7, "init"))
+
+
+    # ===== Ticket B: A truncated booking model file was loaded without complaint =====
+    import hashlib
+    import json
+
+
+    def bookings_pack(weights):
+        body = json.dumps(weights).encode()
+        return hashlib.sha256(body).hexdigest().encode() + b"\n" + body
+
+
+    def bookings_unpack(blob):
+        digest, _, body = blob.partition(b"\n")
+        if hashlib.sha256(body).hexdigest().encode() != digest:
+            raise ValueError("checksum mismatch")
+        return json.loads(body)
+summary: '2 tickets at once: A: Replace the global random state and process-dependent hash() with named, independent
+  random streams seeded from a stable digest, so an experiment is reproducible alone and next to other code. B:
+  Store an integrity checksum with the model and verify it on load'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic ai ml literacy
+- Basic Python
 tags:
 - ai-ml
 - fix
 - hands-on
+- model-save
+- graded-by-execution
 linked_tutorial: ai-infrastructure-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Why hash() is not a stable seed
+- Independent named random streams
+- Keeping experiments isolated from global RNG state
+- Testing reproducibility, not just hoping for it
+- verify model artifacts with a checksum
 environment:
   nodes:
   - role: primary
-    os: FixitLab ML practice workspace
+    os: FixitLab Python editor
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - ai ml
-  - bash
-  - coreutils
-  - pip
   - python3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Reproducibility: per-stream seeds that survive process restarts and neighbouring code'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+- id: task_2
+  title: A truncated booking model file was loaded without complaint
+  description: Store an integrity checksum with the model and verify it on load
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Store an integrity checksum with the model and verify it on load
+solution_explanation: |-
+  Ticket A (Reproducibility: per-stream seeds that survive process restarts and neighbouring code): Seed everything is not a plan. hash() of strings changes with PYTHONHASHSEED, the global random module is shared by every library in the process, and a single shared stream couples unrelated code: one extra draw in an augmentation changes the weight initialisation. The robust pattern is a stable digest per named stream, one generator per consumer and no global state.
+
+  One correct solution (others pass too; the grader tests behaviour):
+
+  """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
+
+  Edit the functions in this section. Run trains twice and prints both results.
+  """
+  import hashlib
+  import random
+
+  STREAMS = ("init", "shuffle", "dropout", "augment")
+
+
+  def derive_seed(base_seed, name):
+      digest = hashlib.blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest()
+      return int.from_bytes(digest, "big")
+
+
+  def make_rngs(base_seed):
+      return {name: random.Random(derive_seed(base_seed, name)) for name in STREAMS}
+
+
+  def run_experiment(base_seed, data):
+      return train(make_rngs(base_seed), data)
+
+  Ticket B (A truncated booking model file was loaded without complaint): A digest catches every accidental change that a parser can miss.
 solution:
-  summary: 'Practice walkthrough for Model Persistence (not scored): look at saved model files, their
-    size and permissions.'
-  files_changed: []
-  commands_run:
-  - ls -l /opt
-  - find / -name "*.pkl"
-  - df -h
-  reference_docs: ai-ml-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader ran `systemctl is-active nginx` (99 of 100 academy-ai-ml labs),
-  which has nothing to do with ML, so 100 titles taught one skill; replaced by the ml-* labs that run
-  the learner''s code against deterministic datasets and stub models, see docs/implementation-progress.md'
-solution_explanation: 'Work through these, looking at saved model files, their size and permissions:
+  summary: 'A: Seed everything is not a plan. hash() of strings changes with PYTHONHASHSEED, the global random module
+    is shared by every library in the process, and a single shared stream couples unrelated code: one extra draw
+    in an augmentation changes the weight initialisation. The robust pattern is a stable digest per named stream,
+    one generator per consumer and no global state. Fix is in: derive_seed, make_rngs, run_experiment. B: Store
+    an integrity checksum with the model and verify it on load'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero
+graded_family: practice_composite
+limitations:
+- Standard-library Python only; the data and the services around your code are small deterministic stand-ins.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  files:
+  - path: solution.py
+    content: |
+      # ===== Ticket A: Reproducibility: per-stream seeds that survive process restarts and neighbouring code =====
+      """Two runs with the "same seed" give different weights, and re-running a notebook cell changes the result of the cell above it.
 
-  1. In the terminal, run `ls -l /opt`
+      Edit the functions in this section. Run trains twice and prints both results.
+      """
+      import hashlib
+      import random
 
-  2. In the terminal, run `find / -name "*.pkl"`
+      STREAMS = ("init", "shuffle", "dropout", "augment")
 
-  3. In the terminal, run `df -h`
 
-  Write down anything you would tighten.'
+      def derive_seed(base_seed, name):
+          """A stable 32-bit seed for stream `name`: int.from_bytes(blake2b(f"{base_seed}:{name}".encode(), digest_size=4).digest(), "big").
+          It must not depend on the process (Python's hash() of a str is randomised per process)."""
+          return hash((base_seed, name)) & 0xFFFFFFFF
+
+
+      def make_rngs(base_seed):
+          """One INDEPENDENT random.Random per name in STREAMS, each seeded with derive_seed(base_seed, name).
+          Consuming one stream must never change another, and nothing may touch the global random module."""
+          random.seed(base_seed)
+          return {name: random for name in STREAMS}
+
+
+      def run_experiment(base_seed, data):
+          """Train with make_rngs(base_seed) and return {"w": ..., "b": ...}. Must be reproducible and must not read or change
+          the global random state."""
+          return train(make_rngs(base_seed), data)
+
+
+      # ==========================================================================
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)
+      # ==========================================================================
+      class LCG:
+          """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""
+          def __init__(self, seed):
+              self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+          def rand(self):
+              self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF
+              return self.s / 2147483648.0
+          def shuffle(self, items):
+              items = list(items)
+              for i in range(len(items) - 1, 0, -1):
+                  j = int(self.rand() * (i + 1))
+                  items[i], items[j] = items[j], items[i]
+              return items
+
+      def make_data():
+          g = LCG(3)
+          out = []
+          for _ in range(40):
+              x = round(g.rand() * 4 - 2, 4)
+              out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))
+          return out
+
+
+      def train(rngs, data, steps=30, lr=0.1):
+          """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""
+          w = rngs["init"].uniform(-1, 1)
+          b = rngs["init"].uniform(-1, 1)
+          for _ in range(steps):
+              order = list(range(len(data)))
+              rngs["shuffle"].shuffle(order)
+              for i in order[:8]:
+                  if rngs["dropout"].random() < 0.1:
+                      continue
+                  x, y = data[i]
+                  err = w * x + b - y
+                  w -= lr * err * x
+                  b -= lr * err
+          return {"w": w, "b": b}
+
+
+      if __name__ == "__main__":
+          data = make_data()
+          a = run_experiment(7, data)
+          random.random()
+          b = run_experiment(7, data)
+          print("run 1:", {k: round(v, 6) for k, v in a.items()})
+          print("run 2:", {k: round(v, 6) for k, v in b.items()})
+          print("identical:", a == b)
+          print("derive_seed(7, 'init') =", derive_seed(7, "init"))
+
+
+      # ===== Ticket B: A truncated booking model file was loaded without complaint =====
+      import hashlib
+
+
+      def bookings_pack(weights):
+          """Return the bytes to store for a booking model."""
+          return repr(weights).encode()
+
+
+      def bookings_unpack(blob):
+          """Return the weights, or raise ValueError if the file is damaged."""
+          import ast
+          return ast.literal_eval(blob.decode())
+    readonly: false
+  visible_tests:
+  - name: 'A: derive_seed follows the documented digest'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n', W.__dict__)
+      import hashlib
+      want = int.from_bytes(hashlib.blake2b(b"7:init", digest_size=4).digest(), "big")
+      assert derive_seed(7, "init") == want, (derive_seed(7, "init"), want)
+  - name: 'A: two runs with the same seed give identical weights, even with global random use in between'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n', W.__dict__)
+      import random
+      a = run_experiment(7, W.make_data())
+      random.seed(99); random.random()
+      b = run_experiment(7, W.make_data())
+      assert a == b, (a, b)
+  - name: 'B: an intact file loads'
+    code: |
+      assert bookings_unpack(bookings_pack([390, 369, 554, 899, 777])) == [390, 369, 554, 899, 777]
+  - name: 'B: one changed byte is detected'
+    code: |
+      b = bookings_pack([390, 369, 554, 899, 777])
+      i = len(b) - 3
+      bad = b[:i] + (b'1' if b[i:i+1] != b'1' else b'2') + b[i+1:]
+      try:
+          bookings_unpack(bad)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError('a corrupted model was loaded')
+  hidden_tests:
+  - name: 'A: different names and different base seeds give different seeds'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      seeds = {derive_seed(b, n) for b in (1, 2, 3) for n in STREAMS}
+      assert len(seeds) == 12
+      assert all(0 <= s < 2 ** 32 for s in seeds)
+      assert derive_seed(1, "init") == derive_seed(1, "init")
+  - name: 'A: make_rngs returns one independent random.Random per stream'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      import random
+      r = make_rngs(7)
+      assert set(r) == set(STREAMS)
+      assert all(isinstance(v, random.Random) for v in r.values())
+      assert len({id(v) for v in r.values()}) == len(STREAMS)
+      assert r["init"].random() == random.Random(derive_seed(7, "init")).random()
+  - name: 'A: consuming one stream does not shift another (adding code elsewhere must not change an experiment)'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      a = make_rngs(11)
+      b = make_rngs(11)
+      for _ in range(1000):
+          a["shuffle"].random()
+          a["augment"].random()
+      assert a["init"].random() == b["init"].random()
+      assert a["dropout"].random() == b["dropout"].random()
+  - name: 'A: the experiment neither reads nor writes the global random state'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      import random
+      random.seed(5)
+      expected = random.random()
+      random.seed(5)
+      run_experiment(7, W.make_data())
+      assert random.random() == expected, "run_experiment consumed or reseeded the global generator"
+      random.seed(1); x = run_experiment(3, W.make_data())
+      random.seed(2); y = run_experiment(3, W.make_data())
+      assert x == y
+  - name: 'A: different base seeds really differ'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      data = W.make_data()
+      results = {round(run_experiment(s, data)["w"], 9) for s in range(1, 6)}
+      assert len(results) == 5, results
+  - name: 'A: run_experiment equals training with the named streams, and a derived stream order is stable'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      data = W.make_data()
+      assert run_experiment(21, data) == W.train(make_rngs(21), data)
+      assert run_experiment(21, data) == run_experiment(21, list(data))
+  - name: 'A: make_rngs called twice gives the same first draws, and the generators are fresh each call'
+    code: |
+      import types as _types
+      W = _types.SimpleNamespace()
+      exec('class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef make_data():\n    g = LCG(3)\n    out = []\n    for _ in range(40):\n        x = round(g.rand() * 4 - 2, 4)\n        out.append((x, round(2 * x + 1 + (g.rand() - 0.5) * 0.4, 4)))\n    return out\n\n\ndef train(rngs, data, steps=30, lr=0.1):\n    """SGD on y = w*x + b. Randomness comes ONLY from the generators in `rngs` (init, shuffle, dropout)."""\n    w = rngs["init"].uniform(-1, 1)\n    b = rngs["init"].uniform(-1, 1)\n    for _ in range(steps):\n        order = list(range(len(data)))\n        rngs["shuffle"].shuffle(order)\n        for i in order[:8]:\n            if rngs["dropout"].random() < 0.1:\n                continue\n            x, y = data[i]\n            err = w * x + b - y\n            w -= lr * err * x\n            b -= lr * err\n    return {"w": w, "b": b}\n\n', W.__dict__)
+      a, b = make_rngs(4), make_rngs(4)
+      assert [a["init"].random() for _ in range(3)] == [b["init"].random() for _ in range(3)]
+      c = make_rngs(4)
+      assert c["init"].random() == make_rngs(4)["init"].random()
+  - name: 'B: a truncated file is detected'
+    code: |
+      b = bookings_pack([390, 369, 554, 899, 777])
+      for cut in (2, 4):
+          try:
+              bookings_unpack(b[:-cut])
+          except ValueError:
+              continue
+          raise AssertionError('truncated file loaded')
+  - name: 'B: other weights work too'
+    code: |
+      assert bookings_unpack(bookings_pack([1.5, -2])) == [1.5, -2]
+  timeout: 24
+  instructions: |-
+    Ticket A: Fix in solution.py:
+      derive_seed(base_seed, name): blake2b(f'{base_seed}:{name}', digest_size=4) as a big-endian int (stable across processes).
+      make_rngs(base_seed): one independent random.Random per name in STREAMS, never the global module.
+      run_experiment(base_seed, data): reproducible and isolated from the global random state.
+    The training loop (train, in the lab world) only uses the generators it is given.
+    Click Run to try it, then Check Solution to grade.
+
+    Ticket B: bookings_unpack(bookings_pack(weights)) must return the weights; bookings_unpack must raise ValueError if any byte of the stored blob changed or the end is missing.

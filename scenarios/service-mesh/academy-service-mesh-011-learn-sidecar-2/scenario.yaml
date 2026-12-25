@@ -1,9 +1,10 @@
-title: 'Service Mesh: Sidecar — Fundamentals Lab (set 2)'
+title: 'Service mesh: a job outside the mesh cannot call keys, shipping pods have no sidecar and invoices routes
+  to a service that does not exist'
 slug: academy-service-mesh-011-learn-sidecar-2
 technology: service-mesh
 category: Core Skills
 difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 900
@@ -11,67 +12,120 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Practice on Service Mesh Sidecar: which pods have a proxy injected. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Service Mesh practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training mesh on an Istio-like model: namespaces with deployments, services and sidecars, one editable
+  manifest per namespace, and a terminal with kubectl, istioctl and curl.
 
 
-  OBJECTIVE: Learn how it works by reading the current state. Focus on which pods have a proxy injected.
+  SYMPTOM:
+
+  1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which enforces STRICT
+  mTLS. mTLS must not be relaxed.
+
+  2. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify which pods have a proxy injected
-- Explain what each walkthrough step tells you
-- Write down what normal looks like
-initial_state: The practice lab is open. Start by looking at which pods have a proxy injected.
+  OBJECTIVE: Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+  while keys stays STRICT; Every pod in namespace shipping runs with an Istio sidecar; Requests to invoices succeed.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
+objectives:
+- Bring a client into the mesh instead of weakening mTLS
+- Add workloads to the mesh
+- Fix a route destination
+initial_state: '1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which
+  enforces STRICT mTLS. mTLS must not be relaxed.
+
+  2. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
+
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Sidecar: which pods have a proxy injected.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n vaultjobs
+    (READY column); kubectl get peerauthentication -n vault (2) kubectl get ns --show-labels; kubectl get pods -n
+    shipping (3) istioctl analyze -n accounts
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get pods -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) The job runs without a sidecar, so it speaks plaintext to a STRICT server.
+    (2) The namespace is not labelled for injection. (3) The route destination is `invoice`, which is not a service.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get ns --show-labels`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Enrol the job''s namespace in the mesh (istio-injection=enabled) and
+    restart the deployment so it gets a sidecar. (2) Label the namespace istio-injection=enabled, then restart the
+    deployments. (3) The route destination must be the Kubernetes service name.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl get pods -n istio-system`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+    while keys stays STRICT. (2) Every pod in namespace shipping runs with an Istio sidecar. (3) Requests to invoices
+    succeed.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `kubectl get pods -A`
-
-    2. In the terminal, run `kubectl get ns --show-labels`
-
-    3. In the terminal, run `kubectl get pods -n istio-system`
-
-    Write down what normal looks like.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+  content: "Full solution:\nkubectl label namespace vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator\
+    \ -n vaultjobs\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit accounts.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\n\
+    spec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply\
+    \ -f accounts.yaml"
 solution:
-  summary: 'Practice walkthrough for Sidecar (not scored): look at which pods have a proxy injected.'
-  files_changed: []
+  summary: "kubectl label namespace vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator\
+    \ -n vaultjobs\nkubectl label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels\
+    \ -n shipping\nkubectl rollout restart deployment/sleep -n shipping\nEdit accounts.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\n\
+    spec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply\
+    \ -f accounts.yaml"
+  files_changed:
+  - accounts.yaml
   commands_run:
-  - kubectl get pods -A
-  - kubectl get ns --show-labels
-  - kubectl get pods -n istio-system
-  reference_docs: service-mesh-fundamentals
-solution_explanation: 'Work through these, looking at which pods have a proxy injected:
+  - kubectl label namespace vaultjobs istio-injection=enabled
+  - kubectl rollout restart deployment/rotator -n vaultjobs
+  - kubectl label namespace shipping istio-injection=enabled
+  - kubectl rollout restart deployment/parcels -n shipping
+  - kubectl rollout restart deployment/sleep -n shipping
+  - kubectl apply -f accounts.yaml
+  reference_docs: kubernetes-deep-zero-hero
+solution_explanation: "1. The rotator job (namespace vaultjobs) reaches http://keys.vault/keys while keys stays\
+  \ STRICT. Cause: The job runs without a sidecar, so it speaks plaintext to a STRICT server.\nkubectl label namespace\
+  \ vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs\n\n2. Every pod in\
+  \ namespace shipping runs with an Istio sidecar. Cause: The namespace is not labelled for injection.\nkubectl\
+  \ label namespace shipping istio-injection=enabled\nkubectl rollout restart deployment/parcels -n shipping\nkubectl\
+  \ rollout restart deployment/sleep -n shipping\n\n3. Requests to invoices succeed. Cause: The route destination\
+  \ is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n\
+  \  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml"
+what_you_will_learn:
+- Sidecars are injected at pod creation
+- The istio-injection label
+- istioctl analyze
+summary: 'Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys while
+  keys stays STRICT; Every pod in namespace shipping runs with an Istio sidecar; Requests to invoices succeed.'
+consoles:
+- mesh
+graded_family: service-mesh-practice
+tasks:
+- id: task_1
+  title: 'Service mesh: a job outside the mesh cannot call keys, shipping pods have no sidecar and invoices routes
+    to a service that does not exist'
+  description: 'Resolve every reported problem: The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+    while keys stays STRICT; Every pod in namespace shipping runs with an Istio sidecar; Requests to invoices succeed.'
+  background: '1. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which
+    enforces STRICT mTLS. mTLS must not be relaxed.
 
-  1. In the terminal, run `kubectl get pods -A`
+    2. No mesh metrics exist for namespace `shipping`: its pods show READY 1/1.
 
-  2. In the terminal, run `kubectl get ns --show-labels`
-
-  3. In the terminal, run `kubectl get pods -n istio-system`
-
-  Write down what normal looks like.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Sidecar (not scored): look at which pods have a proxy injected.'
+    3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'

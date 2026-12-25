@@ -1,106 +1,340 @@
-title: State Restore — Security Lab (set 2)
 slug: academy-mysql-016-security-restore-2
-technology: mysql
-category: Harden
+title: 'Archive old tickets without changing what finance sees / An unfiltered DELETE removed the chiller readings:
+  restore them without rolling back the day'
+summary: '2 tickets at once: A: Move tickets older than day 524 to the archive and keep a combined view B: Restore
+  only the deleted rows from the backup'
 difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+category: Harden
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL State Restore: backup files and how they are loaded. Nothing
-  is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (Archive old tickets without changing what finance sees): tickets_ledger keeps growing. Rows with day < 524 must move to tickets_archive; the last attempt deleted them before copying and totals changed.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (An unfiltered DELETE removed the chiller readings: restore them without rolling back the day): All chiller rows of readings_book are gone. readings_book_bak is last night's copy. Since the backup, other rows were changed and added and must survive.
 
+  OBJECTIVE: A: Move rows of tickets_ledger with day < 524 into tickets_archive (same columns), then create view v_all_tickets_ledger that returns all rows from both tables. Every original row must be in exactly one table. B: Put back the rows that are in readings_book_bak and missing from readings_book. Do not overwrite rows that still exist and do not remove new ones.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on backup files and how
-  they are loaded.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and how they are loaded
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at backup files and how they are loaded.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Move tickets older than day 524 to the archive and keep a combined view
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Restore only the deleted rows from the backup
+initial_state: 'A: tickets_ledger keeps growing. Rows with day < 524 must move to tickets_archive; the last attempt
+  deleted them before copying and totals changed. B: All chiller rows of readings_book are gone. readings_book_bak
+  is last night''s copy. Since the backup, other rows were changed and added and must survive.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and how they
-    are loaded.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: How
+    many rows of tickets_ledger have day < 524, and what do they add up to? That total must survive. Ticket B: SELECT
+    * FROM readings_book_bak WHERE id NOT IN (SELECT id FROM readings_book).'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Move tickets older than day 524 to the archive and
+    keep a combined view (Move tickets older than day 524 to the archive and keep a combined view; Pass Check Solution:
+    hidden tests cover rows and cases you have not seen). Ticket B: Restore only the deleted rows from the backup
+    (Restore only the deleted rows from the backup; Pass Check Solution: hidden tests cover rows and cases you have
+    not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW DATABASES;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Copy first, delete second, both with the same condition; a UNION ALL view gives
+    readers the old picture. Ticket B: SELECT * FROM readings_book_bak WHERE id NOT IN (SELECT id FROM readings_book).'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `systemctl status mysqld`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Restore the difference only. Replacing the whole table loses the
+    changes made since the backup. Ticket A: Copy first, delete second, both with the same condition; a UNION ALL
+    view gives readers the old picture.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: INSERT INTO tickets_archive SELECT * FROM tickets_ledger WHERE day < 524; DELETE FROM tickets_ledger WHERE day < 524; then CREATE VIEW v_all_tickets_ledger. Ticket B: INSERT INTO readings_book SELECT * FROM readings_book_bak WHERE id NOT IN (SELECT id FROM readings_book);
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: Archive old tickets without changing what finance sees =====
+    INSERT INTO tickets_archive SELECT * FROM tickets_ledger WHERE day < 524;
+    DELETE FROM tickets_ledger WHERE day < 524;
+    CREATE VIEW v_all_tickets_ledger AS SELECT * FROM tickets_ledger UNION ALL SELECT * FROM tickets_archive;
 
-    2. In the terminal, run `mysql -e "SHOW DATABASES;"`
 
-    3. In the terminal, run `systemctl status mysqld`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are loaded.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: An unfiltered DELETE removed the chiller readings: restore them without rolling back the day =====
+    INSERT INTO readings_book SELECT * FROM readings_book_bak WHERE id NOT IN (SELECT id FROM readings_book);
+what_you_will_learn:
+- archive rows without changing totals
+- restore lost rows surgically
 prerequisites:
-- Basic mysql literacy
+- Basic SQL
+solution:
+  summary: 'A: Move tickets older than day 524 to the archive and keep a combined view B: Restore only the deleted
+    rows from the backup'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Archive old tickets without changing what finance sees): Copy-then-delete with one predicate moves rows exactly once; UNION ALL keeps reports unchanged.
+
+  Ticket B (An unfiltered DELETE removed the chiller readings: restore them without rolling back the day): Only the missing keys are copied, so later updates and inserts stay.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Archive old tickets without changing what finance sees
+  description: Move tickets older than day 524 to the archive and keep a combined view
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Move tickets older than day 524 to the archive and keep a combined view
+- id: task_2
+  title: 'An unfiltered DELETE removed the chiller readings: restore them without rolling back the day'
+  description: Restore only the deleted rows from the backup
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Restore only the deleted rows from the backup
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
+- mysql
 - fix
 - hands-on
-- mysql
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_store_archive_3.sql
+    content: |
+      CREATE TABLE tickets_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE tickets_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO tickets_ledger (id, area, day, amount) VALUES
+        (1, 'login', 535, 447),
+        (2, 'network', 1000, 793),
+        (3, 'billing', 848, 166),
+        (4, 'login', 712, 408),
+        (5, 'network', 36, 496),
+        (6, 'storage', 57, 498),
+        (7, 'login', 762, 605),
+        (8, 'billing', 22, 376),
+        (9, 'login', 977, 55),
+        (10, 'login', 203, 838),
+        (11, 'network', 166, 661),
+        (12, 'storage', 261, 457),
+        (13, 'billing', 454, 461),
+        (14, 'login', 202, 82),
+        (15, 'login', 483, 448),
+        (16, 'login', 676, 233),
+        (17, 'network', 702, 341),
+        (18, 'storage', 322, 158),
+        (19, 'storage', 745, 268),
+        (20, 'login', 855, 501),
+        (21, 'billing', 983, 477),
+        (22, 'storage', 1000, 6),
+        (23, 'storage', 735, 900),
+        (24, 'login', 271, 243),
+        (25, 'network', 889, 334),
+        (26, 'login', 608, 676),
+        (27, 'network', 813, 690),
+        (28, 'billing', 307, 530),
+        (29, 'storage', 413, 616),
+        (30, 'billing', 482, 567),
+        (31, 'login', 71, 20),
+        (32, 'login', 820, 456),
+        (33, 'login', 13, 791),
+        (34, 'network', 759, 795),
+        (35, 'login', 238, 313),
+        (36, 'billing', 558, 350),
+        (37, 'network', 613, 316),
+        (38, 'network', 587, 571),
+        (39, 'network', 716, 63),
+        (40, 'billing', 827, 716),
+        (41, 'network', 249, 654),
+        (42, 'storage', 689, 388),
+        (43, 'storage', 315, 419),
+        (44, 'login', 979, 507),
+        (45, 'login', 327, 48),
+        (46, 'billing', 915, 639),
+        (47, 'storage', 520, 823),
+        (48, 'login', 84, 76),
+        (49, 'network', 66, 521),
+        (50, 'billing', 580, 754),
+        (51, 'storage', 456, 687),
+        (52, 'storage', 507, 380),
+        (53, 'storage', 781, 38),
+        (54, 'billing', 633, 480),
+        (55, 'billing', 647, 106),
+        (56, 'storage', 210, 795),
+        (57, 'login', 990, 428),
+        (58, 'billing', 461, 424),
+        (59, 'billing', 360, 707),
+        (60, 'storage', 975, 485),
+        (61, 'network', 258, 753),
+        (62, 'storage', 120, 154),
+        (63, 'login', 352, 30);
+    readonly: true
+  - path: ticket_b_schema_restore_rows_4.sql
+    content: |
+      CREATE TABLE readings_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_book (id, area, amount) VALUES
+        (2, 'boiler', 1614),
+        (3, 'boiler', 496),
+        (5, 'lift', 363),
+        (6, 'lift', 214),
+        (9, 'boiler', 777),
+        (20, 'chiller_new', 5);
+      CREATE TABLE readings_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO readings_book_bak (id, area, amount) VALUES
+        (1, 'chiller', 158),
+        (2, 'boiler', 614),
+        (3, 'boiler', 496),
+        (4, 'chiller', 43),
+        (5, 'lift', 363),
+        (6, 'lift', 214),
+        (7, 'chiller', 300),
+        (8, 'chiller', 659),
+        (9, 'boiler', 777),
+        (10, 'chiller', 666);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Archive old tickets without changing what finance sees =====
+      -- Archive old tickets without changing what finance sees
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: An unfiltered DELETE removed the chiller readings: restore them without rolling back the day =====
+      -- An unfiltered DELETE removed the chiller readings: restore them without rolling back the day
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: old rows left the hot table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_ledger (id, area, day, amount) VALUES\n  (1, 'login', 535, 447),\n  (2, 'network', 1000, 793),\n  (3, 'billing', 848, 166),\n  (4, 'login', 712, 408),\n  (5, 'network', 36, 496),\n  (6, 'storage', 57, 498),\n  (7, 'login', 762, 605),\n  (8, 'billing', 22, 376),\n  (9, 'login', 977, 55),\n  (10, 'login', 203, 838),\n  (11, 'network', 166, 661),\n  (12, 'storage', 261, 457),\n  (13, 'billing', 454, 461),\n  (14, 'login', 202, 82),\n  (15, 'login', 483, 448),\n  (16, 'login', 676, 233),\n  (17, 'network', 702, 341),\n  (18, 'storage', 322, 158),\n  (19, 'storage', 745, 268),\n  (20, 'login', 855, 501),\n  (21, 'billing', 983, 477),\n  (22, 'storage', 1000, 6),\n  (23, 'storage', 735, 900),\n  (24, 'login', 271, 243),\n  (25, 'network', 889, 334),\n  (26, 'login', 608, 676),\n  (27, 'network', 813, 690),\n  (28, 'billing', 307, 530),\n  (29, 'storage', 413, 616),\n  (30, 'billing', 482, 567),\n  (31, 'login', 71, 20),\n  (32, 'login', 820, 456),\n  (33, 'login', 13, 791),\n  (34, 'network', 759, 795),\n  (35, 'login', 238, 313),\n  (36, 'billing', 558, 350),\n  (37, 'network', 613, 316),\n  (38, 'network', 587, 571),\n  (39, 'network', 716, 63),\n  (40, 'billing', 827, 716),\n  (41, 'network', 249, 654),\n  (42, 'storage', 689, 388),\n  (43, 'storage', 315, 419),\n  (44, 'login', 979, 507),\n  (45, 'login', 327, 48),\n  (46, 'billing', 915, 639),\n  (47, 'storage', 520, 823),\n  (48, 'login', 84, 76),\n  (49, 'network', 66, 521),\n  (50, 'billing', 580, 754),\n  (51, 'storage', 456, 687),\n  (52, 'storage', 507, 380),\n  (53, 'storage', 781, 38),\n  (54, 'billing', 633, 480),\n  (55, 'billing', 647, 106),\n  (56, 'storage', 210, 795),\n  (57, 'login', 990, 428),\n  (58, 'billing', 461, 424),\n  (59, 'billing', 360, 707),\n  (60, 'storage', 975, 485),\n  (61, 'network', 258, 753),\n  (62, 'storage', 120, 154),\n  (63, 'login', 352, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM tickets_ledger WHERE day < 524') == 0
+      assert scalar('SELECT COUNT(*) FROM tickets_archive') > 0
+  - name: 'B: the deleted rows are back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book (id, area, amount) VALUES\n  (2, 'boiler', 1614),\n  (3, 'boiler', 496),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (9, 'boiler', 777),\n  (20, 'chiller_new', 5);\nCREATE TABLE readings_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book_bak (id, area, amount) VALUES\n  (1, 'chiller', 158),\n  (2, 'boiler', 614),\n  (3, 'boiler', 496),\n  (4, 'chiller', 43),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (7, 'chiller', 300),\n  (8, 'chiller', 659),\n  (9, 'boiler', 777),\n  (10, 'chiller', 666);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM readings_book WHERE area = 'chiller'") == 5
+  hidden_tests:
+  - name: 'A: the archive holds only old rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_ledger (id, area, day, amount) VALUES\n  (1, 'login', 535, 447),\n  (2, 'network', 1000, 793),\n  (3, 'billing', 848, 166),\n  (4, 'login', 712, 408),\n  (5, 'network', 36, 496),\n  (6, 'storage', 57, 498),\n  (7, 'login', 762, 605),\n  (8, 'billing', 22, 376),\n  (9, 'login', 977, 55),\n  (10, 'login', 203, 838),\n  (11, 'network', 166, 661),\n  (12, 'storage', 261, 457),\n  (13, 'billing', 454, 461),\n  (14, 'login', 202, 82),\n  (15, 'login', 483, 448),\n  (16, 'login', 676, 233),\n  (17, 'network', 702, 341),\n  (18, 'storage', 322, 158),\n  (19, 'storage', 745, 268),\n  (20, 'login', 855, 501),\n  (21, 'billing', 983, 477),\n  (22, 'storage', 1000, 6),\n  (23, 'storage', 735, 900),\n  (24, 'login', 271, 243),\n  (25, 'network', 889, 334),\n  (26, 'login', 608, 676),\n  (27, 'network', 813, 690),\n  (28, 'billing', 307, 530),\n  (29, 'storage', 413, 616),\n  (30, 'billing', 482, 567),\n  (31, 'login', 71, 20),\n  (32, 'login', 820, 456),\n  (33, 'login', 13, 791),\n  (34, 'network', 759, 795),\n  (35, 'login', 238, 313),\n  (36, 'billing', 558, 350),\n  (37, 'network', 613, 316),\n  (38, 'network', 587, 571),\n  (39, 'network', 716, 63),\n  (40, 'billing', 827, 716),\n  (41, 'network', 249, 654),\n  (42, 'storage', 689, 388),\n  (43, 'storage', 315, 419),\n  (44, 'login', 979, 507),\n  (45, 'login', 327, 48),\n  (46, 'billing', 915, 639),\n  (47, 'storage', 520, 823),\n  (48, 'login', 84, 76),\n  (49, 'network', 66, 521),\n  (50, 'billing', 580, 754),\n  (51, 'storage', 456, 687),\n  (52, 'storage', 507, 380),\n  (53, 'storage', 781, 38),\n  (54, 'billing', 633, 480),\n  (55, 'billing', 647, 106),\n  (56, 'storage', 210, 795),\n  (57, 'login', 990, 428),\n  (58, 'billing', 461, 424),\n  (59, 'billing', 360, 707),\n  (60, 'storage', 975, 485),\n  (61, 'network', 258, 753),\n  (62, 'storage', 120, 154),\n  (63, 'login', 352, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM tickets_archive WHERE day >= 524') == 0
+  - name: 'A: the combined view equals the original data'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE tickets_ledger (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE tickets_archive (id INTEGER PRIMARY KEY, area TEXT NOT NULL, day INTEGER NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_ledger (id, area, day, amount) VALUES\n  (1, 'login', 535, 447),\n  (2, 'network', 1000, 793),\n  (3, 'billing', 848, 166),\n  (4, 'login', 712, 408),\n  (5, 'network', 36, 496),\n  (6, 'storage', 57, 498),\n  (7, 'login', 762, 605),\n  (8, 'billing', 22, 376),\n  (9, 'login', 977, 55),\n  (10, 'login', 203, 838),\n  (11, 'network', 166, 661),\n  (12, 'storage', 261, 457),\n  (13, 'billing', 454, 461),\n  (14, 'login', 202, 82),\n  (15, 'login', 483, 448),\n  (16, 'login', 676, 233),\n  (17, 'network', 702, 341),\n  (18, 'storage', 322, 158),\n  (19, 'storage', 745, 268),\n  (20, 'login', 855, 501),\n  (21, 'billing', 983, 477),\n  (22, 'storage', 1000, 6),\n  (23, 'storage', 735, 900),\n  (24, 'login', 271, 243),\n  (25, 'network', 889, 334),\n  (26, 'login', 608, 676),\n  (27, 'network', 813, 690),\n  (28, 'billing', 307, 530),\n  (29, 'storage', 413, 616),\n  (30, 'billing', 482, 567),\n  (31, 'login', 71, 20),\n  (32, 'login', 820, 456),\n  (33, 'login', 13, 791),\n  (34, 'network', 759, 795),\n  (35, 'login', 238, 313),\n  (36, 'billing', 558, 350),\n  (37, 'network', 613, 316),\n  (38, 'network', 587, 571),\n  (39, 'network', 716, 63),\n  (40, 'billing', 827, 716),\n  (41, 'network', 249, 654),\n  (42, 'storage', 689, 388),\n  (43, 'storage', 315, 419),\n  (44, 'login', 979, 507),\n  (45, 'login', 327, 48),\n  (46, 'billing', 915, 639),\n  (47, 'storage', 520, 823),\n  (48, 'login', 84, 76),\n  (49, 'network', 66, 521),\n  (50, 'billing', 580, 754),\n  (51, 'storage', 456, 687),\n  (52, 'storage', 507, 380),\n  (53, 'storage', 781, 38),\n  (54, 'billing', 633, 480),\n  (55, 'billing', 647, 106),\n  (56, 'storage', 210, 795),\n  (57, 'login', 990, 428),\n  (58, 'billing', 461, 424),\n  (59, 'billing', 360, 707),\n  (60, 'storage', 975, 485),\n  (61, 'network', 258, 753),\n  (62, 'storage', 120, 154),\n  (63, 'login', 352, 30);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT * FROM v_all_tickets_ledger')) == sorted(orig().execute('SELECT * FROM tickets_ledger').fetchall())
+  - name: 'B: today''s changes survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book (id, area, amount) VALUES\n  (2, 'boiler', 1614),\n  (3, 'boiler', 496),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (9, 'boiler', 777),\n  (20, 'chiller_new', 5);\nCREATE TABLE readings_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book_bak (id, area, amount) VALUES\n  (1, 'chiller', 158),\n  (2, 'boiler', 614),\n  (3, 'boiler', 496),\n  (4, 'chiller', 43),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (7, 'chiller', 300),\n  (8, 'chiller', 659),\n  (9, 'boiler', 777),\n  (10, 'chiller', 666);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, area, amount FROM readings_book ORDER BY id') == [(1, 'chiller', 158), (2, 'boiler', 1614), (3, 'boiler', 496), (4, 'chiller', 43), (5, 'lift', 363), (6, 'lift', 214), (7, 'chiller', 300), (8, 'chiller', 659), (9, 'boiler', 777), (10, 'chiller', 666), (20, 'chiller_new', 5)]
+  - name: 'B: the backup is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE readings_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book (id, area, amount) VALUES\n  (2, 'boiler', 1614),\n  (3, 'boiler', 496),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (9, 'boiler', 777),\n  (20, 'chiller_new', 5);\nCREATE TABLE readings_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO readings_book_bak (id, area, amount) VALUES\n  (1, 'chiller', 158),\n  (2, 'boiler', 614),\n  (3, 'boiler', 496),\n  (4, 'chiller', 43),\n  (5, 'lift', 363),\n  (6, 'lift', 214),\n  (7, 'chiller', 300),\n  (8, 'chiller', 659),\n  (9, 'boiler', 777),\n  (10, 'chiller', 666);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM readings_book_bak') == 10
+  timeout: 24
+  instructions: |-
+    Ticket A: Move rows of tickets_ledger with day < 524 into tickets_archive (same columns), then create view v_all_tickets_ledger that returns all rows from both tables. Every original row must be in exactly one table.
+    Ticket B: Put back the rows that are in readings_book_bak and missing from readings_book. Do not overwrite rows that still exist and do not remove new ones.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and how they are
-    loaded.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - mysql -e "SHOW DATABASES;"
-  - systemctl status mysqld
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and how they are loaded:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `mysql -e "SHOW DATABASES;"`
-
-  3. In the terminal, run `systemctl status mysqld`
-
-  Write down anything you would tighten.'

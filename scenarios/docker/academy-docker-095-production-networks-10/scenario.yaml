@@ -1,4 +1,5 @@
-title: Docker Networks — Production Lab (set 10)
+title: 'Docker: admin-ui is exposed to the network, the database is published to the network and checkout is broken
+  by release 2.1'
 slug: academy-docker-095-production-networks-10
 technology: docker
 category: Build
@@ -11,52 +12,82 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Docker Docker Networks: networks and which containers join them. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on networks and which containers join
-  them.
+  SYMPTOM:
+
+  1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators on the host
+  may use it.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify networks and which containers join them
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at networks and which containers join them.
+  OBJECTIVE: Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `vault-db` runs on
+  volume vault-data with no published port; `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+objectives:
+- Bind a published port to the loopback address
+- Unpublish a database without losing its data
+- Roll a service back to a known good image tag
+initial_state: '1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators
+  on the host may use it.
+
+  2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Docker Networks: networks and which containers
-    join them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port admin-ui (2) docker
+    port vault-db; docker inspect vault-db (note its volume and environment before removing it) (3) docker ps -a;
+    docker logs checkout; docker images acme/checkout
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `docker network ls`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) It is published on 0.0.0.0, every interface. (2) `vault-db` publishes
+    5432 on the host. (3) Image 2.1 requires a setting that was never provisioned.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `docker network inspect bridge`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) docker rm -f admin-ui; docker run -d --name admin-ui -p 127.0.0.1:9370:80
+    nginx:1.25 (2) docker rm -f vault-db, then run it again with the same -e and -v options and no -p. (3) docker
+    rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `docker ps -a`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) `admin-ui` is reachable on 127.0.0.1:9370 only. (2) `vault-db`
+    runs on volume vault-data with no published port. (3) `checkout` is rolled back to acme/checkout:2.0 and answers
+    on port 9440.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker network ls`
+    docker rm -f admin-ui
 
-    2. In the terminal, run `docker network inspect bridge`
+    docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
 
-    3. In the terminal, run `docker ps -a`
+    docker rm -f vault-db
 
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for Docker Networks (not scored): look at networks and which containers
-  join them.'
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+summary: 'Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `vault-db` runs on volume
+  vault-data with no published port; `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +97,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Host IP in the -p option
+- Containers on one network need no published ports
+- Why immutable version tags matter
 environment:
   nodes:
   - role: primary
@@ -83,24 +117,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Docker Networks (not scored): look at networks and which containers
-    join them.'
+  summary: 'docker rm -f admin-ui
+
+    docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
+
+    docker rm -f vault-db
+
+    docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
   files_changed: []
   commands_run:
-  - docker network ls
-  - docker network inspect bridge
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: Template clone. The engine graded every one of these as 'Container worker must be running'
-  regardless of its title (98 of 98 probed) and its check.sh was a fixed docker ps check; replaced by
-  the graded dock-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at networks and which containers join them:
+  - docker rm -f admin-ui
+  - docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
+  - docker rm -f vault-db
+  - docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `admin-ui` is reachable on 127.0.0.1:9370 only. Cause: It is published on 0.0.0.0, every
+  interface.
 
-  1. In the terminal, run `docker network ls`
+  docker rm -f admin-ui
 
-  2. In the terminal, run `docker network inspect bridge`
+  docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
 
-  3. In the terminal, run `docker ps -a`
 
-  Write down what is missing before you would sign off.'
+  2. `vault-db` runs on volume vault-data with no published port. Cause: `vault-db` publishes 5432 on the host.
+
+  docker rm -f vault-db
+
+  docker run -d --name vault-db -e POSTGRES_PASSWORD=lab-only-pw -v vault-data:/var/lib/postgresql/data postgres:16
+
+
+  3. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
+
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: admin-ui is exposed to the network, the database is published to the network and checkout is broken
+    by release 2.1'
+  description: 'Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `vault-db` runs
+    on volume vault-data with no published port; `checkout` is rolled back to acme/checkout:2.0 and answers on port
+    9440.'
+  background: '1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators
+    on the host may use it.
+
+    2. The scanner found Postgres (`vault-db`) listening on host port 5433. Only containers may talk to it.
+
+    3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

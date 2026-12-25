@@ -1,136 +1,181 @@
 slug: ospf-neighbor-down
-title: OSPF Neighbor Down — Fix MTU Mismatch in ExStart
+title: OSPF area mismatch with a branch, switch port in the wrong VLAN and router subinterface tagging the wrong
+  VLAN
 technology: networking
-category: Build
+category: Fix
+scenario_type: fix
 difficulty: hard
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: OSPF Neighbor Down — Fix MTU Mismatch in ExStart. FRRouting configured with OSPF
-  on two routers. Interface eth1 on router-A has MTU=1500, interface eth1 on router-B has MTU=9000. OSPF
-  neighbor remains in ExStart indefinitely. DBD exchange fails silently.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) BR-AR never becomes an OSPF
+  neighbour of R1 and its LAN is missing from R1. (2) PC-VL on switch ACC-A lost the network after it was patched
+  into port Gi0/2. (3) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). Fix all of them without
+  breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Identify the OSPF neighbor stuck in ExStart state; Determine the interface MTU mismatch between
-  the two routers; Correct the MTU configuration to match on both interfaces; Confirm OSPF adjacency reaches
-  Full state.
+  SYMPTOM: BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. PC-VL on switch ACC-A lost
+  the network after it was patched into port Gi0/2. PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify the OSPF neighbor stuck in ExStart state
-- Determine the interface MTU mismatch between the two routers
-- Correct the MTU configuration to match on both interfaces
-- Confirm OSPF adjacency reaches Full state
-initial_state: 'FRRouting configured with OSPF on two routers. Interface eth1 on router-A has
+  OBJECTIVE: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. PC-VL reaches SRV1
+  with its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
 
-  MTU=1500, interface eth1 on router-B has MTU=9000. OSPF neighbor remains in
 
-  ExStart indefinitely. DBD exchange fails silently.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
 
-  '
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
+- PC-VL reaches SRV1 with its port in VLAN 30.
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+- Leave everything that already works exactly as it was.
+initial_state: BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. PC-VL on switch ACC-A
+  lost the network after it was patched into port Gi0/2. PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: FRRouting configured with OSPF on two routers. Interface eth1 on router-A has MTU=1500,
-    interface eth1 on router-B has MTU=9000. OSPF neighbor remains in ExStart indefinitely. DBD exchange
-    fails silently. Look before changing anything.'
+  content: 'Several separate faults are present. Start here: (1) `show ip ospf neighbor` and `show ip ospf interface`
+    on R1 and BR-AR show the area of each side. (2) On ACC-A compare `show vlan brief` for the uplink port Gi0/1
+    and the PC port Gi0/2. (3) On R1 read `show running-config` for interface Gi0/9.90.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `ip route`. In the terminal, run `ss -tn`.
+  content: 'What shows each one: (1) OSPF area mismatch with a branch: `show ip ospf interface`. (2) switch port
+    in the wrong VLAN: `show vlan brief`. (3) router subinterface tagging the wrong VLAN: `show running-config`.'
 - order: 3
   cost: 25
-  content: 'First goal: Identify the OSPF neighbor stuck in ExStart state.'
+  content: 'Cause of fault 1: BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. Still to find
+    after that: switch port in the wrong VLAN, router subinterface tagging the wrong VLAN.'
 - order: 4
   cost: 40
-  content: 'Then: Determine the interface MTU mismatch between the two routers; Correct the MTU configuration
-    to match on both interfaces; Confirm OSPF adjacency reaches Full state.'
+  content: 'All the causes: (1) BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. (2) Gi0/2 sits
+    in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN 30. (3) The subinterface is configured
+    with `encapsulation dot1q 19`, so VLAN 90 frames are never accepted.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `ip route`
-
-    2. In the terminal, run `ss -tn`
-
-    3. In the terminal, run `ip -d link show`
-
-    4. In the terminal, run `ip neigh show`
-
-    Then: Determine the interface MTU mismatch between the two routers; Correct the MTU configuration
-    to match on both interfaces; Confirm OSPF adjacency reaches Full state.'
-summary: 'OSPF Neighbor Down — Fix MTU Mismatch in ExStart (practice, not scored): Identify the OSPF neighbor
-  stuck in ExStart state; Determine the interface MTU mismatch between the two routers; Correct the MTU
-  configuration to match on both interfaces; Confirm OSPF adjacency reaches Full state.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network
+    10.255.17.0 0.0.0.3 area 0; end. (2) On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30;
+    end. (3) On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.'
+summary: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. PC-VL reaches SRV1 with
+  its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- fix
-- hands-on
 - networking
+- ospf
+- routing
+- switching
+- troubleshoot
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Two routers form an adjacency only if the shared link is in the same area on both.
+- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'OSPF Neighbor Down — Fix MTU Mismatch in ExStart (practice, not scored): Identify the OSPF
-    neighbor stuck in ExStart state; Determine the interface MTU mismatch between the two routers; Correct
-    the MTU configuration to match on both interfaces; Confirm OSPF adjacency reaches Full state.'
+  summary: 'On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+    0.0.0.3 area 0; end. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On R1: configure
+    terminal; interface gi0/9.90; encapsulation dot1q 90; end.'
   files_changed: []
   commands_run:
-  - ip route
-  - ss -tn
-  - ip -d link show
-  - ip neigh show
+  - BR-AR | configure terminal
+  - BR-AR | router ospf 1
+  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
+  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
+  - BR-AR | end
+  - ACC-A | configure terminal
+  - ACC-A | interface gi0/2
+  - ACC-A | switchport access vlan 30
+  - ACC-A | end
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its check.sh uses commands the simulator cannot evaluate, so no action
-  ever passes it (unsolvable). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'FRRouting configured with OSPF on two routers. Interface eth1 on router-A has MTU=1500,
-  interface eth1 on router-B has MTU=9000. OSPF neighbor remains in ExStart indefinitely. DBD exchange
-  fails silently.
+solution_explanation: '1. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link
+  is in the same area on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area
+  5; network 10.255.17.0 0.0.0.3 area 0; end.
 
+  2. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the gateway has to be in
+  the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
 
-  Walkthrough:
-
-  1. In the terminal, run `ip route`
-
-  2. In the terminal, run `ss -tn`
-
-  3. In the terminal, run `ip -d link show`
-
-  4. In the terminal, run `ip neigh show`
-
-
-  Goals:
-
-  1. Identify the OSPF neighbor stuck in ExStart state
-
-  2. Determine the interface MTU mismatch between the two routers
-
-  3. Correct the MTU configuration to match on both interfaces
-
-  4. Confirm OSPF adjacency reaches Full state'
+  3. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
+  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.'
+graded_family: netlab_practice
+simulation_type: networking
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: OSPF area mismatch with a branch, switch port in the wrong VLAN and router subinterface tagging the wrong
+    VLAN
+  description: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes. PC-VL reaches SRV1
+    with its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+  background: 3 problems have been reported. (1) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing
+    from R1. (2) PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. (3) PC-SUB in VLAN
+    90 cannot reach its gateway on R1 (router-on-a-stick). Fix all of them without breaking or loosening anything
+    that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: OSPF area mismatch with a branch; switch port in the wrong VLAN; router subinterface
+      tagging the wrong VLAN.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ospf-area
+    command: '# task:ospf-area'
+    next_on: task_check
+    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+  - step: 2
+    task: access-vlan
+    command: '# task:access-vlan'
+    next_on: task_check
+    title: PC-VL reaches SRV1 with its port in VLAN 30
+    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-VL reaches SRV1 with its port in VLAN 30
+  - step: 3
+    task: subif-tag
+    command: '# task:subif-tag'
+    next_on: task_check
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1

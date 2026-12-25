@@ -1,4 +1,4 @@
-title: SSH Brute-Force Attack — Detect and Block
+title: Permissive SSH logins, unlimited password guessing and an unauthenticated data store on the network
 slug: brute-force-ssh
 technology: security
 category: Fix
@@ -8,121 +8,151 @@ max_score: 100
 infrastructure_type: docker
 jira_priority: High
 is_free: false
-description: 'CONTEXT: SSH Brute-Force Attack — Detect and Block. Ubuntu server with SSH exposed on port
-  22. auth.log contains thousands of failed login attempts. iptables is running with default ACCEPT policies.
+description: 'CONTEXT: Permissive SSH logins, unlimited password guessing and an unauthenticated data store on the
+  network.
 
 
-  ENVIRONMENT: The Security practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
+  audit. Offline and synthetic.
 
 
-  OBJECTIVE: Parse /var/log/auth.log to identify the attacking IP address; Block the attacker IP with
-  an iptables DROP rule; Disable PasswordAuthentication in /etc/ssh/sshd_config and reload sshd.
+  TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
+  root. (2) Online guessing runs for hours with no lockout. (3) Someone on the network wrote an SSH key to the host
+  through Redis.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Parse /var/log/auth.log to identify the attacking IP address
-- Block the attacker IP with an iptables DROP rule
-- Disable PasswordAuthentication in /etc/ssh/sshd_config and reload sshd
-initial_state: 'Ubuntu server with SSH exposed on port 22. auth.log contains thousands of
+  OBJECTIVE: Repair permissive SSH logins, unlimited password guessing and an unauthenticated data store on the
+  network in the project files.
 
-  failed login attempts. iptables is running with default ACCEPT policies.
 
-  '
+  HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
+  still work.'
+objectives:
+- SSH allows key logins only, for members of sshusers, never as root
+- Accounts lock temporarily after a few failures and the events are audited
+- Redis is local only, password protected and its dangerous commands are disabled
+initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
+  against root. (2) Online guessing runs for hours with no lockout. (3) Someone on the network wrote an SSH key
+  to the host through Redis.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Ubuntu server with SSH exposed on port 22. auth.log contains thousands of failed
-    login attempts. iptables is running with default ACCEPT policies. Look before changing anything.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
+    of password guesses against root. Online guessing runs for hours with no lockout. Someone on the network wrote
+    an SSH key to the host through Redis.'
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `journalctl -u sshd -n 20`. In the terminal, run `ss
-    -tlnp`.
+  content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
+    wins). In etc/security/faillock.conf, check the lockout thresholds. In etc/redis/redis.conf, check network binding,
+    authentication and command renaming.
 - order: 3
-  cost: 25
-  content: 'First goal: Parse /var/log/auth.log to identify the attacking IP address.'
+  cost: 20
+  content: Background. Keys cannot be guessed the way passwords can. A temporary lock slows guessing without permanent
+    denial. An open Redis gives remote file writes through CONFIG.
 - order: 4
-  cost: 40
-  content: 'Then: Block the attacker IP with an iptables DROP rule; Disable PasswordAuthentication in
-    /etc/ssh/sshd_config and reload sshd.'
+  cost: 35
+  content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. For etc/redis/redis.conf, apply the same thinking to network binding, authentication and
+    command renaming.'
 - order: 5
-  cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `journalctl -u sshd -n 20`
-
-    2. In the terminal, run `ss -tlnp`
-
-    3. In the terminal, run `chage -l root`
-
-    4. In the terminal, run `getent passwd`
-
-    Then: Block the attacker IP with an iptables DROP rule; Disable PasswordAuthentication in /etc/ssh/sshd_config
-    and reload sshd.'
-summary: 'SSH Brute-Force Attack — Detect and Block (practice, not scored): Parse /var/log/auth.log to
-  identify the attacking IP address; Block the attacker IP with an iptables DROP rule; Disable PasswordAuthentication
-  in /etc/ssh/sshd_config and reload sshd.'
+  cost: 50
+  content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+    no, MaxAuthTries 4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL
+    and CONFIG to "". Run `audit` until all three pass, then press Check.'
+summary: Repair permissive SSH logins, unlimited password guessing and an unauthenticated data store on the network
+  in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
-- fix
-- hands-on
 - security
+- sshd
+- faillock
+- redis
 linked_tutorial: cybersecurity-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Keys cannot be guessed the way passwords can.
+- A temporary lock slows guessing without permanent denial.
+- An open Redis gives remote file writes through CONFIG.
 environment:
   nodes:
   - role: primary
-    os: FixitLab hardening lab
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
-  pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - security
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
 solution:
-  summary: 'SSH Brute-Force Attack — Detect and Block (practice, not scored): Parse /var/log/auth.log
-    to identify the attacking IP address; Block the attacker IP with an iptables DROP rule; Disable PasswordAuthentication
-    in /etc/ssh/sshd_config and reload sshd.'
-  files_changed: []
+  summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
+    4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add
+    audit. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and
+    CONFIG to "".'
+  files_changed:
+  - etc/ssh/sshd_config
+  - etc/security/faillock.conf
+  - etc/redis/redis.conf
   commands_run:
-  - journalctl -u sshd -n 20
-  - ss -tlnp
-  - chage -l root
-  - getent passwd
-  reference_docs: security-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader probes a service or state unrelated to the lab''s title (e.g.
-  `systemctl is-active auditd` for a TLS, IAM or supply-chain lab). Replaced by the graded sec-* / dso-*
-  labs (apps/vmware_sim/secops_labs*.py); see docs/implementation-progress.md.'
-solution_explanation: 'Ubuntu server with SSH exposed on port 22. auth.log contains thousands of failed
-  login attempts. iptables is running with default ACCEPT policies.
+  - audit
+  reference_docs: cybersecurity-zero-hero
+solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
+  no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
 
+  2. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. Why: A temporary
+  lock slows guessing without permanent denial.
 
-  Walkthrough:
-
-  1. In the terminal, run `journalctl -u sshd -n 20`
-
-  2. In the terminal, run `ss -tlnp`
-
-  3. In the terminal, run `chage -l root`
-
-  4. In the terminal, run `getent passwd`
-
-
-  Goals:
-
-  1. Parse /var/log/auth.log to identify the attacking IP address
-
-  2. Block the attacker IP with an iptables DROP rule
-
-  3. Disable PasswordAuthentication in /etc/ssh/sshd_config and reload sshd'
+  3. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and CONFIG
+  to "". Why: An open Redis gives remote file writes through CONFIG.'
+lab_mode: simulation
+scenario_type: do
+simulation_type: secops
+consoles:
+- secops
+dual_terminal: false
+graded_family: practice_dso_labs
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: SSH allows key logins only, for members of sshusers, never as root
+    instruction: 'Edit etc/ssh/sshd_config: the authentication settings (the first occurrence of a keyword wins).
+      Press Check this task when you are done.'
+    expected_output: SSH allows key logins only, for members of sshusers, never as root
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Accounts lock temporarily after a few failures and the events are audited
+    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
+    expected_output: Accounts lock temporarily after a few failures and the events are audited
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Redis is local only, password protected and its dangerous commands are disabled
+    instruction: 'Edit etc/redis/redis.conf: network binding, authentication and command renaming. Press Check this
+      task when you are done.'
+    expected_output: Redis is local only, password protected and its dangerous commands are disabled
+tasks:
+- id: task_1
+  title: Permissive SSH logins, unlimited password guessing and an unauthenticated data store on the network
+  description: Repair permissive SSH logins, unlimited password guessing and an unauthenticated data store on the
+    network in the project files.
+  background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
+    against root. (2) Online guessing runs for hours with no lockout. (3) Someone on the network wrote an SSH key
+    to the host through Redis.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the host and service hardening audit with a deterministic model that reads your files; nothing
+  is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

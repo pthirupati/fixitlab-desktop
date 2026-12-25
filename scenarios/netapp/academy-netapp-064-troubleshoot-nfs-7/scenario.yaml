@@ -1,81 +1,124 @@
-title: 'NetApp ONTAP Storage: Nfs — Troubleshooting Drill (set 7)'
 slug: academy-netapp-064-troubleshoot-nfs-7
-is_active: false
-retired_reason: Template clone graded by engine state unrelated to its text (see docs/implementation-progress.md);
-  replaced by the na-* labs.
 technology: netapp
 category: Troubleshooting
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: netapp
-time_limit: 1200
+infrastructure_type: docker
 max_score: 100
 is_free: false
-infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on NetApp ONTAP Nfs: NFS service and export policies. Nothing is marked
-  pass or fail, so explore freely.
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+xp_reward: 200
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+consoles:
+- netapp
+- terminal
+title: 'A new compute node at 10.0.56.31 cannot mount vol_nfs_ml / Writes from 10.0.52.22 fail on vol_nfs_tools:
+  the export rule is read-only'
+summary: '2 tickets at once: A: 10.0.56.31 can write to vol_nfs_ml and the old subnet keeps its access. B: 10.0.52.22
+  has read-write access through pol_tools without opening it to everyone.'
+difficulty: medium
+time_limit: 1800
+estimated_minutes: 30
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
+  TICKET A (A new compute node at 10.0.56.31 cannot mount vol_nfs_ml): The new node 10.0.56.31 gets 'access denied' on vol_nfs_ml. pol_ml only lists the old subnet 10.0.55.0/24.
 
-  ENVIRONMENT: The NetApp ONTAP practice terminal and console. Changes stay inside this lab session.
+  TICKET B (Writes from 10.0.52.22 fail on vol_nfs_tools: the export rule is read-only): 10.0.52.22 mounts vol_nfs_tools but every write returns 'Read-only file system'.
 
+  ENVIRONMENT: The training ONTAP cluster fixitlab-cluster (node-01 and node-02). Work in ONTAP System Manager or its clustershell.
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on NFS service
-  and export policies.
+  OBJECTIVE: A: 10.0.56.31 can write to vol_nfs_ml and the old subnet keeps its access. B: 10.0.52.22 has read-write access through pol_tools without opening it to everyone.
 
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify NFS service and export policies
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at NFS service and export policies.
+  LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software: objects and relationships are modelled state, not real data paths.
+initial_state: 'A: The new node 10.0.56.31 gets ''access denied'' on vol_nfs_ml. pol_ml only lists the old subnet
+  10.0.55.0/24. B: 10.0.52.22 mounts vol_nfs_tools but every write returns ''Read-only file system''.'
+objectives:
+- 10.0.56.31 may write to vol_nfs_ml
+- 10.0.52.22 may write to vol_nfs_tools
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Nfs: NFS service and export policies.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Check
+    which client networks pol_ml matches. Ticket B: Read rwrule and rorule of the rule that matches 10.0.52.22.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS.
-    Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: 10.0.56.31 can write to vol_nfs_ml and the old subnet
+    keeps its access. (10.0.56.31 may write to vol_nfs_ml). Ticket B: 10.0.52.22 has read-write access through pol_tools
+    without opening it to everyone. (10.0.52.22 may write to vol_nfs_tools).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the NetApp ONTAP console, open Storage > Export policies and read the rules. Compare
-    it with what the first step showed.'
+  content: 'Approach. Ticket A: Add a rule for the new node; leave the existing one in place. Ticket B: Read rwrule
+    and rorule of the rule that matches 10.0.52.22.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction
-    path. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Change only the access mode of that rule. Ticket A: Add a rule for
+    the new node; leave the existing one in place.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-    2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-    3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-    Write down your theory and the one output that supports it.'
+  content: 'Near-solution. Ticket A: Export policies -> pol_ml -> Add rule, clientmatch 10.0.56.31, ro/rw sys. CLI:
+    vserver export-policy rule create -policyname pol_ml -clientmatch 10.0.56.31. Ticket B: Export policies -> pol_tools
+    -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_tools -ruleindex 1 -rwrule sys.'
+what_you_will_learn:
+- Each new client network needs a matching rule
+- rorule and rwrule are decided separately
 solution:
-  summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  summary: 'A: Export policies -> pol_ml -> Add rule, clientmatch 10.0.56.31, ro/rw sys. CLI: vserver export-policy
+    rule create -policyname pol_ml -clientmatch 10.0.56.31. B: Export policies -> pol_tools -> rule 1 -> rwrule
+    sys. CLI: vserver export-policy rule modify -policyname pol_tools -ruleindex 1 -rwrule sys.'
   files_changed: []
-  commands_run: []
-  console_steps:
-  - open Storage > Storage VMs and check which serve NFS
-  - open Storage > Export policies and read the rules
-  - open Storage > Volumes and read each volume's junction path
-  reference_docs: netapp-fundamentals
-solution_explanation: 'Work through these, looking at NFS service and export policies:
+  commands_run:
+  - 'Export policies -> pol_ml -> Add rule, clientmatch 10.0.56.31, ro/rw sys. CLI: vserver export-policy rule create
+    -policyname pol_ml -clientmatch 10.0.56.31.'
+  - 'Export policies -> pol_tools -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_tools
+    -ruleindex 1 -rwrule sys.'
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (A new compute node at 10.0.56.31 cannot mount vol_nfs_ml): Add a rule for the new node; leave the existing one in place. Export policies -> pol_ml -> Add rule, clientmatch 10.0.56.31, ro/rw sys. CLI: vserver export-policy rule create -policyname pol_ml -clientmatch 10.0.56.31.
 
-  1. In the NetApp ONTAP console, open Storage > Storage VMs and check which serve NFS
-
-  2. In the NetApp ONTAP console, open Storage > Export policies and read the rules
-
-  3. In the NetApp ONTAP console, open Storage > Volumes and read each volume''s junction path
-
-  Write down your theory and the one output that supports it.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Nfs (not scored): look at NFS service and export policies.'
+  Ticket B (Writes from 10.0.52.22 fail on vol_nfs_tools: the export rule is read-only): Change only the access mode of that rule. Export policies -> pol_tools -> rule 1 -> rwrule sys. CLI: vserver export-policy rule modify -policyname pol_tools -ruleindex 1 -rwrule sys.
+tags:
+- fix
+- netapp
+- nfs
+tasks:
+- id: task_1
+  title: 10.0.56.31 may write to vol_nfs_ml
+  description: Add a rule for 10.0.56.31
+  background: Each new client network needs a matching rule
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Add a rule for 10.0.56.31
+- id: task_2
+  title: 10.0.52.22 may write to vol_nfs_tools
+  description: Make the rule read-write
+  background: rorule and rwrule are decided separately
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make the rule read-write
+graded_family: practice_composite
+prerequisites:
+- Basic familiarity with the console
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp

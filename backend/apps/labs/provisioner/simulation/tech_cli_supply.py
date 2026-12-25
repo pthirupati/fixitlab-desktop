@@ -1,4 +1,4 @@
-"""trivy, syft, grype, cosign and gitleaks over a small synthetic registry plus the files in the lab filesystem.
+"""trivy, syft, grype, cosign, gitleaks and conftest over a small synthetic registry plus the files in the lab filesystem.
 
 Image contents, CVE ids and digests are invented; signatures and attestations made in the session are remembered, so verify
 succeeds only for what was really signed with the matching key.
@@ -126,9 +126,11 @@ def trivy(shell, argv):
         code = int(opts.get("--exit-code", 0))
     except ValueError:
         raise Usage("FATAL\t--exit-code must be an integer") from None
-    scanners = (opts.get("--scanners") or ("misconfig" if sub == "config" else "vuln,secret")).split(",")
     fmt = opts.get("--format") or opts.get("-f") or "table"
-    if fmt not in ("table", "json"):
+    # Like trivy, a CycloneDX report is an SBOM: vulnerabilities are added only when the scanner is asked for.
+    default = "misconfig" if sub == "config" else "" if fmt == "cyclonedx" else "vuln,secret"
+    scanners = (opts.get("--scanners") or default).split(",")
+    if fmt not in ("table", "json", "cyclonedx"):
         raise Usage(f"FATAL\tunsupported format: {fmt}")
     ignored = set()
     ignore_text = shell.state.read_file(shell.state.resolve_path(opts.get("--ignorefile", ".trivyignore")))
@@ -164,7 +166,12 @@ def trivy(shell, argv):
     vulns = [v for v in vulns if v["sev"] in sev and v["id"] not in ignored and not (opts.get("--ignore-unfixed") and not v["fixed"])]
     secrets = [s for s in secrets if s["sev"] in sev and s["rule"] not in ignored]
     misconf = [m for m in misconf if m["sev"] in sev and m["id"] not in ignored]
-    if fmt == "json":
+    if fmt == "cyclonedx":
+        out = json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.6", "metadata": {"component": {"name": target}},
+                          "components": [{"type": "library", "name": n, "version": v, "purl": f"pkg:{t}/{n}@{v}"} for n, v, t in pkgs],
+                          "vulnerabilities": [{"id": v["id"], "ratings": [{"severity": v["sev"].lower()}],
+                                               "affects": [{"ref": f"{v['pkg']}@{v['installed']}"}]} for v in vulns]}, indent=2)
+    elif fmt == "json":
         out = json.dumps({"ArtifactName": target, "Results": [{"Target": title, "Vulnerabilities": vulns, "Secrets": secrets,
                                                               "Misconfigurations": misconf}]}, indent=2)
     else:
@@ -395,4 +402,6 @@ def gitleaks(shell, argv):
     return CmdOut("\n".join(out), int(opts.get("--exit-code", 1)) if found else 0)
 
 
-COMMANDS = {"trivy": trivy, "syft": syft, "grype": grype, "cosign": cosign, "gitleaks": gitleaks}
+from .tech_cli_conftest import conftest  # noqa: E402
+
+COMMANDS = {"conftest": conftest, "trivy": trivy, "syft": syft, "grype": grype, "cosign": cosign, "gitleaks": gitleaks}

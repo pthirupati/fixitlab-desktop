@@ -16,10 +16,23 @@ import shutil
 import sys
 import tempfile
 
+from common import learner_sandbox
+
 from .lw_core import CmdOut, fail, ok
 
 ROOT = "/opt/app"
 PIP_VERSIONS = {"flask": "3.0.3", "requests": "2.32.3", "django": "5.0.6"}
+
+NO_SANDBOX = f"This lab needs to run your Python code. {learner_sandbox.NO_SANDBOX}"
+# The Django lab is graded from its models and migrations; nothing the learner wrote is executed.
+_NO_EXECUTION = {"sim-python-django-migration"}
+
+
+def can_run_python() -> bool:
+    """Whether learner code can be run confined: an OS sandbox (macOS, Linux) is switched on and usable."""
+    from django.conf import settings
+
+    return bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and learner_sandbox.available()
 
 # --------------------------------------------------------------------------- stand-in packages
 _REQUESTS = '''
@@ -223,7 +236,8 @@ def seed(state, slug: str) -> None:
         return
     state.__dict__["py_seeded"] = True
     lab = LABS[slug]
-    files = {f"{ROOT}/README.md": lab["readme"], **{f"{ROOT}/{k}": v for k, v in lab["files"].items()},
+    note = "" if slug in _NO_EXECUTION or can_run_python() else f"\nNOTE: {NO_SANDBOX}\n"
+    files = {f"{ROOT}/README.md": lab["readme"] + note, **{f"{ROOT}/{k}": v for k, v in lab["files"].items()},
              **lab.get("extra", {})}
     for path, content in files.items():
         _mkdirs(state, path.rsplit("/", 1)[0])
@@ -251,6 +265,8 @@ def project_files(state, root: str) -> dict[str, str]:
 def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None = None, timeout: int = 10):
     """(returncode, stdout, stderr, timed_out) of `driver` run inside a throwaway copy of the project."""
     from apps.labs import code_exec
+    if not can_run_python():
+        return 126, "", NO_SANDBOX, False
     workdir = tempfile.mkdtemp(prefix="fixitlab_pylab_")
     try:
         # A package the learner has not installed must be missing, whatever this computer's own Python has.
@@ -278,7 +294,9 @@ def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None
         except code_exec.InProcessExecutionForbidden:
             return 126, "", "the code sandbox is unavailable right now", False
         hide = workdir + os.sep
-        return rc, (out or "").replace(hide, ROOT + "/"), (err or "").replace(hide, ROOT + "/"), timed_out
+        # The packaged app is its own interpreter; its launcher appends a line of its own to an uncaught traceback.
+        err = re.sub(r"^\[PYI-\d+:\w+\][^\n]*(\n|$)", "", err or "", flags=re.M)
+        return rc, (out or "").replace(hide, ROOT + "/"), err.replace(hide, ROOT + "/"), timed_out
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -438,6 +456,8 @@ def cmd_python(shell, args: list[str], venv: str | None) -> CmdOut:
     if args[0] == "-c":
         if len(args) < 2:
             return fail("Argument expected for the -c option", 2)
+        if not can_run_python():
+            return fail(f"python3: {NO_SANDBOX}", 126)
         files = project_files(state, state.cwd if state.cwd.startswith(ROOT) else ROOT)
         return _result(*run_python(files, f"exec(compile({args[1]!r}, '<string>', 'exec'), {{'__name__': '__main__'}})\n",
                                    have, env))
@@ -453,6 +473,8 @@ def cmd_python(shell, args: list[str], venv: str | None) -> CmdOut:
             return fail("Traceback (most recent call last):\n  File \"/opt/app/report.py\", line 1, in <module>\n"
                         f"django.db.utils.OperationalError: no such column: shop_order.{missing[0]}", 1)
         return ok("orders report: 3 orders, 2 new, 1 shipped")
+    if not can_run_python():
+        return fail(f"python3: {NO_SANDBOX}", 126)
     root = ROOT if target.startswith(ROOT + "/") else target.rsplit("/", 1)[0] or "/"
     name = target[len(root):].lstrip("/")
     res = _result(*run_python(project_files(state, root), _script_driver(name, args[1:]), have, env))
@@ -485,6 +507,8 @@ def cmd_flask(shell, args: list[str], venv: str | None) -> CmdOut:
     name = (target.split(":")[0] or "app").removesuffix(".py") + ".py"
     if state.read_file(name) is None:
         return fail(f"Error: Could not import '{name[:-3]}'.", 2)
+    if not can_run_python():
+        return fail(f"flask: {NO_SANDBOX}", 126)
     res = _result(*run_python(project_files(state, state.cwd), f"import {name[:-3]}\n", have))
     return res if res.code else _serve(state, name, have, "")
 
@@ -662,6 +686,22 @@ def _imports(source: str) -> set[str]:
     return names
 
 
+def _reads_env(source: str, name: str) -> bool:
+    """Whether the code reads os.environ[name], os.environ.get(name) or os.getenv(name); comments do not count."""
+    def environ(node) -> bool:
+        return getattr(node, "attr", getattr(node, "id", "")) == "environ"
+
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Subscript) and environ(node.value) and getattr(node.slice, "value", None) == name:
+            return True
+        if isinstance(node, ast.Call) and node.args and getattr(node.args[0], "value", None) == name:
+            func = node.func
+            called = getattr(func, "attr", getattr(func, "id", ""))
+            if called == "getenv" or (called in ("get", "pop") and environ(getattr(func, "value", None))):
+                return True
+    return False
+
+
 def _verify(state, slug: str, packages: set, env: dict) -> str:
     """Run the lab's check against the project; returns "" or what is still wrong."""
     token = secrets.token_hex(16)
@@ -679,6 +719,8 @@ def _verify(state, slug: str, packages: set, env: dict) -> str:
 
 def grade(state, slug: str) -> tuple[bool, str]:
     seed(state, slug)
+    if slug not in _NO_EXECUTION and not can_run_python():
+        return False, NO_SANDBOX
     d = data(state)
     packages, env = set(d["packages"]), {}
     if slug == "sim-python-django-migration":
@@ -707,8 +749,13 @@ def grade(state, slug: str) -> tuple[bool, str]:
              if ln.startswith("APP_API_KEY=")), "")
         if not value:
             return False, "APP_API_KEY is not set in the service's environment"
-        if "APP_API_KEY" not in (state.read_file(f"{ROOT}/main.py") or ""):
-            return False, "main.py must still read APP_API_KEY from the environment"
+        if value != LABS[slug]["extra"]["/etc/app/api.key"].strip():
+            return False, "APP_API_KEY is set, but not to the key in /etc/app/api.key"
+        try:
+            if not _reads_env(state.read_file(f"{ROOT}/main.py") or "", "APP_API_KEY"):
+                return False, "main.py must still read APP_API_KEY from the environment"
+        except SyntaxError:
+            return False, "main.py does not parse"
         env["APP_API_KEY"] = value
     if slug == "sim-python-pip-missing":
         if "requests" not in packages:

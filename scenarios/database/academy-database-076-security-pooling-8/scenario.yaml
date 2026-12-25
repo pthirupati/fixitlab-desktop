@@ -1,107 +1,328 @@
-title: Connection Pooling — Security Lab (set 8)
 slug: academy-database-076-security-pooling-8
-technology: database
+title: 'How big does the booking pool really need to be? / The ticket database swaps and reads from disk: size the
+  InnoDB buffer pool'
+summary: '2 tickets at once: A: Compute the peak concurrency and set the pool to it B: Give InnoDB most of the memory
+  without letting the server run out'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Harden
-difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on Database Connection Pooling: connection limits and who is connected.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (How big does the booking pool really need to be?): bookings_requests logs when each request held a connection (start_s inclusive, end_s exclusive). The pool is 2 and requests time out waiting.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (The ticket database swaps and reads from disk: size the InnoDB buffer pool): A 32 GB dedicated server runs with a 128M buffer pool. Each connection may use 12 MB and the applications never open more than 150.
 
+  OBJECTIVE: A: Create view v_peak_bookings_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set bookings_requests_pool.size to that number. B: Edit ticket_my.cnf: set innodb_buffer_pool_size to at least half of the 32 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 12 MB) must leave at least 10% of RAM free.
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on connection limits
-  and who is connected.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify connection limits and who is connected
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at connection limits and who is connected.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine. The server is a model: the tests read your configuration file and compute memory use.
+objectives:
+- Compute the peak concurrency and set the pool to it
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Give InnoDB most of the memory without letting the server run out
+initial_state: 'A: bookings_requests logs when each request held a connection (start_s inclusive, end_s exclusive).
+  The pool is 2 and requests time out waiting. B: A 32 GB dedicated server runs with a 128M buffer pool. Each connection
+  may use 12 MB and the applications never open more than 150.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Connection Pooling: connection limits and
-    who is connected.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Concurrency
+    only rises when a request starts. Ticket B: Read ticket_my.cnf. What is the worst case today, and how much of
+    32 GB is unused?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "SHOW max_connections;"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Compute the peak concurrency and set the pool to it
+    (Compute the peak concurrency and set the pool to it; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen). Ticket B: Give InnoDB most of the memory without letting the server run out (Give InnoDB
+    most of the memory without letting the server run out; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP
-    BY state;"`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: For each start time count the requests with start_s <= that time and end_s > that
+    time; take the maximum. Ticket B: Read ticket_my.cnf. What is the worst case today, and how much of 32 GB is
+    unused?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: Buffer pool plus per-connection memory times max_connections is
+    the budget; keep 10% for the OS. Ticket A: For each start time count the requests with start_s <= that time
+    and end_s > that time; take the maximum.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: SELECT MAX(n) FROM (SELECT (SELECT COUNT(*) FROM bookings_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM bookings_requests a); Ticket B: For example innodb_buffer_pool_size = 20G and max_connections = 170 in ticket_my.cnf.
 
-    1. In the terminal, run `psql -c "SHOW max_connections;"`
+    Reference solution (ticket_my.cnf):
+    [mysqld]
+    innodb_buffer_pool_size = 20G
+    max_connections = 170
 
-    2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
 
-    3. In the terminal, run `ss -tlnp`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: How big does the booking pool really need to be? =====
+    CREATE VIEW v_peak_bookings_requests AS SELECT MAX(n) AS peak FROM (SELECT (SELECT COUNT(*) FROM bookings_requests b WHERE b.start_s <= a.start_s AND b.end_s > a.start_s) AS n FROM bookings_requests a);
+    UPDATE bookings_requests_pool SET size = (SELECT peak FROM v_peak_bookings_requests);
 
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-  is connected.'
-estimated_minutes: 20
-xp_reward: 100
+
+    -- ===== Ticket B: The ticket database swaps and reads from disk: size the InnoDB buffer pool =====
+    -- The ticket database swaps and reads from disk: size the InnoDB buffer pool
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+what_you_will_learn:
+- size a pool from measured concurrency
+- size the InnoDB buffer pool against per-connection memory
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Compute the peak concurrency and set the pool to it B: Give InnoDB most of the memory without letting
+    the server run out'
+  files_changed:
+  - solution.sql
+  - ticket_my.cnf
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (How big does the booking pool really need to be?): The pool must cover the peak number of simultaneous holders, which is measured at request starts.
+
+  Ticket B (The ticket database swaps and reads from disk: size the InnoDB buffer pool): The buffer pool is the main cache, but every connection also allocates memory.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+- 'The server is a model: the tests read your configuration file and compute memory use.'
+tasks:
+- id: task_1
+  title: How big does the booking pool really need to be?
+  description: Compute the peak concurrency and set the pool to it
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Compute the peak concurrency and set the pool to it
+- id: task_2
+  title: 'The ticket database swaps and reads from disk: size the InnoDB buffer pool'
+  description: Give InnoDB most of the memory without letting the server run out
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Give InnoDB most of the memory without letting the server run out
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
 - fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- pooling
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_pool_queue_2.sql
+    content: |
+      CREATE TABLE bookings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);
+      INSERT INTO bookings_requests (id, start_s, end_s) VALUES
+        (1, 3, 8),
+        (2, 5, 17),
+        (3, 7, 13),
+        (4, 7, 18),
+        (5, 11, 21),
+        (6, 15, 21),
+        (7, 19, 33),
+        (8, 22, 29),
+        (9, 23, 28);
+      CREATE TABLE bookings_requests_pool (size INTEGER NOT NULL);
+      INSERT INTO bookings_requests_pool VALUES (1);
+    readonly: true
+  - path: ticket_b_schema_innodb_memory_3.sql
+    content: |
+      CREATE TABLE tickets_server (ram_gb INTEGER, per_connection_mb INTEGER);
+      INSERT INTO tickets_server VALUES (32, 12);
+    readonly: true
+  - path: ticket_my.cnf
+    content: |
+      [mysqld]
+      innodb_buffer_pool_size = 128M
+      max_connections = 4000
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: How big does the booking pool really need to be? =====
+      -- How big does the booking pool really need to be?
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The ticket database swaps and reads from disk: size the InnoDB buffer pool =====
+      -- The ticket database swaps and reads from disk: size the InnoDB buffer pool
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the pool matches the measured peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO bookings_requests (id, start_s, end_s) VALUES\n  (1, 3, 8),\n  (2, 5, 17),\n  (3, 7, 13),\n  (4, 7, 18),\n  (5, 11, 21),\n  (6, 15, 21),\n  (7, 19, 33),\n  (8, 22, 29),\n  (9, 23, 28);\nCREATE TABLE bookings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO bookings_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT size FROM bookings_requests_pool') == 4
+  - name: 'B: the buffer pool is at least half of RAM'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO tickets_server VALUES (32, 12);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp >= 32 * 1024 ** 3 // 2, bp
+  hidden_tests:
+  - name: 'A: the view measures the peak'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO bookings_requests (id, start_s, end_s) VALUES\n  (1, 3, 8),\n  (2, 5, 17),\n  (3, 7, 13),\n  (4, 7, 18),\n  (5, 11, 21),\n  (6, 15, 21),\n  (7, 19, 33),\n  (8, 22, 29),\n  (9, 23, 28);\nCREATE TABLE bookings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO bookings_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT peak FROM v_peak_bookings_requests') == 4
+  - name: 'A: back-to-back requests do not overlap'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE bookings_requests (id INTEGER PRIMARY KEY, start_s INTEGER NOT NULL, end_s INTEGER NOT NULL);\nINSERT INTO bookings_requests (id, start_s, end_s) VALUES\n  (1, 3, 8),\n  (2, 5, 17),\n  (3, 7, 13),\n  (4, 7, 18),\n  (5, 11, 21),\n  (6, 15, 21),\n  (7, 19, 33),\n  (8, 22, 29),\n  (9, 23, 28);\nCREATE TABLE bookings_requests_pool (size INTEGER NOT NULL);\nINSERT INTO bookings_requests_pool VALUES (1);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM bookings_requests')
+      db.execute('INSERT INTO bookings_requests VALUES (1, 0, 5), (2, 5, 9), (3, 9, 12)')
+      assert scalar('SELECT peak FROM v_peak_bookings_requests') == 1
+  - name: 'B: all connections can be served'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO tickets_server VALUES (32, 12);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert mc >= 150, mc
+  - name: 'B: worst-case memory fits'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = 'CREATE TABLE tickets_server (ram_gb INTEGER, per_connection_mb INTEGER);\nINSERT INTO tickets_server VALUES (32, 12);\n'
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['ticket_my.cnf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      bp, mc = size(cfg('innodb_buffer_pool_size')), int(cfg('max_connections'))
+      assert bp + mc * 12 * 1024 ** 2 <= 32 * 1024 ** 3 * 0.9, 'the server would swap or be OOM-killed'
+  timeout: 24
+  dialect: mysql
+  instructions: |-
+    Ticket A: Create view v_peak_bookings_requests(peak) with the highest number of requests holding a connection at the same moment (a request ending at second s does not overlap one starting at s). Then set bookings_requests_pool.size to that number.
+    Ticket B: Edit ticket_my.cnf: set innodb_buffer_pool_size to at least half of the 32 GB of RAM, and max_connections to at least 150. The worst case (buffer pool + max_connections x 12 MB) must leave at least 10% of RAM free.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Connection Pooling (not scored): look at connection limits and who
-    is connected.'
-  files_changed: []
-  commands_run:
-  - psql -c "SHOW max_connections;"
-  - psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
-  - ss -tlnp
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at connection limits and who is connected:
-
-  1. In the terminal, run `psql -c "SHOW max_connections;"`
-
-  2. In the terminal, run `psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down anything you would tighten.'

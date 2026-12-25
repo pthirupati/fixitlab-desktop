@@ -12,6 +12,7 @@ Registry/dispatch: `LABS` (slug -> Lab), `apply_lab` (scenario preset hook), `la
 from __future__ import annotations
 
 import hashlib
+import importlib
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -760,3 +761,11 @@ from . import linux_labs_ops  # noqa: E402,F401
 from . import linux_script_labs2  # noqa: E402,F401
 from . import linux_script_labs3  # noqa: E402,F401
 from . import linux_script_labs4  # noqa: E402,F401
+from . import kvm_labs  # noqa: E402,F401  (QEMU/KVM virt-* labs)
+
+# optional labs kept outside this package; they call register() on import
+try:
+    importlib.import_module("apps.labs.linux_practice_labs")
+except ModuleNotFoundError as exc:
+    if exc.name != "apps.labs.linux_practice_labs":
+        raise

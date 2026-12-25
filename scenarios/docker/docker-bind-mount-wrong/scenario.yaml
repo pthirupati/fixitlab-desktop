@@ -1,4 +1,4 @@
-title: Bind Mount Points at Wrong Path
+title: 'Docker: renderer runs as root, proxy runs a floating tag and jobrunner can fork without bound'
 slug: docker-bind-mount-wrong
 technology: docker
 category: Build
@@ -10,55 +10,79 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Bind Mount Points at Wrong Path. A compose service with an incorrect bind mount.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Data not where expected; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose service with an incorrect bind mount.
-objectives: &id001
-- 'Confirm the issue: Data not where expected'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+  `proxy` runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.'
+objectives:
+- Run a service as an unprivileged user
+- Pin a deployment to a specific tag
+- Contain fork bombs with a PID limit
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose service with an incorrect bind mount. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker exec renderer id (2)
+    docker ps --format '{{.Names}} {{.Image}}' (3) docker inspect -f '{{.HostConfig.PidsLimit}}' jobrunner
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) Neither the image nor the run command sets a user, so the process is uid
+    0. (2) The container uses the mutable `latest` tag. (3) `jobrunner` has no PID limit.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Data not where expected.'
+  content: 'How to approach each repair: (1) docker rm -f renderer; docker run -d --name renderer --user 10001:10001
+    -p 9350:9350 acme/renderer:1.0 (2) docker pull nginx:1.25, then recreate proxy from it. (3) docker update --pids-limit
+    200 jobrunner'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `renderer` runs as a non-root user and still answers on port
+    9350. (2) `proxy` runs the pinned image nginx:1.25 on port 9460. (3) `jobrunner` has a process limit of at most
+    512.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker rm -f renderer
 
-    2. In the terminal, run `docker compose ps`
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    3. In the terminal, run `docker ps -a`
+    docker pull nginx:1.25
 
-    4. In the terminal, run `docker volume ls`
+    docker rm -f proxy
 
-    Put this in /opt/app/docker-compose.yml:
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    correct the host side of the `volumes:` entry, for example `./config:/etc/app:ro`'
-summary: 'Bind Mount Points at Wrong Path (practice, not scored): Confirm the issue: Data not where expected;
-  Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+    docker update --pids-limit 200 jobrunner'
+summary: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +92,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- The --user option
+- latest is only a default tag name
+- The pids cgroup limit
 environment:
   nodes:
   - role: primary
@@ -85,34 +112,65 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Bind Mount Points at Wrong Path (practice, not scored): Confirm the issue: Data not where
-    expected; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
-  files_changed:
-  - /opt/app/docker-compose.yml
+  summary: 'docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker pull nginx:1.25
+
+    docker rm -f proxy
+
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker update --pids-limit 200 jobrunner'
+  files_changed: []
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  - docker volume ls
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. Replaced
-  by graded lab `dock-bind-mount-shadows-code` (same topic).'
-solution_explanation: 'A compose service with an incorrect bind mount.
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker update --pids-limit 200 jobrunner
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the
+  image nor the run command sets a user, so the process is uid 0.
+
+  docker rm -f renderer
+
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  Walkthrough:
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
+  docker pull nginx:1.25
 
-  2. In the terminal, run `docker compose ps`
+  docker rm -f proxy
 
-  3. In the terminal, run `docker ps -a`
-
-  4. In the terminal, run `docker volume ls`
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  Put this in /opt/app/docker-compose.yml:
+  3. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
 
-  correct the host side of the `volumes:` entry, for example `./config:/etc/app:ro`'
+  docker update --pids-limit 200 jobrunner'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: renderer runs as root, proxy runs a floating tag and jobrunner can fork without bound'
+  description: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+    `proxy` runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.'
+  background: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
+
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
+
+    3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or
+    lower.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

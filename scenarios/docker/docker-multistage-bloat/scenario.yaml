@@ -1,4 +1,4 @@
-title: Image Bloated by Build Tooling
+title: 'Docker: the wiki volume has no backup, proxy runs a floating tag and jobrunner can fork without bound'
 slug: docker-multistage-bloat
 technology: docker
 category: Build
@@ -10,51 +10,80 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Image Bloated by Build Tooling. A Dockerfile shipping build dependencies in the
-  final image.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Image is hundreds of MB too big; Apply the documented fix in /opt/app/Dockerfile;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A Dockerfile shipping build dependencies in the final image.
-objectives: &id001
-- 'Confirm the issue: Image is hundreds of MB too big'
-- Apply the documented fix in /opt/app/Dockerfile
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+  on the host.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
+
+  3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.'
+objectives:
+- Back up a named volume from a helper container
+- Pin a deployment to a specific tag
+- Contain fork bombs with a PID limit
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A Dockerfile shipping build dependencies in the final image. Look before changing
-    anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker volume ls; docker run
+    --rm -v wiki-data:/data alpine ls /data (2) docker ps --format '{{.Names}} {{.Image}}' (3) docker inspect -f
+    '{{.HostConfig.PidsLimit}}' jobrunner
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `docker images`. In the terminal, run `docker ps -a`.
+  content: 'What is wrong underneath: (1) No archive of the volume exists. (2) The container uses the mutable `latest`
+    tag. (3) `jobrunner` has no PID limit.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Image is hundreds of MB too big.'
+  content: 'How to approach each repair: (1) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
+    alpine tar czf /backup/wiki.tgz -C /data . (2) docker pull nginx:1.25, then recreate proxy from it. (3) docker
+    update --pids-limit 200 jobrunner'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  content: 'What has to be true when you finish: (1) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.
+    (2) `proxy` runs the pinned image nginx:1.25 on port 9460. (3) `jobrunner` has a process limit of at most 512.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `docker images`
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
 
-    2. In the terminal, run `docker ps -a`
+    docker pull nginx:1.25
 
-    Make this change:
+    docker rm -f proxy
 
-    build in a first stage and `COPY --from=build` only the artifact into a slim image'
-summary: 'Image Bloated by Build Tooling (practice, not scored): Confirm the issue: Image is hundreds
-  of MB too big; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker update --pids-limit 200 jobrunner'
+summary: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +93,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Archiving volumes with tar
+- latest is only a default tag name
+- The pids cgroup limit
 environment:
   nodes:
   - role: primary
@@ -81,27 +113,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Image Bloated by Build Tooling (practice, not scored): Confirm the issue: Image is hundreds
-    of MB too big; Apply the documented fix in /opt/app/Dockerfile; Verify the configuration is corrected.'
+  summary: 'docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C
+    /data .
+
+    docker pull nginx:1.25
+
+    docker rm -f proxy
+
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker update --pids-limit 200 jobrunner'
   files_changed: []
   commands_run:
-  - docker images
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/Dockerfile (no container,
-  image or config fixed) passed the production validator in the 2026-10-26 probe. No graded lab covers
-  this topic yet.'
-solution_explanation: 'A Dockerfile shipping build dependencies in the final image.
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker update --pids-limit 200 jobrunner
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the
+  volume exists.
+
+  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
 
 
-  Walkthrough:
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
 
-  1. In the terminal, run `docker images`
+  docker pull nginx:1.25
 
-  2. In the terminal, run `docker ps -a`
+  docker rm -f proxy
+
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  Make this change:
+  3. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
 
-  build in a first stage and `COPY --from=build` only the artifact into a slim image'
+  docker update --pids-limit 200 jobrunner'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: the wiki volume has no backup, proxy runs a floating tag and jobrunner can fork without bound'
+  description: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data;
+    `proxy` runs the pinned image nginx:1.25 on port 9460; `jobrunner` has a process limit of at most 512.'
+  background: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.
+
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
+
+    3. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or
+    lower.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

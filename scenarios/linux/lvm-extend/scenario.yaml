@@ -1,122 +1,153 @@
 title: Extend LVM Logical Volume
 slug: lvm-extend
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: true
-jira_priority: High
-description: 'CONTEXT: Extend LVM Logical Volume. Linux server using LVM where /data is full but VG fixitlab
-  has free extents. The datalv LV and its XFS filesystem need to be extended.
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: srv-48 was handed over with open items: (1) /srv/build is 93% full; grow it from 10 GiB to
+  20 GiB online. (2) /backup is not mounted and `mount -a` fails: its fstab line has a wrong filesystem type.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-48). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Confirm free extents exist in the VG while /data is full; Extend the datalv logical volume;
-  Grow the XFS filesystem on /data and verify free space.
+  SYMPTOM: /srv/build is 93% full; grow it from 10 GiB to 20 GiB online. /backup is not mounted and `mount -a` fails:
+  its fstab line has a wrong filesystem type.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Confirm free extents exist in the VG while /data is full
-- Extend the datalv logical volume
-- Grow the XFS filesystem on /data and verify free space
-initial_state: Linux server using LVM where /data is full but VG fixitlab has free extents. The datalv
-  LV and its XFS filesystem need to be extended.
+  OBJECTIVE: Extend lv_build and its XFS filesystem. Repair the fstab entry and mount /backup.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Extend lv_build and its XFS filesystem
+- Repair the fstab entry and mount /backup
+- Verify the result on the live host before closing the ticket
+initial_state: '/srv/build is 93% full; grow it from 10 GiB to 20 GiB online. /backup is not mounted and `mount
+  -a` fails: its fstab line has a wrong filesystem type.'
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server using LVM where /data is full but VG fixitlab has free extents. The
-    datalv LV and its XFS filesystem need to be extended. Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `df -h /srv/build`, `lvs`,
+    `vgs`. (2) `mount -a`, `blkid /dev/sdd1`, `cat /etc/fstab`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `pvs`. In the terminal, run `lvs`.
+  content: (1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Compare the fstab
+    line with blkid; a bad mandatory entry also breaks the next boot.
 - order: 3
   cost: 25
-  content: 'First goal: Confirm free extents exist in the VG while /data is full.'
+  content: 'Commands to work with: (1) lvextend -L +nG /dev/vg/lv; xfs_growfs /mount (2) edit the line, then mount
+    the mount point'
 - order: 4
   cost: 40
-  content: 'Then: Extend the datalv logical volume; Grow the XFS filesystem on /data and verify free space.'
+  content: 'Exact commands for the first part: lvextend -L +10G /dev/vg_data/lv_build; xfs_growfs /srv/build'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `pvs`
-
-    2. In the terminal, run `lvs`
-
-    3. In the terminal, run `df -h`
-
-    4. In the terminal, run `lsblk`
-
-    Then: Extend the datalv logical volume; Grow the XFS filesystem on /data and verify free space.'
-summary: 'Extend LVM Logical Volume (practice, not scored): Confirm free extents exist in the VG while
-  /data is full; Extend the datalv logical volume; Grow the XFS filesystem on /data and verify free space.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: lvextend -L +10G /dev/vg_data/lv_build; xfs_growfs /srv/build; sed -i ''s|/backup ext4|/backup
+    xfs|'' /etc/fstab; mount /backup'
+summary: Extend lv_build and its XFS filesystem. Repair the fstab entry and mount /backup.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- fstab
+- lvm
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Extend lv_build and its XFS filesystem
+- Repair the fstab entry and mount /backup
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-48
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Extend LVM Logical Volume
+  description: Extend lv_build and its XFS filesystem. Repair the fstab entry and mount /backup.
+  background: '/srv/build is 93% full; grow it from 10 GiB to 20 GiB online. /backup is not mounted and `mount -a`
+    fails: its fstab line has a wrong filesystem type.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Extend LVM Logical Volume (practice, not scored): Confirm free extents exist in the VG while
-    /data is full; Extend the datalv logical volume; Grow the XFS filesystem on /data and verify free
-    space.'
+  summary: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Compare the fstab
+    line with blkid; a bad mandatory entry also breaks the next boot. Commands: lvextend -L +10G /dev/vg_data/lv_build;
+    xfs_growfs /srv/build; sed -i ''s|/backup ext4|/backup xfs|'' /etc/fstab; mount /backup'
   files_changed: []
   commands_run:
-  - pvs
-  - lvs
-  - df -h
-  - lsblk
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server using LVM where /data is full but VG fixitlab has free extents. The
-  datalv LV and its XFS filesystem need to be extended.
-
-
-  Walkthrough:
-
-  1. In the terminal, run `pvs`
-
-  2. In the terminal, run `lvs`
-
-  3. In the terminal, run `df -h`
-
-  4. In the terminal, run `lsblk`
-
-
-  Goals:
-
-  1. Confirm free extents exist in the VG while /data is full
-
-  2. Extend the datalv logical volume
-
-  3. Grow the XFS filesystem on /data and verify free space'
+  - '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Compare the fstab line
+    with blkid; a bad mandatory entry also breaks the next boot. Commands: lvextend -L +10G /dev/vg_data/lv_build;
+    xfs_growfs /srv/build; sed -i ''s|/backup ext4|/backup xfs|'' /etc/fstab; mount /backup'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The logical volume lv_build is at least 20 GiB
+    instruction: The logical volume lv_build is at least 20 GiB. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The logical volume lv_build is at least 20 GiB
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The filesystem on /srv/build has been grown to match
+    instruction: The filesystem on /srv/build has been grown to match. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The filesystem on /srv/build has been grown to match
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/fstab describes the /backup disk correctly
+    instruction: /etc/fstab describes the /backup disk correctly. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/fstab describes the /backup disk correctly
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: /backup is mounted from the data disk
+    instruction: /backup is mounted from the data disk. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: /backup is mounted from the data disk
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) Growing the LV does not grow the filesystem; xfs_growfs takes the mount point. (2) Compare
+  the fstab line with blkid; a bad mandatory entry also breaks the next boot. Commands: lvextend -L +10G /dev/vg_data/lv_build;
+  xfs_growfs /srv/build; sed -i ''s|/backup ext4|/backup xfs|'' /etc/fstab; mount /backup'

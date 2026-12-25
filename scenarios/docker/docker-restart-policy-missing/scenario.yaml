@@ -1,4 +1,4 @@
-title: Container Doesn't Restart After Crash
+title: 'Docker: reporting is frozen, edge has a writable root filesystem and admin-ui is exposed to the network'
 slug: docker-restart-policy-missing
 technology: docker
 category: Build
@@ -10,53 +10,78 @@ max_score: 100
 is_free: true
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Container Doesn''t Restart After Crash. A compose service without a restart policy.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Docker practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A single lab Docker host with a Docker CLI terminal, a project folder in a file editor, and container,
+  image, network and volume inventories. All commands run in the lab environment; no real containers are started.
 
 
-  OBJECTIVE: Confirm the issue: Crashed container stays exited; Apply the documented fix in /opt/app/docker-compose.yml;
-  Verify the configuration is corrected.
+  SYMPTOM:
+
+  1. `reporting` (port 9470) shows as up, yet every request hangs.
+
+  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
+
+  3. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators on the host
+  may use it.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-initial_state: A compose service without a restart policy.
-objectives: &id001
-- 'Confirm the issue: Crashed container stays exited'
-- Apply the documented fix in /opt/app/docker-compose.yml
-- Verify the configuration is corrected
+  OBJECTIVE: Resolve every reported problem: `reporting` answers on port 9470 again; `edge` runs with a read-only
+  root filesystem and a tmpfs at /tmp; `admin-ui` is reachable on 127.0.0.1:9370 only.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
+  clock.'
+initial_state: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+
+  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
+
+  3. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators on the host
+  may use it.'
+objectives:
+- Tell a paused container from a running one
+- Run with an immutable root filesystem
+- Bind a published port to the loopback address
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: A compose service without a restart policy. Look before changing anything.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps (read the STATUS column)
+    (2) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' edge (3) docker port admin-ui
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `cat /opt/app/docker-compose.yml`. In the terminal, run
-    `docker compose ps`.
+  content: 'What is wrong underneath: (1) The container was left paused after a maintenance window. (2) `edge` runs
+    with the default writable layer. (3) It is published on 0.0.0.0, every interface.'
 - order: 3
   cost: 25
-  content: 'First goal: Confirm the issue: Crashed container stays exited.'
+  content: 'How to approach each repair: (1) docker unpause reporting (2) docker rm -f edge; docker run -d --name
+    edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0 (3) docker rm -f admin-ui; docker run -d --name admin-ui
+    -p 127.0.0.1:9370:80 nginx:1.25'
 - order: 4
   cost: 40
-  content: 'Then: Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is
-    corrected.'
+  content: 'What has to be true when you finish: (1) `reporting` answers on port 9470 again. (2) `edge` runs with
+    a read-only root filesystem and a tmpfs at /tmp. (3) `admin-ui` is reachable on 127.0.0.1:9370 only.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `cat /opt/app/docker-compose.yml`
+    docker unpause reporting
 
-    2. In the terminal, run `docker compose ps`
+    docker rm -f edge
 
-    3. In the terminal, run `docker ps -a`
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
 
-    Put this in /opt/app/docker-compose.yml:
+    docker rm -f admin-ui
 
-    restart: unless-stopped'
-summary: 'Container Doesn''t Restart After Crash (practice, not scored): Confirm the issue: Crashed container
-  stays exited; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration is corrected.'
+    docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25'
+summary: 'Resolve every reported problem: `reporting` answers on port 9470 again; `edge` runs with a read-only root
+  filesystem and a tmpfs at /tmp; `admin-ui` is reachable on 127.0.0.1:9370 only.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -66,7 +91,10 @@ tags:
 - fix
 - hands-on
 linked_tutorial: docker-containers-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- pause and unpause
+- --read-only together with --tmpfs
+- Host IP in the -p option
 environment:
   nodes:
   - role: primary
@@ -83,32 +111,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Container Doesn''t Restart After Crash (practice, not scored): Confirm the issue: Crashed
-    container stays exited; Apply the documented fix in /opt/app/docker-compose.yml; Verify the configuration
-    is corrected.'
-  files_changed:
-  - /opt/app/docker-compose.yml
+  summary: 'docker unpause reporting
+
+    docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+
+    docker rm -f admin-ui
+
+    docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25'
+  files_changed: []
   commands_run:
-  - cat /opt/app/docker-compose.yml
-  - docker compose ps
-  - docker ps -a
-  reference_docs: docker-fundamentals
-is_active: false
-retired_reason: 'Grader accepts a forged completion: appending `FIXED-OK` to /opt/app/docker-compose.yml
-  (no container, image or config fixed) passed the production validator in the 2026-10-26 probe. No graded
-  lab covers this topic yet.'
-solution_explanation: 'A compose service without a restart policy.
+  - docker unpause reporting
+  - docker rm -f edge
+  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  - docker rm -f admin-ui
+  - docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
+  reference_docs: docker-containers-zero-hero
+solution_explanation: '1. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance
+  window.
+
+  docker unpause reporting
 
 
-  Walkthrough:
+  2. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
+  layer.
 
-  1. In the terminal, run `cat /opt/app/docker-compose.yml`
+  docker rm -f edge
 
-  2. In the terminal, run `docker compose ps`
-
-  3. In the terminal, run `docker ps -a`
+  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
 
 
-  Put this in /opt/app/docker-compose.yml:
+  3. `admin-ui` is reachable on 127.0.0.1:9370 only. Cause: It is published on 0.0.0.0, every interface.
 
-  restart: unless-stopped'
+  docker rm -f admin-ui
+
+  docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25'
+scenario_type: fix
+consoles:
+- docker
+graded_family: docker-practice
+tasks:
+- id: task_1
+  title: 'Docker: reporting is frozen, edge has a writable root filesystem and admin-ui is exposed to the network'
+  description: 'Resolve every reported problem: `reporting` answers on port 9470 again; `edge` runs with a read-only
+    root filesystem and a tmpfs at /tmp; `admin-ui` is reachable on 127.0.0.1:9370 only.'
+  background: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+
+    2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
+    files to /tmp.
+
+    3. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators on the
+    host may use it.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical clock.'

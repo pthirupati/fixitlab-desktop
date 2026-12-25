@@ -1,0 +1,175 @@
+title: A hot-added data disk is wrong now and gone tomorrow
+slug: lx-virt-hotplug-disk-not-persistent
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Yesterday a colleague hot-added /var/lib/libvirt/images/db01-data.qcow2 (12 GiB of database
+  files) to db01. PostgreSQL reports garbage on the device, and the disk is missing from the saved definition. Do
+  not restart the database guest.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname kvm-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: db01''s live XML and saved XML disagree.
+
+
+  OBJECTIVE: Attach the data disk correctly, live and persistently
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Guests are modelled: they boot or fail to boot from the definition, images and host state; there
+  is no shell inside a guest (use virsh console for the boot log). There is no interactive editor behind virsh edit:
+  dump the XML to a file, change it with the shell tools, and virsh define it. Images are metadata records (format,
+  size, backing file, health), not real disk contents.'
+objectives:
+- Attach the data disk correctly, live and persistently
+- Spot the difference between live and saved definitions
+- Never reformat the volume
+initial_state: db01's live XML and saved XML disagree.
+hints:
+- order: 1
+  cost: 0
+  content: Compare `virsh dumpxml db01` with `virsh dumpxml db01 --inactive`.
+- order: 2
+  cost: 10
+  content: Check the real format with `qemu-img info -U` and compare it with the live <driver type>.
+- order: 3
+  cost: 25
+  content: 'Remove only the bad live attachment: `virsh detach-disk db01 vdb --live`.'
+- order: 4
+  cost: 40
+  content: '`virsh attach-disk db01 /var/lib/libvirt/images/db01-data.qcow2 vdb --subdriver qcow2 --persistent`.'
+- order: 5
+  cost: 60
+  content: Finally `virsh autostart db01`.
+summary: Attach the data disk correctly, live and persistently
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- kvm
+- libvirt
+- attach-disk
+- hotplug
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Live versus config changes
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: kvm-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - virsh
+  - qemu-img
+  - cloud-localds
+  - nmcli
+  - ip
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A hot-added data disk is wrong now and gone tomorrow
+  description: Attach the data disk correctly, live and persistently
+  background: db01's live XML and saved XML disagree.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Detach the raw-typed live disk and re-attach with --subdriver qcow2 --persistent; enable autostart.
+  files_changed: []
+  commands_run:
+  - virsh detach-disk db01 vdb --live
+  - virsh attach-disk db01 /var/lib/libvirt/images/db01-data.qcow2 vdb --subdriver qcow2 --persistent
+  - virsh autostart db01
+  reference_docs: linux-zero-hero
+  expected_output: "# virsh domblklist db01\n Target   Source\n---------------------------------------------------\n\
+    \ vda      /var/lib/libvirt/images/db01.qcow2\n vdb      /var/lib/libvirt/images/db01-data.qcow2\n# virsh dumpxml\
+    \ db01 --inactive\n<domain type='kvm'>\n  <name>db01</name>\n  <memory unit='MiB'>4096</memory>\n  <currentMemory\
+    \ unit='MiB'>4096</currentMemory>\n  <vcpu>2</vcpu>\n  <os>\n    <type arch='x86_64' machine='q35'>hvm</type>\n\
+    \    <boot dev='hd'/>\n  </os>\n  <devices>\n    <emulator>/usr/libexec/qemu-kvm</emulator>\n    <disk type='file'\
+    \ device='disk'>\n      <driver name='qemu' type='qcow2'/>\n      <source file='/var/lib/libvirt/images/db01.qcow2'/>\n\
+    \      <target dev='vda' bus='virtio'/>\n    </disk>\n    <interface type='network'>\n      <mac address='52:54:00:27:04:01'/>\n\
+    \      <source network='default'/>\n      <model type='virtio'/>\n    </interface>\n    <serial type='pty'/>\n\
+    \    <console type='pty'/>\n    <disk type='file' device='disk'>\n      <driver name='qemu' type='qcow2'/>\n\
+    \      <source file='/var/lib/libvirt/images/db01-data.qcow2'/>\n      <target dev='vdb' bus='virtio'/>\n  \
+    \  </disk>\n  </devices>\n</domain>"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The saved definition has the data disk as qcow2
+    instruction: The saved definition has the data disk as qcow2. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The saved definition has the data disk as qcow2
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The running guest has the data disk as qcow2
+    instruction: The running guest has the data disk as qcow2. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The running guest has the data disk as qcow2
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: db01 starts automatically with the host
+    instruction: db01 starts automatically with the host. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: "db01 starts automatically with the host\n# virsh domblklist db01\n Target   Source\n---------------------------------------------------\n\
+      \ vda      /var/lib/libvirt/images/db01.qcow2\n vdb      /var/lib/libvirt/images/db01-data.qcow2\n# virsh\
+      \ dumpxml db01 --inactive\n<domain type='kvm'>\n  <name>db01</name>\n  <memory unit='MiB'>4096</memory>\n\
+      \  <currentMemory unit='MiB'>4096</currentMemory>\n  <vcpu>2</vcpu>\n  <os>\n    <type arch='x86_64' machine='q35'>hvm</type>\n\
+      \    <boot dev='hd'/>\n  </os>\n  <devices>\n    <emulator>/usr/libexec/qemu-kvm</emulator>\n    <disk type='file'\
+      \ device='disk'>\n      <driver name='qemu' type='qcow2'/>\n      <source file='/var/lib/libvirt/images/db01.qcow2'/>\n\
+      \      <target dev='vda' bus='virtio'/>\n    </disk>\n    <interface type='network'>\n      <mac address='52:54:00:27:04:01'/>\n\
+      \      <source network='default'/>\n      <model type='virtio'/>\n    </interface>\n    <serial type='pty'/>\n\
+      \    <console type='pty'/>\n    <disk type='file' device='disk'>\n      <driver name='qemu' type='qcow2'/>\n\
+      \      <source file='/var/lib/libvirt/images/db01-data.qcow2'/>\n      <target dev='vdb' bus='virtio'/>\n\
+      \    </disk>\n  </devices>\n</domain>"
+limitations:
+- 'Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell
+  inside a guest (use virsh console for the boot log).'
+- 'There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and
+  virsh define it.'
+- Images are metadata records (format, size, backing file, health), not real disk contents.
+solution_explanation: "Detach the raw-typed live disk and re-attach with --subdriver qcow2 --persistent; enable\
+  \ autostart.\n\nCommands:\nvirsh detach-disk db01 vdb --live\nvirsh attach-disk db01 /var/lib/libvirt/images/db01-data.qcow2\
+  \ vdb --subdriver qcow2 --persistent\nvirsh autostart db01\n\nExpected output afterwards:\n# virsh domblklist\
+  \ db01\n Target   Source\n---------------------------------------------------\n vda      /var/lib/libvirt/images/db01.qcow2\n\
+  \ vdb      /var/lib/libvirt/images/db01-data.qcow2\n# virsh dumpxml db01 --inactive\n<domain type='kvm'>\n  <name>db01</name>\n\
+  \  <memory unit='MiB'>4096</memory>\n  <currentMemory unit='MiB'>4096</currentMemory>\n  <vcpu>2</vcpu>\n  <os>\n\
+  \    <type arch='x86_64' machine='q35'>hvm</type>\n    <boot dev='hd'/>\n  </os>\n  <devices>\n    <emulator>/usr/libexec/qemu-kvm</emulator>\n\
+  \    <disk type='file' device='disk'>\n      <driver name='qemu' type='qcow2'/>\n      <source file='/var/lib/libvirt/images/db01.qcow2'/>\n\
+  \      <target dev='vda' bus='virtio'/>\n    </disk>\n    <interface type='network'>\n      <mac address='52:54:00:27:04:01'/>\n\
+  \      <source network='default'/>\n      <model type='virtio'/>\n    </interface>\n    <serial type='pty'/>\n\
+  \    <console type='pty'/>\n    <disk type='file' device='disk'>\n      <driver name='qemu' type='qcow2'/>\n \
+  \     <source file='/var/lib/libvirt/images/db01-data.qcow2'/>\n      <target dev='vdb' bus='virtio'/>\n    </disk>\n\
+  \  </devices>\n</domain>"

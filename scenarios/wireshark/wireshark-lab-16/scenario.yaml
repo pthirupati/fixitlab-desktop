@@ -1,105 +1,183 @@
-title: Validate wireshark clustering (lab 16)
+title: A download cut off by a reset, connections refused by a server and connection attempts that are never answered
 slug: wireshark-lab-16
 technology: wireshark
 category: Fix
-description: 'CONTEXT: Practice on Wireshark clustering: conversations between several hosts. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) A client of app-04 (10.0.4.10) reports ''connection refused''. (3) The reporting job cannot
+  connect to its database and times out. Fix all of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Wireshark practice terminal and console. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
+  streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  OBJECTIVE: Decide whether this is ready for production. Focus on conversations between several hosts.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. A client of app-04 (10.0.4.10) reports ''connection
+  refused''. The reporting job cannot connect to its database and times out.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Isolate the resets from 10.0.4.10
+  and record the TCP port that refuses connections. Isolate the unanswered connection attempts and record the address
+  of the server that never replies.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
 difficulty: medium
 scenario_type: fix
-lab_mode: simulation
 simulation_type: wireshark
 coding_mode: false
 jira_priority: Medium
-time_limit: 1200
+time_limit: 1440
 max_score: 100
 is_free: false
 dual_terminal: false
-objectives: &id001
-- Identify conversations between several hosts
-- Explain what each walkthrough step tells you
-- Write down what is missing before you would sign off
-initial_state: The practice lab is open. Start by looking at conversations between several hosts.
+objectives:
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Leave everything that already works exactly as it was.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. A client of app-04 (10.0.4.10) reports 'connection
+  refused'. The reporting job cannot connect to its database and times out.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about clustering: conversations between several
-    hosts.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) A refused connection is a SYN answered by a reset. Filter on the reset flag. (3) Look for repeated SYN packets
+    with no SYN-ACK. Statistics > Conversations helps.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the Wireshark console, open the Conversations statistics. Read everything it shows.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) connections refused
+    by a server: `tcp.flags.reset == 1`. (3) connection attempts that are never answered: `tcp.flags.syn == 1 &&
+    tcp.flags.ack == 0`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the Wireshark console, open the Endpoints statistics. Compare it with what the
-    first step showed.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: connections refused by a server, connection attempts that are never answered.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ip -br addr`. Put the three results together.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) Nothing is listening on the port the client uses. (3) The SYNs are silently dropped: a filter or a dead
+    host, not a closed port.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the Wireshark console, open the Conversations statistics
-
-    2. In the Wireshark console, open the Endpoints statistics
-
-    3. In the terminal, run `ip -br addr`
-
-    Write down what is missing before you would sign off.'
-summary: 'Practice walkthrough for clustering (not scored): look at conversations between several hosts.'
-estimated_minutes: 20
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `tcp.flags.reset == 1 && ip.src
+    == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10.'
+summary: Isolate the reset that kills the export and record which host sent it. Isolate the resets from 10.0.4.10
+  and record the TCP port that refuses connections. Isolate the unanswered connection attempts and record the address
+  of the server that never replies.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- fix
-- hands-on
+- backup
+- build
+- capture
+- export
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
 environment:
   nodes:
   - role: primary
     os: FixitLab capture lab
-    hostname: lab-primary
+    hostname: analyzer
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: synthetic capture
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - systemctl
   - wireshark
-  credentials:
-  - user: root
-    password: lab123
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for clustering (not scored): look at conversations between several hosts.'
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and
+    record 'TCP port that refuses the connection' = 8443. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.5.10` and record 'Address of the server that never answers' = 10.0.5.10.
   files_changed: []
   commands_run:
-  - ip -br addr
-  console_steps:
-  - open the Conversations statistics
-  - open the Endpoints statistics
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
   reference_docs: wireshark-fundamentals
-is_active: false
-retired_reason: Template clone whose grader accepted any display filter ('Apply a display filter to characterise
-  the traffic'); replaced by the graded ws-* / wireshark-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at conversations between several hosts:
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  1. In the Wireshark console, open the Conversations statistics
+  2. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.
 
-  2. In the Wireshark console, open the Endpoints statistics
-
-  3. In the terminal, run `ip -br addr`
-
-  Write down what is missing before you would sign off.'
+  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.'
+graded_family: wireshark_practice
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
+    next_on: task_check
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
+  - step: 2
+    task: tcp-refused
+    command: '# task:tcp-refused'
+    next_on: task_check
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+  - step: 3
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
+    next_on: task_check
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
+tasks:
+- id: task_1
+  title: A download cut off by a reset, connections refused by a server and connection attempts that are never answered
+  description: Isolate the reset that kills the export and record which host sent it. Isolate the resets from 10.0.4.10
+    and record the TCP port that refuses connections. Isolate the unanswered connection attempts and record the
+    address of the server that never replies.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) A client
+    of app-04 (10.0.4.10) reports 'connection refused'. (3) The reporting job cannot connect to its database and
+    times out. Fix all of them without breaking or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: a download cut off by a reset; connections refused by a server; connection attempts
+      that are never answered.'
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+consoles:
+- wireshark

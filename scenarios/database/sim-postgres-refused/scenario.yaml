@@ -1,0 +1,192 @@
+slug: sim-postgres-refused
+title: Connection refused to PostgreSQL
+summary: Accept TCP connections on the expected port
+difficulty: medium
+time_limit: 900
+estimated_minutes: 15
+category: Fix
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+max_score: 100
+infrastructure_type: docker
+description: |-
+  CONTEXT: One ticket from the on-call queue.
+
+  SYMPTOM: The server listens on localhost only and on port 5433; clients use db:5432.
+
+  OBJECTIVE: Accept TCP connections on the expected port. Edit the CONFIG text in solution.py; the checks apply it to a model of the server. Keep settings that are already correct.
+
+  LIMITATIONS: The server is a model driven by your configuration text; no real database process runs.
+objectives:
+- Accept TCP connections on the expected port
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: The server listens on localhost only and on port 5433; clients use db:5432.
+hints:
+- order: 1
+  cost: 0
+  content: Where to look. 'Refused' means nothing listens at that address and port.
+- order: 2
+  cost: 10
+  content: 'What has to be true when you are done: Accept TCP connections on the expected port.'
+- order: 3
+  cost: 25
+  content: Approach. listen_addresses and port; authentication comes later in pg_hba.conf.
+- order: 4
+  cost: 40
+  content: 'Read the failing check names: each states one behaviour that ''Connection refused to PostgreSQL'' still
+    gets wrong.'
+- order: 5
+  cost: 60
+  content: |
+    Near-solution. port = 5432, listen_addresses = *
+
+    Reference solution (solution.py):
+    # Configuration under test. Edit the text between the quotes.
+    CONFIG = """
+    listen_addresses = *
+    port = 5432
+    ssl = on
+    """
+what_you_will_learn:
+- tell 'connection refused' from an authentication failure
+prerequisites:
+- Basic Python
+solution:
+  summary: Accept TCP connections on the expected port
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
+solution_explanation: Tell 'connection refused' from an authentication failure.
+limitations:
+- The server is a model driven by your configuration text; no real database process runs.
+tasks:
+- id: task_1
+  title: Connection refused to PostgreSQL
+  description: Accept TCP connections on the expected port
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Accept TCP connections on the expected port
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
+tags:
+- database
+- fix
+- hands-on
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: Accept TCP connections on the expected port. Edit the CONFIG text in solution.py; the checks apply
+    it to a model of the server. Keep settings that are already correct.
+  files:
+  - path: solution.py
+    content: |
+      # Configuration under test. Edit the text between the quotes.
+      CONFIG = """
+      listen_addresses = localhost
+      port = 5433
+      ssl = on
+      """
+    readonly: false
+  visible_tests:
+  - name: clients use port 5432
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert num('port') == 5432, 'clients use port 5432'
+  hidden_tests:
+  - name: it listens on the network
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['listen_addresses'] in ('*', '0.0.0.0') or '10.' in c['listen_addresses'], 'it listens on the network'
+  - name: TLS stays on
+    code: |
+      import re
+      c = {}
+      for _line in CONFIG.splitlines():
+          _line = _line.split('#')[0].strip()
+          if not _line or _line.startswith('['):
+              continue
+          _m = re.match(r'([\w.\-]+)\s*(?:[=:]|\s)\s*(.*)$', _line)
+          if _m:
+              c[_m.group(1)] = _m.group(2).strip().strip('"').strip("'")
+      def num(k, d=None):
+          v = c.get(k, d)
+          assert v is not None, k + ' is not set'
+          return float(v)
+      def size(k):
+          m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmgtKMGT]?)[iI]?[bB]?', c.get(k, ''))
+          assert m, k + ' is not set to a size: ' + repr(c.get(k))
+          return float(m.group(1)) * 1024 ** ('kmgt'.find(m.group(2).lower()) + 1 if m.group(2) else 0)
+      def secs(k):
+          m = re.fullmatch(r'(\d+)\s*(ms|s|min|h|d)?', c.get(k, ''))
+          assert m, k + ' is not set to a duration: ' + repr(c.get(k))
+          return int(m.group(1)) * {'ms': 0.001, None: 1, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}[m.group(2)]
+      GB = 1024 ** 3
+      MB = 1024 ** 2
+      assert c['ssl'] == 'on', 'TLS stays on'
+  timeout: 12
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123

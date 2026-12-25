@@ -736,10 +736,135 @@ GENERIC_TASKS = [
 ]
 
 
+BETTER_HINTS = {
+    "moving_average": [
+        "A trailing window ends ON the current point. Compare the starter's slice for i = 2, window = 2 with the two values you expect it to average.",
+        "values[i - window:i] stops one short (it excludes values[i]) and goes negative near the start, which silently slices from the wrong end.",
+        "The window is indexes i - window + 1 through i; clamp the start at 0 so early points average what exists.",
+        "Drop None inside the window before averaging; if nothing is left append None. Raise ValueError when window < 1, before the loop.",
+        "w = [v for v in values[max(0, i - window + 1):i + 1] if v is not None]; out.append(round(sum(w) / len(w), 4) if w else None).",
+    ],
+    "minmax_scale": [
+        "Min-max scaling is defined by the smallest and largest REAL values. Run the starter on [0, None, 10] and on [5, 5, 5] to see its two failures.",
+        "min() and max() cannot compare None with numbers, and hi - lo is 0 for a constant series.",
+        "Build `present` without the Nones and take lo/hi from it, while still returning one output per input position.",
+        "If `present` is empty return the input as a new list. If hi == lo, every non-None value scales to 0.0.",
+        "[None if v is None else round((v - lo) / (hi - lo), 4) for v in values], with the hi == lo case handled just before it.",
+    ],
+    "top_n": [
+        "Largest first is the requirement; look at which end of an ascending sort the starter takes and in what order it returns it.",
+        "Sorting ascending then slicing [-n:] gives the wrong order, n = 0 returns everything ([-0:]), and a None key crashes the sort.",
+        "Filter out rows where row.get(key) is None, then sort with reverse=True: Python's sort stays stable for equal keys.",
+        "Return [] for n <= 0. Use sorted(), not list.sort(), so the caller's rows keep their order.",
+        "return sorted([r for r in rows if r.get(key) is not None], key=lambda r: r[key], reverse=True)[:n]  (after the n <= 0 guard).",
+    ],
+    "running_total": [
+        "A cumulative sum remembers what came before. Run the starter on [1, 2, 3]: what does it forget between positions?",
+        "`total = 0` sits inside the loop, so running_total restarts at every element.",
+        "Initialise the accumulator once, before the for loop over values.",
+        "A None adds nothing but the current total is still appended, so the output keeps the same length as the input.",
+        "out, total = [], 0, then for v in values: total += v or 0; out.append(total).",
+    ],
+    "crosstab": [
+        "A cross-tab is a full grid. Look at what the starter returns for a row value that never occurs with one of the column values.",
+        "setdefault only creates cells that have data, so the zero cells and the sorted order are both missing.",
+        "Make two passes: first collect the set of row values and the set of column values, then build every cell as 0, then count.",
+        "Sort both sets with key=str so mixed int and text values do not raise TypeError. Empty input gives {}.",
+        "out = {rv: {cv: 0 for cv in col_vals} for rv in row_vals}; for r in rows: out[r[row_key]][r[col_key]] += 1.",
+    ],
+    "pct_breakdown": [
+        "Three equal shares round to 33.3 each and total 99.9. Rounding each share on its own cannot be made to add up.",
+        "Largest remainder: work in tenths of a percent (1000 units), give everyone the floor, then hand out the missing units.",
+        "raw = v * 1000 / total; floor = int(raw); the shortfall is 1000 - sum(floors).",
+        "Give one extra unit to the categories with the largest raw - floor, earlier categories first on ties; keep the original key order in the result and return 0.0 everywhere when the total is 0.",
+        "for k in sorted(counts, key=lambda k: (-(raw[k] - floor[k]), list(counts).index(k)))[:short]: floor[k] += 1; return {k: floor[k] / 10 for k in counts}.",
+    ],
+    "parse_number": [
+        "List the spellings the task accepts and try each on the starter; note that it raises instead of returning None.",
+        "Normalise first (strip, replace the Unicode minus '\\u2212' with '-'), then peel off the decorations, then call float() once.",
+        "Parentheses mean negative and a trailing '%' means divide by 100: remember each as a flag before removing the characters.",
+        "Remove ',', '$' and the rupee sign; wrap float() in try/except ValueError and return None. Handle None before calling str methods.",
+        "neg = t.startswith('(') and t.endswith(')'); pct = t.endswith('%'); ... x = -x if neg else x; return x / 100 if pct else x.",
+    ],
+    "bucketize": [
+        "Right-closed means a value equal to an edge stays in the LOWER bin. Test v = edges[0] against the starter.",
+        "bisect_right puts an equal value after the edge; there is a sibling function that puts it before.",
+        "bisect.bisect_left(edges, v) is the label index for right-closed bins.",
+        "Check len(labels) == len(edges) + 1 first and raise ValueError; pass None through untouched.",
+        "return [None if v is None else labels[bisect.bisect_left(edges, v)] for v in values].",
+    ],
+    "lag": [
+        "A lag has holes at the start (or the end for negative k). Run the starter on [1, 2, 3] and see what fills position 0.",
+        "values[-1] is legal Python, so an index that fell off the front silently wraps to the end of the series.",
+        "Compute j = i - k and only use it when it is a real position.",
+        "The same bounds test covers negative k, k = 0 and a k longer than the series; always build a new list.",
+        "n = len(values); return [values[i - k] if 0 <= i - k < n else None for i in range(n)].",
+    ],
+    "pearson": [
+        "r is covariance divided by the two spreads, and all three must be computed over the SAME complete pairs.",
+        "The starter divides the covariance by n-1 but the standard deviations by n, so the scales do not cancel; it also cannot cope with None.",
+        "Zip xs with ys and keep pairs where neither is None, after checking the two lengths match (ValueError otherwise).",
+        "Use plain sums of squared deviations (sxx, syy) and sxy: the n factors cancel. Fewer than 2 pairs, or sxx or syy equal to 0, gives None.",
+        "return round(sxy / math.sqrt(sxx * syy), 4).",
+    ],
+    "dedupe_latest": [
+        "'Latest' is decided by order_field, not by which row you happen to meet first.",
+        "The starter keeps the first row per key. Remember the best row seen so far per key instead, and replace it when a newer one arrives.",
+        "Store (position, row) per key; compare with >= so that on a tie the later row wins.",
+        "At the end, sort the winners by their stored position so the output follows the input; do not sort or edit rows itself.",
+        "if cur is None or r[order_field] >= cur[1][order_field]: best[r[key]] = (i, r); then return [r for _, r in sorted(best.values(), key=lambda t: t[0])].",
+    ],
+    "train_test_split": [
+        "Reproducible means the same seed gives the same split, whatever else used the random module earlier. Call the starter twice and compare.",
+        "random.shuffle uses the shared global generator, ignores your seed and reorders the caller's list.",
+        "random.Random(seed) is a private generator; shuffle a list of INDEXES with it.",
+        "The first round(len(rows) * test_ratio) shuffled indexes form the test set; walk rows in order to build both parts. Reject a ratio outside 0..1.",
+        "idx = list(range(len(rows))); random.Random(seed).shuffle(idx); test_idx = set(idx[:n_test]); train = [r for i, r in enumerate(rows) if i not in test_idx].",
+    ],
+    "parse_ts": [
+        "Take '2024-03-10T23:30:00-05:00': what day is that in UTC? The starter answers a different day because part of the string never reaches it.",
+        "s[:19] cuts the offset off before strptime, and replace(tzinfo=utc) then claims the local clock time was UTC.",
+        "datetime.fromisoformat parses offsets and fractions; rewrite a trailing 'Z' as '+00:00' for it.",
+        "Only a value with no tzinfo gets UTC attached; every other one is converted with astimezone(timezone.utc). day_key then needs no change.",
+        "In parse_ts: dt = datetime.fromisoformat(s); if dt.tzinfo is None: dt = dt.replace(tzinfo=timezone.utc); return dt.astimezone(timezone.utc).",
+    ],
+    "mean_by": [
+        "Work out group 'a' with values [None, 10] by hand, then compare with mean_by. What did the None contribute?",
+        "`r[value] or 0` adds a zero AND the count is increased for that row, so the average is pulled down.",
+        "Collect a list of values per group and append only when r[value] is not None; a genuine 0 must still be appended.",
+        "Create the list for every group, even one with no values: its mean is None rather than an error or a missing key.",
+        "vals.setdefault(g, []); ... {g: round(sum(v) / len(v), 2) if v else None for g, v in sorted(vals.items(), key=lambda kv: str(kv[0]))}.",
+    ],
+    "merge_latest": [
+        "Count the output of merge_latest against the number of orders. Which table makes the extra rows?",
+        "customers holds one row per profile update, and the nested loop emits an order once for every matching row (and drops orders with none).",
+        "First reduce customers to a dict customer_id -> newest record, then look each order up once.",
+        "Replace the stored record when c['updated'] >= current['updated'] so ties go to the later row; an unknown customer gets name None.",
+        "return [{**o, 'name': (latest.get(o['customer_id']) or {}).get('name')} for o in orders].",
+    ],
+    "impute": [
+        "The fill value describes the values you HAVE. For [10, None, None] it must be 10, not 3.33.",
+        "`v or 0` turns every None into a zero that is then averaged in; the strategy argument is also ignored.",
+        "Build `present` from the non-None values and take statistics.fmean or statistics.median of it.",
+        "Reject any strategy other than 'mean' or 'median' with ValueError; if nothing is present return an unchanged copy. Zeros are real values.",
+        "fill = statistics.fmean(present) if strategy == 'mean' else statistics.median(present); return [fill if v is None else v for v in values].",
+    ],
+    "clip_outliers": [
+        "Compute the 10th percentile of 1..10 by hand with linear interpolation (1.9) and compare with what the starter picks.",
+        "present[int(n * pct / 100)] is a nearest-rank guess and at 100 it indexes one past the end (IndexError).",
+        "Interpolate: pos = (n - 1) * pct / 100, then blend sorted[int(pos)] with the next element by the fraction of pos.",
+        "Validate 0 <= lower_pct < upper_pct <= 100 first (ValueError), return the input copy when nothing is present, keep None in place.",
+        "Write _percentile(sorted_vals, pct) returning s[lo] + (s[hi] - s[lo]) * (pos - lo) with hi = min(lo + 1, n - 1); then min(max(v, lo), hi).",
+    ],
+}
+
+
 def build(slug: str, generic_index: int | None = None) -> dict | None:
     """Spec for a scenario slug. Generic labs pass their 0-based position among the generic slugs."""
     if slug in NAMED:
-        return NAMED[slug](1)
+        spec = NAMED[slug](1)
+        spec["hints"] = BETTER_HINTS.get(spec["fn"], spec["hints"])
+        return spec
     if generic_index is None:
         return None
     task_no = generic_index % len(GENERIC_TASKS)
@@ -748,4 +873,5 @@ def build(slug: str, generic_index: int | None = None) -> dict | None:
     flavour = _flavour(variant, task_no)
     spec["title"] = f"{spec['title']} — {flavour}"
     spec["flavour"] = flavour
+    spec["hints"] = BETTER_HINTS.get(spec["fn"], spec["hints"])
     return spec

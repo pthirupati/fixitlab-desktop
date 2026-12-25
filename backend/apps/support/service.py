@@ -86,9 +86,9 @@ def _support_email() -> str:
         from apps.adminpanel.platform_config import get_settings_row
 
         row = get_settings_row()
-        return row.support_email or getattr(settings, "SUPPORT_EMAIL", "support@fixitlab.com")
+        return row.support_email or getattr(settings, "SUPPORT_EMAIL", "fixitlab.techsupport@gmail.com")
     except Exception:
-        return getattr(settings, "SUPPORT_EMAIL", "support@fixitlab.com")
+        return getattr(settings, "SUPPORT_EMAIL", "fixitlab.techsupport@gmail.com")
 
 
 def _payment_email() -> str:

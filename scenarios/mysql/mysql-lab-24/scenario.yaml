@@ -1,135 +1,460 @@
-is_active: false
-title: Tune mysql authentication (lab 24)
+title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days
+  / Orders ''placed on Sunday'' depend on who is counting, and on DST'
 slug: mysql-lab-24
 technology: mysql
 category: Fix
-description: 'CONTEXT: Practice on MySQL authentication: accounts and authentication plugins. Nothing
-  is marked pass or fail, so explore freely.
-
-
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
-
-
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on accounts and authentication
-  plugins.
-
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-difficulty: easy
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
-simulation_type: python
-coding_mode: true
-jira_priority: Medium
-time_limit: 1200
+simulation_type: database
+time_limit: 3000
 max_score: 100
 is_free: false
-dual_terminal: false
-objectives: &id001
-- Identify accounts and authentication plugins
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at accounts and authentication plugins.
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
+
+  TICKET A (metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days): metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from nothing.
+
+  TICKET B (Orders 'placed on Sunday' depend on who is counting, and on DST): Orders 'placed on Sunday' depend on who is counting, and on DST. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The daily activity report groups by the UTC date. Berlin's evening events land on the next day, and the day the clocks changed looks 1 hour short or long depending on who checks.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  OBJECTIVE: A: Aggregate old raw samples into metrics_daily and delete exactly those raw rows, losing no information and never touching the recent 7 days.
+  Task: 'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19 00:00:00 are 'old'.
+
+  In solution.sql, in this order and as one atomic unit (use a transaction):
+    1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;
+    2. delete from metrics_raw exactly the old samples;
+  After your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number of deleted rows.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Group UTC timestamps into the business's local calendar days using the UTC offset that was valid at each moment, across a DST change.
+  Task: events(id, ts_utc) are stored in UTC. tz_rules(valid_from_utc, offset_minutes) lists the UTC offset of the business's time zone: each rule applies from its valid_from_utc (inclusive) until the next rule starts (here +60 minutes in winter, +120 in summer).
+
+  Create the view daily_activity(local_day, events) in solution.sql: the number of events per LOCAL calendar day (YYYY-MM-DD), where an event's local time is its UTC time plus the offset of the rule in force at that UTC instant. Do not hard-code offsets or dates: the checks add events and rules afterwards. (MySQL does this with CONVERT_TZ; here you apply the rules table yourself.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The offsets table is a minimal written rule set for one zone; MySQL's CONVERT_TZ uses the server's time zone tables.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: roll up before you delete, in one transaction'
+- 'Learn to: convert UTC to local days using the offset valid at each instant'
+initial_state: 'A: metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages
+  beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from
+  nothing. solution.sql contains the starting point; the tests fail until you finish it. B: The daily activity report
+  groups by the UTC date. Berlin''s evening events land on the next day, and the day the clocks changed looks 1
+  hour short or long depending on who checks. solution.sql contains the starting point; the tests fail until you
+  finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about authentication: accounts and authentication
-    plugins.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Order
+    matters: roll up first, delete second, otherwise there is nothing left to aggregate. Wrap both in BEGIN; ...
+    COMMIT; so a failure cannot leave half the work done. Ticket B: Take the event ''2026-03-28 23:30:00'' UTC.
+    What date and time is that in Berlin, and which day does the current view count it on?'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SELECT user, host, plugin FROM mysql.user;"`. Read
-    everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Aggregate old raw samples into metrics_daily and delete
+    exactly those raw rows, losing no information and never touching the recent 7 days. (Complete solution.sql so
+    the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: roll up before you delete, in one transaction). Ticket B: Group UTC timestamps into the business''s local
+    calendar days using the UTC offset that was valid at each moment, across a DST change. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: convert UTC to local days using the offset valid at each instant).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW GRANTS;"`. Compare it with what the first step
-    showed.'
+  content: 'Approach. Ticket A: INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host, date(ts),
+    COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host, date(ts); Ticket B:
+    Take the event ''2026-03-28 23:30:00'' UTC. What date and time is that in Berlin, and which day does the current
+    view count it on?'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SELECT CURRENT_USER();"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: The rule in force is the newest tz_rules row whose valid_from_utc
+    <= ts_utc: ORDER BY valid_from_utc DESC LIMIT 1. Nothing about 60, 120 or the 2026 switch dates should appear
+    in your view. Ticket A: INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host, date(ts),
+    COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host, date(ts);'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: DELETE FROM metrics_raw WHERE ts < <cutoff>; Verify SUM(samples) in metrics_daily equals the number of deleted rows. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: CREATE VIEW daily_activity AS SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day, COUNT(*) AS events FROM events e GROUP BY local_day;
 
-    1. In the terminal, run `mysql -e "SELECT user, host, plugin FROM mysql.user;"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days =====
+    BEGIN;
+    INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+      SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+      WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+    DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+    COMMIT;
 
-    2. In the terminal, run `mysql -e "SHOW GRANTS;"`
 
-    3. In the terminal, run `mysql -e "SELECT CURRENT_USER();"`
-
-    Write down which values you would watch.'
-coding_spec:
-  language: python
-  entrypoint: solution.py
-  kind: fix
-  instructions: 'Hands-on mysql scenario: tune authentication on this host.'
-  files:
-  - path: solution.py
-    content: "def solution():\n    raise NotImplementedError('Apply the fix')\n"
-    readonly: false
-  visible_tests:
-  - name: placeholder
-    code: assert solution() is not None
-  hidden_tests:
-  - name: placeholder_hidden
-    code: assert solution() is not None
-  timeout: 8
-summary: 'Practice walkthrough for authentication (not scored): look at accounts and authentication plugins.'
-estimated_minutes: 20
+    -- ===== Ticket B: Orders 'placed on Sunday' depend on who is counting, and on DST =====
+    CREATE VIEW daily_activity AS
+    SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                           ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+           COUNT(*) AS events
+    FROM events e
+    GROUP BY local_day;
+summary: '2 tickets at once: A: Aggregate old raw samples into metrics_daily and delete exactly those raw rows,
+  losing no information and never touching the recent 7 days. B: Group UTC timestamps into the business''s local
+  calendar days using the UTC offset that was valid at each moment, across a DST change.'
+estimated_minutes: 50
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - fix
 - hands-on
 - mysql
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- Roll up before you delete, in one transaction
+- Choose a cutoff that keeps rolled-up days complete
+- Verify that the rollup accounts for every purged row
+- Convert UTC to local days using the offset valid at each instant
+- Look up the rule in force with an ordered scalar subquery
+- Test the exact switchover seconds
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- The offsets table is a minimal written rule set for one zone; MySQL's CONVERT_TZ uses the server's time zone tables.
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
 tasks:
 - id: task_1
-  title: Tune mysql authentication (lab 24)
-  description: Restore healthy behavior for Tune mysql authentication (lab 24) by investigating the failure,
-    applying the smallest safe fix, and validating the outcome.
-  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
-    type: custom_script
+    type: script
     script: hidden_tests
-    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
-      submit again.
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: Orders 'placed on Sunday' depend on who is counting, and on DST
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'Practice walkthrough for authentication (not scored): look at accounts and authentication
-    plugins.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SELECT user, host, plugin FROM mysql.user;"
-  - mysql -e "SHOW GRANTS;"
-  - mysql -e "SELECT CURRENT_USER();"
-  reference_docs: mysql-fundamentals
-retired_reason: 'Placeholder shared by 35 scenarios per technology: an identical starter that raises NotImplementedError
-  and a single test that can never pass, so the lab was unsolvable and distinct only by its title. Replaced
-  by the real SQL labs; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at accounts and authentication plugins:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SELECT user, host, plugin FROM mysql.user;"`
+  BEGIN;
+  INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+    SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+    WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+  DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+  COMMIT;
 
-  2. In the terminal, run `mysql -e "SHOW GRANTS;"`
+  Reference solution (solution.sql):
+  BEGIN;
+  INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
+    SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
+    WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
+  DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
+  COMMIT;
 
-  3. In the terminal, run `mysql -e "SELECT CURRENT_USER();"`
+  Ticket B (Orders 'placed on Sunday' depend on who is counting, and on DST): One correct solution (others pass too: the grader tests behaviour):
 
-  Write down which values you would watch.'
+  CREATE VIEW daily_activity AS
+  SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                         ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+         COUNT(*) AS events
+  FROM events e
+  GROUP BY local_day;
+
+  Reference solution (solution.sql):
+  CREATE VIEW daily_activity AS
+  SELECT date(e.ts_utc, (SELECT r.offset_minutes FROM tz_rules r WHERE r.valid_from_utc <= e.ts_utc
+                         ORDER BY r.valid_from_utc DESC LIMIT 1) || ' minutes') AS local_day,
+         COUNT(*) AS events
+  FROM events e
+  GROUP BY local_day;
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT NOT NULL, ts TEXT NOT NULL, cpu_pct REAL NOT NULL);
+      INSERT INTO metrics_raw (host, ts, cpu_pct) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2400)
+        SELECT 'h' || (n % 4), datetime('2026-10-01 00:00:00', '+' || (n * 15) || ' minutes'), 10 + (n % 50) FROM seq;
+      CREATE TABLE metrics_daily (host TEXT NOT NULL, day TEXT NOT NULL, samples INTEGER NOT NULL, avg_cpu REAL NOT NULL, max_cpu REAL NOT NULL, PRIMARY KEY (host, day));
+      CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT);
+      INSERT INTO settings VALUES ('today', '2026-10-26'), ('keep_raw_days', '7');
+    readonly: true
+  - path: ticket_b_schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, ts_utc TEXT NOT NULL);
+      CREATE TABLE tz_rules (valid_from_utc TEXT PRIMARY KEY, offset_minutes INTEGER NOT NULL);   -- Europe/Berlin-like
+      INSERT INTO tz_rules VALUES ('1970-01-01 00:00:00', 60), ('2026-03-29 01:00:00', 120), ('2026-10-25 01:00:00', 60);
+      INSERT INTO events(ts_utc) VALUES
+       ('2026-03-28 10:00:00'), ('2026-03-28 22:30:00'), ('2026-03-28 23:30:00'), ('2026-03-29 00:30:00'),
+       ('2026-03-29 00:59:59'), ('2026-03-29 01:00:00'), ('2026-03-29 12:00:00'), ('2026-03-29 21:59:59'),
+       ('2026-03-29 22:00:00'), ('2026-03-30 05:00:00'), ('2026-10-24 21:59:59'), ('2026-10-24 22:00:00'),
+       ('2026-10-25 00:30:00'), ('2026-10-25 01:00:00'), ('2026-10-25 22:59:59'), ('2026-10-25 23:00:00');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days =====
+      -- BEGIN;
+      -- INSERT INTO metrics_daily ... SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) ... WHERE ts < ... GROUP BY ...;
+      -- DELETE FROM metrics_raw WHERE ts < ...;
+      -- COMMIT;
+
+
+      -- ===== Ticket B: Orders 'placed on Sunday' depend on who is counting, and on DST =====
+      -- Broken: groups by the UTC date.
+      CREATE VIEW daily_activity AS SELECT date(ts_utc) AS local_day, COUNT(*) AS events FROM events GROUP BY 1;
+    readonly: false
+  visible_tests:
+  - name: 'A: no old samples remain and recent ones are kept'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00'") == 0
+      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts >= '2026-10-19 00:00:00'") > 0
+  - name: 'B: late-evening UTC events belong to the next local day (winter)'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT local_day, events FROM daily_activity'))
+      assert r.get('2026-03-29', 0) >= 1 and '2026-03-28' in r, r
+  - name: 'B: the view reports local days'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days(), (rows('SELECT local_day, events FROM daily_activity ORDER BY 1'), expected_days())
+  hidden_tests:
+  - name: 'A: the daily table accounts for every deleted sample'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      deleted = 2400 - scalar('SELECT COUNT(*) FROM metrics_raw')
+      assert scalar('SELECT SUM(samples) FROM metrics_daily') == deleted > 0, (scalar('SELECT SUM(samples) FROM metrics_daily'), deleted)
+  - name: 'A: daily averages are correct'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import sqlite3 as _s
+      c = _s.connect(':memory:')
+      c.executescript("CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT, ts TEXT, cpu_pct REAL);")
+      for n in range(1, 2401):
+          c.execute("INSERT INTO metrics_raw (host, ts, cpu_pct) VALUES (?, datetime('2026-10-01 00:00:00', ?), ?)", ('h' + str(n % 4), '+' + str(n * 15) + ' minutes', 10 + (n % 50)))
+      want = c.execute("SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00' GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
+      got = rows('SELECT host, day, samples, avg_cpu, max_cpu FROM metrics_daily ORDER BY host, day')
+      assert len(got) == len(want) and all(g[:3] == w[:3] and abs(g[3] - w[3]) < 1e-9 and g[4] == w[4] for g, w in zip(got, want))
+  - name: 'A: days at the boundary are whole'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT MIN(day), MAX(day) FROM metrics_daily") == [('2026-10-01', '2026-10-18')]
+  - name: 'A: recent days were not rolled up'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM metrics_daily WHERE day >= '2026-10-19'") == 0
+  - name: 'A: the settings table is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT k, v FROM settings ORDER BY k') == [('keep_raw_days','7'),('today','2026-10-26')]
+  - name: 'B: the spring DST boundary is respected to the second'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2026-03-28 22:59:59'), ('2026-03-28 23:00:00'), ('2026-03-29 01:00:01')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: the autumn DST boundary is respected'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2026-10-25 00:59:59'), ('2026-10-25 01:00:01'), ('2026-10-24 21:59:59')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: a new rule is honoured without editing the view'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      import datetime
+      def expected_days():
+          rules = rows('SELECT valid_from_utc, offset_minutes FROM tz_rules ORDER BY valid_from_utc')
+          out = {}
+          for (ts,) in rows('SELECT ts_utc FROM events'):
+              off = [o for f, o in rules if f <= ts][-1]
+              d = (datetime.datetime.strptime(ts, '%Y-%m-%d %H:%M:%S') + datetime.timedelta(minutes=off)).strftime('%Y-%m-%d')
+              out[d] = out.get(d, 0) + 1
+          return sorted(out.items())
+      db.execute("INSERT INTO tz_rules VALUES ('2027-03-28 01:00:00', 120)")
+      db.execute("INSERT INTO events(ts_utc) VALUES ('2027-03-28 21:59:59'), ('2027-03-28 22:00:00'), ('2027-06-01 22:00:00')")
+      assert rows('SELECT local_day, events FROM daily_activity ORDER BY 1') == expected_days()
+  - name: 'B: every event is counted exactly once'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(events) FROM daily_activity') == scalar('SELECT COUNT(*) FROM events')
+  - name: 'B: days with no events do not appear'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM daily_activity WHERE events = 0") == 0
+  - name: 'B: the data and the rules were not edited'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM events') == 16 and scalar('SELECT COUNT(*) FROM tz_rules') == 3
+      assert scalar("SELECT COUNT(*) FROM events WHERE ts_utc = '2026-03-28 23:30:00'") == 1
+  timeout: 30
+  instructions: |
+    Ticket A: 'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19 00:00:00 are 'old'.
+
+    In solution.sql, in this order and as one atomic unit (use a transaction):
+      1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;
+      2. delete from metrics_raw exactly the old samples;
+    After your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number of deleted rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: events(id, ts_utc) are stored in UTC. tz_rules(valid_from_utc, offset_minutes) lists the UTC offset of the business's time zone: each rule applies from its valid_from_utc (inclusive) until the next rule starts (here +60 minutes in winter, +120 in summer).
+
+    Create the view daily_activity(local_day, events) in solution.sql: the number of events per LOCAL calendar day (YYYY-MM-DD), where an event's local time is its UTC time plus the offset of the rule in force at that UTC instant. Do not hard-code offsets or dates: the checks add events and rules afterwards. (MySQL does this with CONVERT_TZ; here you apply the rules table yourself.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

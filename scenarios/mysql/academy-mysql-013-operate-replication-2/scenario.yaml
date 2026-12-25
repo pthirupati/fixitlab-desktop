@@ -1,105 +1,392 @@
-title: Database Replication — Operate Lab (set 2)
+title: 'The primary is dead: promote the replica without losing the transactions it has already received / VACUUM
+  runs on bookings but dead rows do not go away'
 slug: academy-mysql-013-operate-replication-2
 technology: mysql
 category: Build
-difficulty: medium
-scenario_type: do
+difficulty: hard
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on MySQL Database Replication: replica threads and lag. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The primary is dead: promote the replica without losing the transactions it has already received): The primary is dead: promote the replica without losing the transactions it has already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.
 
-  ENVIRONMENT: The MySQL practice terminal. Changes stay inside this lab session.
+  TICKET B (VACUUM runs on bookings but dead rows do not go away): bookings_horizon lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 87000.
 
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on replica threads and lag.
+  OBJECTIVE: A: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and make it writable, in that order.
+  Task: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
 
+  After your script:
+    - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
+    - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
+    - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
+    - gtid_mode is still ON.
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify replica threads and lag
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at replica threads and lag.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_holders_bookings_horizon(kind, name, age) with age = 87000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
+- Remove exactly the holders that keep the horizon more than 10000 transactions old
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts
+  3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only
+  = OFF right away. solution.sql contains the starting point; the tests fail until you finish it. B: bookings_horizon
+  lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 87000.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Database Replication: replica threads and
-    lag.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SHOW
+    REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT * FROM relay_log shows
+    3 rows not applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes it. Ticket B:
+    An old transaction, an abandoned replication slot and a forgotten prepared transaction all pin old row versions.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Stop fetching, let the SQL thread apply everything
+    already in the relay log, then detach the replica and make it writable, in that order. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes). Ticket B:
+    Remove exactly the holders that keep the horizon more than 10000 transactions old (Remove exactly the holders
+    that keep the horizon more than 10000 transactions old; Pass Check Solution: hidden tests cover rows and cases
+    you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `mysql -e "SHOW BINARY LOGS;"`. Compare it with what the first
-    step showed.'
+  content: 'Approach. Ticket A: Check the SQL thread has applied everything: SELECT * FROM relay_log; applied =
+    1 for all rows and Executed_Gtid_Set equals Retrieved_Gtid_Set. Ticket B: An old transaction, an abandoned replication
+    slot and a forgotten prepared transaction all pin old row versions.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`. Put the three
-    results together.'
+  content: 'Approach, the other side. Ticket B: Age is 87000 - xmin; NULL xmin holds nothing back. Ticket A: Check
+    the SQL thread has applied everything: SELECT * FROM relay_log; applied = 1 for all rows and Executed_Gtid_Set
+    equals Retrieved_Gtid_Set.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF; (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql and use Run to check each one. Ticket B: DELETE FROM bookings_horizon WHERE 87000 - xmin > 10000; and CREATE VIEW v_holders_bookings_horizon with the same condition.
 
-    1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
+    STOP REPLICA IO_THREAD;
+    SELECT * FROM relay_log;
+    STOP REPLICA;
+    RESET REPLICA ALL;
+    SET GLOBAL super_read_only = OFF;
+    SET GLOBAL read_only = OFF;
 
-    2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
 
-    3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-estimated_minutes: 20
+    -- ===== Ticket B: VACUUM runs on bookings but dead rows do not go away =====
+    DELETE FROM bookings_horizon WHERE xmin IS NOT NULL AND 87000 - xmin > 10000;
+    CREATE VIEW v_holders_bookings_horizon AS SELECT kind, name, 87000 - xmin AS age FROM bookings_horizon WHERE 87000 - xmin > 10000 ORDER BY age DESC;
+summary: '2 tickets at once: A: Stop fetching, let the SQL thread apply everything already in the relay log, then
+  detach the replica and make it writable, in that order. B: Remove exactly the holders that keep the horizon more
+  than 10000 transactions old'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic mysql literacy
+- Basic MySQL SQL literacy
+- Basic SQL
 tags:
-- do
-- hands-on
 - mysql
+- fix
+- hands-on
+- replication
+- failover
+- promote
+- relay-log
+- read-only
 linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- 'Order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
+- Know that RESET REPLICA ALL discards unapplied relay-log events
+- Understand read_only vs super_read_only
+- find what holds back VACUUM's horizon
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab MySQL instance
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - mysql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'The primary is dead: promote the replica without losing the transactions it has already received'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: VACUUM runs on bookings but dead rows do not go away
+  description: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Remove exactly the holders that keep the horizon more than 10000 transactions old
 solution:
-  summary: 'Practice walkthrough for Database Replication (not scored): look at replica threads and lag.'
-  files_changed: []
-  commands_run:
-  - mysql -e "SHOW REPLICA STATUS\G"
-  - mysql -e "SHOW BINARY LOGS;"
-  - mysql -e "SHOW VARIABLES LIKE 'server_id';"
-  reference_docs: mysql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at replica threads and lag:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Remove exactly the holders that
+    keep the horizon more than 10000 transactions old'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (The primary is dead: promote the replica without losing the transactions it has already received): One correct solution (others pass too: the grader tests behaviour):
 
-  1. In the terminal, run `mysql -e "SHOW REPLICA STATUS\G"`
+  STOP REPLICA IO_THREAD;
+  SELECT * FROM relay_log;
+  STOP REPLICA;
+  RESET REPLICA ALL;
+  SET GLOBAL super_read_only = OFF;
+  SET GLOBAL read_only = OFF;
 
-  2. In the terminal, run `mysql -e "SHOW BINARY LOGS;"`
+  Reference solution (solution.sql):
+  STOP REPLICA IO_THREAD;
+  SELECT * FROM relay_log;
+  STOP REPLICA;
+  RESET REPLICA ALL;
+  SET GLOBAL super_read_only = OFF;
+  SET GLOBAL read_only = OFF;
 
-  3. In the terminal, run `mysql -e "SHOW VARIABLES LIKE ''server_id'';"`
+  Ticket B (VACUUM runs on bookings but dead rows do not go away): VACUUM may only remove row versions older than the oldest xmin anyone still needs.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
+      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');
+      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
+      INSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com', 'Dora'), (3, 5, 'eli@x.com', 'Eli');
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');
+      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,
+          Seconds_Behind_Source, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
+      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,
+              '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');
+      CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
+      WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+      END;
+      CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
+      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
+      BEGIN
+        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
+        UPDATE relay_log SET applied = 1 WHERE applied = 0;
+        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
+      END;
+    readonly: true
+  - path: ticket_b_schema_vac_horizon_2.sql
+    content: |
+      CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);
+      INSERT INTO bookings_horizon (kind, name, state, xmin) VALUES
+        ('session', '4101', 'active', 86989),
+        ('session', '4102', 'idle in transaction', 52090),
+        ('slot', 'standby_a', 'active', 86487),
+        ('slot', 'old_etl', 'inactive', 53485),
+        ('prepared', 'tx_batch', 'prepared', 57090),
+        ('session', '4103', 'idle', NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
+      -- SHOW REPLICA STATUS\G
+      -- SELECT * FROM relay_log;
 
-  Write down which values you would watch.'
+
+      -- ===== Ticket B: VACUUM runs on bookings but dead rows do not go away =====
+      -- VACUUM runs on bookings but dead rows do not go away
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: accounts 3, 4 and 5 were applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, created_by FROM accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]
+  - name: 'A: the server accepts writes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql_err("INSERT INTO accounts (id, email, name) VALUES (100, 'new@x.com', 'New')") is None
+  - name: 'B: nothing old holds the horizon'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT MIN(xmin) FROM bookings_horizon') >= 77000
+  hidden_tests:
+  - name: 'A: the replica configuration was reset'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT Source_Host, Replica_IO_Running, Replica_SQL_Running FROM __lab.replica_status')[0]
+      assert r == (None, 'No', 'No'), r
+  - name: 'A: read_only and super_read_only are OFF'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'OFF' and sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'OFF'
+  - name: 'A: the relay log was fully applied'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
+  - name: 'A: the original rows are untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, created_by FROM accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]
+  - name: 'A: GTID mode untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+  - name: 'A: exactly five replicated rows plus nothing invented'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM accounts WHERE id < 100')[0][0] == 5
+  - name: 'B: healthy holders remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(r[0] for r in rows('SELECT name FROM bookings_horizon')) == ['4101', '4103', 'standby_a']
+  - name: 'B: the view catches a new offender'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO bookings_horizon VALUES ('slot', 'ghost', 'inactive', 57000), ('session', '9', 'active', 86995)")
+      assert rows('SELECT * FROM v_holders_bookings_horizon') == [('slot', 'ghost', 30000)]
+  timeout: 30
+  instructions: |-
+    Ticket A: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+
+    After your script:
+      - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
+      - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
+      - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
+      - gtid_mode is still ON.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_holders_bookings_horizon(kind, name, age) with age = 87000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.

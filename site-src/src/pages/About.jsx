@@ -21,7 +21,7 @@ const values = [
   { icon: Heart, title: 'Accessible', desc: 'Free, with everything unlocked from the first launch. No account and no sign-up.', color: 'text-accent-pink', bg: 'bg-accent-pink/10' },
   { icon: Lock, title: 'Private', desc: 'No telemetry. Your progress, notes and interview answers stay on your machine.', color: 'text-accent-blue', bg: 'bg-accent-blue/10' },
   { icon: Code, title: 'Works Offline', desc: 'Scenarios and tutorials ship inside the app, so practice does not depend on a connection.', color: 'text-accent-purple', bg: 'bg-accent-purple/10' },
-  { icon: Zap, title: 'Instant Feedback', desc: 'Auto-validation checks your fix inside the lab. Know if you solved it immediately.', color: 'text-accent-amber', bg: 'bg-accent-amber/10' },
+  { icon: Zap, title: 'Instant Feedback', desc: 'Auto-validation checks your fix inside the lab. Know if you solved it immediately. (Code labs need a sandbox and do not run on Windows yet.)', color: 'text-accent-amber', bg: 'bg-accent-amber/10' },
 ]
 
 const colorMap = {
@@ -35,7 +35,7 @@ const colorMap = {
 const features = [
   { icon: Ticket, title: 'Jira Incident Workflow', color: 'blue', desc: 'Many scenarios open with a realistic support ticket — issue key, priority, and status timeline. Practise triage the way SRE and L1/L2 teams do.', bullets: ['A ticket panel inside the app with comments, activity history and status', 'The ticket moves through its workflow as you work the lab', 'A self-contained workspace: no Atlassian account and no connection to Atlassian'] },
   { icon: Bot, title: 'Simulated Teams & Customer', color: 'cyan', desc: 'Customer and team bots reply to your comments so you practise real incident communication.', bullets: ['Mention a team such as network or storage and wait for a reply', 'Ask the customer for details — they answer from the incident facts', 'Invalid status changes are refused, as in Jira'] },
-  { icon: Brain, title: 'AI Interview Studio', color: 'purple', desc: 'Practice interview cycles with resume-aware questions across several rounds.', bullets: ['Technical, behavioural, system design and hands-on rounds', 'Spoken in English, Hindi or Telugu (from 0.1.5)', 'STAR scoring and post-round reports', 'Built-in engine works offline; optional local AI through Ollama'] },
+  { icon: Brain, title: 'AI Interview Studio', color: 'purple', desc: 'Practice interview cycles with resume-aware questions across several rounds.', bullets: ['Technical, Techno-Manager, HR, Deep Dive and Leadership rounds', 'Spoken in English, Hindi or Telugu (from 0.1.5)', 'STAR scoring and post-round reports', 'Built-in engine works offline; optional local AI through Ollama'] },
   { icon: Monitor, title: 'Terminal & Consoles', color: 'green', desc: 'A lab terminal plus simulated product consoles, all on your laptop.', bullets: ['AWS, Azure, GCP and VMware vSphere style consoles with no cloud bill', 'A 3D datacenter to walk, plus bare metal and BMC practice', 'Docker containers for supported labs if Docker is running'] },
   { icon: BookOpen, title: 'Tutorials & Projects', color: 'amber', desc: 'Start from zero, then build something you can talk about.', bullets: ['Tutorials grouped by technology, readable offline', 'Guided projects and learning journeys', 'Certification practice tracks (not official exams)'] },
   { icon: BarChart3, title: 'Progress & Bookmarks', color: 'green', desc: 'Your dashboard shows what you have solved and what to try next.', bullets: ['Lab history, achievements and session replay', 'Bookmark scenarios for interview preparation', 'All of it stored locally, on your computer'] },
@@ -80,7 +80,7 @@ export default function About() {
 
   return (
     <Page magnetic={false}>
-      <section className="relative overflow-hidden py-20 sm:py-28 aurora-bg mesh-gradient">
+      <section className="relative overflow-hidden py-20 sm:py-28 mesh-gradient">
         <div className="absolute inset-0 hero-grid opacity-50 pointer-events-none" />
         <div className="max-w-4xl mx-auto px-6 text-center relative animate-fade-in">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-accent-purple/10 border border-accent-purple/20 text-accent-purple text-sm mb-8">
@@ -165,9 +165,9 @@ export default function About() {
         <Heading icon={Users} label="The People" tone="bg-accent-green/10 border-accent-green/20 text-accent-green" title="The Founder" />
         <Panel padding="p-8" className={`text-center max-w-sm mx-auto ${delay(0)}`}>
           <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-accent-cyan/20 to-accent-blue/10 border border-accent-cyan/20 flex items-center justify-center mx-auto mb-5">
-            <span className="text-2xl font-extrabold text-accent-cyan">TP</span>
+            <span className="text-2xl font-extrabold text-accent-cyan">PT</span>
           </div>
-          <h3 className="text-base font-semibold text-white mb-1">Thirupathi P.</h3>
+          <h3 className="text-base font-semibold text-white mb-1">Ponguluri Thirupathi</h3>
           <p className="text-xs text-accent-cyan font-semibold mb-3 uppercase tracking-wide">Founder &amp; Lead Engineer</p>
           <p className="text-sm text-surface-400 leading-relaxed">
             Full-stack engineer passionate about hands-on tech education. Built FixItLab to make real-world technology skills accessible to everyone.

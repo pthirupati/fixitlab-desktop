@@ -1,9 +1,10 @@
-title: 'Opentelemetry: Instrumentation — Observability Practice (set 10)'
+title: 'OpenTelemetry: the memory limiter is not first, frontend speaks gRPC to the HTTP port and a pipeline names
+  a processor that is not defined'
 slug: academy-opentelemetry-098-observability-instrumentation-10
 technology: opentelemetry
 category: Observability
 difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: generic
 time_limit: 1200
@@ -11,70 +12,136 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on OpenTelemetry Instrumentation: SDK environment settings on a service.
-  Nothing is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The OpenTelemetry practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A shop of four instrumented services exporting through one OpenTelemetry Collector to Tempo, Prometheus
+  and Loki; collector.yaml and services.yaml are editable, and a terminal and backend viewers are provided.
 
 
-  OBJECTIVE: Decide what you would monitor and alert on. Focus on SDK environment settings on a service.
+  SYMPTOM:
+
+  1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify SDK environment settings on a service
-- Explain what each walkthrough step tells you
-- Write down the signal and threshold you would use
-initial_state: The practice lab is open. Start by looking at SDK environment settings on a service.
+  OBJECTIVE: Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry
+  from frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
+  synthetic stream.'
+objectives:
+- Order processors correctly
+- Match protocol and port
+- Fix a component reference
+initial_state: '1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+
+  2. `frontend` exports fail with a protocol error.
+
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Instrumentation: SDK environment settings
-    on a service.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the processors order in each
+    pipeline (2) the frontend environment in services.yaml (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `env`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) memory_limiter comes after batching. (2) OTLP/gRPC is sent to the HTTP
+    port 4318. (3) The traces pipeline references attributes/cleanup, which does not exist.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `systemctl cat otelcol`. Compare it with what the first step
-    showed.'
+  content: 'How to approach each repair: (1) Put memory_limiter at the start of each processors list. (2) Protocol
+    and port must agree: gRPC uses 4317, http/protobuf uses 4318. (3) Remove the reference to the missing processor,
+    or define it.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) memory_limiter is the first processor of every pipeline. (2)
+    Telemetry from frontend reaches the Collector. (3) Every component used by a pipeline is defined and the Collector
+    runs.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `env`
+    In collector.yaml list memory_limiter first in all three pipelines.
 
-    2. In the terminal, run `systemctl cat otelcol`
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    3. In the terminal, run `ss -tlnp`
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
-    Write down the signal and threshold you would use.'
-is_active: false
-retired_reason: Template clone graded by a marker file or an unrelated service check (see scripts/mesh_otel_lab_audit.py
-  and docs/implementation-progress.md); replaced by the graded otel-* / mesh-* configuration labs
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
 solution:
-  summary: 'Practice walkthrough for Instrumentation (not scored): look at SDK environment settings on
-    a service.'
-  files_changed: []
+  summary: 'In collector.yaml list memory_limiter first in all three pipelines.
+
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+    kubectl apply -f collector.yaml
+
+    kubectl apply -f services.yaml'
+  files_changed:
+  - collector.yaml
+  - services.yaml
   commands_run:
-  - env
-  - systemctl cat otelcol
-  - ss -tlnp
-  reference_docs: opentelemetry-fundamentals
-solution_explanation: 'Work through these, looking at SDK environment settings on a service:
+  - kubectl apply -f collector.yaml
+  - kubectl apply -f services.yaml
+  reference_docs: jaeger-tracing-zero-hero
+solution_explanation: '1. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after
+  batching.
 
-  1. In the terminal, run `env`
+  In collector.yaml list memory_limiter first in all three pipelines.
 
-  2. In the terminal, run `systemctl cat otelcol`
 
-  3. In the terminal, run `ss -tlnp`
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  Write down the signal and threshold you would use.'
-what_you_will_learn: *id001
-summary: 'Practice walkthrough for Instrumentation (not scored): look at SDK environment settings on a
-  service.'
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+
+
+  Then:
+
+  kubectl apply -f collector.yaml
+
+  kubectl apply -f services.yaml'
+what_you_will_learn:
+- Why memory_limiter goes first
+- OTLP transports
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry from
+  frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
+consoles:
+- otel
+graded_family: opentelemetry-practice
+tasks:
+- id: task_1
+  title: 'OpenTelemetry: the memory limiter is not first, frontend speaks gRPC to the HTTP port and a pipeline names
+    a processor that is not defined'
+  description: 'Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry
+    from frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+
+    2. `frontend` exports fail with a protocol error.
+
+    3. The Collector will not start since someone edited the traces pipeline.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic synthetic
+  stream.'

@@ -31,21 +31,28 @@ initial_state: No restorable copy exists before the migration. solution.sql cont
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — ATTACH DATABASE <file> AS <alias> gives the connection a second schema.
+  content: ORIENT — The snapshot must be a second database holding its own agents (20 rows) and tickets (60 rows).
+    Deleting every ticket from the live side afterwards must leave the copy intact.
 - order: 2
   cost: 10
-  content: 'APPROACH — Qualify tables with the alias: backup.mytable vs main.mytable.'
+  content: APPROACH — ATTACH DATABASE ':memory:' AS backup adds a schema called backup to this connection; an agent
+    row in main.agents and its copy in backup.agents are then stored separately.
 - order: 3
   cost: 25
-  content: WHICH TOOL — CREATE TABLE backup.t (...) first, so primary keys are preserved (CREATE TABLE
-    AS drops them).
+  content: 'WHICH TOOL — CREATE TABLE backup.tickets AS SELECT ... silently drops the PRIMARY KEY, and a hidden
+    test reads backup.table_info(tickets) for it. Declare the columns yourself: id INTEGER PRIMARY KEY, agent_id,
+    amount, status, created_at.'
 - order: 4
   cost: 40
-  content: NARROW DOWN — INSERT INTO backup.t SELECT * FROM main.t copies the rows.
+  content: NARROW DOWN — Copy each agent with INSERT INTO backup.agents SELECT * FROM main.agents, then each ticket
+    (with its agent_id) the same way. The check compares rows with EXCEPT in both directions, so column order must
+    match; finish by looking at PRAGMA backup.integrity_check.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — Verify: PRAGMA backup.integrity_check returns ''ok''.'
-summary: Complete the backup workflows — production lab sqlite lab and verify success with the checker
+  content: 'NEAR-SOLUTION — In solution.sql after the seed data: ATTACH DATABASE '':memory:'' AS backup; CREATE
+    TABLE backup.agents (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL); CREATE TABLE backup.tickets
+    (id, agent_id, amount, status, created_at as in main); then one INSERT ... SELECT * per table.'
+summary: Snapshot agents and tickets into an attached backup database with identical rows and primary keys.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -56,9 +63,9 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Day-2 backup workflows work completes safely in this environment
-- Changes are verified with before/after checks
-- The system remains stable for dependent teams
+- Attach a second schema and copy agents and tickets into it
+- Keep the primary key of tickets by declaring the backup table explicitly
+- Verify a copy with EXCEPT and PRAGMA integrity_check
 environment:
   nodes:
   - role: primary

@@ -1,103 +1,185 @@
-title: Host Firewall — Operate Lab (set 1)
+title: Firewall rules in the wrong order, VLAN missing from a trunk's allowed list and switch port left shut down
 slug: academy-networking-003-operate-firewall
 technology: networking
-category: Build
+category: Fix
 difficulty: medium
 scenario_type: do
-lab_mode: simulation
-simulation_type: generic
-time_limit: 1200
+simulation_type: networking
+time_limit: 1440
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Networking Host Firewall: rules that are actually loaded. Nothing is
-  marked pass or fail, so explore freely.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) PC-TR behind switch ACC-T cannot reach its gateway
+  although management on the same uplink works. (3) The new desk PC-SH on switch ACC-B has no link at all. Fix all
+  of them without breaking or loosening anything that works today.
 
 
-  ENVIRONMENT: The Networking practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
+  open its console: IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is
+  computed from device configuration; nothing real is touched.
 
 
-  OBJECTIVE: Do the checks an operator does at the start of a shift. Focus on rules that are actually
-  loaded.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-TR
+  behind switch ACC-T cannot reach its gateway although management on the same uplink works. The new desk PC-SH
+  on switch ACC-B has no link at all.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify rules that are actually loaded
-- Explain what each walkthrough step tells you
-- Write down which values you would watch
-initial_state: The practice lab is open. Start by looking at rules that are actually loaded.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The DIST-T to ACC-T trunk carries
+  VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. PC-SH has a working link and reaches SRV1.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
+  already worked may be broken or loosened. Each task can be checked on its own.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+objectives:
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- PC-SH has a working link and reaches SRV1.
+- Leave everything that already works exactly as it was.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-TR
+  behind switch ACC-T cannot reach its gateway although management on the same uplink works. The new desk PC-SH
+  on switch ACC-B has no link at all.
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Host Firewall: rules that are actually loaded.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists.
+    (3) On ACC-B look at `show interfaces status` or `show ip interface brief`.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `firewall-cmd --list-all`. Read everything it shows.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) VLAN missing from
+    a trunk''s allowed list: `show interfaces trunk`. (3) switch port left shut down: `show ip interface brief`.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `iptables -L -n`. Compare it with what the first step showed.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: VLAN missing from a trunk''s allowed list, switch port left shut down.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `ss -tlnp`. Put the three results together.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN 10. (3) Port Gi0/2 is
+    administratively down.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `firewall-cmd --list-all`
-
-    2. In the terminal, run `iptables -L -n`
-
-    3. In the terminal, run `ss -tlnp`
-
-    Write down which values you would watch.'
-summary: 'Practice walkthrough for Host Firewall (not scored): look at rules that are actually loaded.'
-estimated_minutes: 20
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed
+    vlan add 60; end. (3) On ACC-B: configure terminal; interface gi0/2; no shutdown; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The DIST-T to ACC-T trunk carries
+  VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. PC-SH has a working link and reaches SRV1.
+estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- do
-- hands-on
+- firewall
+- harden
+- interface
+- load
 - networking
+- security
+- switching
+- tls
+- troubleshoot
+- trunk
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- '`administratively down` means somebody configured the port off; only `no shutdown` brings it back.'
 environment:
   nodes:
   - role: primary
     os: FixitLab network lab
-    hostname: lab-primary
+    hostname: netlab
     ip: 127.0.0.1
-    specs: local offline lab environment
+    specs: simulated topology
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - networking
-  - systemctl
-  credentials:
-  - user: root
-    password: lab123
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
 solution:
-  summary: 'Practice walkthrough for Host Firewall (not scored): look at rules that are actually loaded.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add
+    60; end. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.'
   files_changed: []
   commands_run:
-  - firewall-cmd --list-all
-  - iptables -L -n
-  - ss -tlnp
+  - R1 | configure terminal
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | end
+  - DIST-T | configure terminal
+  - DIST-T | interface gi0/2
+  - DIST-T | switchport trunk allowed vlan add 60
+  - DIST-T | end
+  - ACC-B | configure terminal
+  - ACC-B | interface gi0/2
+  - ACC-B | no shutdown
+  - ACC-B | end
   reference_docs: networking-fundamentals
-is_active: false
-retired_reason: 'Template clone: its grader only checks that a service unrelated to its title is active
-  (`systemctl start <svc>` passes it). Replaced by the 13 graded net-* labs that run on the network simulator
-  and are graded on computed reachability plus configuration constraints; see docs/implementation-progress.md.'
-solution_explanation: 'Work through these, looking at rules that are actually loaded:
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  1. In the terminal, run `firewall-cmd --list-all`
+  2. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
+  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.
 
-  2. In the terminal, run `iptables -L -n`
-
-  3. In the terminal, run `ss -tlnp`
-
-  Write down which values you would watch.'
+  3. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
+  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.'
+graded_family: netlab_practice
+consoles:
+- netlab
+tasks:
+- id: task_1
+  title: Firewall rules in the wrong order, VLAN missing from a trunk's allowed list and switch port left shut down
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The DIST-T to ACC-T trunk carries
+    VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. PC-SH has a working link and reaches SRV1.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) PC-TR behind switch ACC-T cannot reach its gateway although management on
+    the same uplink works. (3) The new desk PC-SH on switch ACC-B has no link at all. Fix all of them without breaking
+    or loosening anything that works today.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not fixed yet: firewall rules in the wrong order; VLAN missing from a trunk''s allowed list;
+      switch port left shut down.'
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: acl-order
+    command: '# task:acl-order'
+    next_on: task_check
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+  - step: 2
+    task: trunk-allowed
+    command: '# task:trunk-allowed'
+    next_on: task_check
+    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
+    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
+  - step: 3
+    task: port-shut
+    command: '# task:port-shut'
+    next_on: task_check
+    title: PC-SH has a working link and reaches SRV1
+    instruction: On ACC-B look at `show interfaces status` or `show ip interface brief`. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-SH has a working link and reaches SRV1

@@ -1,106 +1,283 @@
-title: State Restore — Build Lab (set 7)
 slug: academy-database-062-build-restore-7
-technology: database
+title: The invoice restore fails on a foreign key and leaves orphans / Traveller names show as garbage after the
+  booking import
+summary: '2 tickets at once: A: Load the staged data in dependency order and set the orphan aside B: Repair the
+  double-encoded names without damaging the good ones'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Build
-difficulty: easy
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 900
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Low
-description: 'CONTEXT: Practice on Database State Restore: backup files and the steps to restore them.
-  Nothing is marked pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The invoice restore fails on a foreign key and leaves orphans): The dump was loaded into staging tables. Loading invoices_child before invoices_parent fails, and one staged row points at a customer that does not exist.
 
-  ENVIRONMENT: The Database practice terminal. Changes stay inside this lab session.
+  TICKET B (Traveller names show as garbage after the booking import): Some rows of bookings_names hold UTF-8 bytes that were read as latin-1 (for example 'ZoÃ«'); other rows were already correct.
 
+  OBJECTIVE: A: With foreign keys on, load invoices_parent from invoices_parent_stage, then invoices_child from invoices_child_stage. Rows of invoices_child_stage whose parent_id has no parent go to invoices_child_rejects instead. B: Fix the mis-decoded values in bookings_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are.
 
-  OBJECTIVE: Find what already exists and what you would have to create. Focus on backup files and the
-  steps to restore them.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify backup files and the steps to restore them
-- Explain what each walkthrough step tells you
-- Write down the pieces you would add
-initial_state: The practice lab is open. Start by looking at backup files and the steps to restore them.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Load the staged data in dependency order and set the orphan aside
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Repair the double-encoded names without damaging the good ones
+initial_state: 'A: The dump was loaded into staging tables. Loading invoices_child before invoices_parent fails,
+  and one staged row points at a customer that does not exist. B: Some rows of bookings_names hold UTF-8 bytes that
+  were read as latin-1 (for example ''ZoÃ«''); other rows were already correct.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about State Restore: backup files and the steps
-    to restore them.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Which
+    table references which? SELECT * FROM invoices_child_stage WHERE parent_id NOT IN (SELECT id FROM invoices_parent_stage).
+    Ticket B: SELECT id, name, hex(name) FROM bookings_names: a two-byte character has become two characters.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `ls -l /var`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Load the staged data in dependency order and set the
+    orphan aside (Load the staged data in dependency order and set the orphan aside; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen). Ticket B: Repair the double-encoded names without damaging the
+    good ones (Repair the double-encoded names without damaging the good ones; Pass Check Solution: hidden tests
+    cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql --version`. Compare it with what the first step showed.'
+  content: 'Approach. Ticket A: Parents first. Split the staged children into valid and orphaned with IN and NOT
+    IN. Ticket B: SELECT id, name, hex(name) FROM bookings_names: a two-byte character has become two characters.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `psql -c "\l"`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: replace() the broken two-character sequence with the right letter;
+    good rows do not contain the broken sequence. Ticket A: Parents first. Split the staged children into valid
+    and orphaned with IN and NOT IN.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: INSERT INTO invoices_parent SELECT * FROM invoices_parent_stage; then the rejects into invoices_child_rejects, then the rest into invoices_child. Ticket B: UPDATE bookings_names SET name = replace(name, 'Ã©', 'é'); and nest one replace per broken sequence.
 
-    1. In the terminal, run `ls -l /var`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The invoice restore fails on a foreign key and leaves orphans =====
+    INSERT INTO invoices_parent SELECT * FROM invoices_parent_stage;
+    INSERT INTO invoices_child_rejects SELECT * FROM invoices_child_stage WHERE parent_id NOT IN (SELECT id FROM invoices_parent);
+    INSERT INTO invoices_child SELECT * FROM invoices_child_stage WHERE parent_id IN (SELECT id FROM invoices_parent);
 
-    2. In the terminal, run `psql --version`
 
-    3. In the terminal, run `psql -c "\l"`
-
-    Write down the pieces you would add.'
-summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to restore
-  them.'
-estimated_minutes: 15
-xp_reward: 100
+    -- ===== Ticket B: Traveller names show as garbage after the booking import =====
+    UPDATE bookings_names SET name = replace(replace(replace(replace(replace(name, 'Ã©', 'é'), 'Ã«', 'ë'), 'Ã±', 'ñ'), 'Ã¶', 'ö'), 'Ã¼', 'ü');
+what_you_will_learn:
+- restore related tables in dependency order without dropping constraints
+- recognise and reverse UTF-8 read as latin-1
 prerequisites:
-- Basic database literacy
+- Basic SQL
+solution:
+  summary: 'A: Load the staged data in dependency order and set the orphan aside B: Repair the double-encoded names
+    without damaging the good ones'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The invoice restore fails on a foreign key and leaves orphans): Referential integrity decides the load order; orphans are a finding to keep, not to hide.
+
+  Ticket B (Traveller names show as garbage after the booking import): Each broken pair is the UTF-8 encoding shown in the wrong charset, so replacing the pair restores the letter.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The invoice restore fails on a foreign key and leaves orphans
+  description: Load the staged data in dependency order and set the orphan aside
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Load the staged data in dependency order and set the orphan aside
+- id: task_2
+  title: Traveller names show as garbage after the booking import
+  description: Repair the double-encoded names without damaging the good ones
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Repair the double-encoded names without damaging the good ones
+coding_mode: true
+technology: database
+is_free: false
+xp_reward: 100
+linked_tutorial: database-engineering-zero-hero
 tags:
 - database
-- do
+- fix
 - hands-on
-linked_tutorial: database-engineering-zero-hero
-what_you_will_learn: *id001
+- restore
+jira_priority: Low
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_restore_fk_order_1.sql
+    content: |
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE invoices_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE invoices_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES invoices_parent(id), amount INTEGER NOT NULL);
+      CREATE TABLE invoices_parent_stage (id INTEGER, name TEXT);
+      INSERT INTO invoices_parent_stage (id, name) VALUES
+        (1, 'customer-1'),
+        (2, 'customer-2'),
+        (3, 'customer-3'),
+        (4, 'customer-4');
+      CREATE TABLE invoices_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);
+      INSERT INTO invoices_child_stage (id, parent_id, amount) VALUES
+        (11, 1, 31),
+        (12, 3, 41),
+        (13, 4, 68),
+        (14, 2, 201),
+        (15, 1, 135),
+        (16, 4, 118),
+        (17, 3, 76),
+        (18, 4, 82),
+        (99, 9, 1);
+      CREATE TABLE invoices_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);
+    readonly: true
+  - path: ticket_b_schema_cs_mojibake_2.sql
+    content: |
+      CREATE TABLE bookings_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      INSERT INTO bookings_names (id, name) VALUES
+        (1, 'ZoÃ«'),
+        (2, 'MÃ¼ller'),
+        (3, 'InÃ©s'),
+        (4, 'BjÃ¶rk'),
+        (5, 'Peña'),
+        (6, 'Renée');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The invoice restore fails on a foreign key and leaves orphans =====
+      -- The invoice restore fails on a foreign key and leaves orphans
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Traveller names show as garbage after the booking import =====
+      -- Traveller names show as garbage after the booking import
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: parents and children are loaded'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE invoices_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE invoices_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES invoices_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE invoices_parent_stage (id INTEGER, name TEXT);\nINSERT INTO invoices_parent_stage (id, name) VALUES\n  (1, 'customer-1'),\n  (2, 'customer-2'),\n  (3, 'customer-3'),\n  (4, 'customer-4');\nCREATE TABLE invoices_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO invoices_child_stage (id, parent_id, amount) VALUES\n  (11, 1, 31),\n  (12, 3, 41),\n  (13, 4, 68),\n  (14, 2, 201),\n  (15, 1, 135),\n  (16, 4, 118),\n  (17, 3, 76),\n  (18, 4, 82),\n  (99, 9, 1);\nCREATE TABLE invoices_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM invoices_parent') == 4 and scalar('SELECT COUNT(*) FROM invoices_child') == 8
+  - name: 'B: the first name is repaired'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO bookings_names (id, name) VALUES\n  (1, 'ZoÃ«'),\n  (2, 'MÃ¼ller'),\n  (3, 'InÃ©s'),\n  (4, 'BjÃ¶rk'),\n  (5, 'Peña'),\n  (6, 'Renée');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT name FROM bookings_names WHERE id = 1') == 'Zoë'
+  hidden_tests:
+  - name: 'A: every valid child arrived unchanged'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE invoices_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE invoices_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES invoices_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE invoices_parent_stage (id INTEGER, name TEXT);\nINSERT INTO invoices_parent_stage (id, name) VALUES\n  (1, 'customer-1'),\n  (2, 'customer-2'),\n  (3, 'customer-3'),\n  (4, 'customer-4');\nCREATE TABLE invoices_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO invoices_child_stage (id, parent_id, amount) VALUES\n  (11, 1, 31),\n  (12, 3, 41),\n  (13, 4, 68),\n  (14, 2, 201),\n  (15, 1, 135),\n  (16, 4, 118),\n  (17, 3, 76),\n  (18, 4, 82),\n  (99, 9, 1);\nCREATE TABLE invoices_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM invoices_child ORDER BY id') == [(11, 1, 31), (12, 3, 41), (13, 4, 68), (14, 2, 201), (15, 1, 135), (16, 4, 118), (17, 3, 76), (18, 4, 82)]
+  - name: 'A: the orphan is kept for review'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE invoices_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE invoices_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES invoices_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE invoices_parent_stage (id INTEGER, name TEXT);\nINSERT INTO invoices_parent_stage (id, name) VALUES\n  (1, 'customer-1'),\n  (2, 'customer-2'),\n  (3, 'customer-3'),\n  (4, 'customer-4');\nCREATE TABLE invoices_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO invoices_child_stage (id, parent_id, amount) VALUES\n  (11, 1, 31),\n  (12, 3, 41),\n  (13, 4, 68),\n  (14, 2, 201),\n  (15, 1, 135),\n  (16, 4, 118),\n  (17, 3, 76),\n  (18, 4, 82),\n  (99, 9, 1);\nCREATE TABLE invoices_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM invoices_child_rejects') == [(99, 9, 1)]
+  - name: 'A: the foreign key still exists and holds'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "PRAGMA foreign_keys = ON;\nCREATE TABLE invoices_parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE invoices_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES invoices_parent(id), amount INTEGER NOT NULL);\nCREATE TABLE invoices_parent_stage (id INTEGER, name TEXT);\nINSERT INTO invoices_parent_stage (id, name) VALUES\n  (1, 'customer-1'),\n  (2, 'customer-2'),\n  (3, 'customer-3'),\n  (4, 'customer-4');\nCREATE TABLE invoices_child_stage (id INTEGER, parent_id INTEGER, amount INTEGER);\nINSERT INTO invoices_child_stage (id, parent_id, amount) VALUES\n  (11, 1, 31),\n  (12, 3, 41),\n  (13, 4, 68),\n  (14, 2, 201),\n  (15, 1, 135),\n  (16, 4, 118),\n  (17, 3, 76),\n  (18, 4, 82),\n  (99, 9, 1);\nCREATE TABLE invoices_child_rejects (id INTEGER, parent_id INTEGER, amount INTEGER);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('PRAGMA foreign_key_check') == []
+      assert raises('INSERT INTO invoices_child VALUES (500, 500, 1)'), 'foreign key was removed'
+  - name: 'B: every name is correct'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO bookings_names (id, name) VALUES\n  (1, 'ZoÃ«'),\n  (2, 'MÃ¼ller'),\n  (3, 'InÃ©s'),\n  (4, 'BjÃ¶rk'),\n  (5, 'Peña'),\n  (6, 'Renée');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT name FROM bookings_names ORDER BY id') == [('Zoë',), ('Müller',), ('Inés',), ('Björk',), ('Peña',), ('Renée',)]
+  timeout: 24
+  instructions: |-
+    Ticket A: With foreign keys on, load invoices_parent from invoices_parent_stage, then invoices_child from invoices_child_stage. Rows of invoices_child_stage whose parent_id has no parent go to invoices_child_rejects instead.
+    Ticket B: Fix the mis-decoded values in bookings_names.name so every name is spelled correctly. Rows that are already right must stay exactly as they are.
 environment:
   nodes:
   - role: primary
-    os: FixitLab database server
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - database
-  - journalctl
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for State Restore (not scored): look at backup files and the steps to
-    restore them.'
-  files_changed: []
-  commands_run:
-  - ls -l /var
-  - psql --version
-  - psql -c "\l"
-  reference_docs: database-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at backup files and the steps to restore them:
-
-  1. In the terminal, run `ls -l /var`
-
-  2. In the terminal, run `psql --version`
-
-  3. In the terminal, run `psql -c "\l"`
-
-  Write down the pieces you would add.'

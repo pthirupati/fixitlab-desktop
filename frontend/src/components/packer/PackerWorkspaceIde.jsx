@@ -88,6 +88,8 @@ function storageKey(sessionId) {
   return `fixitlab:packer-ide:${sessionId || 'local'}`
 }
 
+const IMAGE_SKUS = ['h100', 'h200', 'b300', 'mi300', 'a100', 'rhel-gpu']
+
 function bootResourceForSku(sku) {
   if (sku === 'rhel-gpu' || sku === 'rhel') return 'custom/rhel-gpu'
   return `custom/${sku}-jammy`
@@ -147,14 +149,19 @@ export default function PackerWorkspaceIde({
     } catch { /* ignore */ }
   }, [files, activeFile, sessionId])
 
+  // A matrix lab names several SKUs, so guessing from the slug can only ever give one of them:
+  // the learner's own choice wins.
+  const [skuChoice, setSkuChoice] = useState('')
+
   const detectSku = useCallback(() => {
+    if (skuChoice) return skuChoice
     const blob = `${activeFile}\n${Object.keys(files).join('\n')}\n${files[activeFile] || ''}\n${scenario?.slug || ''}`.toLowerCase()
     if (blob.includes('rhel')) return 'rhel-gpu'
     for (const key of ['b300', 'h200', 'h100', 'a100', 'mi300']) {
       if (blob.includes(key)) return key
     }
     return 'h100'
-  }, [files, activeFile, scenario?.slug])
+  }, [skuChoice, files, activeFile, scenario?.slug])
 
   const sku = detectSku()
   const mainFile = Object.keys(files).find((f) => f.endsWith('.pkr.hcl') && !f.startsWith('variables')) || 'gpu-h100.pkr.hcl'
@@ -547,6 +554,12 @@ export default function PackerWorkspaceIde({
         <span className="text-[10px] text-[var(--vsc-muted)] truncate">{scenario?.title || scenario?.slug || 'GPU image build'}</span>
         <span className="text-[10px] font-mono text-[#02A8EF]/opacity-80 hidden sm:inline">{bootResourceName}</span>
         <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
+          <label className="text-[10px] inline-flex items-center gap-1">
+            Image SKU
+            <select value={sku} onChange={(e) => setSkuChoice(e.target.value)} className="vsc-btn text-[10px]">
+              {IMAGE_SKUS.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </label>
           <button type="button" onClick={openMaasImages} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open MAAS">
             <ExternalLink size={11} /> MAAS
           </button>

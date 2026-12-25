@@ -1,117 +1,164 @@
 title: Broken systemd Unit — App Won't Start
 slug: systemd-unit-wont-start
-lab_mode: simulation
-simulation_type: generic
 technology: linux
 category: Fix
 difficulty: hard
-time_limit: 1200
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
 max_score: 100
+is_free: false
 infrastructure_type: docker
-docker_privileged: false
 jira_priority: Medium
-topics_covered: Q180 systemd — systemctl status, journalctl, unit syntax
-description: 'CONTEXT: Broken systemd Unit — App Won''t Start. Linux server where myapp.service has an
-  ExecStart referencing a non-existent path, so the unit fails to start (203/EXEC).
+dual_terminal: false
+description: 'CONTEXT: srv-44 was handed over with open items: (1) prismd.service fails with status 203/EXEC since
+  the package layout changed (binary is under /opt/prismd/bin). (2) tally-gw.service fails because its EnvironmentFile
+  /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample and the port must be 8102.
 
 
-  ENVIRONMENT: The Linux practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname srv-44). You are root on a training host that behaves like a real
+  server; there is no other machine to log in to.
 
 
-  OBJECTIVE: Read the unit status/journal to find why it fails; Correct the ExecStart path in the unit
-  and reload systemd; Start the service and confirm it is active.
+  SYMPTOM: prismd.service fails with status 203/EXEC since the package layout changed (binary is under /opt/prismd/bin).
+  tally-gw.service fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+  and the port must be 8102.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Read the unit status/journal to find why it fails
-- Correct the ExecStart path in the unit and reload systemd
-- Start the service and confirm it is active
-initial_state: Linux server where myapp.service has an ExecStart referencing a non-existent path, so the
-  unit fails to start (203/EXEC).
+  OBJECTIVE: Repair and start prismd.service. Create the environment file and start tally-gw.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The host is a training host: only the services and commands the ticket needs behave fully.'
+objectives:
+- Repair and start prismd.service
+- Create the environment file and start tally-gw
+- Verify the result on the live host before closing the ticket
+initial_state: prismd.service fails with status 203/EXEC since the package layout changed (binary is under /opt/prismd/bin).
+  tally-gw.service fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+  and the port must be 8102.
 hints:
 - order: 1
   cost: 0
-  content: 'Symptom: Linux server where myapp.service has an ExecStart referencing a non-existent path,
-    so the unit fails to start (203/EXEC). Look before changing anything.'
+  content: There are 2 separate problems; check each one before changing anything. (1) `systemctl status prismd`
+    and `journalctl -u prismd`. (2) `journalctl -u tally-gw`, `systemctl cat tally-gw`.
 - order: 2
   cost: 10
-  content: Gather evidence. In the terminal, run `systemctl list-units --failed`. In the terminal, run
-    `journalctl -n 30`.
+  content: (1) 203/EXEC means the path in ExecStart could not be executed; after editing a unit run daemon-reload.
+    (2) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line.
 - order: 3
   cost: 25
-  content: 'First goal: Read the unit status/journal to find why it fails.'
+  content: 'Commands to work with: (1) edit ExecStart; systemctl daemon-reload; systemctl restart unit (2) write
+    the file, then systemctl restart unit'
 - order: 4
   cost: 40
-  content: 'Then: Correct the ExecStart path in the unit and reload systemd; Start the service and confirm
-    it is active.'
+  content: 'Exact commands for the first part: sed -i ''s|ExecStart=/opt/prismd/prismd|ExecStart=/opt/prismd/bin/prismd|''
+    /etc/systemd/system/prismd.service; systemctl daemon-reload; systemctl restart prismd'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. In the terminal, run `systemctl list-units --failed`
-
-    2. In the terminal, run `journalctl -n 30`
-
-    Then: Correct the ExecStart path in the unit and reload systemd; Start the service and confirm it
-    is active.'
-summary: 'Broken systemd Unit — App Won''t Start (practice, not scored): Read the unit status/journal
-  to find why it fails; Correct the ExecStart path in the unit and reload systemd; Start the service and
-  confirm it is active.'
-estimated_minutes: 20
-xp_reward: 100
+  content: 'Full sequence: sed -i ''s|ExecStart=/opt/prismd/prismd|ExecStart=/opt/prismd/bin/prismd|'' /etc/systemd/system/prismd.service;
+    systemctl daemon-reload; systemctl restart prismd; printf ''LISTEN_PORT=8102\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+    systemctl restart tally-gw'
+summary: Repair and start prismd.service. Create the environment file and start tally-gw.
+estimated_minutes: 35
+xp_reward: 350
 prerequisites:
-- Basic linux literacy
+- Basic Linux command-line literacy
 tags:
-- fix
-- hands-on
-- linux
-linked_tutorial: linux-sysadmin-zero-hero
-what_you_will_learn: *id001
+- systemd
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Repair and start prismd.service
+- Create the environment file and start tally-gw
 environment:
   nodes:
   - role: primary
-    os: FixitLab Linux practice server
-    hostname: lab-primary
-    ip: 127.0.0.1
-    specs: local offline lab environment
+    os: FixitLab RHEL 9 host
+    hostname: srv-44
+    ip: 10.20.0.15
+    specs: training host
   pre_installed:
   - bash
   - coreutils
-  - journalctl
-  - linux
   - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: Broken systemd Unit — App Won't Start
+  description: Repair and start prismd.service. Create the environment file and start tally-gw.
+  background: prismd.service fails with status 203/EXEC since the package layout changed (binary is under /opt/prismd/bin).
+    tally-gw.service fails because its EnvironmentFile /etc/sysconfig/tally-gw is missing; a template is in /usr/share/tally-gw/env.sample
+    and the port must be 8102.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 'Broken systemd Unit — App Won''t Start (practice, not scored): Read the unit status/journal
-    to find why it fails; Correct the ExecStart path in the unit and reload systemd; Start the service
-    and confirm it is active.'
+  summary: '(1) 203/EXEC means the path in ExecStart could not be executed; after editing a unit run daemon-reload.
+    (2) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line.
+    Commands: sed -i ''s|ExecStart=/opt/prismd/prismd|ExecStart=/opt/prismd/bin/prismd|'' /etc/systemd/system/prismd.service;
+    systemctl daemon-reload; systemctl restart prismd; printf ''LISTEN_PORT=8102\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+    systemctl restart tally-gw'
   files_changed: []
   commands_run:
-  - systemctl list-units --failed
-  - journalctl -n 30
-  reference_docs: linux-fundamentals
-is_active: false
-retired_reason: No check the training shell understands can ever pass for this lab (unsolvable as shipped).
-  Replaced by the state-graded lx-* / sh-* labs (see docs/implementation-progress.md).
-solution_explanation: 'Linux server where myapp.service has an ExecStart referencing a non-existent path,
-  so the unit fails to start (203/EXEC).
-
-
-  Walkthrough:
-
-  1. In the terminal, run `systemctl list-units --failed`
-
-  2. In the terminal, run `journalctl -n 30`
-
-
-  Goals:
-
-  1. Read the unit status/journal to find why it fails
-
-  2. Correct the ExecStart path in the unit and reload systemd
-
-  3. Start the service and confirm it is active'
+  - '(1) 203/EXEC means the path in ExecStart could not be executed; after editing a unit run daemon-reload. (2)
+    A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting the line.
+    Commands: sed -i ''s|ExecStart=/opt/prismd/prismd|ExecStart=/opt/prismd/bin/prismd|'' /etc/systemd/system/prismd.service;
+    systemctl daemon-reload; systemctl restart prismd; printf ''LISTEN_PORT=8102\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+    systemctl restart tally-gw'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: prismd.service's ExecStart points at the installed binary
+    instruction: prismd.service's ExecStart points at the installed binary. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: prismd.service's ExecStart points at the installed binary
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: prismd.service is running with the corrected unit
+    instruction: prismd.service is running with the corrected unit. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: prismd.service is running with the corrected unit
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /etc/sysconfig/tally-gw sets LISTEN_PORT=8102
+    instruction: /etc/sysconfig/tally-gw sets LISTEN_PORT=8102. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: /etc/sysconfig/tally-gw sets LISTEN_PORT=8102
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: tally-gw.service is active
+    instruction: tally-gw.service is active. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: tally-gw.service is active
+limitations:
+- 'The host is a training host: only the services and commands the ticket needs behave fully.'
+graded_family: linux_practice
+solution_explanation: '(1) 203/EXEC means the path in ExecStart could not be executed; after editing a unit run
+  daemon-reload. (2) A missing EnvironmentFile (without a leading dash) stops the start; create it rather than deleting
+  the line. Commands: sed -i ''s|ExecStart=/opt/prismd/prismd|ExecStart=/opt/prismd/bin/prismd|'' /etc/systemd/system/prismd.service;
+  systemctl daemon-reload; systemctl restart prismd; printf ''LISTEN_PORT=8102\nLOG_LEVEL=info\n'' > /etc/sysconfig/tally-gw;
+  systemctl restart tally-gw'

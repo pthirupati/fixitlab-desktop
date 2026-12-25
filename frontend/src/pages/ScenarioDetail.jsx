@@ -232,7 +232,7 @@ export default function ScenarioDetail() {
   if (!scenario) return (
     <div className="text-center py-16 animate-fade-in">
       <Target size={48} className="text-surface-700 mx-auto mb-3" />
-      <p className="text-surface-400 text-lg mb-2">Scenario not found</p>
+      <h1 className="text-surface-400 text-lg font-normal mb-2">Scenario not found</h1>
       <Link to="/scenarios" className="text-accent-cyan hover:underline text-sm mt-2 inline-block">Back to scenarios</Link>
     </div>
   )

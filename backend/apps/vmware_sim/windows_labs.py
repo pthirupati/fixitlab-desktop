@@ -12,7 +12,7 @@ from __future__ import annotations
 from . import graded_labs
 from . import windows_model as m
 
-LABS = graded_labs.LabSet("windows", families=("windows_labs_ad", "windows_labs_net", "windows_labs_sys", "windows_labs_boot", "windows_labs_host", "windows_labs_sec", "windows_labs_dir"))
+LABS = graded_labs.LabSet("windows", families=("windows_labs_ad", "windows_labs_net", "windows_labs_sys", "windows_labs_boot", "windows_labs_host", "windows_labs_sec", "windows_labs_dir", "windows_labs_practice"))
 register = LABS.register
 
 ENVIRONMENT = ("FixitLab's Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the file server FS01, the application "

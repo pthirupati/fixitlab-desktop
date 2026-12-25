@@ -1,0 +1,169 @@
+title: 'Kubernetes: invoicer scaled to zero, parser may run as root and cruncher cannot use its dedicated node'
+slug: sim-k8s-configmap-missing
+category: Fix
+difficulty: easy
+description: 'CONTEXT: 3 problems were reported against this environment.
+
+
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
+
+
+  SYMPTOM:
+
+  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+
+  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; cruncher runs on the dedicated node batch-1, which keeps its
+  taint.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+  2 replicas.
+
+  2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
+
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
+lab_mode: simulation
+simulation_type: kubernetes
+is_free: false
+jira_priority: Medium
+max_score: 100
+time_limit: 900
+dual_terminal: false
+requires_companion_hosts: false
+objectives:
+- Restore the replica count of a Deployment
+- Enforce a non-root security context
+- Tolerate a taint instead of removing it
+hints:
+- order: 1
+  cost: 0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
+    (2) kubectl get deploy parser -n intake -o yaml (3) kubectl describe node batch-1; kubectl describe pod -n batch
+- order: 2
+  cost: 10
+  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) No
+    securityContext is set. (3) The node is tainted dedicated=batch and the pods do not tolerate it.'
+- order: 3
+  cost: 25
+  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template. (3) Add a toleration for dedicated=batch:NoSchedule
+    to the pod template.'
+- order: 4
+  cost: 40
+  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
+    (2) parser enforces a non-root user and runs 2 ready replicas. (3) cruncher runs on the dedicated node batch-1,
+    which keeps its taint.'
+- order: 5
+  cost: 60
+  content: 'Full solution:
+
+    kubectl scale deployment invoicer -n billing --replicas=2
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+technology: kubernetes
+summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; parser
+  enforces a non-root user and runs 2 ready replicas; cruncher runs on the dedicated node batch-1, which keeps its
+  taint.'
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Desired state and replicas
+- runAsNonRoot
+- Taints and tolerations
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Kubernetes cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - helm
+  - kubectl
+  - kubernetes
+  credentials:
+  - user: root
+    password: lab123
+solution:
+  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  files_changed: []
+  commands_run:
+  - kubectl scale deployment invoicer -n billing --replicas=2
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
+  was scaled to 0 and never scaled back.
+
+  kubectl scale deployment invoicer -n billing --replicas=2
+
+
+  2. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
+
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}''
+
+
+  3. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
+
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+scenario_type: fix
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: invoicer scaled to zero, parser may run as root and cruncher cannot use its dedicated node'
+  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
+    parser enforces a non-root user and runs 2 ready replicas; cruncher runs on the dedicated node batch-1, which
+    keeps its taint.'
+  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
+    2 replicas.
+
+    2. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.
+
+    3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

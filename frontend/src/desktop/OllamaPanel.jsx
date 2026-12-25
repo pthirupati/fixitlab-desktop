@@ -14,7 +14,7 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
   const [job, setJob] = useState(null)
   const [error, setError] = useState('')
   const alive = useRef(true)
-  const model = recommendedModel || st?.selected_model || ''
+  const model = recommendedModel || st?.selected_model || st?.recommended_model || ''
 
   const refresh = useCallback(async () => {
     try {
@@ -75,6 +75,15 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
         <button className="btn-primary text-sm" disabled={!!busy} onClick={() => run('pull', () => desktopApi.ollamaPull(model))}>
           Download {model}
         </button>
+      )}
+
+      {model.startsWith('gemma') && (
+        <p className="text-xs text-surface-400 m-0">
+          Gemma is provided under and subject to Google&apos;s Gemma Terms of Use. Downloading it means you accept them.{' '}
+          <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>
+            Read the terms
+          </button>
+        </p>
       )}
 
       {busy && (

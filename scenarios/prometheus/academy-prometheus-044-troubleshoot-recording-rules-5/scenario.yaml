@@ -1,4 +1,5 @@
-title: Recording Rules — Troubleshoot Lab (set 5)
+title: 'Prometheus: redis exporter on the wrong port, memory alert on a missing metric and load balancer metrics
+  path'
 slug: academy-prometheus-044-troubleshoot-recording-rules-5
 technology: prometheus
 category: Fix
@@ -11,54 +12,69 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Prometheus Recording Rules: precomputed series and their files. Nothing
-  is marked pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Prometheus practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager
+  and exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
 
 
-  OBJECTIVE: Treat it as a ticket: collect evidence in order before forming a theory. Focus on precomputed
-  series and their files.
+  SYMPTOM:
+
+  1. The redis job has been DOWN since it was added.
+
+  2. mem-1 is out of memory and HighMemory never fired.
+
+  3. The haproxy target answers 404 to every scrape.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify precomputed series and their files
-- Explain what each walkthrough step tells you
-- Write down your theory and the one output that supports it
-initial_state: The practice lab is open. Start by looking at precomputed series and their files.
+  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and only
+  when memory is low; lb-1 is scraped successfully.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
+  lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
+objectives:
+- Read a scrape error and correct the target
+- Validate metric names in rules
+- Fix a metrics_path
+initial_state: '1. The redis job has been DOWN since it was added.
+
+  2. mem-1 is out of memory and HighMemory never fired.
+
+  3. The haproxy target answers 404 to every scrape.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Recording Rules: precomputed series and their
-    files.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
+    (2) the HighMemory expression in alerts.yml (3) the scrape URL of job haproxy
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `curl -s http://localhost:9090/api/v1/rules`. Read everything
-    it shows.'
+  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) the expression uses
+    a metric name no exporter exposes. (3) metrics_path is misspelled.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`. Compare
-    it with what the first step showed.'
+  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) Query the metric
+    name on its own and see what exists. (3) The load balancer serves the default /metrics path.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `curl -s http://localhost:9090/api/v1/targets`. Put the three
-    results together.'
+  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) HighMemory fires for mem-1
+    and only when memory is low. (3) lb-1 is scraped successfully.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
 
-    3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
-
-    Write down your theory and the one output that supports it.'
-summary: 'Practice walkthrough for Recording Rules (not scored): look at precomputed series and their
-  files.'
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+summary: 'Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and only when
+  memory is low; lb-1 is scraped successfully.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -68,7 +84,10 @@ tags:
 - hands-on
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- connection refused versus name lookup failures
+- an empty vector never alerts
+- metrics_path
 environment:
   nodes:
   - role: primary
@@ -86,24 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Recording Rules (not scored): look at precomputed series and their
-    files.'
+  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
   files_changed: []
   commands_run:
-  - curl -s http://localhost:9090/api/v1/rules
-  - curl -s http://localhost:9090/api/v1/status/config
-  - curl -s http://localhost:9090/api/v1/targets
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
   reference_docs: prometheus-fundamentals
-is_active: false
-retired_reason: Template clone graded by a generic fault flag a one-click shortcut cleared (the grader
-  answered 'Apply your fix in the console' or a fixed alert-routing fault regardless of the lab's text);
-  replaced by the graded prom-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at precomputed series and their files:
+solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
 
-  1. In the terminal, run `curl -s http://localhost:9090/api/v1/rules`
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-  2. In the terminal, run `curl -s http://localhost:9090/api/v1/status/config`
 
-  3. In the terminal, run `curl -s http://localhost:9090/api/v1/targets`
+  2. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
 
-  Write down your theory and the one output that supports it.'
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+
+
+  3. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+graded_family: prometheus-practice
+tasks:
+- id: task_1
+  title: 'Prometheus: redis exporter on the wrong port, memory alert on a missing metric and load balancer metrics
+    path'
+  description: 'Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and
+    only when memory is low; lb-1 is scraped successfully.'
+  background: '1. The redis job has been DOWN since it was added.
+
+    2. mem-1 is out of memory and HighMemory never fired.
+
+    3. The haproxy target answers 404 to every scrape.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Prometheus and Alertmanager, not the real products: series are authored for the lab, there
+  is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'

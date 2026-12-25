@@ -1,4 +1,5 @@
-title: Secrets — Security Lab (set 6)
+title: 'Kubernetes: display pods carry an API token they never use, cruncher cannot use its dedicated node and edge
+  has no autoscaler'
 slug: academy-kubernetes-056-security-secrets-6
 technology: kubernetes
 category: Harden
@@ -11,50 +12,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Practice on Kubernetes Secrets: secret objects and who reads them. Nothing is marked
-  pass or fail, so explore freely.
+description: 'CONTEXT: 3 problems were reported against this environment.
 
 
-  ENVIRONMENT: The Kubernetes practice terminal. Changes stay inside this lab session.
+  ENVIRONMENT: A training cluster (one control plane, three workers, metrics-server where needed) with a kubectl
+  terminal and a console showing namespaces, workloads, services and events.
 
 
-  OBJECTIVE: Look for more access, exposure or secrets than the job needs. Focus on secret objects and
-  who reads them.
+  SYMPTOM:
+
+  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
 
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify secret objects and who reads them
-- Explain what each walkthrough step tells you
-- Write down anything you would tighten
-initial_state: The practice lab is open. Start by looking at secret objects and who reads them.
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher runs
+  on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
+  must be left undisturbed.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
+  a small contract per image and timings are instant.'
+objectives:
+- Remove unused API credentials from pods
+- Tolerate a taint instead of removing it
+- Add horizontal autoscaling
+initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+  yet its pods mount a token.
+
+  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Secrets: secret objects and who reads them.'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
+    kiosk -o yaml (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl get hpa -n front
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `kubectl get secrets -A`. Read everything it shows.'
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) The node is tainted dedicated=batch
+    and the pods do not tolerate it. (3) No HorizontalPodAutoscaler was created.'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `kubectl get serviceaccounts -A`. Compare it with what the first
-    step showed.'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) Add
+    a toleration for dedicated=batch:NoSchedule to the pod template. (3) kubectl autoscale deployment edge -n front
+    --min=2 --max=6 --cpu-percent=70'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `kubectl auth can-i get secrets`. Put the three results together.'
+  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
+    cruncher runs on the dedicated node batch-1, which keeps its taint. (3) A HorizontalPodAutoscaler scales deployment
+    edge between 2 and 6 replicas at 70% CPU.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: 'Full solution:
 
-    1. In the terminal, run `kubectl get secrets -A`
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    2. In the terminal, run `kubectl get serviceaccounts -A`
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
 
-    3. In the terminal, run `kubectl auth can-i get secrets`
-
-    Write down anything you would tighten.'
-summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher runs
+  on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge between
+  2 and 6 replicas at 70% CPU.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -64,7 +94,10 @@ tags:
 - hands-on
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
-what_you_will_learn: *id001
+what_you_will_learn:
+- automountServiceAccountToken
+- Taints and tolerations
+- HorizontalPodAutoscaler
 environment:
   nodes:
   - role: primary
@@ -82,23 +115,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Practice walkthrough for Secrets (not scored): look at secret objects and who reads them.'
+  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
   files_changed: []
   commands_run:
-  - kubectl get secrets -A
-  - kubectl get serviceaccounts -A
-  - kubectl auth can-i get secrets
-  reference_docs: kubernetes-fundamentals
-is_active: false
-retired_reason: Template clone whose grader demanded a fixed fault unrelated to its text (143 of 151 Kubernetes
-  scenarios required the same 'worker needs 4 available replicas' fix regardless of title); replaced by
-  the graded k8s-* labs, see docs/implementation-progress.md
-solution_explanation: 'Work through these, looking at secret objects and who reads them:
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  reference_docs: kubernetes-platform-zero-hero
+solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
+  left at its default.
 
-  1. In the terminal, run `kubectl get secrets -A`
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
-  2. In the terminal, run `kubectl get serviceaccounts -A`
 
-  3. In the terminal, run `kubectl auth can-i get secrets`
+  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  Write down anything you would tighten.'
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+
+
+  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
+  was created.
+
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+graded_family: kubernetes-practice
+tasks:
+- id: task_1
+  title: 'Kubernetes: display pods carry an API token they never use, cruncher cannot use its dedicated node and
+    edge has no autoscaler'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher
+    runs on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge
+    between 2 and 6 replicas at 70% CPU.'
+  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+    yet its pods mount a token.
+
+    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+
+    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+    CPU.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every reported problem is resolved yet.
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from a small contract
+  per image and timings are instant.'

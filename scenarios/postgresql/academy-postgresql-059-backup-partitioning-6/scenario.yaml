@@ -1,104 +1,294 @@
-title: Partitioning — Backup Lab (set 6)
 slug: academy-postgresql-059-backup-partitioning-6
-technology: postgresql
+title: The monthly order report scans a whole year because the date is wrapped in a function / Hash-partition the
+  hot payment table into 3 pieces
+summary: '2 tickets at once: A: Rewrite v_orders_events_month so it is answered by a range search on an index B:
+  Spread the rows of payments_hash_all over its hash partitions and keep the old name readable'
+difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
 category: Fix
-difficulty: medium
-scenario_type: do
+scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 1200
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
-description: 'CONTEXT: Practice on PostgreSQL Partitioning: how large tables are split. Nothing is marked
-  pass or fail, so explore freely.
+description: |-
+  CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
+  TICKET A (The monthly order report scans a whole year because the date is wrapped in a function): v_orders_events_month filters with strftime('%Y-%m', at), so no index on at can be used and every run scans orders_events.
 
-  ENVIRONMENT: The PostgreSQL practice terminal. Changes stay inside this lab session.
+  TICKET B (Hash-partition the hot payment table into 3 pieces): Every writer contends on payments_hash_all. 3 empty partitions exist, keyed by id modulo 3, but nothing has been moved.
 
+  OBJECTIVE: A: Replace the view v_orders_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2023-03. B: Move every row of payments_hash_all into the partition that matches id % 3 (payments_hash_p0, payments_hash_p1, payments_hash_p2), drop the table payments_hash_all and create a view payments_hash_all over all partitions.
 
-  OBJECTIVE: Capture the current state so it could be restored after a change. Focus on how large tables
-  are split.
+  RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-
-  VERIFY: This is a practice lab and is not scored. Repeat the walkthrough and compare what you see with
-  your notes.'
-objectives: &id001
-- Identify how large tables are split
-- Explain what each walkthrough step tells you
-- Write down what you would save and how you would restore it
-initial_state: The practice lab is open. Start by looking at how large tables are split.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+objectives:
+- Rewrite v_orders_events_month so it is answered by a range search on an index
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+- Spread the rows of payments_hash_all over its hash partitions and keep the old name readable
+initial_state: 'A: v_orders_events_month filters with strftime(''%Y-%m'', at), so no index on at can be used and
+  every run scans orders_events. B: Every writer contends on payments_hash_all. 3 empty partitions exist, keyed
+  by id modulo 3, but nothing has been moved.'
 hints:
 - order: 1
   cost: 0
-  content: 'Look first and change nothing. This lab is about Partitioning: how large tables are split.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    QUERY PLAN SELECT * FROM v_orders_events_month: why can the function result not be looked up in an index? Ticket
+    B: Read the CHECK constraint of each partition of payments_hash.'
 - order: 2
   cost: 10
-  content: 'Step 1: In the terminal, run `psql -c "\dt"`. Read everything it shows.'
+  content: 'What has to be true when you are done. Ticket A: Rewrite v_orders_events_month so it is answered by
+    a range search on an index (Rewrite v_orders_events_month so it is answered by a range search on an index; Pass
+    Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Spread the rows of payments_hash_all
+    over its hash partitions and keep the old name readable (Spread the rows of payments_hash_all over its hash
+    partitions and keep the old name readable; Pass Check Solution: hidden tests cover rows and cases you have not
+    seen).'
 - order: 3
   cost: 25
-  content: 'Step 2: In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`. Compare it with
-    what the first step showed.'
+  content: 'Approach. Ticket A: Express the month as a half-open range on the raw column: >= first day, < first
+    day of the next month. Ticket B: Read the CHECK constraint of each partition of payments_hash.'
 - order: 4
   cost: 40
-  content: 'Step 3: In the terminal, run `df -h`. Put the three results together.'
+  content: 'Approach, the other side. Ticket B: One INSERT ... SELECT ... WHERE id % k = n per partition, then replace
+    the table with a UNION ALL view. Ticket A: Express the month as a half-open range on the raw column: >= first
+    day, < first day of the next month.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
+  content: |
+    Near-solution. Ticket A: CREATE INDEX ix_orders_events_at ON orders_events(at); then DROP VIEW v_orders_events_month and recreate it with at >= '2023-03-01' AND at < '2023-04-01'. Ticket B: INSERT INTO payments_hash_p0 SELECT * FROM payments_hash_all WHERE id % 3 = 0; repeat for the rest, DROP TABLE payments_hash_all; CREATE VIEW payments_hash_all AS ... UNION ALL ...
 
-    1. In the terminal, run `psql -c "\dt"`
+    Reference solution (solution.sql):
+    -- ===== Ticket A: The monthly order report scans a whole year because the date is wrapped in a function =====
+    CREATE INDEX ix_orders_events_at ON orders_events(at);
+    DROP VIEW v_orders_events_month;
+    CREATE VIEW v_orders_events_month AS SELECT id, at, amount FROM orders_events WHERE at >= '2023-03-01' AND at < '2023-04-01';
 
-    2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
 
-    3. In the terminal, run `df -h`
-
-    Write down what you would save and how you would restore it.'
-summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-estimated_minutes: 20
-xp_reward: 100
+    -- ===== Ticket B: Hash-partition the hot payment table into 3 pieces =====
+    INSERT INTO payments_hash_p0 SELECT * FROM payments_hash_all WHERE id % 3 = 0;
+    INSERT INTO payments_hash_p1 SELECT * FROM payments_hash_all WHERE id % 3 = 1;
+    INSERT INTO payments_hash_p2 SELECT * FROM payments_hash_all WHERE id % 3 = 2;
+    DROP TABLE payments_hash_all;
+    CREATE VIEW payments_hash_all AS SELECT * FROM payments_hash_p0 UNION ALL SELECT * FROM payments_hash_p1 UNION ALL SELECT * FROM payments_hash_p2;
+what_you_will_learn:
+- write sargable date filters as half-open ranges
+- redistribute rows into hash partitions
 prerequisites:
-- Basic postgresql literacy
-tags:
-- do
-- hands-on
-- postgresql
+- Basic SQL
+solution:
+  summary: 'A: Rewrite v_orders_events_month so it is answered by a range search on an index B: Spread the rows
+    of payments_hash_all over its hash partitions and keep the old name readable'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (The monthly order report scans a whole year because the date is wrapped in a function): An index orders the stored value; a range on the bare column can seek, a function of the column cannot.
+
+  Ticket B (Hash-partition the hot payment table into 3 pieces): The modulus decides the partition, so each row has exactly one home.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: The monthly order report scans a whole year because the date is wrapped in a function
+  description: Rewrite v_orders_events_month so it is answered by a range search on an index
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Rewrite v_orders_events_month so it is answered by a range search on an index
+- id: task_2
+  title: Hash-partition the hot payment table into 3 pieces
+  description: Spread the rows of payments_hash_all over its hash partitions and keep the old name readable
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Spread the rows of payments_hash_all over its hash partitions and keep the old name readable
+coding_mode: true
+technology: postgresql
+is_free: false
+xp_reward: 100
 linked_tutorial: postgresql-dba-zero-hero
-what_you_will_learn: *id001
+tags:
+- postgresql
+- fix
+- hands-on
+- partitioning
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_plan_sargable_5.sql
+    content: |
+      CREATE TABLE orders_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO orders_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2259)
+      SELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 95 + 1 FROM seq;
+      CREATE VIEW v_orders_events_month AS SELECT id, at, amount FROM orders_events WHERE strftime('%Y-%m', at) = '2023-03';
+    readonly: true
+  - path: ticket_b_schema_part_hash_6.sql
+    content: |
+      CREATE TABLE payments_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO payments_hash_all (id, area, amount) VALUES
+        (1, 'card', 359),
+        (2, 'card', 208),
+        (3, 'bank', 461),
+        (4, 'cash', 686),
+        (5, 'cash', 70),
+        (6, 'cash', 285),
+        (7, 'bank', 242),
+        (8, 'card', 137),
+        (9, 'cash', 502),
+        (10, 'card', 368),
+        (11, 'bank', 610),
+        (12, 'wallet', 351),
+        (13, 'wallet', 423),
+        (14, 'card', 313),
+        (15, 'bank', 296),
+        (16, 'cash', 516),
+        (17, 'cash', 11),
+        (18, 'card', 222),
+        (19, 'bank', 320),
+        (20, 'bank', 609);
+      CREATE TABLE payments_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE payments_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);
+      CREATE TABLE payments_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: The monthly order report scans a whole year because the date is wrapped in a function =====
+      -- The monthly order report scans a whole year because the date is wrapped in a function
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: Hash-partition the hot payment table into 3 pieces =====
+      -- Hash-partition the hot payment table into 3 pieces
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the view searches an index'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2259)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 95 + 1 FROM seq;\nCREATE VIEW v_orders_events_month AS SELECT id, at, amount FROM orders_events WHERE strftime('%Y-%m', at) = '2023-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      p = plan('SELECT * FROM v_orders_events_month')
+      assert 'SEARCH' in p and 'INDEX' in p, p
+  - name: 'B: every partition has rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hash_all (id, area, amount) VALUES\n  (1, 'card', 359),\n  (2, 'card', 208),\n  (3, 'bank', 461),\n  (4, 'cash', 686),\n  (5, 'cash', 70),\n  (6, 'cash', 285),\n  (7, 'bank', 242),\n  (8, 'card', 137),\n  (9, 'cash', 502),\n  (10, 'card', 368),\n  (11, 'bank', 610),\n  (12, 'wallet', 351),\n  (13, 'wallet', 423),\n  (14, 'card', 313),\n  (15, 'bank', 296),\n  (16, 'cash', 516),\n  (17, 'cash', 11),\n  (18, 'card', 222),\n  (19, 'bank', 320),\n  (20, 'bank', 609);\nCREATE TABLE payments_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      for p in ['payments_hash_p0', 'payments_hash_p1', 'payments_hash_p2']:
+          assert scalar('SELECT COUNT(*) FROM ' + p) > 0, p
+  hidden_tests:
+  - name: 'A: exactly the rows of the month'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2259)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 95 + 1 FROM seq;\nCREATE VIEW v_orders_events_month AS SELECT id, at, amount FROM orders_events WHERE strftime('%Y-%m', at) = '2023-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      want = orig().execute('SELECT id FROM v_orders_events_month ORDER BY id').fetchall()
+      assert rows('SELECT id FROM v_orders_events_month ORDER BY id') == want
+  - name: 'A: the month edges are right for new rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE orders_events (id INTEGER PRIMARY KEY, at TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO orders_events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2259)\nSELECT n, datetime('2023-01-01', '+' || ((n * 19 * 61) % 525000) || ' minutes'), n % 95 + 1 FROM seq;\nCREATE VIEW v_orders_events_month AS SELECT id, at, amount FROM orders_events WHERE strftime('%Y-%m', at) = '2023-03';\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO orders_events VALUES (900001, '2023-03-01 00:00:00', 1), (900002, '2023-04-01 00:00:00', 1), (900003, '2023-03-28 23:59:59', 1)")
+      assert rows('SELECT id FROM v_orders_events_month WHERE id > 900000 ORDER BY id') == [(900001,), (900003,)]
+  - name: 'B: each partition holds exactly its own keys'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hash_all (id, area, amount) VALUES\n  (1, 'card', 359),\n  (2, 'card', 208),\n  (3, 'bank', 461),\n  (4, 'cash', 686),\n  (5, 'cash', 70),\n  (6, 'cash', 285),\n  (7, 'bank', 242),\n  (8, 'card', 137),\n  (9, 'cash', 502),\n  (10, 'card', 368),\n  (11, 'bank', 610),\n  (12, 'wallet', 351),\n  (13, 'wallet', 423),\n  (14, 'card', 313),\n  (15, 'bank', 296),\n  (16, 'cash', 516),\n  (17, 'cash', 11),\n  (18, 'card', 222),\n  (19, 'bank', 320),\n  (20, 'bank', 609);\nCREATE TABLE payments_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      for i, p in enumerate(['payments_hash_p0', 'payments_hash_p1', 'payments_hash_p2']):
+          assert rows('SELECT * FROM %s ORDER BY id' % p) == o.execute('SELECT * FROM payments_hash_all WHERE id % 3 = ? ORDER BY id', (i,)).fetchall(), p
+  - name: 'B: the old name is now a view with all rows'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_hash_all (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_hash_all (id, area, amount) VALUES\n  (1, 'card', 359),\n  (2, 'card', 208),\n  (3, 'bank', 461),\n  (4, 'cash', 686),\n  (5, 'cash', 70),\n  (6, 'cash', 285),\n  (7, 'bank', 242),\n  (8, 'card', 137),\n  (9, 'cash', 502),\n  (10, 'card', 368),\n  (11, 'bank', 610),\n  (12, 'wallet', 351),\n  (13, 'wallet', 423),\n  (14, 'card', 313),\n  (15, 'bank', 296),\n  (16, 'cash', 516),\n  (17, 'cash', 11),\n  (18, 'card', 222),\n  (19, 'bank', 320),\n  (20, 'bank', 609);\nCREATE TABLE payments_hash_p0 (id INTEGER PRIMARY KEY CHECK (id % 3 = 0), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p1 (id INTEGER PRIMARY KEY CHECK (id % 3 = 1), area TEXT NOT NULL, amount INTEGER NOT NULL);\nCREATE TABLE payments_hash_p2 (id INTEGER PRIMARY KEY CHECK (id % 3 = 2), area TEXT NOT NULL, amount INTEGER NOT NULL);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert 'payments_hash_all' not in tables()
+      assert sorted(rows('SELECT * FROM payments_hash_all')) == sorted(orig().execute('SELECT * FROM payments_hash_all').fetchall())
+  timeout: 24
+  instructions: |-
+    Ticket A: Replace the view v_orders_events_month (same name and columns) with a condition that leaves the column bare, and index the column. It must return exactly the rows of 2023-03.
+    Ticket B: Move every row of payments_hash_all into the partition that matches id % 3 (payments_hash_p0, payments_hash_p1, payments_hash_p2), drop the table payments_hash_all and create a view payments_hash_all over all partitions.
 environment:
   nodes:
   - role: primary
-    os: FixitLab PostgreSQL cluster
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
-  - bash
-  - coreutils
-  - journalctl
-  - postgresql
-  - systemctl
+  - sqlite3
   credentials:
   - user: root
     password: lab123
-solution:
-  summary: 'Practice walkthrough for Partitioning (not scored): look at how large tables are split.'
-  files_changed: []
-  commands_run:
-  - psql -c "\dt"
-  - psql -c "SELECT * FROM pg_partitioned_table;"
-  - df -h
-  reference_docs: postgresql-fundamentals
-is_active: false
-retired_reason: Template clone whose grader only checked that a service was running (`systemctl is-active
-  <service>`); the same fixed fault for every title, so a bare `systemctl start` passed all of them. Replaced
-  by the real SQL labs graded on rows, schema and query plans (my-*, pgx-*, dbx-*, sq-*); see docs/implementation-progress.md.
-solution_explanation: 'Work through these, looking at how large tables are split:
-
-  1. In the terminal, run `psql -c "\dt"`
-
-  2. In the terminal, run `psql -c "SELECT * FROM pg_partitioned_table;"`
-
-  3. In the terminal, run `df -h`
-
-  Write down what you would save and how you would restore it.'
